@@ -154,6 +154,19 @@ def attendance_validate(attendance):
     )
 
 
+def _resolve_shift_minimum_hour(shift_id, schedule_today, default="00:00"):
+    # Retain shift minimum hours on off-days/holidays instead of dropping to 00:00 (#1223).
+    if schedule_today is not None and schedule_today.minimum_working_hour:
+        return schedule_today.minimum_working_hour
+    if shift_id:
+        fallback_schedule = EmployeeShiftSchedule.objects.filter(
+            shift_id=shift_id
+        ).first()
+        if fallback_schedule and fallback_schedule.minimum_working_hour:
+            return fallback_schedule.minimum_working_hour
+    return default
+
+
 @login_required
 @hx_request_required
 def profile_attendance_tab(request):
@@ -836,12 +849,12 @@ def form_shift_dynamic_data(request):
     ).first()
     shift_start_time = ""
     shift_end_time = ""
-    minimum_hour = "00:00"
+    minimum_hour = _resolve_shift_minimum_hour(shift_id, schedule_today, "00:00")
     attendance_clock_out_date = attendance_date
     if schedule_today is not None:
         shift_start_time = schedule_today.start_time
         shift_end_time = schedule_today.end_time
-        minimum_hour = schedule_today.minimum_working_hour
+        minimum_hour = _resolve_shift_minimum_hour(shift_id, schedule_today, "00:00")
         if shift_end_time < shift_start_time:
             attendance_clock_out_date = attendance_date + timedelta(days=1)
     worked_hour = minimum_hour
@@ -1829,7 +1842,7 @@ def update_fields_based_shift(request):
 
     shift_start_time = schedule_today.start_time if schedule_today else ""
     shift_end_time = schedule_today.end_time if schedule_today else ""
-    minimum_hour = schedule_today.minimum_working_hour if schedule_today else "00:00"
+    minimum_hour = _resolve_shift_minimum_hour(shift_id, schedule_today, "00:00")
 
     if schedule_today and shift_end_time < shift_start_time:
         attendance_clock_out_date = (attendance_date + timedelta(days=1)).strftime(
@@ -1906,7 +1919,7 @@ def get_shift_based_fields(request):
 
     shift_start_time = schedule_today.start_time if schedule_today else ""
     shift_end_time = schedule_today.end_time if schedule_today else ""
-    minimum_hour = schedule_today.minimum_working_hour if schedule_today else "00:00"
+    minimum_hour = _resolve_shift_minimum_hour(shift_id, schedule_today, "00:00")
 
     if schedule_today and shift_end_time < shift_start_time:
         attendance_clock_out_date = attendance_date + timedelta(days=1)
@@ -2002,8 +2015,9 @@ def form_date_checking(request):
         ).first()
 
         # Checking the Shift is present in the selected attendance day.
-        if schedule_today is not None:
-            minimum_hour = schedule_today.minimum_working_hour
+        minimum_hour = _resolve_shift_minimum_hour(
+            shift_id, schedule_today, minimum_hour
+        )
 
     attendance_date = str(attendance_date)
     minimum_hour = attendance_day_checking(attendance_date, minimum_hour)
