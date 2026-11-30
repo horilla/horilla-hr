@@ -966,7 +966,8 @@ def attendance_frequent_early(request):
 
 def _daily_present_expected(employees, start, end):
     """
-    {date: (present, expected)} employee counts for each day in [start, end],
+    {date: (present, expected, on_shift)} employee counts for each day in
+    [start, end],
     by the "Checked In Today" card's rule, so today's rate matches the card:
 
     - present: employees with attendance that day, less anyone on a full-day
@@ -975,7 +976,9 @@ def _daily_present_expected(employees, start, end):
       (_expected_work_days: no weekends, holidays, leave or days before
       joining), plus whoever is present anyway (someone without a shift who
       clocked in, the other half of a half-day leave, a Saturday), so the
-      rate never goes over 100%.
+      rate never goes over 100%;
+    - on_shift: how many of the expected had a shift that day; 0 on a day
+      off, when anyone who came in wasn't expected (a Saturday).
     """
     from attendance.models import Attendance
     from leave.models import LeaveRequest
@@ -1017,7 +1020,8 @@ def _daily_present_expected(employees, start, end):
     d = start
     while d <= end:
         here = present.get(d, set())
-        counts[d] = (len(here), len(expected.get(d, set()) | here))
+        on_shift = expected.get(d, set())
+        counts[d] = (len(here), len(on_shift | here), len(on_shift))
         d += timedelta(days=1)
     return counts
 
@@ -1055,7 +1059,7 @@ def attendance_calendar_heatmap(request):
         if span <= 31:
             d = from_date
             while d <= to_date:
-                c, expected = counts.get(d, (0, 0))
+                c, expected, on_shift = counts.get(d, (0, 0, 0))
                 days.append(
                     {
                         "date": d.isoformat(),
@@ -1070,6 +1074,7 @@ def attendance_calendar_heatmap(request):
                         ),
                         "count": c,
                         "expected": expected,
+                        "on_shift": on_shift,
                         "rate": rate_of(c, expected),
                     }
                 )
@@ -1081,12 +1086,13 @@ def attendance_calendar_heatmap(request):
                 week_end = week_start + timedelta(days=6)
                 actual_start = max(week_start, from_date)
                 actual_end = min(week_end, to_date)
-                present_days = expected_days = 0
+                present_days = expected_days = on_shift_days = 0
                 d = actual_start
                 while d <= actual_end:
-                    c, expected = counts.get(d, (0, 0))
+                    c, expected, on_shift = counts.get(d, (0, 0, 0))
                     present_days += c
                     expected_days += expected
+                    on_shift_days += on_shift
                     d += timedelta(days=1)
                 days.append(
                     {
@@ -1098,6 +1104,7 @@ def attendance_calendar_heatmap(request):
                         "label": actual_start.strftime("%b %d"),
                         "count": present_days,
                         "expected": expected_days,
+                        "on_shift": on_shift_days,
                         "rate": rate_of(present_days, expected_days),
                     }
                 )

@@ -108,6 +108,19 @@ class TestDailyAttendanceRate(TestCase):
         clock_in(self.first, SATURDAY)
         self.assertEqual(self.chart()[SATURDAY.isoformat()], (1, 1, 100.0))
 
+    def test_on_shift_tells_a_day_off_from_a_working_day(self):
+        """The chart draws a day nobody had a shift (on_shift 0) in its own colour."""
+        clock_in(self.first, MONDAY)
+        clock_in(self.first, SATURDAY)
+        self.client.force_login(self.boss)
+        data = self.client.get(
+            reverse("attendance-dashboard-calendar"),
+            {"from_date": MONDAY.isoformat(), "to_date": SUNDAY.isoformat()},
+        ).json()
+        on_shift = {d["date"]: d["on_shift"] for d in data["days"]}
+        self.assertEqual(on_shift[MONDAY.isoformat()], 2)
+        self.assertEqual(on_shift[SATURDAY.isoformat()], 0)
+
     def test_days_still_to_come_have_no_rate(self):
         tomorrow = date.today() + timedelta(days=1)
         days = self.chart(tomorrow, tomorrow + timedelta(days=6))

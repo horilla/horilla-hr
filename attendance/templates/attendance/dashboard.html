@@ -1208,7 +1208,7 @@
                                     class="am-chart-card__subtitle"
                                     id="calendar-month"
                                 >
-                                    {% trans "Present rate by day" %}
+                                    {% trans "People in by day" %}
                                 </div>
                             </div>
                         </div>
@@ -1218,6 +1218,7 @@
                                 <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#f59e0b"></span>{% blocktrans %}50–79%{% endblocktrans %}</span>
                                 <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#f97316"></span>{% blocktrans %}25–49%{% endblocktrans %}</span>
                                 <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#ef4444"></span>{% blocktrans %}Below 25%{% endblocktrans %}</span>
+                                <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#3b82f6"></span>{% trans "No shift" %}</span>
                             </div>
                             <div id="chart-calendar"></div>
                         </div>
@@ -2530,7 +2531,7 @@
                         document.getElementById("calendar-month").textContent =
                             data.period_label ||
                             data.month ||
-                            '{% trans "Present rate by day"|escapejs %}';
+                            '{% trans "People in by day"|escapejs %}';
                         if (!data.days.length) {
                             document.querySelector("#chart-calendar").innerHTML =
                                 emptyHtml('{% trans "No data"|escapejs %}');
@@ -2540,14 +2541,22 @@
                         const categories = data.days.map((d) =>
                             d.label !== undefined ? d.label : d.dom,
                         );
+                        // Bar height is how many came in (employee-days for a
+                        // week), so a Saturday with one person in is a short bar.
+                        // The colour is the rate of those expected: one in of one
+                        // expected is still green. A day nobody had a shift (a
+                        // Saturday) is blue, the On Time card's colour: whoever came
+                        // in wasn't expected, so it has no rate to judge.
+                        const weekly = data.aggregate === "weekly";
+                        const noShift = (d) => d.count > 0 && d.on_shift === 0;
                         renderChart(
                             "calendar",
                             document.querySelector("#chart-calendar"),
                             {
                                 series: [
                                     {
-                                        name: '{% trans "Attendance Rate"|escapejs %}',
-                                        data: data.days.map((d) => d.rate),
+                                        name: '{% trans "People in"|escapejs %}',
+                                        data: data.days.map((d) => d.count),
                                     },
                                 ],
                                 chart: {
@@ -2588,13 +2597,15 @@
                                     },
                                 },
                                 colors: data.days.map((d) =>
-                                    d.rate >= 80
-                                        ? "#22c55e"
-                                        : d.rate >= 50
-                                            ? "#f59e0b"
-                                            : d.rate >= 25
-                                                ? "#f97316"
-                                                : "#ef4444",
+                                    noShift(d)
+                                        ? "#3b82f6"
+                                        : d.rate >= 80
+                                            ? "#22c55e"
+                                            : d.rate >= 50
+                                                ? "#f59e0b"
+                                                : d.rate >= 25
+                                                    ? "#f97316"
+                                                    : "#ef4444",
                                 ),
                                 plotOptions: {
                                     bar: {
@@ -2621,10 +2632,21 @@
                                 },
                                 yaxis: {
                                     ...YAXIS_STYLE,
-                                    max: 100,
+                                    min: 0,
+                                    forceNiceScale: true,
                                     labels: {
                                         ...YAXIS_STYLE.labels,
-                                        formatter: (v) => v + "%",
+                                        formatter: (v) => Math.round(v),
+                                    },
+                                    title: {
+                                        text: weekly
+                                            ? '{% trans "Days worked"|escapejs %}'
+                                            : '{% trans "People in"|escapejs %}',
+                                        style: {
+                                            color: textColor,
+                                            fontSize: "11px",
+                                            fontWeight: 500,
+                                        },
                                     },
                                 },
                                 grid: GRID,
@@ -2633,6 +2655,7 @@
                                 tooltip: {
                                     ...TOOLTIP_STYLE,
                                     y: {
+                                        title: { formatter: () => "" },
                                         formatter: (v, { dataPointIndex: i }) => {
                                             const day = data.days[i];
                                             const prefix =
@@ -2642,23 +2665,36 @@
                                                         day.day +
                                                         " — "
                                                     : "";
-                                            if (v === null || v === undefined) {
+                                            if (day.rate === null || day.rate === undefined) {
                                                 return (
                                                     prefix +
                                                     '{% trans "Nobody expected"|escapejs %}'
                                                 );
                                             }
+                                            // Nobody was expected: just how many came in.
+                                            if (noShift(day)) {
+                                                return (
+                                                    prefix +
+                                                    day.count +
+                                                    " " +
+                                                    '{% trans "in"|escapejs %}'
+                                                );
+                                            }
                                             // Present of those expected (employee-days for a week).
                                             return (
                                                 prefix +
-                                                v +
-                                                "% (" +
                                                 day.count +
-                                                "/" +
+                                                " " +
+                                                (weekly
+                                                    ? '{% trans "days worked of"|escapejs %}'
+                                                    : '{% trans "in of"|escapejs %}') +
+                                                " " +
                                                 day.expected +
                                                 " " +
-                                                '{% trans "present"|escapejs %}' +
-                                                ")"
+                                                '{% trans "expected"|escapejs %}' +
+                                                " (" +
+                                                day.rate +
+                                                "%)"
                                             );
                                         },
                                     },
