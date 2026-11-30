@@ -60,7 +60,7 @@ djangorestframework-simplejwt==5.5.1
 # (PYSEC-2026-120). Both sit directly on the JWT verification path this
 # project authenticates API clients with. 2.15.1 clears these and the later PYSEC-2026-4140..4152 batch.
 PyJWT==2.15.1
-drf-yasg==1.21.15
+drf-yasg==1.21.18
 
 # Data processing
 numpy>=1.26,<3
