@@ -159,7 +159,7 @@ bleach==6.4.0
 # this line the filter breaks at import on a clean install.
 tinycss2==1.5.1
 gunicorn==23.0.0
-packaging==26.3
+packaging==26.4
 
 # Transitive, pinned because the release image scan fails on a fixable HIGH
 # and the versions that resolve by default are vulnerable.
