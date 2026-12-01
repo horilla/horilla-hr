@@ -1229,6 +1229,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                 )
             ):
                 conflict_date_set.add(_d)
+        conflict_date_set = {_d for _d in conflict_date_set if day_has_happened(_d)}
         conflict_days = len(conflict_date_set)
 
         emp_resolved_dates = resolutions_by_emp.get(emp.pk, set())
@@ -1265,7 +1266,10 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         ot_regular_seconds = ot_week_off_seconds = ot_holiday_seconds = 0
         ot_pending_seconds = 0
         _emp_ot_ok = att_ot_approved_map.get(emp.pk, set())
-        for _d, _wsec in _att_secs.items():
+        _happened_secs = {
+            _d: _wsec for _d, _wsec in _att_secs.items() if day_has_happened(_d)
+        }
+        for _d, _wsec in _happened_secs.items():
             # HR has explicitly regularized this day away from its holiday/
             # week-off classification (Full Present / Half Day) — treat the
             # hours like a normal working day (regular + capped OT) instead
@@ -1286,7 +1290,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
             else:
                 ot_regular_seconds += _day_ot
 
-        worked_seconds = sum(_att_secs.values())
+        worked_seconds = sum(_happened_secs.values())
         overtime_seconds = ot_regular_seconds + ot_week_off_seconds + ot_holiday_seconds
         regular_seconds = worked_seconds - overtime_seconds - ot_pending_seconds
 
@@ -2947,6 +2951,8 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
     cal_ot_regular_seconds = cal_ot_week_off_seconds = cal_ot_holiday_seconds = 0
     cal_ot_pending_seconds = 0
     for _d, _r in att_map.items():
+        if not day_has_happened(_d):
+            continue
         _wsec = _r["at_work_second"] or 0
         cal_worked_seconds += _wsec
         _regularized = regularizes(resolutions_map.get(_d))
@@ -3196,7 +3202,6 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
 
     # -- Build month grid structures ------------------------------------------
     months = []
-    today = datetime.date.today()
     cur = from_date.replace(day=1)
     last = leave_to.replace(day=1)
     while cur <= last:
@@ -3212,7 +3217,7 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                     future_leave = (
                         show_future_leave
                         and d > to_date
-                        and d > today
+                        and not day_has_happened(d)
                         and (
                             d in paid_map
                             or d in unpaid_map
