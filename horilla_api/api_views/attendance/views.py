@@ -15,6 +15,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from attendance.methods.utils import clock_in_day
 from attendance.models import (
     Attendance,
     AttendanceActivity,
@@ -148,50 +149,23 @@ class ClockInAPIView(APIView):
             if request.__dict__.get("datetime"):
                 datetime_now = request.datetime
             if employee and work_info is not None:
-                shift = work_info.shift_id
                 date_today = date.today()
                 if request.__dict__.get("date"):
                     date_today = request.date
-                attendance_date = date_today
-                day = date_today.strftime("%A").lower()
-                day = EmployeeShiftDay.objects.get(day=day)
                 now = datetime.now().strftime("%H:%M")
                 if request.__dict__.get("time"):
                     now = request.time.strftime("%H:%M")
-                now_sec = strtime_seconds(now)
-                mid_day_sec = strtime_seconds("12:00")
-                minimum_hour, start_time_sec, end_time_sec = shift_schedule_today(
-                    day=day, shift=shift
-                )
-                if start_time_sec > end_time_sec:
-                    # night shift
-                    # ------------------
-                    # Night shift in Horilla consider a 24 hours from noon to next day noon,
-                    # the shift day taken today if the attendance clocked in after 12 O clock.
-
-                    if mid_day_sec > now_sec:
-                        # Here you need to create attendance for yesterday
-
-                        date_yesterday = date_today - timedelta(days=1)
-                        day_yesterday = date_yesterday.strftime("%A").lower()
-                        day_yesterday = EmployeeShiftDay.objects.get(day=day_yesterday)
-                        (
-                            minimum_hour,
-                            start_time_sec,
-                            end_time_sec,
-                        ) = shift_schedule_today(day=day_yesterday, shift=shift)
-                        attendance_date = date_yesterday
-                        day = day_yesterday
+                punch_day = clock_in_day(employee, work_info, date_today, now)
                 clock_in_attendance_and_activity(
                     employee=employee,
                     date_today=date_today,
-                    attendance_date=attendance_date,
-                    day=day,
+                    attendance_date=punch_day["attendance_date"],
+                    day=punch_day["day"],
                     now=now,
-                    shift=shift,
-                    minimum_hour=minimum_hour,
-                    start_time=start_time_sec,
-                    end_time=end_time_sec,
+                    shift=punch_day["shift"],
+                    minimum_hour=punch_day["minimum_hour"],
+                    start_time=punch_day["start_time_sec"],
+                    end_time=punch_day["end_time_sec"],
                     in_datetime=datetime_now,
                 )
                 return Response({"message": "Clocked-In"}, status=200)

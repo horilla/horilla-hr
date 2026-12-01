@@ -1166,9 +1166,6 @@ class ShiftRequestBulkApproveView(APIView):
                 """
                 shift_request.approved = True
                 shift_request.canceled = False
-                employee_work_info = shift_request.employee_id.employee_work_info
-                employee_work_info.shift_id = shift_request.shift_id
-                employee_work_info.save()
                 shift_request.save()
                 count += 1
         if length == count:
@@ -1188,14 +1185,8 @@ class ShiftRequestCancelView(APIView):
             or shift_request.employee_id == request.user.employee_get
             and shift_request.approved == False
         ):
-            was_approved = shift_request.approved
             shift_request.canceled = True
             shift_request.approved = False
-            _revert_work_info(
-                shift_request.employee_id,
-                was_approved,
-                shift_id=shift_request.previous_shift_id,
-            )
             shift_request.save()
             reason = reject_reason_from(request)
             if reason:
@@ -1225,14 +1216,8 @@ class ShiftRequestBulkCancelView(APIView):
                 or shift_request.employee_id == request.user.employee_get
                 and shift_request.approved == False
             ):
-                was_approved = shift_request.approved
                 shift_request.canceled = True
                 shift_request.approved = False
-                _revert_work_info(
-                    shift_request.employee_id,
-                    was_approved,
-                    shift_id=shift_request.previous_shift_id,
-                )
                 shift_request.save()
                 count += 1
         if length == count:
