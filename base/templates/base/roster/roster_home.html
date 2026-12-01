@@ -1,7 +1,6 @@
 {% extends "index.html" %}
 {% load i18n %}
 {% block content %}
-{% include "generic/components.html" %}
 
 <div hx-get="{% url 'roster-nav' %}?{{ request.GET.urlencode }}"
      hx-trigger="load"

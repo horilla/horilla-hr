@@ -16,6 +16,7 @@ from base.models import (
     EmployeeShift,
     EmployeeShiftDay,
     EmployeeShiftSchedule,
+    Roster,
 )
 from employee.models import Employee
 from horilla.testkit.factories import make_company, make_employee, make_user
@@ -105,6 +106,12 @@ class TestEmployeesWithoutAShift(TestCase):
 
     def test_someone_without_a_shift_who_clocks_in_counts(self):
         """The review's case: they clocked in, so they are present and expected."""
+        Roster.objects.create(
+            employee=self.worker,
+            date=date.today(),
+            shift=self.worker.employee_work_info.shift_id,
+            is_published=True,
+        )
         clock_in(self.clocker, date.today())
         data = self.get("attendance-dashboard-kpi")
         self.assertEqual(data["present_today"], 1)

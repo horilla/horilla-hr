@@ -343,7 +343,7 @@ def attendance_kpi_data(request):
             employee_id__in=employees,
         ).count()
     except Exception:
-        pass
+        logger.exception("Pending overtime query failed")
 
     # ids (not just the count) so the dashboard tile can link straight to
     # the Employee list pre-filtered to exactly these people via repeated
@@ -424,7 +424,7 @@ def attendance_late_early_data(request):
             if dept:
                 early_data.append({"department": dept, "count": item["count"]})
     except Exception:
-        pass
+        logger.exception("Late and early query failed")
 
     return JsonResponse(
         {
@@ -560,7 +560,7 @@ def attendance_hours_distribution(request):
                     }
                 )
     except Exception:
-        pass
+        logger.exception("Hours distribution query failed")
 
     return JsonResponse({"departments": departments[:10]})
 
@@ -568,10 +568,12 @@ def attendance_hours_distribution(request):
 def _expected_work_days(employees, start, end):
     """{employee id: [dates]} each employee was expected to work in [start, end].
 
-    Expected days exclude weekends, days before an employee's joining date,
-    approved leave, and company-wide holidays -- otherwise every approved
-    leave/holiday gets miscounted as an absence.
+    Expected days exclude days before an employee's joining date, approved
+    leave and the employee's days off. For an employee with a shift the days
+    off come from the roster; one without a shift gets Mon-Fri minus the
+    company-wide holidays.
     """
+    from base.methods import resolve_days
     from base.models import Holidays
     from leave.methods import holiday_dates_list
     from leave.models import LeaveRequest
@@ -585,45 +587,87 @@ def _expected_work_days(employees, start, end):
             )
         )
     )
-    working_dates = []
-    d = start
-    while d <= end:
-        if d.weekday() < 5 and d not in holiday_dates:
-            working_dates.append(d)
-        d += timedelta(days=1)
+    all_dates = [
+        start + timedelta(days=offset) for offset in range((end - start).days + 1)
+    ]
+    default_dates = [d for d in all_dates if d.weekday() < 5 and d not in holiday_dates]
 
-    leave_days = {}
+    leave_ranges = {}
     for leave in LeaveRequest.objects.filter(
         status__in=["approved", "cancel_requested"],
         employee_id__in=employees,
         start_date__lte=end,
         end_date__gte=start,
     ).values("employee_id", "start_date", "end_date"):
-        first, last = leave["start_date"], leave["end_date"] or leave["start_date"]
-        leave_days.setdefault(leave["employee_id"], set()).update(
-            d for d in working_dates if first <= d <= last
+        leave_ranges.setdefault(leave["employee_id"], []).append(
+            (leave["start_date"], leave["end_date"] or leave["start_date"])
         )
 
+    rows = list(
+        employees.values(
+            "id", "employee_work_info__date_joining", "employee_work_info__shift_id"
+        )
+    )
+    roster = resolve_days(
+        [row["id"] for row in rows if row["employee_work_info__shift_id"]], start, end
+    )
     expected = {}
-    for emp in employees.values("id", "employee_work_info__date_joining"):
-        join_date = emp["employee_work_info__date_joining"]
-        on_leave = leave_days.get(emp["id"], set())
-        expected[emp["id"]] = [
+    for row in rows:
+        emp_id = row["id"]
+        join_date = row["employee_work_info__date_joining"]
+        if row["employee_work_info__shift_id"]:
+            holidays, week_offs = roster.off_sets(emp_id)
+            scheduled = [
+                d for d in all_dates if d not in holidays and d not in week_offs
+            ]
+        else:
+            scheduled = default_dates
+        ranges = leave_ranges.get(emp_id, ())
+        expected[emp_id] = [
             d
-            for d in working_dates
-            if (not join_date or d >= join_date) and d not in on_leave
+            for d in scheduled
+            if (not join_date or d >= join_date)
+            and not any(first <= d <= last for first, last in ranges)
         ]
     return expected
+
+
+def _half_day_leave_days(employees, start, end):
+    """
+    {employee id: {dates}} in [start, end] that are only half a day of an
+    approved leave (half_day_leave_q): the first or last day of a leave
+    split into halves.
+    """
+    from leave.models import LeaveRequest
+
+    halves = ("first_half", "second_half")
+    days = {}
+    for leave in LeaveRequest.objects.filter(
+        status__in=["approved", "cancel_requested"],
+        employee_id__in=employees,
+        start_date__lte=end,
+    ).filter(Q(end_date__gte=start) | Q(end_date__isnull=True, start_date__gte=start)):
+        last = leave.end_date or leave.start_date
+        for day, breakdown in (
+            (leave.start_date, leave.start_date_breakdown),
+            (last, leave.end_date_breakdown),
+        ):
+            if breakdown in halves and start <= day <= end:
+                days.setdefault(leave.employee_id_id, set()).add(day)
+    return days
 
 
 def _group_attendance_stats(request, group_field):
     """Expected vs. attended employee-days per group, current month so far.
 
     `group_field` is an Employee lookup (department / shift / work type name).
-    "Expected" days are as in _expected_work_days. Absence is clamped at zero
-    per employee (attendance recorded on a non-working day can't offset
-    someone else's absence). Returns {group: {"expected": int, "absent": int}}
-    for groups with at least one expected day.
+    "Expected" days are as in _expected_attendance_days. Only attendance on
+    an expected day counts as present (as top absentees): a day worked on a
+    weekend, a holiday or a leave day doesn't make up for a weekday missed.
+    A half-day leave day is expected when the employee came in for the other
+    half, as on the Daily Attendance Rate chart, and not counted otherwise.
+    Returns {group: {"expected": int, "absent": int}} for groups with at
+    least one expected day.
     """
     from attendance.models import Attendance
 
@@ -636,30 +680,28 @@ def _group_attendance_stats(request, group_field):
         return {}
     expected_days = _expected_attendance_days(employees, month_start, month_end)
 
-    present_by_employee = {
-        row["employee_id"]: row["days"]
-        for row in (
-            Attendance.objects.filter(
-                attendance_date__gte=month_start,
-                attendance_date__lte=month_end,
-                employee_id__is_active=True,
-                employee_id__in=employees,
-            )
-            .order_by()
-            .values("employee_id")
-            .annotate(days=Count("attendance_date", distinct=True))
-        )
-    }
+    attended = {}
+    for row in Attendance.objects.filter(
+        attendance_date__gte=month_start,
+        attendance_date__lte=month_end,
+        employee_id__is_active=True,
+        employee_id__in=employees,
+    ).values("employee_id", "attendance_date"):
+        attended.setdefault(row["employee_id"], set()).add(row["attendance_date"])
+    half_days = _half_day_leave_days(employees, month_start, month_end)
 
     stats = {}
     for emp in rows:
         group = emp[group_field]
         if not group:
             continue
-        expected = len(expected_days.get(emp["id"], []))
-        absent = max(0, expected - present_by_employee.get(emp["id"], 0))
+        present = attended.get(emp["id"], set())
+        expected = set(expected_days.get(emp["id"], ())) | (
+            present & half_days.get(emp["id"], set())
+        )
+        absent = sum(1 for d in expected if d not in present)
         bucket = stats.setdefault(group, {"expected": 0, "absent": 0})
-        bucket["expected"] += expected
+        bucket["expected"] += len(expected)
         bucket["absent"] += absent
 
     return {g: v for g, v in stats.items() if v["expected"] > 0}
@@ -667,6 +709,8 @@ def _group_attendance_stats(request, group_field):
 
 def _group_rate_payload(request, stats, label_key, rate_of):
     month_start, month_end = _parse_period(request)
+    # The period counted, as in _group_attendance_stats: up to today.
+    month_end = max(month_start, min(month_end, date.today()))
     items = []
     for group, v in stats.items():
         absent_pct = round(v["absent"] / v["expected"] * 100, 1)
@@ -728,7 +772,7 @@ def _rate_by_dimension(request, rate_of):
         for item in items:
             item["id"] = ids.get(item["label"])
     except Exception:
-        pass
+        logger.exception("Attendance rate by %s query failed", dimension)
     return JsonResponse({"dimension": dimension, "items": items, **meta})
 
 
@@ -794,7 +838,7 @@ def attendance_avg_working_hours(request):
 
         departments.sort(key=lambda x: x["avg_hours_per_day"], reverse=True)
     except Exception:
-        pass
+        logger.exception("Average working hours query failed")
 
     return JsonResponse(
         {
@@ -848,7 +892,7 @@ def attendance_top_absentees(request):
 
         absentees.sort(key=lambda x: x["absent_days"], reverse=True)
     except Exception:
-        pass
+        logger.exception("Top absentees query failed")
 
     return JsonResponse(
         {
@@ -936,44 +980,98 @@ def attendance_frequent_early(request):
     return _frequent_late_early(request, "early_out")
 
 
+def _daily_present_expected(employees, start, end):
+    """
+    {date: (present, expected)} employee counts for each day in [start, end],
+    by the "Checked In Today" card's rule, so today's rate matches the card:
+
+    - present: employees with attendance that day, less anyone on a full-day
+      approved leave (as attendance.filters.get_checked_in_on);
+    - expected: employees with a shift, on their working days
+      (_expected_work_days: no weekends, holidays, leave or days before
+      joining), plus whoever is present anyway (someone without a shift who
+      clocked in, the other half of a half-day leave, a Saturday), so the
+      rate never goes over 100%.
+    """
+    from attendance.models import Attendance
+    from leave.models import LeaveRequest
+
+    halves = ("first_half", "second_half")
+    full_day_leave = {}
+    for leave in LeaveRequest.objects.filter(
+        status__in=["approved", "cancel_requested"],
+        employee_id__in=employees,
+        start_date__lte=end,
+    ).filter(Q(end_date__gte=start) | Q(end_date__isnull=True, start_date__gte=start)):
+        first, last = leave.start_date, leave.end_date or leave.start_date
+        d = max(first, start)
+        while d <= min(last, end):
+            half = (d == first and leave.start_date_breakdown in halves) or (
+                d == last and leave.end_date_breakdown in halves
+            )
+            if not half:
+                full_day_leave.setdefault(d, set()).add(leave.employee_id_id)
+            d += timedelta(days=1)
+
+    present = {}
+    for row in Attendance.objects.filter(
+        attendance_date__gte=start,
+        attendance_date__lte=end,
+        employee_id__in=employees,
+    ).values("employee_id", "attendance_date"):
+        d = row["attendance_date"]
+        if row["employee_id"] not in full_day_leave.get(d, ()):
+            present.setdefault(d, set()).add(row["employee_id"])
+
+    expected = {}
+    with_shift = employees.filter(employee_work_info__shift_id__isnull=False)
+    for emp_id, dates in _expected_work_days(with_shift, start, end).items():
+        for d in dates:
+            expected.setdefault(d, set()).add(emp_id)
+
+    counts = {}
+    d = start
+    while d <= end:
+        here = present.get(d, set())
+        counts[d] = (len(here), len(expected.get(d, set()) | here))
+        d += timedelta(days=1)
+    return counts
+
+
 @login_required
 def attendance_calendar_heatmap(request):
     """Attendance rate per day (or per ISO week for longer ranges).
 
-    For ≤ 31 days the chart shows one bar per day. Beyond that, daily bars
-    cram together — so we aggregate to one bar per ISO week and use the
-    week's average rate.
-    """
-    from attendance.models import Attendance
+    The rate is present / expected, as in _daily_present_expected. A day
+    when nobody was expected (a weekend, a holiday, a day still to come) has
+    no rate (null) rather than 0%.
 
+    For ≤ 31 days the chart shows one bar per day. Beyond that, daily bars
+    cram together — so we aggregate to one bar per ISO week: the week's
+    present / expected employee-days.
+    """
     from_date, to_date = _parse_period(request)
     span = (to_date - from_date).days
     days = []
     aggregate = "daily"
+
+    def rate_of(present, expected):
+        return round(present / expected * 100, 1) if expected else None
+
     try:
         employees = _scoped_employees(request)
-        total = employees.count()
-        counts = {
-            row["attendance_date"]: row["c"]
-            for row in (
-                Attendance.objects.filter(
-                    attendance_date__gte=from_date,
-                    attendance_date__lte=to_date,
-                    attendance_validated=True,
-                    employee_id__is_active=True,
-                    employee_id__in=employees,
-                )
-                .order_by()
-                .values("attendance_date")
-                .annotate(c=Count("employee_id", distinct=True))
-            )
-        }
+        # Nobody has attended a day still to come.
+        last = min(to_date, date.today())
+        counts = (
+            _daily_present_expected(employees, from_date, last)
+            if from_date <= last
+            else {}
+        )
 
         if span <= 31:
             d = from_date
             while d <= to_date:
-                c = counts.get(d, 0)
-                rate = round((c / total * 100), 1) if total > 0 else 0
+                c, expected = counts.get(d, (0, 0))
                 days.append(
                     {
                         "date": d.isoformat(),
@@ -987,7 +1085,8 @@ def attendance_calendar_heatmap(request):
                             else d.day
                         ),
                         "count": c,
-                        "rate": rate,
+                        "expected": expected,
+                        "rate": rate_of(c, expected),
                     }
                 )
                 d += timedelta(days=1)
@@ -998,18 +1097,13 @@ def attendance_calendar_heatmap(request):
                 week_end = week_start + timedelta(days=6)
                 actual_start = max(week_start, from_date)
                 actual_end = min(week_end, to_date)
-                rates = []
-                bucket_total = 0
+                present_days = expected_days = 0
                 d = actual_start
                 while d <= actual_end:
-                    c = counts.get(d, 0)
-                    bucket_total += c
-                    if total > 0:
-                        rates.append((c / total) * 100)
+                    c, expected = counts.get(d, (0, 0))
+                    present_days += c
+                    expected_days += expected
                     d += timedelta(days=1)
-                avg_rate = round(sum(rates) / len(rates), 1) if rates else 0
-                bucket_days = (actual_end - actual_start).days + 1
-                avg_count = round(bucket_total / bucket_days) if bucket_days > 0 else 0
                 days.append(
                     {
                         "date": actual_start.isoformat(),
@@ -1018,13 +1112,15 @@ def attendance_calendar_heatmap(request):
                         "day": actual_start.strftime("%b %d"),
                         "dom": actual_start.day,
                         "label": actual_start.strftime("%b %d"),
-                        "count": avg_count,
-                        "rate": avg_rate,
+                        "count": present_days,
+                        "expected": expected_days,
+                        "rate": rate_of(present_days, expected_days),
                     }
                 )
                 week_start += timedelta(days=7)
     except Exception:
-        pass
+        # An empty chart from a failed query would read as "no attendance".
+        logger.exception("Daily attendance rate query failed")
 
     if from_date.year == to_date.year and from_date.month == to_date.month:
         period_label = from_date.strftime("%B %Y")
@@ -1125,7 +1221,7 @@ def attendance_overview(request):
             late_series.append(late_count)
             early_series.append(early_count)
     except Exception:
-        pass
+        logger.exception("Attendance overview query failed")
 
     data_set = [
         {"label": _("On Time"), "data": on_time_series},

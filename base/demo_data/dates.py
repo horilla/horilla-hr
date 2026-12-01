@@ -138,7 +138,21 @@ def spaced_dates(
         if allowed is None or day.weekday() in allowed:
             pool.append(day)
         day += timedelta(days=1)
-    if not pool:
+    return spread_dates(pool, count)
+
+
+def spread_dates(pool: list[date], count: int) -> list[date]:
+    """
+    Evenly spaced picks from a list of dates.
+
+    Parameters:
+        pool: candidate dates, oldest first.
+        count: how many to pick.
+
+    Returns:
+        up to `count` distinct dates, the first and last of the pool included.
+    """
+    if not pool or count <= 0:
         return []
     if count >= len(pool):
         return pool[:]
@@ -211,6 +225,34 @@ def attendance_dates_for_employee(
         today, start, min(RECENT_ATTENDANCE_WEEKDAYS, count), weekdays=weekdays
     )
     if not should_be_present_today(employee_id, today, weekdays=weekdays):
+        pin = [d for d in pin if d != today]
+    pin_set = set(pin)
+    head = [d for d in dates if d not in pin_set]
+    need = count - len(pin)
+    return (head[:need] if need > 0 else []) + pin
+
+
+def attendance_dates_from_pool(
+    employee_id: int, pool: list[date], today: date, count: int
+) -> list[date]:
+    """
+    Attendance dates picked from an employee's own working days.
+
+    Parameters:
+        employee_id: the employee, used to decide whether they are in today.
+        pool: the employee's working days in the window, oldest first.
+        today: the last day of the window.
+        count: how many dates to pick.
+
+    Returns:
+        the picked dates; the most recent working days are always included,
+        except today for the staff who are off.
+    """
+    dates = spread_dates(pool, count)
+    if not dates:
+        return dates
+    pin = pool[-min(RECENT_ATTENDANCE_WEEKDAYS, count) :]
+    if today in pin and employee_id % 100 >= PRESENT_TODAY_RATE:
         pin = [d for d in pin if d != today]
     pin_set = set(pin)
     head = [d for d in dates if d not in pin_set]

@@ -257,6 +257,65 @@ def shift_schedule_today(day, shift):
     return (minimum_hour, start_time_sec, end_time_sec)
 
 
+def resolved_schedule(resolved):
+    """
+    This function turns a resolved roster day into its schedule.
+
+    Parameters:
+        resolved: a ResolvedDay.
+
+    Returns:
+        tuple of (minimum hour as "HH:MM", start time seconds, end time seconds).
+        A day without a schedule gives ("00:00", 0, 0).
+    """
+    if not resolved.is_working:
+        return ("00:00", 0, 0)
+    start = strtime_seconds(resolved.start.strftime("%H:%M")) if resolved.start else 0
+    end = strtime_seconds(resolved.end.strftime("%H:%M")) if resolved.end else 0
+    return (resolved.min_hours, start, end)
+
+
+def clock_in_day(employee, work_info, date_today, now):
+    """
+    This function finds the attendance day a clock-in belongs to.
+
+    Parameters:
+        employee: the Employee clocking in.
+        work_info: the employee's work information.
+        date_today: the date of the punch.
+        now: the time of the punch as "HH:MM".
+
+    Returns:
+        dict with attendance_date, day (the EmployeeShiftDay), shift, minimum_hour,
+        start_time_sec and end_time_sec.
+    """
+    from attendance.models import Attendance
+    from base.models import EmployeeShiftDay, Roster
+
+    punch_time = datetime.strptime(now, "%H:%M").time()
+    yesterday = date_today - timedelta(days=1)
+    yesterday_open = (
+        punch_time < time(12, 0)
+        and Attendance.objects.filter(
+            employee_id=employee,
+            attendance_date=yesterday,
+            attendance_clock_out__isnull=True,
+        ).exists()
+    )
+    attendance_date, resolved = Roster.shift_day_for_punch(
+        employee, datetime.combine(date_today, punch_time), yesterday_open
+    )
+    minimum_hour, start_time_sec, end_time_sec = resolved_schedule(resolved)
+    return {
+        "attendance_date": attendance_date,
+        "day": EmployeeShiftDay.objects.get(day=attendance_date.strftime("%A").lower()),
+        "shift": resolved.shift or work_info.shift_id,
+        "minimum_hour": minimum_hour,
+        "start_time_sec": start_time_sec,
+        "end_time_sec": end_time_sec,
+    }
+
+
 def real_overtime_seconds(worked, minimum_hour, overtime_second):
     """The stored overtime, held to what was really worked beyond the minimum hours."""
     stored = overtime_second or 0
@@ -464,63 +523,33 @@ def pending_hour_data(labels, records):
 
 
 def attendance_day_checking(attendance_date, minimum_hour, employee=None):
-    # Convert the string to a datetime object
-    attendance_datetime = datetime.strptime(attendance_date, "%Y-%m-%d")
+    """
+    This function zeroes the minimum hour on a day that is not a working day.
 
-    # Extract name of the day
-    attendance_day = attendance_datetime.strftime("%A")
+    Parameters:
+        attendance_date: the date as "YYYY-MM-DD".
+        minimum_hour: the minimum hour as "HH:MM".
+        employee: the Employee whose roster decides. Without one, only holidays that
+            apply to everyone and company leave count.
 
-    # Taking all holidays into a list
-    leaves = []
-    holidays = Holidays.objects.all()
+    Returns:
+        "00:00" on a non-working day, otherwise the minimum hour given.
+    """
+    from base.methods import is_company_leave
+    from base.models import Roster
+
+    day = datetime.strptime(attendance_date, "%Y-%m-%d").date()
     if employee is not None:
-        holidays = holidays.filter(Q(is_specific=False) | Q(employees=employee))
-    else:
-        holidays = holidays.filter(is_specific=False)
-    for holi in holidays:
-        start_date = holi.start_date
-        end_date = holi.end_date
-
-        # Convert start_date and end_date to datetime objects
-        start_date = datetime.strptime(str(start_date), "%Y-%m-%d")
-        end_date = datetime.strptime(str(end_date), "%Y-%m-%d")
-
-        # Add dates in between start date and end date including both
-        current_date = start_date
-        while current_date <= end_date:
-            leaves.append(current_date.strftime("%Y-%m-%d"))
-            current_date += timedelta(days=1)
-
-    # Checking attendance date is in holiday list, if found making the minimum hour to 00:00
-    for leave in leaves:
-        if str(leave) == str(attendance_date):
-            minimum_hour = "00:00"
-            break
-
-    # Making a dictonary contains week day value and leave day pairs
-    company_leaves = {}
-    company_leave = CompanyLeaves.objects.all()
-    for com_leave in company_leave:
-        a = dict(WEEK_DAYS).get(com_leave.based_on_week_day)
-        b = com_leave.based_on_week
-        company_leaves[b] = a
-
-    # Checking the attendance date is in which week
-    week_in_month = str(((attendance_datetime.day - 1) // 7 + 1) - 1)
-
-    # Checking the attendance date is in the company leave or not
-    for pairs in company_leaves.items():
-        # For all weeks based_on_week is None
-        if str(pairs[0]) == "None":
-            if str(pairs[1]) == str(attendance_day):
-                minimum_hour = "00:00"
-                break
-        # Checking with based_on_week and attendance_date week
-        if str(pairs[0]) == week_in_month:
-            if str(pairs[1]) == str(attendance_day):
-                minimum_hour = "00:00"
-                break
-    return minimum_hour
+        return minimum_hour if Roster.day_info(employee, day).is_working else "00:00"
+    holiday = (
+        Holidays.objects.filter(is_specific=False)
+        .filter(
+            Q(start_date__lte=day, end_date__gte=day)
+            | Q(recurring=True, start_date__month=day.month, start_date__day=day.day)
+        )
+        .exists()
+    )
+    return "00:00" if holiday or is_company_leave(day) else minimum_hour
 
 
 def paginator_qry(qryset, page_number):
@@ -544,8 +573,11 @@ def monthly_leave_days(month, year):
         based_on_week = company_leave.based_on_week
         based_on_week_day = company_leave.based_on_week_day
         if based_on_week != None:
-            calendar.setfirstweekday(6)
-            month_calendar = calendar.monthcalendar(year, month)
+            month_calendar = calendar.Calendar(firstweekday=6).monthdayscalendar(
+                year, month
+            )
+            if int(based_on_week) >= len(month_calendar):
+                continue
             weeks = month_calendar[int(based_on_week)]
             weekdays_in_weeks = [day for day in weeks if day != 0]
             for day in weekdays_in_weeks:
@@ -558,16 +590,13 @@ def monthly_leave_days(month, year):
                 ):
                     leave_dates.append(date_name)
         else:
-            calendar.setfirstweekday(0)
-            month_calendar = calendar.monthcalendar(year, month)
-            for week in month_calendar:
-                if week[int(based_on_week_day)] != 0:
-                    date_name = datetime.strptime(
-                        f"{year}-{month:02}-{week[int(based_on_week_day)]:02}",
-                        "%Y-%m-%d",
-                    ).date()
-                    if date_name not in leave_dates:
-                        leave_dates.append(date_name)
+            for day in range(1, calendar.monthrange(year, month)[1] + 1):
+                date_name = datetime(year, month, day).date()
+                if (
+                    date_name.weekday() == int(based_on_week_day)
+                    and date_name not in leave_dates
+                ):
+                    leave_dates.append(date_name)
     return leave_dates
 
 

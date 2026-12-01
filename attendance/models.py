@@ -31,8 +31,7 @@ from attendance.methods.utils import (
     validate_time_in_minutes,
 )
 from base.horilla_company_manager import HorillaCompanyManager
-from base.methods import is_company_leave, is_holiday
-from base.models import Company, EmployeeShift, EmployeeShiftDay, WorkType
+from base.models import Company, EmployeeShift, EmployeeShiftDay, Roster, WorkType
 from employee.models import Employee
 
 # Create your models here.
@@ -391,6 +390,18 @@ class Attendance(HorillaModel):
             context={"instance": self},
         )
 
+    def attendance_status_col(self):
+        """
+        On Time or Late Arrival, and Early Departure, as the Attendance Status
+        filter reads them: late or early when the day has that record, on
+        time when it has no late arrival record.
+        """
+        kinds = {record.type for record in self.late_come_early_out.all()}
+        return render_template(
+            path="cbv/attendances/attendance_status.html",
+            context={"late": "late_come" in kinds, "early": "early_out" in kinds},
+        )
+
     def penalty_col(self):
         """
         Penalty badges of the late come / early out records of this attendance.
@@ -477,13 +488,7 @@ class Attendance(HorillaModel):
         """
         check is night shift or not
         """
-        day = self.attendance_day
-        if day is None:
-            return False
-        schedule = day.day_schedule.filter(shift_id=self.shift_id).first()
-        if not schedule:
-            return False
-        return schedule.is_night_shift
+        return Roster.day_info(self.employee_id, self.attendance_date).is_night
 
     def __str__(self) -> str:
         return f"{self.employee_id.employee_first_name} \
@@ -772,15 +777,13 @@ class Attendance(HorillaModel):
 
     def adjust_minimum_hour(self):
         """
-        Set minimum_hour to 00:00 if the attendance date falls on a holiday or company leave.
+        Set minimum_hour to 00:00 if the attendance date is not a working day in the roster.
         """
-        if is_holiday(self.attendance_date, self.employee_id) or is_company_leave(
-            self.attendance_date
-        ):
+        if Roster.day_info(self.employee_id, self.attendance_date).is_working:
+            self.is_holiday = False
+        else:
             self.minimum_hour = "00:00"
             self.is_holiday = True
-        else:
-            self.is_holiday = False
 
     def update_attendance_overtime(self):
         """
@@ -1888,7 +1891,9 @@ class AttendanceGeneralSetting(HorillaModel):
             "Enabling this feature allows employees to record their attendance using the Check-In/Check-Out button."
         ),
     )
-    company_id = models.ForeignKey(Company, on_delete=models.CASCADE, null=True)
+    company_id = models.ForeignKey(
+        Company, on_delete=models.CASCADE, null=True, blank=True
+    )
     objects = HorillaCompanyManager()
 
     def company_col(self):

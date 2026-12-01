@@ -21,6 +21,8 @@ from base.models import (
     Company,
     DefaultExportPermission,
     PenaltyAccounts,
+    RotatingShiftAssign,
+    ShiftRequest,
 )
 from employee.models import Employee, Policy
 from horilla.client_ip import client_ip
@@ -57,6 +59,50 @@ def create_default_export_permission(sender, instance, created, raw, **kwargs):
         DefaultExportPermission.objects.get_or_create(
             company_id=instance, defaults={"is_enabled": True}
         )
+
+
+@receiver(post_save, sender=ShiftRequest)
+def sync_roster_for_shift_request(sender, instance, raw, **kwargs):
+    """
+    Put a saved shift request on the roster, or take it off when it is no longer approved.
+    """
+    if raw:
+        return
+    from base.roster_writers import sync_shift_request
+
+    sync_shift_request(instance)
+
+
+@receiver(post_delete, sender=ShiftRequest)
+def remove_roster_for_shift_request(sender, instance, **kwargs):
+    """
+    Take a deleted shift request off the roster.
+    """
+    from base.roster_writers import remove_request_rows
+
+    remove_request_rows(instance)
+
+
+@receiver(post_save, sender=RotatingShiftAssign)
+def sync_roster_for_rotating_shift(sender, instance, raw, **kwargs):
+    """
+    Write a saved rotating shift assignment onto the roster for the window ahead.
+    """
+    if raw:
+        return
+    from base.roster_writers import sync_rotation_rows
+
+    sync_rotation_rows(instance)
+
+
+@receiver(post_delete, sender=RotatingShiftAssign)
+def clear_roster_for_rotating_shift(sender, instance, **kwargs):
+    """
+    Take a deleted rotating shift assignment off the roster.
+    """
+    from base.roster_writers import clear_rotation_rows
+
+    clear_rotation_rows(instance.employee_id_id)
 
 
 @receiver(post_save, sender=PenaltyAccounts)
@@ -301,8 +347,9 @@ _DEFAULT_HRMS_GROUPS = {
             "employee": ("view",),
             "base": ("view",),
         },
-        # Shift planning is attendance work: the Roster Planner is limited to
-        # holders of change_roster (everyone else sees only their own reports).
+        # Shift planning is attendance work: view_roster opens the Roster Planner,
+        # change_roster edits and publishes, add_roster imports (everyone else
+        # sees only their own reports).
         "extra_permissions": (
             "base.add_roster",
             "base.change_roster",

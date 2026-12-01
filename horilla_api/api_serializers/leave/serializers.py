@@ -3,6 +3,7 @@ from datetime import date
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
+from base.models import CompanyLeaves, Holidays
 from employee.models import Employee
 from horilla import horilla_middlewares
 from leave import forecast
@@ -49,6 +50,8 @@ def leave_Validations(self, data):
         end_date=end_date,
         leave_type_id=leave_type_id,
         requested_days=requested_days,
+        start_date_breakdown=start_date_breakdown,
+        end_date_breakdown=end_date_breakdown,
     )
 
     total_leave_days = (

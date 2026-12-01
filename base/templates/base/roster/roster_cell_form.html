@@ -15,114 +15,237 @@
 </div>
 
 <div class="oh-modal__dialog-body">
-    <form
-        hx-post="{% url 'roster-cell-update' %}"
-        hx-target="#genericModalBody"
-        hx-swap="innerHTML"
-    >
-        {% csrf_token %}
-        <input type="hidden" name="employee" value="{{ employee.pk }}">
-        <input type="hidden" name="date" value="{{ cell_date|date:'Y-m-d' }}">
-        <input type="hidden" name="department" value="{{ dept_id }}">
-
-        <div class="row">
-            <div class="col-12 mb-3">
-                <div class="oh-input-wrapper">
-                    <label class="oh-label" for="{{ form.shift.id_for_label }}">{{ form.shift.label }}</label>
-                    {{ form.shift }} {{ form.shift.errors }}
-                </div>
-            </div>
-            <div class="col-6 mb-3">
-                <div class="d-flex align-items-center gap-3">
-                    <label class="oh-label" for="id_is_off">{{ form.is_off.label }}</label>
-                    <div class="oh-switch" style="width: 36px">
-                        <input
-                            type="checkbox"
-                            id="id_is_off"
-                            name="is_off"
-                            class="oh-switch__checkbox"
-                            {% if form.is_off.value %}
-                                checked
-                            {% endif %}
-                        >
-                    </div>
-                </div>
-            </div>
-            <div class="col-6 mb-3">
-                <div class="d-flex align-items-center gap-3">
-                    <label class="oh-label" for="id_is_published">
-                        {{ form.is_published.label }}
-                    </label>
-                    <div class="oh-switch" style="width: 36px">
-                        <input
-                            type="checkbox"
-                            id="id_is_published"
-                            name="is_published"
-                            class="oh-switch__checkbox"
-                            {% if form.is_published.value %}
-                                checked
-                            {% endif %}
-                        >
-                    </div>
-                </div>
-            </div>
-            <div class="col-12 mb-3">
-                <div class="oh-input-wrapper">
-                    <label class="oh-label" for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
-                    {{ form.notes }} {{ form.notes.errors }}
-                </div>
-            </div>
-        </div>
-
-        {% if form.non_field_errors %}
-            {% for error in form.non_field_errors %}
-                <div class="oh-alert oh-alert--animated oh-alert--danger mb-2">
-                    {{ error }}
-                </div>
-            {% endfor %}
+    <div class="mb-3 text-sm text-[#555]">
+        <span class="font-semibold">{% trans "Current" %}:</span>
+        {% if cell.day.kind == "holiday" %}
+            {% trans "Holiday" %} — {{ cell.day.holiday_name }}
+        {% elif cell.day.kind == "company_leave" %}
+            {% trans "Weekly off" %}
+        {% elif cell.day.kind == "week_off" %}
+            {% trans "Day off" %}
+            {% if cell.day.holiday_name %}({{ cell.day.holiday_name }}){% endif %}
+        {% else %}
+            {{ cell.day.shift.employee_shift|default:_("No shift") }}
+            {% if cell.day.start %}
+                {{ cell.day.start|time:"H:i" }} – {{ cell.day.end|time:"H:i" }}
+            {% endif %}
+            {% if cell.day.holiday_name %}({{ cell.day.holiday_name }}){% endif %}
         {% endif %}
+        <span class="text-[#8b91b0]">
+            {% if cell.row %}
+                · {{ cell.row.get_source_display }}
+                {% if not cell.row.is_published %}· {% trans "Draft" %}{% endif %}
+            {% else %}
+                · {% trans "Default" %}
+            {% endif %}
+        </span>
+        {% if cell.leave %}
+            <div class="mt-1 text-[#c2185b]">
+                {% trans "Approved leave" %}: {{ cell.leave }}
+            </div>
+        {% endif %}
+    </div>
 
-        <div class="oh-modal__dialog-footer p-0 mt-2 d-flex gap-2 justify-content-between">
-            <span></span>
-            <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow">
-                {% trans "Save" %}
-            </button>
+    {% if locked %}
+        <div class="oh-alert oh-alert--animated oh-alert--warning mb-2">
+            {% trans "Dates before today cannot be changed." %}
         </div>
-    </form>
+    {% else %}
+        <form
+            hx-post="{% url 'roster-cell-update' %}"
+            hx-target="#genericModalBody"
+            hx-swap="innerHTML"
+        >
+            {% csrf_token %}
+            <input type="hidden" name="employee" value="{{ employee.pk }}">
+            <input type="hidden" name="date" value="{{ cell_date|date:'Y-m-d' }}">
+            <input type="hidden" name="department" value="{{ dept_id }}">
+
+            <div class="row">
+                <div class="col-12 mb-3">
+                    <div class="oh-input-wrapper">
+                        <label class="oh-label" for="{{ form.shift.id_for_label }}">{{ form.shift.label }}</label>
+                        {{ form.shift }} {{ form.shift.errors }}
+                    </div>
+                </div>
+                <div class="col-6 mb-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <label class="oh-label" for="id_is_off">{{ form.is_off.label }}</label>
+                        <div class="oh-switch" style="width: 36px">
+                            <input
+                                type="checkbox"
+                                id="id_is_off"
+                                name="is_off"
+                                class="oh-switch__checkbox"
+                                {% if form.is_off.value %}
+                                    checked
+                                {% endif %}
+                            >
+                        </div>
+                    </div>
+                </div>
+                <div class="col-6 mb-3">
+                    <div class="d-flex align-items-center gap-3">
+                        <label class="oh-label" for="id_is_published">
+                            {{ form.is_published.label }}
+                        </label>
+                        <div class="oh-switch" style="width: 36px">
+                            <input
+                                type="checkbox"
+                                id="id_is_published"
+                                name="is_published"
+                                class="oh-switch__checkbox"
+                                {% if form.is_published.value %}
+                                    checked
+                                {% endif %}
+                            >
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="row" id="rosterTimeFields">
+                <div class="col-4 mb-3">
+                    <div class="oh-input-wrapper">
+                        <label class="oh-label" for="{{ form.start_time.id_for_label }}">{{ form.start_time.label }}</label>
+                        {{ form.start_time }} {{ form.start_time.errors }}
+                    </div>
+                </div>
+                <div class="col-4 mb-3">
+                    <div class="oh-input-wrapper">
+                        <label class="oh-label" for="{{ form.end_time.id_for_label }}">{{ form.end_time.label }}</label>
+                        {{ form.end_time }} {{ form.end_time.errors }}
+                    </div>
+                </div>
+                <div class="col-4 mb-3">
+                    <div class="oh-input-wrapper">
+                        <label class="oh-label" for="{{ form.minimum_working_hour.id_for_label }}">{{ form.minimum_working_hour.label }}</label>
+                        {{ form.minimum_working_hour }} {{ form.minimum_working_hour.errors }}
+                    </div>
+                </div>
+                <div class="col-12 mb-3">
+                    <small id="rosterTimeHint" class="text-[#8b91b0]"></small>
+                </div>
+            </div>
+
+            <div class="row">
+                <div class="col-12 mb-3">
+                    <div class="oh-input-wrapper">
+                        <label class="oh-label" for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
+                        {{ form.notes }} {{ form.notes.errors }}
+                    </div>
+                </div>
+            </div>
+
+            {% if form.non_field_errors %}
+                {% for error in form.non_field_errors %}
+                    <div class="oh-alert oh-alert--animated oh-alert--danger mb-2">
+                        {{ error }}
+                    </div>
+                {% endfor %}
+            {% endif %}
+
+            <div class="oh-modal__dialog-footer p-0 mt-2 d-flex gap-2 justify-content-between">
+                {% if entry %}
+                    <button
+                        type="button"
+                        class="oh-btn oh-btn--light"
+                        hx-post="{% url 'roster-cell-update' %}"
+                        hx-include="closest form"
+                        hx-vals='{"clear": "1"}'
+                        hx-target="#genericModalBody"
+                        hx-swap="innerHTML"
+                        hx-confirm="{% trans 'Clear this roster entry? The day goes back to the default shift.' %}"
+                    >
+                        {% trans "Clear" %}
+                    </button>
+                {% else %}
+                    <span></span>
+                {% endif %}
+                <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow">
+                    {% trans "Save" %}
+                </button>
+            </div>
+        </form>
+
+        <script id="rosterScheduleMap" type="application/json">{{ schedule_json|safe }}</script>
+        <script>
+            (function () {
+            	var scheduleMap = JSON.parse(
+            		document.getElementById("rosterScheduleMap").textContent,
+            	);
+            	var isOffCb = document.getElementById("id_is_off");
+            	var shiftSelect = document.getElementById("id_shift");
+            	var shiftWrapper = shiftSelect && shiftSelect.closest(".oh-input-wrapper");
+            	var publishCb = document.getElementById("id_is_published");
+            	var timeFields = document.getElementById("rosterTimeFields");
+            	var startInput = document.getElementById("id_start_time");
+            	var endInput = document.getElementById("id_end_time");
+            	var minInput = document.getElementById("id_minimum_working_hour");
+            	var hint = document.getElementById("rosterTimeHint");
+            	var originalShift = shiftSelect ? shiftSelect.value : null;
+            	var filledFromSchedule = false;
+
+            	function setLocked(locked) {
+            		[startInput, endInput, minInput].forEach(function (input) {
+            			input.readOnly = locked;
+            			input.style.backgroundColor = locked ? "#f1f1f1" : "";
+            		});
+            	}
+
+            	function syncTimes() {
+            		var off = isOffCb && isOffCb.checked;
+            		timeFields.style.display = off || !shiftSelect.value ? "none" : "";
+            		if (off || !shiftSelect.value) return;
+            		var schedule = scheduleMap[shiftSelect.value];
+            		if (schedule) {
+            			startInput.value = schedule.start;
+            			endInput.value = schedule.end;
+            			minInput.value = schedule.min;
+            			setLocked(true);
+            			filledFromSchedule = true;
+            			hint.textContent = "{% trans 'From the shift schedule for this weekday.'|escapejs %}";
+            		} else {
+            			if (filledFromSchedule) {
+            				startInput.value = "";
+            				endInput.value = "";
+            				minInput.value = "";
+            				filledFromSchedule = false;
+            			}
+            			setLocked(false);
+            			hint.textContent = "{% trans 'This shift has no schedule for this weekday. Enter the times for this day.'|escapejs %}";
+            		}
+            	}
+
+            	function toggleShiftField() {
+            		if (!shiftSelect) return;
+            		if (isOffCb && isOffCb.checked) {
+            			shiftSelect.style.pointerEvents = "none";
+            			shiftSelect.style.backgroundColor = "#f1f1f1";
+            			if (shiftWrapper) shiftWrapper.style.opacity = "0.4";
+            		} else {
+            			shiftSelect.style.pointerEvents = "";
+            			shiftSelect.style.backgroundColor = "";
+            			if (shiftWrapper) shiftWrapper.style.opacity = "";
+            		}
+            		syncTimes();
+            	}
+
+            	if (isOffCb) {
+            		isOffCb.addEventListener("change", toggleShiftField);
+            	}
+
+            	if (shiftSelect) {
+            		$(shiftSelect).on("change", function () {
+            			if (publishCb && this.value !== originalShift) {
+            				publishCb.checked = false;
+            			}
+            			syncTimes();
+            		});
+            	}
+
+            	toggleShiftField();
+            })();
+        </script>
+    {% endif %}
 </div>
-
-<script>
-    (function () {
-    	var isOffCb = document.getElementById("id_is_off");
-    	var shiftSelect = document.getElementById("id_shift");
-    	var shiftWrapper = shiftSelect && shiftSelect.closest(".oh-input-wrapper");
-    	var publishCb = document.getElementById("id_is_published");
-    	var originalShift = shiftSelect ? shiftSelect.value : null;
-
-    	function toggleShiftField() {
-    		if (!shiftSelect) return;
-    		if (isOffCb && isOffCb.checked) {
-    			shiftSelect.style.pointerEvents = "none";
-    			shiftSelect.style.backgroundColor = "#f1f1f1";
-    			if (shiftWrapper) shiftWrapper.style.opacity = "0.4";
-    		} else {
-    			shiftSelect.style.pointerEvents = "";
-    			shiftSelect.style.backgroundColor = "";
-    			if (shiftWrapper) shiftWrapper.style.opacity = "";
-    		}
-    	}
-
-    	if (isOffCb) {
-    		isOffCb.addEventListener("change", toggleShiftField);
-    		toggleShiftField();
-    	}
-
-    	if (shiftSelect && publishCb) {
-    		$(shiftSelect).on("change", function () {
-    			if (this.value !== originalShift) {
-    				publishCb.checked = false;
-    			}
-    		});
-    	}
-    })();
-</script>

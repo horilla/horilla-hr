@@ -21,9 +21,7 @@ from django.utils.translation import gettext_lazy as _
 from base.horilla_company_manager import HorillaCompanyManager
 from base.models import (
     Company,
-    CompanyLeaves,
     Department,
-    Holidays,
     JobPosition,
     MultipleApprovalCondition,
     clear_messages,
@@ -38,9 +36,9 @@ from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
 from leave.methods import (
     calculate_requested_days,
-    company_leave_dates_list,
     due_available_leaves,
-    holiday_dates_list,
+    effective_requested_days,
+    excluded_leave_dates,
 )
 from leave.threading import LeaveClashThread
 
@@ -1547,41 +1545,38 @@ def leave_requested_dates(start_date, end_date):
 
 
 def cal_effective_requested_days(
-    start_date, end_date, leave_type_id, requested_days, employee=None
+    start_date,
+    end_date,
+    leave_type_id,
+    requested_days,
+    employee=None,
+    start_date_breakdown="full_day",
+    end_date_breakdown="full_day",
 ):
     """
-    Calculates the effective requested leave days by accounting for
-    holidays and company leave days.
+    The requested leave days less the holidays and week-offs the leave type excludes.
+
+    Parameters:
+        start_date: first date of the leave.
+        end_date: last date of the leave, or None for a single day.
+        leave_type_id: the LeaveType; its exclude_holiday and exclude_company_leave decide.
+        requested_days: the days requested before any exclusion.
+        employee: an Employee instance or id, or None for the company-wide days off.
+        start_date_breakdown: "full_day" or a half day, for the first date.
+        end_date_breakdown: "full_day" or a half day, for the last date.
+
+    Returns:
+        the requested days less one day for each excluded date, or half a day for an
+        excluded first or last date that is a half day.
     """
-    requested_dates = leave_requested_dates(start_date, end_date)
-    holiday_qs = Holidays.objects.all()
-    if employee:
-        holiday_qs = Holidays.objects.filter(
-            Q(is_specific=False) | Q(employees=employee)
-        )
-    holidays = set(holiday_dates_list(holiday_qs))
-    company_leave_dates = set(
-        company_leave_dates_list(CompanyLeaves.objects.all(), start_date, end_date)
-    )
-
-    if (
-        leave_type_id.exclude_company_leave == "yes"
-        and leave_type_id.exclude_holiday == "yes"
+    last_date = end_date or start_date
+    for leave_date in excluded_leave_dates(
+        employee, start_date, last_date, leave_type_id
     ):
-        total_leaves = holidays.union(company_leave_dates)
-        total_leave_count = sum(date in total_leaves for date in requested_dates)
-        return requested_days - total_leave_count
-
-    if leave_type_id.exclude_holiday == "yes":
-        holiday_count = sum(date in holidays for date in requested_dates)
-        requested_days -= holiday_count
-
-    if leave_type_id.exclude_company_leave == "yes":
-        company_leave_count = sum(
-            date in company_leave_dates for date in requested_dates
+        half = (leave_date == start_date and start_date_breakdown != "full_day") or (
+            leave_date == last_date and end_date_breakdown != "full_day"
         )
-        requested_days -= company_leave_count
-
+        requested_days -= 0.5 if half else 1
     return requested_days
 
 
@@ -2108,75 +2103,6 @@ class LeaveRequest(HorillaModel):
             requested_dates.append(date)
         return requested_dates
 
-    def holiday_dates(self):
-        """
-        :return: this functions returns a list of all holiday dates.
-        """
-        holiday_dates = []
-        holidays = Holidays.objects.filter(
-            Q(is_specific=False) | Q(employees=self.employee_id)
-        )
-        for holiday in holidays:
-            holiday_start_date = holiday.start_date
-            holiday_end_date = holiday.end_date
-            if holiday_end_date is None:
-                holiday_end_date = holiday_start_date
-            holiday_days = holiday_end_date - holiday_start_date
-            for i in range(holiday_days.days + 1):
-                date = holiday_start_date + timedelta(i)
-                holiday_dates.append(date)
-        return holiday_dates
-
-    def company_leave_dates(self):
-        """
-        :return: This function returns a list of all company leave dates,
-        covering every year from the start date to the end date"""
-        from datetime import date
-
-        company_leaves = CompanyLeaves.objects.all()
-        company_leave_dates = []
-        if self:
-            start_year = self.start_date.year
-            end_year = (self.end_date or self.start_date).year
-        else:
-            start_year = end_year = date.today().year
-        for year in range(start_year, max(start_year, end_year) + 1):
-            for company_leave in company_leaves:
-                based_on_week = company_leave.based_on_week
-                based_on_week_day = company_leave.based_on_week_day
-                for month in range(1, 13):
-                    if based_on_week != None:
-                        # Set Sunday as the first day of the week
-                        calendar.setfirstweekday(6)
-                        month_calendar = calendar.monthcalendar(year, month)
-                        try:
-                            weeks = month_calendar[int(based_on_week)]
-                            weekdays_in_weeks = [day for day in weeks if day != 0]
-                            for day in weekdays_in_weeks:
-                                date = datetime.strptime(
-                                    f"{year}-{month:02}-{day:02}", "%Y-%m-%d"
-                                ).date()
-                                if (
-                                    date.weekday() == int(based_on_week_day)
-                                    and date not in company_leave_dates
-                                ):
-                                    company_leave_dates.append(date)
-                        except IndexError:
-                            pass
-                    else:
-                        # Set Monday as the first day of the week
-                        calendar.setfirstweekday(0)
-                        month_calendar = calendar.monthcalendar(year, month)
-                        for week in month_calendar:
-                            if week[int(based_on_week_day)] != 0:
-                                date = datetime.strptime(
-                                    f"{year}-{month:02}-{week[int(based_on_week_day)]:02}",
-                                    "%Y-%m-%d",
-                                ).date()
-                                if date not in company_leave_dates:
-                                    company_leave_dates.append(date)
-        return company_leave_dates
-
     def leaveoverlapping(self):
         """
         Checks for overlapping leave requests based on the current instance's dates and employee.
@@ -2202,20 +2128,34 @@ class LeaveRequest(HorillaModel):
 
         return overlapping_requests
 
-    def save(self, *args, **kwargs):
-        self.requested_days = calculate_requested_days(
+    def calculate_effective_requested_days(self):
+        """
+        Effective requested days for this request, exactly as ``save()``
+        will store them in ``requested_days`` -- without writing to the
+        database.
+
+        This reuses the same calculation ``save()`` performs (raw days from
+        the date breakdowns, minus excluded holidays and company days off,
+        including the half-day adjustment for an endpoint that is itself
+        an off day), so a caller that needs the days before the first
+        save -- the self-service auto-approval paths, where
+        ``requested_days`` is still ``None`` on the unsaved instance
+        (horilla/horilla-hr#1415) -- charges exactly what the saved
+        request will carry. Sets ``self.requested_days`` in memory;
+        nothing is saved.
+        """
+        self.requested_days = effective_requested_days(
+            self.employee_id,
             self.start_date,
             self.end_date,
+            self.leave_type_id,
             self.start_date_breakdown,
             self.end_date_breakdown,
         )
-        if (
-            self.leave_type_id.exclude_company_leave == "yes"
-            and self.leave_type_id.exclude_holiday == "yes"
-        ):
-            self.exclude_all_leaves()
-        else:
-            self.exclude_leaves()
+        return self.requested_days
+
+    def save(self, *args, **kwargs):
+        self.calculate_effective_requested_days()
 
         if self.status in ["cancelled", "rejected"]:
             self.leave_clashes_count = 0
@@ -2364,6 +2304,8 @@ class LeaveRequest(HorillaModel):
             leave_type_id=leave_type,
             requested_days=requested_days,
             employee=self.employee_id,
+            start_date_breakdown=self.start_date_breakdown,
+            end_date_breakdown=self.end_date_breakdown,
         )
 
         if effective_requested_days <= 0:
@@ -2437,47 +2379,6 @@ class LeaveRequest(HorillaModel):
                     )
 
         return cleaned_data
-
-    def exclude_all_leaves(self):
-        requested_dates = self.requested_dates()
-        holiday_dates = self.holiday_dates()
-        company_leave_dates = self.company_leave_dates()
-        total_leaves = list(set(holiday_dates + company_leave_dates))
-        total_leave_count = sum(
-            requested_date in total_leaves for requested_date in requested_dates
-        )
-
-        # A half day that is itself an off day was counted as 0.5 but a full 1
-        # is subtracted for it, so add the 0.5 back once per such end date.
-        half_off_days = {
-            day
-            for day, breakdown in (
-                (self.start_date, self.start_date_breakdown),
-                (self.end_date, self.end_date_breakdown),
-            )
-            if day in total_leaves and breakdown != "full_day"
-        }
-        self.requested_days += 0.5 * len(half_off_days)
-
-        self.requested_days = self.requested_days - total_leave_count
-
-    def exclude_leaves(self):
-        holiday_count = 0
-        if self.leave_type_id.exclude_holiday == "yes":
-            requested_dates = self.requested_dates()
-            holiday_dates = self.holiday_dates()
-            for requested_date in requested_dates:
-                if requested_date in holiday_dates:
-                    holiday_count += 1
-            self.requested_days = self.requested_days - holiday_count
-        if self.leave_type_id.exclude_company_leave == "yes":
-            requested_dates = self.requested_dates()
-            company_leave_dates = self.company_leave_dates()
-            company_leave_count = sum(
-                requested_date in company_leave_dates
-                for requested_date in requested_dates
-            )
-            self.requested_days = self.requested_days - company_leave_count
 
     def no_approval(self):
         employee_id = self.employee_id

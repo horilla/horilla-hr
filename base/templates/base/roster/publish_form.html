@@ -20,7 +20,12 @@
 </div>
 
 <div class="oh-modal__dialog-body">
-    <form hx-post="{% url 'roster-publish' %}" hx-target="#genericModalBody" hx-swap="innerHTML">
+    <form
+        hx-post="{% url 'roster-publish' %}"
+        hx-target="#genericModalBody"
+        hx-swap="innerHTML"
+        hx-confirm="{% trans 'Publish all unpublished roster entries in this range? They become visible to employees and are used for attendance and leave.' %}"
+    >
         {% csrf_token %}
 
         <div class="oh-general__tab-target oh-profile-section bg-[white] rounded-md border border-dark-50 w-full">

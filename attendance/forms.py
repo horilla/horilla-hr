@@ -1115,9 +1115,9 @@ class AttendanceRequestCommentForm(BaseModelForm):
 
 def get_date_list(employee_id, from_date, to_date):
     """
-    This method will return a list of company working dates
+    This method will return a list of the employee's working dates
     """
-    working_dates = get_working_days(from_date, to_date)
+    working_dates = get_working_days(from_date, to_date, employee=employee_id)
     working_date_list = working_dates["working_days_on"]
     working_date_list.sort()
     attendance_dates = []

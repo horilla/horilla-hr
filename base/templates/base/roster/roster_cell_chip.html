@@ -1,0 +1,63 @@
+{% load i18n %}
+
+<div class="flex flex-col items-center gap-0.5">
+    {% if cell.row %}
+        {% if cell.row.is_off %}
+            <span
+                class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate bg-[#fff3e0] text-[#e65100] border border-[#ffcc80]"
+                title="{{ cell.row.notes }}"
+            >
+                {% trans "OFF" %}
+            </span>
+        {% elif cell.row.is_published %}
+            <span
+                class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate bg-[#e8f0fe] text-[#3a5bbf] border border-[#c5d4f8]"
+                title="{{ cell.row.notes }}"
+            >
+                {{ cell.row.shift.employee_shift }}
+                {% if cell.row.start_time %}
+                    <ion-icon name="time-outline" style="vertical-align: -2px"></ion-icon>
+                {% endif %}
+            </span>
+        {% else %}
+            <span
+                class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate bg-[#f3f0fb] text-[#7e57c2] border border-[#d1c4e9]"
+                title="{{ cell.row.notes }}"
+            >
+                {{ cell.row.shift.employee_shift }}
+                {% if cell.row.start_time %}
+                    <ion-icon name="time-outline" style="vertical-align: -2px"></ion-icon>
+                {% endif %}
+            </span>
+        {% endif %}
+    {% elif cell.day.kind == "holiday" %}
+        <span
+            class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate text-[#00695c] border border-[#80deea]"
+            title="{{ cell.day.holiday_name }}"
+        >
+            {{ cell.day.holiday_name }}
+        </span>
+    {% elif cell.day.kind == "company_leave" or cell.day.kind == "week_off" %}
+        <span
+            class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate text-[#9aa0b8] border border-dashed border-[#d6d9e8]"
+        >
+            {% trans "OFF" %}
+        </span>
+    {% else %}
+        <span
+            class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate text-[#9aa0b8] border border-dashed border-[#d6d9e8]"
+            title="{% trans 'Default shift' %}"
+        >
+            {{ cell.day.shift.employee_shift|default:"—" }}
+        </span>
+    {% endif %}
+
+    {% if cell.leave %}
+        <span
+            class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[100px] truncate bg-[#fce4ec] text-[#c2185b] border border-[#f8bbd0]"
+            title="{% blocktrans with name=cell.leave %}Approved leave: {{ name }}{% endblocktrans %}"
+        >
+            {{ cell.leave }}
+        </span>
+    {% endif %}
+</div>

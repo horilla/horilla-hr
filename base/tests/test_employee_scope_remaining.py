@@ -243,10 +243,10 @@ class RosterScopeTests(Base):
         self.assertEqual(shown, {self.report.pk})
 
     def test_the_grid_shows_the_permission_holder_everyone(self):
-        _grant(self.manager_user, "base.change_roster")
+        _grant(self.manager_user, "base.view_roster")
         response = self.client.get(reverse("roster-grid"), **HX)
         shown = {row["employee"].pk for row in response.context["rows"]}
-        self.assertEqual(shown, {self.report.pk, self.stranger.pk})
+        self.assertEqual(shown, {self.manager.pk, self.report.pk, self.stranger.pk})
 
     def test_a_cell_of_a_stranger_cannot_be_edited(self):
         self.assertDenied(self._cell(self.stranger))
@@ -292,3 +292,141 @@ class RosterScopeTests(Base):
             **HX,
         )
         self.assertEqual(Roster.objects.filter(is_published=True).count(), 2)
+
+
+class RosterPlannerAccessTests(Base):
+    GET_URLS = (
+        "roster-home",
+        "roster-nav",
+        "roster-grid",
+        "roster-publish-form",
+        "roster-import-form",
+        "roster-template-download",
+    )
+    POST_URLS = ("roster-publish", "roster-import", "roster-employees-publish")
+
+    def setUp(self):
+        super().setUp()
+        self.plain_user = make_user("remplain")
+        self.plain = make_employee(
+            company=make_company("Plain Co"),
+            email="remplain@test.horilla",
+            user=self.plain_user,
+        )
+
+    def test_a_plain_employee_is_refused_every_planner_page(self):
+        self.client.force_login(self.plain_user)
+        for name in self.GET_URLS:
+            with self.subTest(url=name):
+                self.assertDenied(self.client.get(reverse(name), **HX))
+        for name in self.POST_URLS:
+            with self.subTest(url=name):
+                self.assertDenied(self.client.post(reverse(name), {}, **HX))
+
+    def test_a_plain_employee_opening_the_planner_is_redirected_away(self):
+        self.client.force_login(self.plain_user)
+        response = self.client.get(reverse("roster-home"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_a_manager_with_reports_may_open_the_planner(self):
+        for name in ("roster-home", "roster-nav", "roster-grid", "roster-publish-form"):
+            with self.subTest(url=name):
+                self.assertAllowed(self.client.get(reverse(name), **HX))
+
+    def _login_with(self, name, *perms):
+        user = make_user(name)
+        make_employee(
+            company=self.manager.employee_work_info.company_id,
+            email=f"{name}@test.horilla",
+            user=user,
+        )
+        for perm in perms:
+            _grant(user, perm)
+        self.client.force_login(user)
+        return user
+
+    def _day_off(self, employee):
+        return self.client.post(
+            reverse("roster-cell-update"),
+            {
+                "employee": employee.pk,
+                "date": str(date.today() + timedelta(days=3)),
+                "is_off": "on",
+            },
+            **HX,
+        )
+
+    def test_the_view_permission_opens_the_planner_and_lists_everyone(self):
+        self._login_with("viewer", "base.view_roster")
+        for name in ("roster-home", "roster-nav", "roster-grid"):
+            with self.subTest(url=name):
+                self.assertAllowed(self.client.get(reverse(name), **HX))
+        response = self.client.get(reverse("roster-grid"), **HX)
+        shown = {row["employee"].pk for row in response.context["rows"]}
+        self.assertTrue({self.report.pk, self.stranger.pk} <= shown)
+
+    def test_the_view_permission_alone_changes_nothing(self):
+        self._login_with("viewer", "base.view_roster")
+        for name in (
+            "roster-publish-form",
+            "roster-import-form",
+            "roster-template-download",
+            "roster-cell-form",
+        ):
+            with self.subTest(url=name):
+                self.assertDenied(self.client.get(reverse(name), **HX))
+        for name in ("roster-publish", "roster-import", "roster-employees-publish"):
+            with self.subTest(url=name):
+                self.assertDenied(self.client.post(reverse(name), {}, **HX))
+        self.assertDenied(self._day_off(self.report))
+        self.assertEqual(Roster.objects.count(), 0)
+
+    def test_the_change_permission_edits_and_publishes_but_cannot_open_the_planner(
+        self,
+    ):
+        self._login_with("changer", "base.change_roster")
+        self.assertDenied(self.client.get(reverse("roster-grid"), **HX))
+        self.assertAllowed(self.client.get(reverse("roster-publish-form"), **HX))
+        self.assertAllowed(self._day_off(self.stranger))
+        self.assertTrue(
+            Roster.objects.filter(employee=self.stranger, is_off=True).exists()
+        )
+        self.assertDenied(self.client.get(reverse("roster-import-form"), **HX))
+
+    def test_the_add_permission_imports_but_does_not_publish_or_edit(self):
+        self._login_with("adder", "base.add_roster")
+        self.assertAllowed(self.client.get(reverse("roster-import-form"), **HX))
+        self.assertAllowed(self.client.get(reverse("roster-template-download"), **HX))
+        self.assertDenied(self.client.get(reverse("roster-publish-form"), **HX))
+        self.assertDenied(self._day_off(self.report))
+        self.assertEqual(Roster.objects.count(), 0)
+
+    def test_the_nav_offers_only_the_actions_the_user_holds(self):
+        offered = {}
+        for name, perms in (
+            ("viewer", ("base.view_roster",)),
+            ("importer", ("base.view_roster", "base.add_roster")),
+            ("publisher", ("base.view_roster", "base.change_roster")),
+            ("both", ("base.view_roster", "base.add_roster", "base.change_roster")),
+        ):
+            self._login_with(name, *perms)
+            response = self.client.get(reverse("roster-nav"), **HX)
+            offered[name] = sorted(
+                str(a["action"]) for a in response.context["actions"]
+            )
+        self.assertEqual(offered["viewer"], [])
+        self.assertEqual(offered["importer"], ["Import Roster"])
+        self.assertEqual(offered["publisher"], ["Publish Roster"])
+        self.assertEqual(offered["both"], ["Import Roster", "Publish Roster"])
+
+    def test_a_manager_with_reports_still_edits_their_reports_without_permissions(self):
+        response = self._day_off(self.report)
+        self.assertAllowed(response)
+        self.assertTrue(
+            Roster.objects.filter(employee=self.report, is_off=True).exists()
+        )
+        self.assertDenied(self._day_off(self.stranger))
+
+    def test_a_plain_employee_still_opens_their_own_roster(self):
+        self.client.force_login(self.plain_user)
+        self.assertAllowed(self.client.get(reverse("my-roster"), **HX))

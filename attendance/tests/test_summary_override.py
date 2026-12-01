@@ -175,13 +175,8 @@ class TotalColumnTests(Fixture):
 
 class ReconcilesTests(Fixture):
     """
-    A row has to add up against itself.
-
-    total_working comes from get_working_days(), which is called without an
-    employee -- so it is the company default roster. Every other column on the
-    row is that employee's own. On anybody whose roster differs, the sheet
-    showed 23 working days beside 24 days of present/leave/absent, and nothing
-    on it explained the extra day.
+    A row has to add up against itself: working_days is the sum of the
+    present, leave and absent columns beside it.
     """
 
     def test_working_days_match_the_columns_beside_them(self):

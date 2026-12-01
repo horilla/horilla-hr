@@ -64,27 +64,28 @@ def auto_punch_out():
 
 def create_work_record():
     from attendance.models import WorkRecords
+    from base.methods import resolve_days
     from employee.models import Employee
 
     date = datetime.date.today()
     work_records = WorkRecords.objects.filter(date=date).values_list(
         "employee_id", flat=True
     )
-    employees = Employee.objects.exclude(id__in=work_records)
+    employees = list(Employee.objects.exclude(id__in=work_records))
+    resolved = resolve_days(employees, date, date)
     records_to_create = []
 
     for employee in employees:
         try:
-            shift_schedule = employee.get_shift_schedule()
-            if shift_schedule is None:
+            today = resolved.day(employee, date)
+            if not (today.is_working and today.shift):
                 continue
 
-            shift = employee.get_shift()
             record = WorkRecords(
                 employee_id=employee,
                 date=date,
                 work_record_type="DFT",
-                shift_id=shift,
+                shift_id=today.shift,
                 message="",
             )
             records_to_create.append(record)

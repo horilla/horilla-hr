@@ -1,6 +1,7 @@
 """The rotate_shift job, with and without rotating shift assignments."""
 
 from datetime import date, timedelta
+from unittest import mock
 
 from django.test import TestCase
 
@@ -21,6 +22,11 @@ class TestRotateShift(TestCase):
         cls.employee = make_employee(
             company=company, email="worker@rotate.test", shift=cls.early
         )
+
+    def setUp(self):
+        patcher = mock.patch("base.roster_writers.sync_rotation_rows")
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def assign(self, start, next_change):
         return RotatingShiftAssign.objects.create(

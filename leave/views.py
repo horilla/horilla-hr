@@ -50,7 +50,7 @@ from base.methods import (
     is_holiday,
     sortby,
 )
-from base.models import CompanyLeaves, Holidays, PenaltyAccounts
+from base.models import Holidays, PenaltyAccounts
 from employee.models import Employee
 from horilla.decorators import (
     hx_request_required,
@@ -74,11 +74,9 @@ from leave.filters import *
 from leave.forms import *
 from leave.methods import (
     attendance_days,
-    calculate_requested_days,
-    company_leave_dates_list,
     decide_leave_cancellation,
+    effective_requested_days,
     filter_conditional_leave_request,
-    holiday_dates_list,
     parse_excel_date,
     request_leave_cancellation,
     reset_available_leave,
@@ -86,7 +84,6 @@ from leave.methods import (
     run_missed_resets,
 )
 from leave.models import *
-from leave.models import leave_requested_dates
 from leave.services import (
     charge_leave_request,
     evaluate_leave_type_conditions,
@@ -146,9 +143,9 @@ def _leave_type_saved_response():
     """
     from horilla_views.generic.cbv.views import HorillaFormView
 
-    response = HorillaFormView.HttpResponse()
-    response["HX-Trigger"] = json.dumps({"reloadLeaveTypeList": {"target": "body"}})
-    return response
+    # HttpResponse() already reloads the open list (.reload-record), keeping
+    # its search and filters.
+    return HorillaFormView.HttpResponse()
 
 
 @login_required
@@ -3149,39 +3146,14 @@ def user_leave_request(request, id):
         available_total_leave = (
             available_leave.available_days + available_leave.carryforward_days
         )
-        requested_days = calculate_requested_days(
-            start_date, end_date, start_date_breakdown, end_date_breakdown
+        requested_days = effective_requested_days(
+            employee,
+            start_date,
+            end_date,
+            leave_type,
+            start_date_breakdown,
+            end_date_breakdown,
         )
-        requested_dates = leave_requested_dates(start_date, end_date)
-        requested_dates = [date.date() for date in requested_dates]
-        holidays = Holidays.objects.filter(Q(is_specific=False) | Q(employees=employee))
-        holiday_dates = holiday_dates_list(holidays)
-        company_leaves = CompanyLeaves.objects.all()
-        company_leave_dates = company_leave_dates_list(
-            company_leaves, start_date, end_date
-        )
-        if (
-            leave_type.exclude_company_leave == "yes"
-            and leave_type.exclude_holiday == "yes"
-        ):
-            total_leaves = list(set(holiday_dates + company_leave_dates))
-            total_leave_count = sum(
-                requested_date in total_leaves for requested_date in requested_dates
-            )
-            requested_days = requested_days - total_leave_count
-        else:
-            holiday_count = 0
-            if leave_type.exclude_holiday == "yes":
-                for requested_date in requested_dates:
-                    if requested_date in holiday_dates:
-                        holiday_count += 1
-                requested_days = requested_days - holiday_count
-            if leave_type.exclude_company_leave == "yes":
-                company_leave_count = sum(
-                    requested_date in company_leave_dates
-                    for requested_date in requested_dates
-                )
-                requested_days = requested_days - company_leave_count
 
         if form.is_valid():
             leave_request = form.save(commit=False)
@@ -3307,41 +3279,14 @@ def user_request_update(request, id):
                         available_leave.available_days
                         + available_leave.carryforward_days
                     )
-                    requested_days = calculate_requested_days(
-                        start_date, end_date, start_date_breakdown, end_date_breakdown
+                    requested_days = effective_requested_days(
+                        employee,
+                        start_date,
+                        end_date,
+                        leave_type,
+                        start_date_breakdown,
+                        end_date_breakdown,
                     )
-                    requested_dates = leave_requested_dates(start_date, end_date)
-                    holidays = Holidays.objects.filter(
-                        Q(is_specific=False) | Q(employees=employee)
-                    )
-                    holiday_dates = holiday_dates_list(holidays)
-                    company_leaves = CompanyLeaves.objects.all()
-                    company_leave_dates = company_leave_dates_list(
-                        company_leaves, start_date, end_date
-                    )
-                    if (
-                        leave_type.exclude_company_leave == "yes"
-                        and leave_type.exclude_holiday == "yes"
-                    ):
-                        total_leaves = list(set(holiday_dates + company_leave_dates))
-                        total_leave_count = sum(
-                            requested_date in total_leaves
-                            for requested_date in requested_dates
-                        )
-                        requested_days = requested_days - total_leave_count
-                    else:
-                        holiday_count = 0
-                        if leave_type.exclude_holiday == "yes":
-                            for requested_date in requested_dates:
-                                if requested_date in holiday_dates:
-                                    holiday_count += 1
-                            requested_days = requested_days - holiday_count
-                        if leave_type.exclude_company_leave == "yes":
-                            company_leave_count = sum(
-                                requested_date in company_leave_dates
-                                for requested_date in requested_dates
-                            )
-                            requested_days = requested_days - company_leave_count
                     if requested_days <= available_total_leave:
                         leave_request.save()
                         messages.success(
@@ -5274,7 +5219,7 @@ def employee_available_leave_count(request):
     total_leave_days = available_leave.total_leave_days if available_leave else 0
     forcasted_days = 0
 
-    effective_requested_days = None
+    effective_days = None
     try:
         end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date()
     except (TypeError, ValueError):
@@ -5283,15 +5228,13 @@ def employee_available_leave_count(request):
     if leave_type_id and start_date and end_date and end_date >= start_date:
         leave_type = LeaveType.objects.filter(id=leave_type_id).first()
         if leave_type:
-            requested_days = calculate_requested_days(
-                start_date, end_date, start_date_breakdown, end_date_breakdown
-            )
-            effective_requested_days = cal_effective_requested_days(
-                start_date=start_date,
-                end_date=end_date,
-                leave_type_id=leave_type,
-                requested_days=requested_days,
-                employee=employee_id,
+            effective_days = effective_requested_days(
+                employee_id,
+                start_date,
+                end_date,
+                leave_type,
+                start_date_breakdown,
+                end_date_breakdown,
             )
 
     if not leave_type_id or not start_date:
@@ -5327,12 +5270,12 @@ def employee_available_leave_count(request):
             available_leave.leave_type_id.limit_leave
             and end_date
             and end_date >= start_date
-            and effective_requested_days
+            and effective_days
         ):
             report = _forecast_report(
                 available_leave,
                 end_date,
-                effective_requested_days,
+                effective_days,
                 request.GET.get("leave_request"),
             )
             # The badge shows the balance this request is judged against, the same figure the forecast ends on.
@@ -5379,9 +5322,8 @@ def employee_available_leave_count(request):
         "report": report,
         "can_see_forecast": _can_see_forecast(request.user),
         "pending_requests": pending_requests_days,
-        "effective_requested_days": effective_requested_days,
-        "zero_requested_days": effective_requested_days is not None
-        and effective_requested_days <= 0,
+        "effective_requested_days": effective_days,
+        "zero_requested_days": effective_days is not None and effective_days <= 0,
         "holiday_names": holiday_names,
     }
     return render(

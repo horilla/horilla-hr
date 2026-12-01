@@ -3,7 +3,7 @@ This module is used to register django models
 """
 
 import ipaddress
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.apps import apps
 from django.contrib import messages
@@ -705,7 +705,12 @@ class RotatingWorkTypeAssign(HorillaModel):
         ordering = ["-next_change_date", "-employee_id__employee_first_name"]
 
     def clean(self):
-        if self.start_date < timezone.now().date():
+        start_date = self.start_date
+        if isinstance(start_date, datetime):
+            start_date = start_date.date()
+        if start_date is None:
+            raise ValidationError(_("Start date is required."))
+        if start_date < timezone.now().date():
             raise ValidationError(_("Date must be greater than or equal to today"))
 
         if self.is_active and self.employee_id is not None:
@@ -1383,7 +1388,12 @@ class RotatingShiftAssign(HorillaModel):
             if siblings.exists() and siblings.first().id != self.id:
                 raise ValidationError(_("Only one active record allowed per employee"))
 
-        if self.start_date < timezone.now().date():
+        start_date = self.start_date
+        if isinstance(start_date, datetime):
+            start_date = start_date.date()
+        if start_date is None:
+            raise ValidationError(_("Start date is required."))
+        if start_date < timezone.now().date():
             raise ValidationError(_("Date must be greater than or equal to today"))
 
 
@@ -1397,6 +1407,12 @@ class Roster(HorillaModel):
     Forward-planning shift roster entry: one employee, one date, one shift.
     Planners assign shifts in advance; employees see published entries via My Roster.
     """
+
+    SOURCE_CHOICES = [
+        ("manual", _("Manual")),
+        ("request", _("Shift Request")),
+        ("rotation", _("Rotating Shift")),
+    ]
 
     employee = models.ForeignKey(
         "employee.Employee",
@@ -1416,6 +1432,8 @@ class Roster(HorillaModel):
     department = models.ForeignKey(
         "base.Department",
         on_delete=models.CASCADE,
+        null=True,
+        blank=True,
         related_name="roster_entries",
         verbose_name=_("Department"),
     )
@@ -1433,6 +1451,29 @@ class Roster(HorillaModel):
         max_length=200,
         blank=True,
         verbose_name=_("Notes"),
+    )
+    source = models.CharField(
+        max_length=10,
+        choices=SOURCE_CHOICES,
+        default="manual",
+        verbose_name=_("Source"),
+    )
+    start_time = models.TimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("Start Time"),
+    )
+    end_time = models.TimeField(
+        null=True,
+        blank=True,
+        verbose_name=_("End Time"),
+    )
+    minimum_working_hour = models.CharField(
+        max_length=5,
+        null=True,
+        blank=True,
+        validators=[validate_time_format],
+        verbose_name=_("Minimum Working Hours"),
     )
     created_by = models.ForeignKey(
         "employee.Employee",
@@ -1453,6 +1494,103 @@ class Roster(HorillaModel):
     def __str__(self):
         shift_label = "OFF" if self.is_off else self.shift or "-"
         return f"{self.employee} — {self.date} — {shift_label}"
+
+    @classmethod
+    def day_info(cls, employee, day, include_drafts=False):
+        """
+        Resolve one employee on one date.
+
+        Parameters:
+            employee: an Employee instance or id.
+            day: the date to resolve.
+            include_drafts: when True, unpublished rows count too.
+
+        Returns:
+            ResolvedDay
+        """
+        from base.methods import resolve_days
+
+        return resolve_days([employee], day, day, include_drafts).day(employee, day)
+
+    @classmethod
+    def off_dates(cls, employee, start, end, include_drafts=False):
+        """
+        The non-working dates of one employee in a range.
+
+        Parameters:
+            employee: an Employee instance or id.
+            start: first date.
+            end: last date.
+            include_drafts: when True, unpublished rows count too.
+
+        Returns:
+            dict of date to kind ("week_off", "holiday" or "company_leave").
+        """
+        from base.methods import resolve_days
+
+        return resolve_days([employee], start, end, include_drafts).off_dates(
+            employee, start, end
+        )
+
+    @classmethod
+    def off_sets(cls, employee, start, end, include_drafts=False):
+        """
+        The holiday dates and week-off dates of one employee in a range.
+
+        Parameters:
+            employee: an Employee instance or id.
+            start: first date.
+            end: last date.
+            include_drafts: when True, unpublished rows count too.
+
+        Returns:
+            tuple of (holidays, week_offs), each a set of dates. Week-offs cover roster
+            off days, company leave, and days the default shift has no schedule.
+        """
+        from base.methods import resolve_days
+
+        return resolve_days([employee], start, end, include_drafts).off_sets(employee)
+
+    @classmethod
+    def shift_days(cls, employee, start, end, only_changed=False, include_drafts=False):
+        """
+        The working dates of one employee in a range.
+
+        Parameters:
+            employee: an Employee instance or id.
+            start: first date.
+            end: last date.
+            only_changed: when True, leave out days that follow the default shift.
+            include_drafts: when True, unpublished rows count too.
+
+        Returns:
+            dict of date to ResolvedDay.
+        """
+        from base.methods import resolve_days
+
+        return resolve_days([employee], start, end, include_drafts).shift_days(
+            employee, start, end, only_changed
+        )
+
+    @classmethod
+    def shift_day_for_punch(cls, employee, punch, yesterday_open=False):
+        """
+        The shift day a clock-in belongs to.
+
+        Parameters:
+            employee: an Employee instance or id.
+            punch: the datetime of the punch.
+            yesterday_open: True when yesterday's attendance has no clock-out yet.
+
+        Returns:
+            tuple of the attendance date and its ResolvedDay.
+        """
+        from base.methods import resolve_days
+
+        day = punch.date()
+        return resolve_days(
+            [employee], day - timedelta(days=1), day
+        ).shift_day_for_punch(employee, punch, yesterday_open)
 
 
 class RosterPublishLog(models.Model):
@@ -1682,10 +1820,15 @@ class WorkTypeRequest(HorillaModel):
 
     def clean(self):
         request = getattr(horilla_middlewares._thread_locals, "request", None)
+        requested_date = self.requested_date
+        if isinstance(requested_date, datetime):
+            requested_date = requested_date.date()
+        if requested_date is None:
+            raise ValidationError(_("Requested date is required."))
         if not request.user.is_superuser:
-            if self.requested_date < timezone.now().date():
+            if requested_date < timezone.now().date():
                 raise ValidationError(_("Date must be greater than or equal to today"))
-        if self.requested_till and self.requested_till < self.requested_date:
+        if self.requested_till and self.requested_till < requested_date:
             raise ValidationError(
                 _("End date must be greater than or equal to start date")
             )
@@ -1950,10 +2093,15 @@ class ShiftRequest(HorillaModel):
     def clean(self):
 
         request = getattr(horilla_middlewares._thread_locals, "request", None)
+        requested_date = self.requested_date
+        if isinstance(requested_date, datetime):
+            requested_date = requested_date.date()
+        if requested_date is None:
+            raise ValidationError(_("Requested date is required."))
         if not request.user.is_superuser:
-            if not self.pk and self.requested_date < timezone.now().date():
+            if not self.pk and requested_date < timezone.now().date():
                 raise ValidationError(_("Date must be greater than or equal to today"))
-        if self.requested_till and self.requested_till < self.requested_date:
+        if self.requested_till and self.requested_till < requested_date:
             raise ValidationError(
                 _("End date must be greater than or equal to start date")
             )

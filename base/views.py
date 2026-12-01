@@ -2220,11 +2220,13 @@ def mail_server_test_email(request):
             # Plain text content (fallback for email clients that do not support HTML)
             text_content = strip_tags(html_content)
 
-            email_backend = ConfiguredEmailBackend()
             emailconfig = DynamicEmailConfiguration.objects.filter(
                 id=instance_id
             ).first()
-            email_backend.configuration = emailconfig
+            # Connect with the server being tested, and report its errors
+            # even when it is set to fail silently: that is the test.
+            email_backend = ConfiguredEmailBackend(configuration=emailconfig)
+            email_backend.fail_silently = False
 
             try:
                 msg = EmailMultiAlternatives(
@@ -2242,9 +2244,12 @@ def mail_server_test_email(request):
                         msg_img.add_header("Content-ID", "<company_logo>")
                         msg.attach(msg_img)
 
-                msg.send()
+                sent = msg.send()
             except Exception as e:
                 messages.error(request, " ".join([_("Something went wrong :"), str(e)]))
+                return HorillaRedirect(request)
+            if not sent:
+                messages.error(request, _("The mail server did not accept the mail."))
                 return HorillaRedirect(request)
 
             messages.success(request, _("Mail sent successfully"))
@@ -5510,30 +5515,8 @@ def shift_request_cancel(request, id):
     ):
         messages.error(request, _("You don't have permission"))
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    today_date = datetime.today().date()
-    if (
-        shift_request.approved
-        and shift_request.requested_date <= today_date <= shift_request.requested_till
-        and not shift_request.is_permanent_shift
-    ):
-        shift_request.employee_id.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-        shift_request.employee_id.employee_work_info.save()
     shift_request.canceled = True
     shift_request.approved = False
-    work_info = EmployeeWorkInformation.objects.filter(
-        employee_id=shift_request.employee_id
-    )
-    if work_info.exists():
-        shift_request.employee_id.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-    if shift_request.reallocate_to and work_info.exists():
-        shift_request.reallocate_to.employee_work_info.shift_id = shift_request.shift_id
-        shift_request.reallocate_to.employee_work_info.save()
-    if work_info.exists():
-        shift_request.employee_id.employee_work_info.save()
     shift_request.save()
     messages.success(request, _("Shift request rejected"))
     notify.send(
@@ -5571,14 +5554,6 @@ def shift_allocation_request_cancel(request, id):
 
     shift_request.reallocate_canceled = True
     shift_request.reallocate_approved = False
-    work_info = EmployeeWorkInformation.objects.filter(
-        employee_id=shift_request.employee_id
-    )
-    if work_info.exists():
-        shift_request.employee_id.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-        shift_request.employee_id.employee_work_info.save()
     shift_request.save()
     messages.success(request, _("Shift request canceled"))
     notify.send(
@@ -5616,17 +5591,6 @@ def shift_request_bulk_cancel(request):
         ):
             shift_request.canceled = True
             shift_request.approved = False
-            shift_request.employee_id.employee_work_info.shift_id = (
-                shift_request.previous_shift_id
-            )
-
-            if shift_request.reallocate_to:
-                shift_request.reallocate_to.employee_work_info.shift_id = (
-                    shift_request.shift_id
-                )
-                shift_request.reallocate_to.employee_work_info.save()
-
-            shift_request.employee_id.employee_work_info.save()
             shift_request.save()
             messages.success(request, _("Shift request canceled"))
             notify.send(
@@ -5684,22 +5648,8 @@ def shift_request_approve(request, id):
         )
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
 
-    today_date = datetime.today().date()
-    if not shift_request.is_permanent_shift:
-        if shift_request.requested_date <= today_date <= shift_request.requested_till:
-            shift_request.employee_id.employee_work_info.shift_id = (
-                shift_request.shift_id
-            )
-            shift_request.employee_id.employee_work_info.save()
     shift_request.approved = True
     shift_request.canceled = False
-
-    if shift_request.reallocate_to:
-        shift_request.reallocate_to.employee_work_info.shift_id = (
-            shift_request.previous_shift_id
-        )
-        shift_request.reallocate_to.employee_work_info.save()
-
     shift_request.save()
     messages.success(request, _("Shift has been approved."))
 
@@ -5784,16 +5734,6 @@ def shift_request_bulk_approve(request):
             here the request will be approved, can send mail right here
             """
             shift_request.approved = True
-
-            if shift_request.reallocate_to:
-                shift_request.reallocate_to.employee_work_info.shift_id = (
-                    shift_request.previous_shift_id
-                )
-                shift_request.reallocate_to.employee_work_info.save()
-
-            employee_work_info = shift_request.employee_id.employee_work_info
-            employee_work_info.shift_id = shift_request.shift_id
-            employee_work_info.save()
             shift_request.save()
             messages.success(request, _("Shifts have been approved."))
             notify.send(

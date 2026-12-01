@@ -34,7 +34,9 @@ class PayrollSettings(HorillaModel):
         max_length=15, null=True, choices=choices, default="postfix"
     )
 
-    company_id = models.ForeignKey(Company, null=True, on_delete=models.PROTECT)
+    company_id = models.ForeignKey(
+        Company, null=True, blank=True, on_delete=models.PROTECT
+    )
     objects = HorillaCompanyManager("company_id")
 
     class Meta:

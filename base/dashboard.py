@@ -558,6 +558,16 @@ def dashboard_kpi_data(request):
         expected_ids = (
             set(emp_qs.values_list("id", flat=True)) - on_leave_employee_ids
         ) | present_ids
+    # Anyone the roster has off today (week off, holiday or company leave) is
+    # not expected in, unless they checked in anyway.
+    off_ids = set()
+    try:
+        from base.methods import off_employee_ids
+
+        off_ids = off_employee_ids(expected_ids, real_today) - present_ids
+    except Exception:
+        pass
+    expected_ids = expected_ids - off_ids
     expected_today = len(expected_ids)
     # Counted as a set difference, not total - present - on_leave: someone on
     # a half-day leave who also clocked in is in both of those sets, and
@@ -572,20 +582,10 @@ def dashboard_kpi_data(request):
         .exclude(id__in=on_leave_employee_ids)
         .count()
     )
-    # On a weekly off or holiday nobody is expected in, so whoever hasn't
-    # checked in is on week off rather than absent.
-    week_off_today = False
-    try:
-        from base.methods import get_holiday_dates, is_company_leave
-
-        week_off_today = bool(is_company_leave(real_today)) or real_today in set(
-            get_holiday_dates(real_today, real_today)
-        )
-    except Exception:
-        pass
-    week_off_count = not_checked_in if week_off_today else 0
-    if week_off_today:
-        not_checked_in = 0
+    # Whoever the roster has off today and hasn't checked in is on week off
+    # rather than absent.
+    week_off_count = len(off_ids)
+    week_off_today = week_off_count > 0
     expected_to_check_in = not_checked_in
     # Keep absent_today as an alias for not_checked_in for API compatibility.
     absent_today = not_checked_in
