@@ -263,19 +263,15 @@ class Employee(models.Model):
 
     def get_shift_schedule(self):
         """
-        This method is used to check if the employee has a shift assigned
-        """
-        from base.methods import is_holiday
+        This method is used to find the shift the employee works today in the roster.
 
-        today = datetime.today().date()
-        if is_holiday(today, self):
-            return None
-        shift = self.get_shift()
-        day = datetime.today().strftime("%A").lower()
-        if not shift:
-            return None
-        schedule = shift.employeeshiftschedule_set.filter(day__day=day).first()
-        return schedule if schedule else None
+        Returns:
+            the ResolvedDay of today, or None on a non-working day or without a shift.
+        """
+        from base.models import Roster
+
+        resolved = Roster.day_info(self, datetime.today().date())
+        return resolved if resolved.is_working and resolved.shift else None
 
     def get_mail(self):
         """
