@@ -1,4 +1,3 @@
-import calendar
 from datetime import date, datetime, timedelta
 
 import pandas as pd
@@ -55,51 +54,103 @@ def holiday_dates_list(holidays):
     return holiday_dates
 
 
-def company_leave_dates_list(company_leaves, start_date, end_date=None):
+def _as_date(value):
+    return value.date() if isinstance(value, datetime) else value
+
+
+def excluded_leave_dates(employee, start_date, end_date, leave_type):
     """
-    :return: This function returns a list of all company leave dates for every
-    year from the start date to the end date
+    The dates of a leave that its type does not take as leave.
+
+    Parameters:
+        employee: an Employee instance or id, or None for the company-wide holidays
+            and company leave.
+        start_date: first date of the leave.
+        end_date: last date of the leave, or None for a single day.
+        leave_type: the LeaveType; its exclude_holiday and exclude_company_leave decide.
+
+    Returns:
+        set of dates inside the leave.
     """
-    company_leave_dates = set()
-    end_year = (end_date or start_date).year
-    for year in range(start_date.year, max(end_year, start_date.year) + 1):
-        for company_leave in company_leaves:
-            based_on_week = company_leave.based_on_week
-            based_on_week_day = company_leave.based_on_week_day
+    if (
+        leave_type.exclude_holiday != "yes"
+        and leave_type.exclude_company_leave != "yes"
+    ):
+        return set()
+    from attendance.methods.leave_days import excluded_dates, exclusion_sets
+    from base.methods import get_company_leave_dates, get_holiday_dates
 
-            for month in range(1, 13):
-                month_calendar = calendar.monthcalendar(year, month)
+    start = _as_date(start_date)
+    end = _as_date(end_date or start_date)
+    if employee:
+        if isinstance(employee, str) and employee.isdigit():
+            employee = int(employee)
+        holidays, week_offs = exclusion_sets(employee, start, end)
+    else:
+        holidays = set(get_holiday_dates(start, end))
+        week_offs = {
+            leave_date
+            for year in range(start.year, end.year + 1)
+            for leave_date in get_company_leave_dates(year)
+        }
+    return {
+        leave_date
+        for leave_date in excluded_dates(leave_type, holidays, week_offs)
+        if start <= leave_date <= end
+    }
 
-                if based_on_week is not None:
-                    # Set Sunday as the first day of the week
-                    calendar.setfirstweekday(6)
-                    try:
-                        week_days = [
-                            day
-                            for day in month_calendar[int(based_on_week)]
-                            if day != 0
-                        ]
-                        for day in week_days:
-                            date = datetime(year, month, day)
-                            if date.weekday() == int(based_on_week_day):
-                                company_leave_dates.add(date.date())
-                    except IndexError:
-                        pass
-                else:
-                    # Set Monday as the first day of the week
-                    calendar.setfirstweekday(0)
-                    for week in month_calendar:
-                        if week[int(based_on_week_day)] != 0:
-                            date = datetime(year, month, week[int(based_on_week_day)])
-                            company_leave_dates.add(date.date())
 
-    return list(company_leave_dates)
+def effective_requested_days(
+    employee,
+    start_date,
+    end_date,
+    leave_type,
+    start_date_breakdown="full_day",
+    end_date_breakdown="full_day",
+):
+    """
+    The days a leavakes from the balance.
+
+    Parameters:
+        employee: an Employee instance or id, or None for the company-wide holidays
+            and company leave.
+        start_date: first date of the leave.
+        end_date: last date of the leave, or None for a single day.
+        leave_type: the LeaveType.
+        start_date_breakdown: "full_day" or a half day, for the first date.
+        end_date_breakdown: "full_day" or a half day, for the last date.
+
+    Returns:
+        the requested days less the days the leave type excludes. An excluded date that
+        is a half day at either end takes off half a day.
+    """
+    start = _as_date(start_date)
+    end = _as_date(end_date or start_date)
+    days = calculate_requested_days(
+        start, end, start_date_breakdown, end_date_breakdown
+    )
+    for leave_date in excluded_leave_dates(employee, start, end, leave_type):
+        half = (leave_date == start and start_date_breakdown != "full_day") or (
+            leave_date == end and end_date_breakdown != "full_day"
+        )
+        days -= 0.5 if half else 1
+    return days
 
 
 def get_leave_day_attendance(employee, comp_id=None):
     """
-    This function returns a queryset of attendance on leave dates
+    This function returns a queryset of the employee's validated attendances that fall on
+    a non-working day in the roster, leaving out those already in a compensatory request.
+
+    Parameters:
+        employee: the Employee.
+        comp_id: id of a compensatory request whose attendances stay eligible.
+
+    Returns:
+        queryset of Attendance.
     """
+    from base.methods import resolve_days
+
     Attendance = get_horilla_model_class(app_label="attendance", model="attendance")
     from leave.models import CompensatoryLeaveRequest
 
@@ -115,11 +166,15 @@ def get_leave_day_attendance(employee, comp_id=None):
         ).exclude(Q(id=comp_id) | Q(status="rejected"))
         for req in comp_leave_reqs:
             attendances_to_exclude |= req.attendance_id.all()
-    # Filter holiday attendance excluding the attendances in attendances_to_exclude
-    holiday_attendance = Attendance.objects.filter(
-        is_holiday=True, employee_id=employee, attendance_validated=True
+    candidates = Attendance.objects.filter(
+        employee_id=employee, attendance_validated=True
     ).exclude(id__in=attendances_to_exclude.values_list("id", flat=True))
-    return holiday_attendance
+    dates = set(candidates.values_list("attendance_date", flat=True))
+    if not dates:
+        return candidates.none()
+    resolved = resolve_days([employee], min(dates), max(dates))
+    off_dates = [day for day in dates if not resolved.day(employee, day).is_working]
+    return candidates.filter(attendance_date__in=off_dates)
 
 
 def attendance_days(employee, attendances):

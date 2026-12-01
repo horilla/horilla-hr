@@ -2309,11 +2309,11 @@ class ExtrasMixin:
     # -- base ---------------------------------------------------------------
 
     def _base_extras_for(self, company, employees, today, default_shift):
+        from base.demo_data.modules.roster_scenarios import seed_company_roster
         from base.models import (
             Announcement,
             AnnouncementComment,
             AnnouncementView,
-            Roster,
             ShiftRequest,
             ShiftRequestComment,
             TrackLateComeEarlyOut,
@@ -2358,31 +2358,15 @@ class ExtrasMixin:
                 comment=REQUEST_COMMENTS[(i + 1) % len(REQUEST_COMMENTS)],
             )
 
-        # This week's and next week's roster for the first 12 employees.
-        works = {
-            w.employee_id_id: w
-            for w in EmployeeWorkInformation.objects.filter(employee_id__in=employees)
-        }
-        monday = today - datetime.timedelta(days=today.weekday())
-        count = 0
-        for employee in employees[:12]:
-            work = works.get(employee.pk)
-            if not work or not work.department_id:
-                continue
-            for offset in range(14):  # this week and next
-                day = monday + datetime.timedelta(days=offset)
-                Roster.objects.create(
-                    employee=employee,
-                    date=day,
-                    shift=work.shift_id,
-                    department=work.department_id,
-                    is_published=True,
-                    is_off=day.weekday() >= 5,
-                    notes="Weekly off" if day.weekday() >= 5 else "",
-                )
-                count += 1
+        infos = EmployeeWorkInformation.objects.filter(
+            employee_id__in=employees,
+            shift_id__isnull=False,
+            department_id__isnull=False,
+        ).order_by("employee_id")
+        outcome = seed_company_roster(infos, today)
         self.stdout.write(
-            f"  Base extras: announcement views/comments, request comments, {count} roster rows"
+            "  Base extras: announcement views/comments, request comments, "
+            f"{outcome['rows']} roster rows, {outcome['attendance']} roster attendance rows"
         )
 
     # -- assets / payroll ----------------------------------------------------
@@ -4540,12 +4524,7 @@ class Command(ExtrasMixin, BaseCommand):
                     recruitment_id=recruitment,
                     job_position_id=position,
                     stage_id=stages[stage_type],
-                    # A last name such as "Müller" is not valid in an address.
-                    email=(
-                        f"{re.sub(r'[^a-z]', '', first.lower())}."
-                        f"{re.sub(r'[^a-z]', '', last.lower())}."
-                        f"{recruitment.pk}.{i}@example.com"
-                    ),
+                    email=f"{first}.{last}.{recruitment.pk}.{i}@example.com".lower(),
                     mobile=f"{location[2]}{recruitment.pk % 100:02d}{i:02d}{(i * 37) % 1000:03d}",
                     gender="female" if (i + r) % 2 else "male",
                     source=RECRUITMENT_SOURCES[(i + r) % len(RECRUITMENT_SOURCES)],

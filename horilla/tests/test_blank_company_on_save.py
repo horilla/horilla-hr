@@ -49,7 +49,6 @@ class IncompleteRowsOnSaveTests(TestCase):
             Attendance(attendance_overtime="not a time").clean_fields()
         self.assertIn("attendance_overtime", caught.exception.message_dict)
 
-
     def test_a_value_outside_the_model_choices_is_not_refused(self):
         """`resolution` takes values such as "split:P+UL" that are not choices."""
         AttendanceConflictResolution(resolution="split:P+UL").clean_fields()

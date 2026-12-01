@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_left, bisect_right
 from datetime import date, timedelta
 from typing import Optional
 
@@ -37,6 +38,67 @@ def count_expected_working_days(
                 count += 1
         day += timedelta(days=1)
     return count
+
+
+def count_expected_employee_days_in_ranges(employees, ranges) -> list[int]:
+    """
+    Count the days a set of employees is expected to work in each of several ranges.
+
+    Parameters:
+        employees: an Employee queryset.
+        ranges: list of (from_date, to_date) pairs; a pair that ends before it
+            starts counts 0.
+
+    Returns:
+        list of totals, one per range, with the roster loaded once for all of them.
+        Employees with a shift count the days the roster resolves as working;
+        employees without one count the Mon-Fri default.
+    """
+    totals = [0] * len(ranges)
+    valid = [(start, end) for start, end in ranges if end >= start]
+    if not valid:
+        return totals
+    from base.methods import resolve_days
+
+    unshifted = employees.filter(employee_work_info__shift_id__isnull=True).count()
+    employee_ids = list(
+        employees.filter(employee_work_info__shift_id__isnull=False).values_list(
+            "pk", flat=True
+        )
+    )
+    for index, (start, end) in enumerate(ranges):
+        if end >= start:
+            totals[index] = unshifted * count_expected_working_days(start, end) + len(
+                employee_ids
+            ) * ((end - start).days + 1)
+
+    roster = resolve_days(
+        employee_ids, min(start for start, _ in valid), max(end for _, end in valid)
+    )
+    for employee_id in employee_ids:
+        holidays, week_offs = roster.off_sets(employee_id)
+        off_dates = sorted(holidays | week_offs)
+        for index, (start, end) in enumerate(ranges):
+            if end >= start:
+                totals[index] -= bisect_right(off_dates, end) - bisect_left(
+                    off_dates, start
+                )
+    return totals
+
+
+def count_expected_employee_days(employees, from_date: date, to_date: date) -> int:
+    """
+    Count the days a set of employees is expected to work in [from_date, to_date].
+
+    Parameters:
+        employees: an Employee queryset.
+        from_date: first date of the range.
+        to_date: last date of the range.
+
+    Returns:
+        the total of expected days, as count_expected_employee_days_in_ranges counts them.
+    """
+    return count_expected_employee_days_in_ranges(employees, [(from_date, to_date)])[0]
 
 
 def _company_leave_rules() -> set[tuple[Optional[int], int]]:

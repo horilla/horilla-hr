@@ -409,6 +409,24 @@ class ShiftBasisTests(DayFixture):
         self.assertTrue(self.cell()["is_conflict"])
         self.assertEqual(self.conflicts_in_table(), 1)
 
+    def test_custom_times_on_a_roster_row_move_where_the_day_is_cut(self):
+        from base.models import Roster
+
+        shift = self.with_shift(time(9, 0), time(18, 0))
+        Roster.objects.create(
+            employee=self.employee,
+            date=DAY,
+            shift=shift,
+            source="manual",
+            is_published=True,
+            start_time=time(10, 0),
+            end_time=time(19, 0),
+        )
+        self.leave("first_half")
+        self.punch(time(13, 50), time(19, 0), "05:10")
+        self.assertTrue(self.cell()["is_conflict"])
+        self.assertEqual(self.conflicts_in_table(), 1)
+
     def test_shift_hours_text(self):
         from attendance.views.summary import shift_hours_text
 

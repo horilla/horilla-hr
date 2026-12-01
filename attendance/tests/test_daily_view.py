@@ -417,22 +417,27 @@ class DashboardTests(DailyViewMixin, TestCase):
         self.assertEqual(response.context["scheduled"], 0)
         self.assertContains(response, "&ndash;")
 
-    def test_the_absent_figure_says_how_much_is_short_hours_and_how_much_is_upcoming(
+    def test_the_absent_figure_says_how_much_is_short_hours_and_how_much_is_missing_punches(
         self,
     ):
+        today = datetime.date.today()
+        context = self.get_summary(today - datetime.timedelta(days=14), today).context
+        absent = context["totals"]["total_absent"]
+        self.assertAlmostEqual(
+            context["plain_absent"]
+            + context["short_hours"]
+            + context["missing_punches"],
+            absent,
+        )
+
+    def test_days_still_to_come_are_upcoming_and_not_absent(self):
         today = datetime.date.today()
         context = self.get_summary(
             today + datetime.timedelta(days=1), today + datetime.timedelta(days=14)
         ).context
         self.assertGreater(context["upcoming_days"], 0)
-        absent = context["totals"]["total_absent"]
-        self.assertAlmostEqual(
-            context["plain_absent"]
-            + context["short_hours"]
-            + context["missing_punches"]
-            + context["upcoming_days"],
-            absent,
-        )
+        self.assertEqual(context["totals"]["total_absent"], 0)
+        self.assertEqual(context["scheduled"], 0)
 
     def test_hours_that_fell_short_of_the_shift_are_counted_as_short_hours(self):
         self.punch(DAY, time(9, 0), time(11, 0), worked="02:00")
@@ -497,8 +502,8 @@ class DailyChipTests(DailyViewMixin, TestCase):
         self.assertNotIn('<td class="dv-cell dv-', html)
 
 
-class WeekOffRuleTests(TestCase):
-    """The roster rules the period it is assigned for; the company's week-off days apply outside it."""
+class WeekOffRuleTests(DailyViewMixin, TestCase):
+    """A published manual roster row decides its day; otherwise the company's week-off days apply."""
 
     D = datetime.date
     COMPANY = {
@@ -509,45 +514,53 @@ class WeekOffRuleTests(TestCase):
     }  # four Saturdays
     START, END = D(2026, 9, 1), D(2026, 9, 30)
 
-    def off(self, rows):
-        from attendance.views.summary import employee_week_off_dates
+    def off(self):
+        from unittest.mock import patch
 
-        return employee_week_off_dates(rows, self.COMPANY, self.START, self.END)
+        from base.models import Roster
+
+        with patch(
+            "base.methods.get_company_leave_dates", return_value=sorted(self.COMPANY)
+        ):
+            return Roster.off_sets(self.employee, self.START, self.END)[1]
+
+    def row(self, day, published=True, shift=None, **extra):
+        from base.models import EmployeeShift, Roster
+
+        if shift is None and not extra.get("is_off"):
+            shift = EmployeeShift.objects.get_or_create(employee_shift="Rule Shift")[0]
+        return Roster.objects.create(
+            employee=self.employee,
+            date=day,
+            shift=shift,
+            is_published=published,
+            **extra,
+        )
 
     def test_with_no_roster_the_companys_days_apply(self):
-        self.assertEqual(self.off([]), self.COMPANY)
+        self.assertEqual(self.off(), self.COMPANY)
 
-    def test_inside_the_rostered_period_only_the_roster_decides(self):
-        D = self.D
-        rows = [
-            (D(2026, 9, d), d == 14) for d in range(10, 21)
-        ]  # 10th to 20th, only the 14th off
-        off = self.off(rows)
-        self.assertIn(D(2026, 9, 14), off)
-        self.assertNotIn(
-            D(2026, 9, 12), off
-        )  # a company Saturday, inside the period: worked
-        self.assertNotIn(D(2026, 9, 19), off)
+    def test_a_published_off_row_is_a_week_off(self):
+        self.row(self.D(2026, 9, 14), is_off=True)
+        self.assertEqual(self.off(), self.COMPANY | {self.D(2026, 9, 14)})
 
-    def test_outside_the_rostered_period_the_companys_days_apply(self):
-        D = self.D
-        rows = [(D(2026, 9, d), d == 14) for d in range(10, 21)]
-        off = self.off(rows)
-        self.assertIn(D(2026, 9, 5), off)  # before the roster starts
-        self.assertIn(D(2026, 9, 26), off)  # after it ends
-        self.assertEqual(off, {D(2026, 9, 5), D(2026, 9, 14), D(2026, 9, 26)})
+    def test_a_working_row_on_a_company_day_makes_it_a_working_day(self):
+        self.row(self.D(2026, 9, 12))
+        self.assertEqual(self.off(), self.COMPANY - {self.D(2026, 9, 12)})
 
-    def test_a_single_entry_is_a_period_of_one_day(self):
-        D = self.D
-        off = self.off([(D(2026, 9, 12), False)])
-        self.assertNotIn(D(2026, 9, 12), off)
-        self.assertEqual(off, self.COMPANY - {D(2026, 9, 12)})
+    def test_a_draft_row_is_ignored(self):
+        self.row(self.D(2026, 9, 12), published=False)
+        self.row(self.D(2026, 9, 14), published=False, is_off=True)
+        self.assertEqual(self.off(), self.COMPANY)
+
+    def test_a_request_row_does_not_override_a_company_day(self):
+        self.row(self.D(2026, 9, 12), source="request")
+        self.assertEqual(self.off(), self.COMPANY)
 
     def test_roster_entries_outside_the_viewed_range_are_ignored(self):
-        D = self.D
-        self.assertEqual(
-            self.off([(D(2026, 8, 12), True), (D(2026, 10, 3), False)]), self.COMPANY
-        )
+        self.row(self.D(2026, 8, 12), is_off=True)
+        self.row(self.D(2026, 10, 3))
+        self.assertEqual(self.off(), self.COMPANY)
 
 
 class WeekOffAgreementTests(DailyViewMixin, TestCase):
@@ -562,10 +575,22 @@ class WeekOffAgreementTests(DailyViewMixin, TestCase):
         self.department = Department.objects.create(department="Roster Agreement")
 
     def roster(self, day, is_off):
-        from base.models import Roster
+        from base.models import EmployeeShift, Roster
 
+        shift = (
+            None
+            if is_off
+            else EmployeeShift.objects.get_or_create(employee_shift="Agreement Shift")[
+                0
+            ]
+        )
         Roster.objects.create(
-            employee=self.employee, date=day, department=self.department, is_off=is_off
+            employee=self.employee,
+            date=day,
+            department=self.department,
+            is_off=is_off,
+            shift=shift,
+            is_published=True,
         )
 
     def assign_roster(self):
@@ -574,25 +599,11 @@ class WeekOffAgreementTests(DailyViewMixin, TestCase):
             self.roster(datetime.date(2026, 9, d), is_off=(d == 14))
 
     def patched(self):
-        """The company's week-off days patched where the table and the shared rule both read them."""
-        from contextlib import ExitStack
+        """The company's week-off days patched where the resolver reads them."""
         from unittest.mock import patch
 
         saturdays = [datetime.date(2026, 9, d) for d in (5, 12, 19, 26)]
-        stack = ExitStack()
-        stack.enter_context(
-            patch(
-                "attendance.views.summary.get_company_leave_dates",
-                return_value=saturdays,
-            )
-        )
-        stack.enter_context(
-            patch(
-                "attendance.methods.leave_days.get_company_leave_dates",
-                return_value=saturdays,
-            )
-        )
-        return stack
+        return patch("base.methods.get_company_leave_dates", return_value=saturdays)
 
     def panel(self, day):
         with self.patched():
@@ -660,6 +671,25 @@ class WeekOffAgreementTests(DailyViewMixin, TestCase):
         self.assign_roster()
         # The 5th (before), the 14th (the roster's), the 26th (after).
         self.assertEqual(self.week_offs_in_table(), 3)
+
+    def test_the_calendar_keeps_each_date_under_its_weekday_after_a_week_specific_company_leave(
+        self,
+    ):
+        from attendance.views.summary import _build_calendar_context
+        from base.models import CompanyLeaves
+
+        CompanyLeaves.objects.create(based_on_week="1", based_on_week_day="5")
+        first, last = datetime.date(2026, 11, 1), datetime.date(2026, 11, 30)
+        context = _build_calendar_context(self.employee, first, last)
+        columns = {
+            c["date"]: column
+            for m in context["months"]
+            for w in m["weeks"]
+            for column, c in enumerate(w)
+            if c and c.get("date")
+        }
+        self.assertEqual(columns[first], 6)
+        self.assertEqual(columns[datetime.date(2026, 11, 2)], 0)
 
 
 class DailyWorkStatusDeprecationTests(DailyViewMixin, TestCase):

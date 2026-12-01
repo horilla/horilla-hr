@@ -28,6 +28,12 @@
       <div style="font-size:26px; font-weight:700; color:#999;">{{ skipped }}</div>
       <div style="font-size:11px; color:#999; font-weight:600;">{% trans "Skipped" %}</div>
     </div>
+    {% if past_skipped %}
+    <div class="text-center px-3 py-2 rounded" style="background:#fff3e0;">
+      <div style="font-size:26px; font-weight:700; color:#e65100;">{{ past_skipped }}</div>
+      <div style="font-size:11px; color:#e65100; font-weight:600;">{% trans "Before today" %}</div>
+    </div>
+    {% endif %}
   </div>
 
   {% if errors %}

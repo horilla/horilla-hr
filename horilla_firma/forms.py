@@ -15,7 +15,12 @@ class FirmaSettingsForm(ModelForm):
     api_key = forms.CharField(
         label=_("Firma API Key"),
         required=False,
-        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "class": "oh-input w-100 form-control",
+            }
+        ),
         help_text=_(
             "From the Firma dashboard, Settings, API Keys. Leave empty to keep the "
             "saved key."
@@ -24,7 +29,12 @@ class FirmaSettingsForm(ModelForm):
     webhook_secret = forms.CharField(
         label=_("Webhook Signing Secret"),
         required=False,
-        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
+        widget=forms.PasswordInput(
+            attrs={
+                "autocomplete": "new-password",
+                "class": "oh-input w-100 form-control",
+            }
+        ),
         help_text=_(
             "From the Firma dashboard, Settings, Webhook Configuration. Leave empty "
             "to keep the saved secret."

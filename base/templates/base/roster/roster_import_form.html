@@ -12,6 +12,7 @@
             hx-target="#genericModalBody"
             hx-swap="innerHTML"
             hx-encoding="multipart/form-data"
+            hx-confirm="{% trans 'Import this file? Entries for the same employees and dates are overwritten, and changed days go back to draft until published.' %}"
             hx-timeout="600000"
             hx-indicator="#rosterUploading"
             class="oh-profile-section"

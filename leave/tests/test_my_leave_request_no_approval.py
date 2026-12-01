@@ -18,8 +18,9 @@ from unittest import mock
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
+from base.models import Holidays
 from horilla.testkit import make_company, make_employee, make_user
-from leave.models import AvailableLeave, Holidays, LeaveRequest, LeaveType
+from leave.models import AvailableLeave, LeaveRequest, LeaveType
 
 
 @override_settings(

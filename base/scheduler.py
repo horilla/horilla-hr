@@ -449,6 +449,17 @@ def sync_roster_shifts():
             pass
 
 
+def top_up_roster_job():
+    """
+    Daily at 00:10 — extend rotating shift rows over the window ahead, start due
+    permanent shift requests and tell the employees whose shift changes today.
+    """
+    from base.roster_writers import notify_shift_changes, top_up_roster
+
+    top_up_roster()
+    notify_shift_changes()
+
+
 def clear_expired_sessions():
     """
     Delete expired sessions. Django keeps them until `clearsessions` runs, and
@@ -503,14 +514,22 @@ def trim_scheduler_history():
 # relative to declaration order -- that is how they have always been persisted.
 # These registrations were previously wrapped in bare `except: pass`, which made
 # a failed registration indistinguishable from a working one.
-register_job(rotate_shift, "interval", job_id="job1", hours=4)
+# register_job(rotate_shift, "interval", job_id="job1", hours=4)
 register_job(rotate_work_type, "interval", job_id="job2", hours=4)
-register_job(undo_shift, "interval", job_id="job3", hours=4)
-register_job(switch_shift, "interval", job_id="job4", hours=4)
+# register_job(undo_shift, "interval", job_id="job3", hours=4)
+# register_job(switch_shift, "interval", job_id="job4", hours=4)
 register_job(undo_work_type, "interval", job_id="job6", hours=4)
 register_job(switch_work_type, "interval", job_id="job5", hours=4)
 register_job(recurring_holiday, "interval", hours=4)
-register_job(sync_roster_shifts, "interval", hours=4)
+# register_job(sync_roster_shifts, "interval", hours=4)
+register_job(
+    top_up_roster_job,
+    "cron",
+    job_id="top_up_roster",
+    hour=0,
+    minute=10,
+    misfire_grace_time=3600 * 10,
+)
 register_job(
     clear_expired_sessions,
     "cron",

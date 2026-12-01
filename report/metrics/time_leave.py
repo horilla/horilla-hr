@@ -137,17 +137,25 @@ def absenteeism_rate(filters: ReportFilters) -> dict:
     from attendance.models import Attendance
     from employee.models import Employee
     from report.formulas import absenteeism_rate as formula_absenteeism
-    from report.metrics._calendar import count_expected_working_days
+    from report.metrics._calendar import count_expected_employee_days_in_ranges
 
-    total_employees = apply_org_filters(
+    employees = apply_org_filters(
         Employee.objects.all(), filters, prefix="employee_work_info", employee_prefix=""
-    ).count()
+    )
+    total_employees = employees.count()
+
+    month_spans = list(iter_months(filters.to_date, 6))
+    expected_by_month = count_expected_employee_days_in_ranges(
+        employees,
+        [(start, min(end, filters.to_date)) for start, end, _ in month_spans],
+    )
 
     months = []
-    for month_start, month_end, label in iter_months(filters.to_date, 6):
+    for (month_start, month_end, label), expected in zip(
+        month_spans, expected_by_month
+    ):
         end = min(month_end, filters.to_date)
-        working_days = count_expected_working_days(month_start, end)
-        if working_days == 0 or total_employees == 0:
+        if expected == 0 or total_employees == 0:
             months.append(
                 {
                     "month": label,
@@ -202,7 +210,6 @@ def absenteeism_rate(filters: ReportFilters) -> dict:
         except Exception:
             leave_days = 0
 
-        expected = total_employees * working_days
         absent = max(0, expected - present_days - leave_days)
         months.append(
             {
@@ -667,14 +674,20 @@ def unscheduled_absence(filters: ReportFilters) -> dict:
     from attendance.models import Attendance
     from employee.models import Employee
     from report.formulas import absenteeism_rate as formula_absenteeism
-    from report.metrics._calendar import count_expected_working_days
+    from report.metrics._calendar import count_expected_employee_days_in_ranges
 
     employees = apply_org_filters(
         Employee.objects.all(), filters, prefix="employee_work_info", employee_prefix=""
     )
-    total_employees = employees.count()
-    working_days = count_expected_working_days(filters.from_date, filters.to_date)
-    expected = total_employees * working_days
+    month_spans = [
+        (label, max(start, filters.from_date), min(end, filters.to_date))
+        for start, end, label in iter_months(filters.to_date, 6)
+    ]
+    expected, *expected_by_month = count_expected_employee_days_in_ranges(
+        employees,
+        [(filters.from_date, filters.to_date)]
+        + [(start, end) for _, start, end in month_spans],
+    )
 
     present_qs = Attendance.objects.filter(
         attendance_date__gte=filters.from_date,
@@ -719,13 +732,9 @@ def unscheduled_absence(filters: ReportFilters) -> dict:
     rate = formula_absenteeism(absent, expected)
 
     months = []
-    for month_start, month_end, label in iter_months(filters.to_date, 6):
-        start = max(month_start, filters.from_date)
-        end = min(month_end, filters.to_date)
+    for (label, start, end), exp in zip(month_spans, expected_by_month):
         if end < start:
             continue
-        wd = count_expected_working_days(start, end)
-        exp = total_employees * wd
         if exp == 0:
             months.append(
                 {"month": label, "rate": 0, "absent_days": 0, "expected_days": 0}

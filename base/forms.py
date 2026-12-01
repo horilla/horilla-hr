@@ -37,7 +37,12 @@ from django.utils.html import strip_tags
 from django.utils.http import urlsafe_base64_encode
 from django.utils.translation import gettext_lazy as _
 
-from base.methods import export_field_label, get_session_company, reload_queryset
+from base.methods import (
+    WEEKDAY_NAMES,
+    export_field_label,
+    get_session_company,
+    reload_queryset,
+)
 from base.models import (
     Announcement,
     AnnouncementComment,
@@ -3822,13 +3827,86 @@ class PenaltyAccountCreateForm(PenaltyAccountForm):
 
 class RosterCellUpdateForm(ModelForm):
     """
-    Inline HTMX form for updating a single roster cell (shift / day-off / notes).
+    Inline HTMX form for updating a single roster cell (shift / day-off / times / notes).
+
+    Parameters:
+        cell_date: the date of the cell being edited.
     """
 
     class Meta:
         model = Roster
-        fields = ["shift", "is_off", "is_published", "notes"]
+        fields = [
+            "shift",
+            "is_off",
+            "is_published",
+            "notes",
+            "start_time",
+            "end_time",
+            "minimum_working_hour",
+        ]
+        widgets = {
+            "start_time": forms.TimeInput(
+                format="%H:%M", attrs={"type": "time", "class": "oh-input w-100"}
+            ),
+            "end_time": forms.TimeInput(
+                format="%H:%M", attrs={"type": "time", "class": "oh-input w-100"}
+            ),
+            "minimum_working_hour": forms.TextInput(
+                attrs={"class": "oh-input w-100", "placeholder": "HH:MM"}
+            ),
+        }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, cell_date=None, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["shift"].required = False
+        self.cell_date = cell_date
+        for name in ("shift", "start_time", "end_time", "minimum_working_hour"):
+            self.fields[name].required = False
+        self.fields["start_time"].initial = None
+        self.fields["end_time"].initial = None
+
+    def schedule_map(self):
+        """
+        The schedule of every shift on the weekday of the cell.
+
+        Returns:
+            dict of shift id (as text) to {"start", "end", "min"} strings. Shifts
+            with no schedule that weekday are left out.
+        """
+        schedules = EmployeeShiftSchedule.objects.filter(
+            day__day=WEEKDAY_NAMES[self.cell_date.weekday()]
+        )
+        return {
+            str(schedule.shift_id_id): {
+                "start": schedule.start_time.strftime("%H:%M"),
+                "end": schedule.end_time.strftime("%H:%M"),
+                "min": schedule.minimum_working_hour,
+            }
+            for schedule in schedules
+        }
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.cell_date and self.cell_date < date.today():
+            raise forms.ValidationError(_("Dates before today cannot be changed."))
+        if cleaned.get("is_off"):
+            cleaned["shift"] = None
+            cleaned["start_time"] = None
+            cleaned["end_time"] = None
+            cleaned["minimum_working_hour"] = None
+            return cleaned
+        shift = cleaned.get("shift")
+        if not shift:
+            self.add_error("shift", _("Choose a shift or mark the day off."))
+            return cleaned
+        if str(shift.pk) in self.schedule_map():
+            cleaned["start_time"] = None
+            cleaned["end_time"] = None
+            cleaned["minimum_working_hour"] = None
+            return cleaned
+        for name in ("start_time", "end_time", "minimum_working_hour"):
+            if not cleaned.get(name):
+                self.add_error(
+                    name,
+                    _("Required: this shift has no schedule for this weekday."),
+                )
+        return cleaned

@@ -22,12 +22,13 @@ from django.utils.translation import gettext_lazy as _
 
 from attendance.methods.utils import (
     activity_datetime,
+    clock_in_day,
     employee_exists,
     format_time,
     geofence_denial_web,
     get_client_ip,
     overtime_calculation,
-    shift_schedule_today,
+    resolved_schedule,
     strtime_seconds,
 )
 from attendance.models import (
@@ -42,7 +43,7 @@ from base.context_processors import (
     enable_late_come_early_out_tracking,
     timerunner_enabled,
 )
-from base.models import AttendanceAllowedIP, Company, EmployeeShiftDay
+from base.models import AttendanceAllowedIP, Company, EmployeeShiftDay, Roster
 from horilla.decorators import hx_request_required, login_required
 from horilla.horilla_middlewares import _thread_locals
 
@@ -79,7 +80,7 @@ def late_come(attendance, start_time, end_time, shift):
         end_time : attendance day shift end time
 
     """
-    if not shift:
+    if not shift or start_time == end_time:
         return
     if not enable_late_come_early_out_tracking(None).get("tracking"):
         return
@@ -275,48 +276,23 @@ def clock_in(request):
         if request.__dict__.get("datetime"):
             datetime_now = request.datetime
         if employee and work_info is not None:
-            shift = work_info.shift_id
             date_today = date.today()
             if request.__dict__.get("date"):
                 date_today = request.date
-            attendance_date = date_today
-            day = date_today.strftime("%A").lower()
-            day = EmployeeShiftDay.objects.get(day=day)
             now = datetime.now().strftime("%H:%M")
             if request.__dict__.get("time"):
                 now = request.time.strftime("%H:%M")
-            now_sec = strtime_seconds(now)
-            mid_day_sec = strtime_seconds("12:00")
-            minimum_hour, start_time_sec, end_time_sec = shift_schedule_today(
-                day=day, shift=shift
-            )
-            if start_time_sec > end_time_sec:
-                # night shift
-                # ------------------
-                # Night shift in Horilla consider a 24 hours from noon to next day noon,
-                # the shift day taken today if the attendance clocked in after 12 O clock.
-
-                if mid_day_sec > now_sec:
-                    # Here you need to create attendance for yesterday
-
-                    date_yesterday = date_today - timedelta(days=1)
-                    day_yesterday = date_yesterday.strftime("%A").lower()
-                    day_yesterday = EmployeeShiftDay.objects.get(day=day_yesterday)
-                    minimum_hour, start_time_sec, end_time_sec = shift_schedule_today(
-                        day=day_yesterday, shift=shift
-                    )
-                    attendance_date = date_yesterday
-                    day = day_yesterday
+            punch_day = clock_in_day(employee, work_info, date_today, now)
             attendance = clock_in_attendance_and_activity(
                 employee=employee,
                 date_today=date_today,
-                attendance_date=attendance_date,
-                day=day,
+                attendance_date=punch_day["attendance_date"],
+                day=punch_day["day"],
                 now=now,
-                shift=shift,
-                minimum_hour=minimum_hour,
-                start_time=start_time_sec,
-                end_time=end_time_sec,
+                shift=punch_day["shift"],
+                minimum_hour=punch_day["minimum_hour"],
+                start_time=punch_day["start_time_sec"],
+                end_time=punch_day["end_time_sec"],
                 in_datetime=datetime_now,
             )
             # Refresh employee from DB so template re-evaluates is_clocked_in correctly
@@ -538,29 +514,27 @@ def clock_out(request):
         if request.__dict__.get("datetime"):
             datetime_now = request.datetime
         employee, work_info = employee_exists(request)
-        shift = work_info.shift_id
         date_today = date.today()
         if request.__dict__.get("date"):
             date_today = request.date
-        day = date_today.strftime("%A").lower()
-        day = EmployeeShiftDay.objects.get(day=day)
         attendance = (
             Attendance.objects.filter(employee_id=employee)
             .order_by("id", "attendance_date")
             .last()
         )
+        schedule_date = date_today
         if attendance is not None:
             if not attendance.attendance_day:
                 day_name = attendance.attendance_date.strftime("%A").lower()
                 attendance.attendance_day = EmployeeShiftDay.objects.get(day=day_name)
                 attendance.save(update_fields=["attendance_day"])
-            day = attendance.attendance_day
+            schedule_date = attendance.attendance_date
         now = datetime.now().strftime("%H:%M")
         if request.__dict__.get("time"):
             now = request.time.strftime("%H:%M")
-        minimum_hour, start_time_sec, end_time_sec = shift_schedule_today(
-            day=day, shift=shift
-        )
+        resolved = Roster.day_info(employee, schedule_date)
+        shift = resolved.shift or work_info.shift_id
+        minimum_hour, start_time_sec, end_time_sec = resolved_schedule(resolved)
         attendance = clock_out_attendance_and_activity(
             employee=employee, date_today=date_today, now=now, out_datetime=datetime_now
         )

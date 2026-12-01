@@ -1357,19 +1357,15 @@ def get_not_present_on(queryset, _name, value):
 def get_expected_to_check_in(queryset, _name, value):
     """
     Employees still expected to check in on ``value`` -- i.e. those with a
-    shift, no attendance record for that date, and no approved leave that
-    date. Mirrors the dashboard's "Expected to Check In" KPI (see
-    base/dashboard.py::dashboard_kpi_data), so the card links here.
+    shift, no attendance record for that date, no approved leave that date,
+    and a working day on the roster. Mirrors the dashboard's "Expected to
+    Check In" KPI (see base/dashboard.py::dashboard_kpi_data), so the card
+    links here.
     """
     from django.db.models import Q
 
-    from base.methods import get_holiday_dates, is_company_leave
+    from base.methods import off_employee_ids
     from leave.models import LeaveRequest
-
-    # Nobody is expected in on a weekly off or holiday, so there is no one
-    # "absent" -- matches the dashboard tile, which counts them as week off.
-    if is_company_leave(value) or value in set(get_holiday_dates(value, value)):
-        return queryset.none()
 
     present_ids = Attendance.objects.filter(attendance_date=value).values_list(
         "employee_id", flat=True
@@ -1381,12 +1377,14 @@ def get_expected_to_check_in(queryset, _name, value):
         .filter(Q(end_date__gte=value) | Q(end_date__isnull=True, start_date=value))
         .values_list("employee_id", flat=True)
     )
-    return (
+    candidates = (
         queryset.filter(employee_work_info__shift_id__isnull=False)
         .exclude(id__in=present_ids)
         .exclude(id__in=on_leave_ids)
         .distinct()
     )
+    off_ids = off_employee_ids(candidates.values_list("id", flat=True), value)
+    return candidates.exclude(id__in=off_ids)
 
 
 def filter_attendance_status(self, queryset, _name, value):

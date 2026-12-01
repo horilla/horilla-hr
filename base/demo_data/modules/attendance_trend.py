@@ -18,8 +18,7 @@ from django.db import transaction
 
 from base.demo_data.dates import (
     attendance_dates_for_employee,
-    scheduled_weekdays_for_shift,
-    weekdays_inclusive,
+    attendance_dates_from_pool,
 )
 
 logger = logging.getLogger(__name__)
@@ -408,9 +407,10 @@ DENSITY_MINIMUM_HOUR = "08:00"  # matches worked hour: no implied overtime for
 def backfill_attendance_density(today: date | None = None) -> int:
     """
     Bring every active, shift-assigned employee's Attendance row count up to
-    a realistic 85-95% of their own scheduled working days over the trailing
-    6-month window (shift-aware: a Mon-Sat employee's pool includes
-    Saturdays, via scheduled_weekdays_for_shift).
+    a realistic 85-95% of their own working days over the trailing 6-month
+    window. The working days and the shift of each day come from the roster
+    (resolve_days), so week offs, holidays, company leave and roster
+    exceptions are respected.
 
     backfill_attendance_spread only *redistributes* the fixture's original
     ~27 rows/employee across 180 days -- ~4-5 rows/employee/month, far below
@@ -439,7 +439,8 @@ def backfill_attendance_density(today: date | None = None) -> int:
     window_start = today - timedelta(days=TRAILING_DAYS)
 
     from attendance.models import Attendance, WorkRecords
-    from base.models import EmployeeShiftDay, EmployeeShiftSchedule
+    from base.methods import resolve_days
+    from base.models import EmployeeShiftDay
     from employee.models import Employee, EmployeeWorkInformation
 
     seen_days: dict[str, int] = {}
@@ -465,28 +466,19 @@ def backfill_attendance_density(today: date | None = None) -> int:
     ).values_list("employee_id", "attendance_date"):
         existing_by_employee[emp_id].add(att_date)
 
-    shift_ids = {work_info_by_employee[eid]["shift_id"] for eid in eligible_ids}
-    day_names_by_shift: dict[int, list[str]] = defaultdict(list)
-    for shift_id, day_name in EmployeeShiftSchedule.objects.filter(
-        shift_id__in=shift_ids
-    ).values_list("shift_id", "day__day"):
-        day_names_by_shift[shift_id].append(day_name)
-    weekdays_by_shift = {
-        shift_id: scheduled_weekdays_for_shift(names)
-        for shift_id, names in day_names_by_shift.items()
-    }
-    pool_size_by_shift = {
-        shift_id: len(weekdays_inclusive(window_start, today, weekdays))
-        for shift_id, weekdays in weekdays_by_shift.items()
-    }
+    resolved = resolve_days(eligible_ids, window_start, today)
+    window_days = [
+        window_start + timedelta(days=offset)
+        for offset in range((today - window_start).days + 1)
+    ]
 
     new_attendance_rows: list[Attendance] = []
     for employee_id in eligible_ids:
         work_info = work_info_by_employee[employee_id]
-        shift_id = work_info["shift_id"]
-        weekdays = weekdays_by_shift.get(shift_id)
-        pool_size = pool_size_by_shift.get(shift_id, 0)
-        if not weekdays or pool_size == 0:
+        default_shift_id = work_info["shift_id"]
+        pool = [day for day in window_days if resolved.day(employee_id, day).is_working]
+        pool_size = len(pool)
+        if pool_size == 0:
             continue
 
         # Deterministic per-employee jitter within [85%, 95%] for realism.
@@ -496,9 +488,7 @@ def backfill_attendance_density(today: date | None = None) -> int:
         existing_dates = existing_by_employee.get(employee_id, set())
         shortfall = target - len(existing_dates)
 
-        candidate_dates = attendance_dates_for_employee(
-            employee_id, window_start, today, target, weekdays=weekdays
-        )
+        candidate_dates = attendance_dates_from_pool(employee_id, pool, today, target)
         missing = [d for d in candidate_dates if d not in existing_dates]
         if not missing:
             continue
@@ -522,11 +512,12 @@ def backfill_attendance_density(today: date | None = None) -> int:
 
         for attendance_date in new_dates:
             shift_day_pk = seen_days.get(attendance_date.strftime("%A").lower())
+            day_shift = resolved.day(employee_id, attendance_date).shift
             new_attendance_rows.append(
                 Attendance(
                     employee_id_id=employee_id,
                     attendance_date=attendance_date,
-                    shift_id_id=shift_id,
+                    shift_id_id=day_shift.pk if day_shift else default_shift_id,
                     work_type_id_id=work_info.get("work_type_id"),
                     attendance_day_id=shift_day_pk,
                     attendance_clock_in_date=attendance_date,
@@ -534,6 +525,8 @@ def backfill_attendance_density(today: date | None = None) -> int:
                     attendance_clock_out_date=attendance_date,
                     attendance_clock_out=DENSITY_CLOCK_OUT,
                     attendance_worked_hour=DENSITY_WORKED_HOUR,
+                    at_work_second=8 * 3600,
+                    overtime_second=0,
                     minimum_hour=DENSITY_MINIMUM_HOUR,
                     attendance_validated=True,
                 )
@@ -627,6 +620,61 @@ def reconcile_attendance_with_leave(today: date | None = None) -> int:
     logger.info(
         "Attendance/leave reconcile: removed %s conflicting attendance row(s)", removed
     )
+    return removed
+
+
+PRECISE_PAYROLL_DOMAIN = "@precise-payroll-demo.horilla"
+
+
+@transaction.atomic
+def reconcile_attendance_with_roster(today: date | None = None) -> int:
+    """
+    Drop attendance on days the roster says the employee is not working.
+
+    The earlier attendance backfills pick days from the default shift's
+    weekdays, so some rows land on a holiday, a company leave day, a week off
+    or a roster day off. Days a roster row marks as working are kept. The
+    precise payroll employees are left alone, their attendance is built to
+    reconcile with their payslips.
+
+    Parameters:
+        today: the last day checked.
+
+    Returns:
+        number of attendance rows removed.
+    """
+    if not apps.is_installed("attendance"):
+        return 0
+
+    from attendance.models import Attendance, AttendanceLateComeEarlyOut, WorkRecords
+    from base.methods import resolve_days
+
+    today = today or date.today()
+    window_start = today - timedelta(days=TRAILING_DAYS)
+    rows = list(
+        Attendance.objects.entire()
+        .filter(attendance_date__gte=window_start, attendance_date__lte=today)
+        .exclude(employee_id__email__endswith=PRECISE_PAYROLL_DOMAIN)
+        .values_list("id", "employee_id", "attendance_date")
+    )
+    if not rows:
+        return 0
+
+    resolved = resolve_days(sorted({row[1] for row in rows}), window_start, today)
+    off_ids = [
+        attendance_id
+        for attendance_id, employee_id, attendance_date in rows
+        if not resolved.day(employee_id, attendance_date).is_working
+    ]
+    if not off_ids:
+        return 0
+
+    WorkRecords.objects.entire().filter(attendance_id__in=off_ids).delete()
+    AttendanceLateComeEarlyOut.objects.entire().filter(
+        attendance_id__in=off_ids
+    ).delete()
+    removed = Attendance.objects.entire().filter(pk__in=off_ids).delete()[0]
+    logger.info("Attendance/roster reconcile: removed %s attendance row(s)", removed)
     return removed
 
 

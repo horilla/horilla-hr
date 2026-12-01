@@ -39,8 +39,11 @@ class BreadcrumbTemplateTests(TestCase):
     def test_a_long_trail_shows_a_plus_chip_with_the_hidden_steps_in_it(self):
         html = self._render(6)
         self.assertIn(">+3<", html)
-        self.assertIn('href="/step-2/"', html)  # in the list
-        self.assertIn('href="/step-6/"', html)  # the current page, still on the trail
+        # Every crumb link is a crumb click, so the trail steps back to it.
+        self.assertIn('href="/step-2/?breadcrumb_nav=true"', html)  # in the list
+        self.assertIn(
+            'href="/step-6/?breadcrumb_nav=true"', html
+        )  # the current page, still on the trail
 
     def test_a_short_trail_has_no_chip(self):
         self.assertNotIn('crumb-more">', self._render(3))

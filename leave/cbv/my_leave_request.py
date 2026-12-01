@@ -8,7 +8,6 @@ from typing import Any
 
 from django.contrib import messages
 from django.db import transaction
-from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import resolve, reverse, reverse_lazy
@@ -16,7 +15,6 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from base.models import CompanyLeaves, Holidays
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
@@ -28,12 +26,8 @@ from horilla_views.generic.cbv.views import (
 )
 from leave.filters import UserLeaveRequestFilter
 from leave.forms import UserLeaveRequestCreationForm
-from leave.methods import (
-    calculate_requested_days,
-    company_leave_dates_list,
-    holiday_dates_list,
-)
-from leave.models import AvailableLeave, LeaveRequest, LeaveType, leave_requested_dates
+from leave.methods import effective_requested_days
+from leave.models import AvailableLeave, LeaveRequest, LeaveType
 from leave.services import charge_leave_request
 from leave.threading import LeaveMailSendThread
 from notifications.signals import notify
@@ -407,41 +401,14 @@ class MyLeaveRequestForm(HorillaFormView):
                 available_total_leave = (
                     available_leave.available_days + available_leave.carryforward_days
                 )
-                requested_days = calculate_requested_days(
-                    start_date, end_date, start_date_breakdown, end_date_breakdown
+                requested_days = effective_requested_days(
+                    employee,
+                    start_date,
+                    end_date,
+                    leave_type,
+                    start_date_breakdown,
+                    end_date_breakdown,
                 )
-                requested_dates = leave_requested_dates(start_date, end_date)
-                holidays = Holidays.objects.filter(
-                    Q(is_specific=False) | Q(employees=employee)
-                )
-                holiday_dates = holiday_dates_list(holidays)
-                company_leaves = CompanyLeaves.objects.all()
-                company_leave_dates = company_leave_dates_list(
-                    company_leaves, start_date, end_date
-                )
-                if (
-                    leave_type.exclude_company_leave == "yes"
-                    and leave_type.exclude_holiday == "yes"
-                ):
-                    total_leaves = list(set(holiday_dates + company_leave_dates))
-                    total_leave_count = sum(
-                        requested_date in total_leaves
-                        for requested_date in requested_dates
-                    )
-                    requested_days = requested_days - total_leave_count
-                else:
-                    holiday_count = 0
-                    if leave_type.exclude_holiday == "yes":
-                        for requested_date in requested_dates:
-                            if requested_date in holiday_dates:
-                                holiday_count += 1
-                        requested_days = requested_days - holiday_count
-                    if leave_type.exclude_company_leave == "yes":
-                        company_leave_count = sum(
-                            requested_date in company_leave_dates
-                            for requested_date in requested_dates
-                        )
-                        requested_days = requested_days - company_leave_count
                 if requested_days <= available_total_leave:
                     leave_request.save()
                     messages.success(
@@ -581,39 +548,14 @@ class MyLeaveRequestSingleForm(HorillaFormView):
         available_total_leave = (
             available_leave.available_days + available_leave.carryforward_days
         )
-        requested_days = calculate_requested_days(
-            start_date, end_date, start_date_breakdown, end_date_breakdown
+        requested_days = effective_requested_days(
+            employee,
+            start_date,
+            end_date,
+            leave_type,
+            start_date_breakdown,
+            end_date_breakdown,
         )
-        requested_dates = leave_requested_dates(start_date, end_date)
-        requested_dates = [date.date() for date in requested_dates]
-        holidays = Holidays.objects.filter(Q(is_specific=False) | Q(employees=employee))
-        holiday_dates = holiday_dates_list(holidays)
-        company_leaves = CompanyLeaves.objects.all()
-        company_leave_dates = company_leave_dates_list(
-            company_leaves, start_date, end_date
-        )
-        if (
-            leave_type.exclude_company_leave == "yes"
-            and leave_type.exclude_holiday == "yes"
-        ):
-            total_leaves = list(set(holiday_dates + company_leave_dates))
-            total_leave_count = sum(
-                requested_date in total_leaves for requested_date in requested_dates
-            )
-            requested_days = requested_days - total_leave_count
-        else:
-            holiday_count = 0
-            if leave_type.exclude_holiday == "yes":
-                for requested_date in requested_dates:
-                    if requested_date in holiday_dates:
-                        holiday_count += 1
-                requested_days = requested_days - holiday_count
-            if leave_type.exclude_company_leave == "yes":
-                company_leave_count = sum(
-                    requested_date in company_leave_dates
-                    for requested_date in requested_dates
-                )
-                requested_days = requested_days - company_leave_count
         overlapping_requests = LeaveRequest.objects.filter(
             employee_id=employee, start_date__lte=end_date, end_date__gte=start_date
         ).exclude(status__in=["cancelled", "rejected"])

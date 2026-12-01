@@ -568,10 +568,12 @@ def attendance_hours_distribution(request):
 def _expected_work_days(employees, start, end):
     """{employee id: [dates]} each employee was expected to work in [start, end].
 
-    Expected days exclude weekends, days before an employee's joining date,
-    approved leave, and company-wide holidays -- otherwise every approved
-    leave/holiday gets miscounted as an absence.
+    Expected days exclude days before an employee's joining date, approved
+    leave and the employee's days off. For an employee with a shift the days
+    off come from the roster; one without a shift gets Mon-Fri minus the
+    company-wide holidays.
     """
+    from base.methods import resolve_days
     from base.models import Holidays
     from leave.methods import holiday_dates_list
     from leave.models import LeaveRequest
@@ -585,33 +587,47 @@ def _expected_work_days(employees, start, end):
             )
         )
     )
-    working_dates = []
-    d = start
-    while d <= end:
-        if d.weekday() < 5 and d not in holiday_dates:
-            working_dates.append(d)
-        d += timedelta(days=1)
+    all_dates = [
+        start + timedelta(days=offset) for offset in range((end - start).days + 1)
+    ]
+    default_dates = [d for d in all_dates if d.weekday() < 5 and d not in holiday_dates]
 
-    leave_days = {}
+    leave_ranges = {}
     for leave in LeaveRequest.objects.filter(
         status__in=["approved", "cancel_requested"],
         employee_id__in=employees,
         start_date__lte=end,
         end_date__gte=start,
     ).values("employee_id", "start_date", "end_date"):
-        first, last = leave["start_date"], leave["end_date"] or leave["start_date"]
-        leave_days.setdefault(leave["employee_id"], set()).update(
-            d for d in working_dates if first <= d <= last
+        leave_ranges.setdefault(leave["employee_id"], []).append(
+            (leave["start_date"], leave["end_date"] or leave["start_date"])
         )
 
+    rows = list(
+        employees.values(
+            "id", "employee_work_info__date_joining", "employee_work_info__shift_id"
+        )
+    )
+    roster = resolve_days(
+        [row["id"] for row in rows if row["employee_work_info__shift_id"]], start, end
+    )
     expected = {}
-    for emp in employees.values("id", "employee_work_info__date_joining"):
-        join_date = emp["employee_work_info__date_joining"]
-        on_leave = leave_days.get(emp["id"], set())
-        expected[emp["id"]] = [
+    for row in rows:
+        emp_id = row["id"]
+        join_date = row["employee_work_info__date_joining"]
+        if row["employee_work_info__shift_id"]:
+            holidays, week_offs = roster.off_sets(emp_id)
+            scheduled = [
+                d for d in all_dates if d not in holidays and d not in week_offs
+            ]
+        else:
+            scheduled = default_dates
+        ranges = leave_ranges.get(emp_id, ())
+        expected[emp_id] = [
             d
-            for d in working_dates
-            if (not join_date or d >= join_date) and d not in on_leave
+            for d in scheduled
+            if (not join_date or d >= join_date)
+            and not any(first <= d <= last for first, last in ranges)
         ]
     return expected
 

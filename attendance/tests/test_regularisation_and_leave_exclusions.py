@@ -225,15 +225,7 @@ class LeaveExclusionTests(Base):
 
     def patched(self):
         weekend = SATURDAYS + SUNDAYS
-        return (
-            patch(
-                "attendance.views.summary.get_company_leave_dates", return_value=weekend
-            ),
-            patch(
-                "attendance.methods.leave_days.get_company_leave_dates",
-                return_value=weekend,
-            ),
-        )
+        return patch("base.methods.get_company_leave_dates", return_value=weekend)
 
     def leave(self, exclude_company="no", exclude_holiday="no", name=None):
         from leave.models import LeaveRequest, LeaveType
@@ -261,16 +253,14 @@ class LeaveExclusionTests(Base):
         )[0]
 
     def table(self):
-        first, second = self.patched()
-        with first, second:
+        with self.patched():
             rows, _t, _x = build_monthly_summary(
                 SEP_START, SEP_END, Employee.objects.filter(pk=self.employee.pk)
             )
         return rows[0]
 
     def cells(self):
-        first, second = self.patched()
-        with first, second:
+        with self.patched():
             context = _build_calendar_context(self.employee, SEP_START, SEP_END)
         return {
             c["date"]: c["status"]
@@ -283,8 +273,7 @@ class LeaveExclusionTests(Base):
     def counted(self, leave):
         from attendance.methods.leave_days import leave_counted_dates
 
-        first, second = self.patched()
-        with first, second:
+        with self.patched():
             return leave_counted_dates(leave)
 
     # -- the rule on its own
@@ -352,17 +341,16 @@ class LeaveExclusionTests(Base):
 
     # -- the employee's own week-offs (their roster) decide what is excluded
     def test_a_roster_decides_which_days_a_leave_excludes(self):
-        from base.models import Department, Roster
+        from base.models import EmployeeShift, Roster
 
-        department = Department.objects.create(department="Exclusion Roster")
-        # Rostered 4th to 8th; only the 6th is a day off, so the company's Saturday the 5th is worked.
-        for day in range(4, 9):
-            Roster.objects.create(
-                employee=self.employee,
-                date=D(2026, 9, day),
-                department=department,
-                is_off=(day == 6),
-            )
+        shift = EmployeeShift.objects.create(employee_shift="Exclusion Shift")
+        # The company's Saturday the 5th is worked; the 6th is a day off.
+        Roster.objects.create(
+            employee=self.employee, date=D(2026, 9, 5), shift=shift, is_published=True
+        )
+        Roster.objects.create(
+            employee=self.employee, date=D(2026, 9, 6), is_off=True, is_published=True
+        )
         leave = self.leave("yes", "yes")
         counted = self.counted(leave)
         self.assertIn(D(2026, 9, 5), counted)  # a worked Saturday: leave
@@ -376,8 +364,7 @@ class LeaveExclusionTests(Base):
         from leave.signals import leaverequest_pre_save
 
         leave = self.leave("yes", "yes")
-        first, second = self.patched()
-        with first, second:
+        with self.patched():
             leaverequest_pre_save(LeaveRequest, leave)
         made = {
             r.date
@@ -392,8 +379,7 @@ class LeaveExclusionTests(Base):
         from leave.signals import leaverequest_pre_save
 
         leave = self.leave("no", "no")
-        first, second = self.patched()
-        with first, second:
+        with self.patched():
             leaverequest_pre_save(LeaveRequest, leave)
         made = {
             r.date
@@ -410,8 +396,7 @@ class LeaveExclusionTests(Base):
         from leave.signals import leaverequest_pre_save
 
         leave = self.leave("no", "no")
-        first, second = self.patched()
-        with first, second:
+        with self.patched():
             leaverequest_pre_save(LeaveRequest, leave)
             leave.leave_type_id.exclude_company_leave = "yes"
             leave.leave_type_id.exclude_holiday = "yes"

@@ -1,30 +1,23 @@
 {% load i18n static %}
 
-{% include 'filter_tags.html' %}
+<style>
+  @media (max-width: 639px) {
+    #rosterGrid .stickyleft,
+    #rosterGrid .stickyleft-second {
+      position: static;
+    }
+  }
+</style>
 
-{% if not rows %}
-    <div
-        class="oh-wrapper"
-        align="center"
-        style="margin-top: 7vh; margin-bottom: 7vh"
-    >
-        <div align="center">
-            <img
-                src="{% static 'images/ui/search.svg' %}"
-                class="oh-404__image"
-                alt="{% trans 'No records' %}"
-            >
-            <h1 class="oh-404__title">{% trans "No Records Found" %}</h1>
-            <p class="oh-404__subtitle">
-                {% trans "No employees or roster entries match the current filter." %}
-            </p>
-        </div>
-    </div>
-{% else %}
-    {% now "Y-m-d" as today_str %}
+{% if show_filter_tags %}
+    {% include "generic/filter_tags.html" %}
+{% endif %}
+
+{% now "Y-m-d" as today_str %}
 
     <div class="flex flex-wrap justify-between items-center gap-2 mb-2 ml-2 mr-2">
         <div class="flex flex-nowrap gap-1 items-center flex-shrink-0">
+            {% if rows %}
             <button
                 id="unselect_{{ view_id }}"
                 class="d-none quick-bulk-action px-4 py-2 bg-transparent border border-primary-600 text-primary-600 rounded-md text-xs hover:bg-primary-600 hover:text-white transition duration-300"
@@ -67,9 +60,85 @@
                     (<span class="count_{{ view_id }}">0</span>)
                 </div>
             </button>
+            {% endif %}
         </div>
 
         <div class="flex flex-nowrap items-center gap-2 ml-auto flex-shrink-0 self-center">
+            <div class="relative flex-shrink-0" x-data="{ open: false }">
+                <button
+                    type="button"
+                    @click="open = !open"
+                    class="px-4 py-2 bg-white border border-primary-500 hover:border-primary-600 rounded-md text-xs flex gap-1 items-center whitespace-nowrap transition duration-300"
+                >
+                    <ion-icon name="funnel-outline"></ion-icon>
+                    {% trans "Quick filter" %}
+                    <ion-icon name="chevron-down-outline"></ion-icon>
+                </button>
+                <div
+                    x-show="open"
+                    x-cloak
+                    @click.outside="open = false"
+                    class="absolute right-0 mt-1 z-20 bg-white border border-[#e6e6e6] rounded-md shadow-lg p-2 flex flex-col gap-1 min-w-[200px] max-h-64 overflow-y-auto"
+                >
+                    {% for label, attrs in quick_date_filters %}
+                        <button
+                            type="button"
+                            class="px-3 py-2 text-xs text-left whitespace-nowrap transition duration-300 hover:bg-primary-100 hover:border-primary-600 rounded-md"
+                            {{ attrs|safe }}
+                            @click="open = false"
+                        >
+                            {{ label }}
+                        </button>
+                    {% endfor %}
+                    {% for filter in stored_filters %}
+                        <div
+                            class="relative group oh-hover-btn__main flex flex-shrink-0 justify-between items-center transition duration-300 bg-white hover:bg-primary-100 hover:border-primary-600 rounded-md"
+                            hx-get="{% url 'roster-grid' %}?{{ filter.urlencode }}"
+                            hx-target="#rosterGridContainer"
+                            @click="open = false"
+                        >
+                            <button
+                                type="button"
+                                hx-get="{% url 'last-applied-filter' %}?{{ filter.urlencode }}"
+                                hx-swap="none"
+                                class="px-4 py-2 text-xs flex gap-2 items-center whitespace-nowrap group-hover:text-primary-600"
+                            >
+                                <span class="h-3 w-3 rounded-full flex" style="background-color: {{ filter.color }}"></span>
+                                {{ filter.title }}
+                            </button>
+                            <div
+                                class="relative top-0 right-0 hidden group-hover:flex transition duration-300 gap-1 p-1 rounded z-10"
+                                onclick="event.stopPropagation()"
+                            >
+                                <button
+                                    type="button"
+                                    class="oh-hover-btn__small"
+                                    onclick="$('#savedFilterModal').addClass('oh-modal--show')"
+                                    hx-get="{% url 'saved-filter-update' filter.id %}"
+                                    hx-target="#SavedFilterFormTarget"
+                                    hx-swap="innerHTML"
+                                >
+                                    <ion-icon name="create-outline"></ion-icon>
+                                </button>
+                                <button
+                                    type="button"
+                                    class="oh-hover-btn__small"
+                                    onclick="$(this).parent().find('button:hidden').click();"
+                                >
+                                    <ion-icon name="trash-outline"></ion-icon>
+                                </button>
+                                <button
+                                    type="button"
+                                    hidden
+                                    hx-get="{% url 'delete-saved-filter' filter.id %}"
+                                    hx-swap="none"
+                                    hx-on::after-request="if (event.detail.successful) { htmx.ajax('GET', '{% url 'roster-grid' %}?{{ roster_filter_params }}', {target: '#rosterGridContainer'}); }"
+                                ></button>
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </div>
             {% if paginated_employees.has_previous or paginated_employees.has_next %}
                 <div class="hlv-pagination inline-flex items-center h-8 gap-0.5 bg-white border border-primary-500 rounded-md px-1 flex-shrink-0">
                     <button
@@ -152,6 +221,7 @@
                 hx-post="{% url 'roster-employees-publish' %}"
                 hx-target="#rosterBulkResponse"
                 hx-swap="innerHTML"
+                hx-confirm="{% trans 'Publish the unpublished roster entries of the selected employees in this range? They become visible to employees and are used for attendance and leave.' %}"
                 hx-disabled-elt="find button[type='submit']"
             >
                 {% csrf_token %}
@@ -183,28 +253,29 @@
                             value="{{ to_date|date:'Y-m-d' }}"
                         >
                     </div>
-                    <button
-                        type="submit"
-                        class="px-4 py-2 bg-[#0f800f] text-white rounded-md text-xs hover:bg-primary-800 transition duration-300"
-                    >
-                        <ion-icon
-                            name="cloud-upload-outline"
-                            class="me-1"
-                        ></ion-icon>
-                        {% trans "Confirm Publish" %}
-                    </button>
+                    <div class="self-start">
+                        <label class="text-xs font-medium block mb-1">&nbsp;</label>
+                        <button
+                            type="submit"
+                            class="inline-flex items-center gap-1 m-0 px-4 py-2 bg-[#0f800f] text-white rounded-md text-xs hover:bg-[#0f800fce] transition duration-300"
+                        >
+                            <ion-icon name="cloud-upload-outline"></ion-icon>
+                            {% trans "Confirm Publish" %}
+                        </button>
+                    </div>
                 </div>
             </form>
         </div>
     </div>
     <div id="rosterBulkResponse"></div>
 
+    {% if rows %}
     <div id="{{ view_id }}" class="bg-white p-2 rounded-md shadow-card relative">
-        <div class="max-h-[calc(100vh_-_260px)] overflow-hidden overflow-y-auto overflow-x-auto">
+        <div class="max-h-[calc(100vh_-_400px)] overflow-hidden overflow-y-auto overflow-x-auto">
             <table class="fixed-table w-full border-separate">
-                <thead class="sticky top-0 bg-[white] z-[1]">
+                <thead class="sticky top-0 bg-[white] z-[3]">
                     <tr class="border-b border-[#ececec]">
-                        <th class="text-sm font-medium text-left p-1.5 w-[30px] stickyleft">
+                        <th class="text-sm font-medium text-left p-1.5 w-[30px] min-w-[34px] stickyleft">
                             <div class="flex items-center justify-center">
                                 <input
                                     type="checkbox"
@@ -218,10 +289,10 @@
                                 >
                             </div>
                         </th>
-                        <th class="text-sm font-medium text-left p-1.5 stickyleft-second" style="width: 200px; left: 34px">
+                        <th class="text-sm font-medium text-left p-1.5 stickyleft-second sm:min-w-[200px]" style="left: 34px; width: 140px">
                             {% trans "Employee" %}
                         </th>
-                        <th class="text-sm font-medium text-left p-1.5" style="width: 130px">
+                        <th class="text-sm font-medium text-left p-1.5 min-w-[130px]" style="width: 130px">
                             {% trans "Department" %}
                         </th>
                         {% for d in date_range %}
@@ -245,7 +316,7 @@
                 <tbody>
                     {% for row in rows %}
                         <tr>
-                            <td class="text-sm text-left px-1 py-1 text-[#666] rounded-lg h-[30px] stickyleft">
+                            <td class="text-sm text-left px-1 py-1 text-[#666] rounded-lg h-[30px] stickyleft z-[2]">
                                 <div class="flex items-center justify-center">
                                     <input
                                         type="checkbox"
@@ -266,7 +337,7 @@
                                 </div>
                             </td>
 
-                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0 stickyleft-second" style="left: 34px">
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-[140px] sm:max-w-0 sm:min-w-[200px] stickyleft-second z-[2]" style="left: 34px">
                                 <div class="oh-profile oh-profile--md w-full justify-normal">
                                     <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
                                         <img
@@ -287,43 +358,26 @@
                                 <div class="truncate" title="{{ row.employee.employee_work_info.department_id.department|default:'—' }}">{{ row.employee.employee_work_info.department_id.department|default:"—" }}</div>
                             </td>
 
-                            {% for d, entry in row.cells %}
-                                <td
-                                    class="text-center px-1 py-1 h-[30px] cursor-pointer transition-colors duration-100 hover:!bg-[#eef0fb] dark:hover:!bg-white/10 {% if d.weekday >= 5 %}bg-[#f4f5fb] dark:bg-white/[0.03]{% endif %}"
-                                    style="min-width: 80px"
-                                    hx-get="{% url 'roster-cell-form' %}?employee={{ row.employee.pk }}&date={{ d|date:'Y-m-d' }}&department={{ row.employee.employee_work_info.department_id.pk }}"
-                                    hx-target="#genericModalBody"
-                                    data-toggle="oh-modal-toggle"
-                                    data-target="#genericModal"
-                                >
-                                    {% if entry %}
-                                        {% if entry.is_off %}
-                                            <span
-                                                class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[70px] truncate bg-[#fff3e0] text-[#e65100] border border-[#ffcc80]"
-                                            >
-                                                {% trans "OFF" %}
-                                            </span>
-                                        {% elif not entry.is_published %}
-                                            <span
-                                                class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[70px] truncate bg-[#f3f0fb] text-[#7e57c2] border border-[#d1c4e9]"
-                                                title="{{ entry.notes }}"
-                                            >
-                                                {{ entry.shift.employee_shift }}
-                                            </span>
-                                        {% else %}
-                                            <span
-                                                class="inline-block rounded-md px-2 py-0.5 text-[11px] font-semibold max-w-[70px] truncate bg-[#e8f0fe] text-[#3a5bbf] border border-[#c5d4f8]"
-                                                title="{{ entry.notes }}"
-                                            >
-                                                {{ entry.shift.employee_shift }}
-                                            </span>
-                                        {% endif %}
-                                    {% else %}
-                                        <span
-                                            class="text-[#c8cce0] text-xl font-light leading-none hover:text-[#5c6bc0] transition-colors"
-                                        >+</span>
-                                    {% endif %}
-                                </td>
+                            {% for cell in row.cells %}
+                                {% if cell.locked %}
+                                    <td
+                                        class="text-center px-1 py-1 h-[30px] opacity-60"
+                                        style="min-width: 80px"
+                                    >
+                                        {% include "base/roster/roster_cell_chip.html" %}
+                                    </td>
+                                {% else %}
+                                    <td
+                                        class="text-center px-1 py-1 h-[30px] cursor-pointer transition-colors duration-100 hover:!bg-[#eef0fb] dark:hover:!bg-white/10"
+                                        style="min-width: 80px"
+                                        hx-get="{% url 'roster-cell-form' %}?employee={{ row.employee.pk }}&date={{ cell.date|date:'Y-m-d' }}&department={{ row.employee.employee_work_info.department_id.pk }}"
+                                        hx-target="#genericModalBody"
+                                        data-toggle="oh-modal-toggle"
+                                        data-target="#genericModal"
+                                    >
+                                        {% include "base/roster/roster_cell_chip.html" %}
+                                    </td>
+                                {% endif %}
                             {% endfor %}
                         </tr>
                     {% endfor %}
@@ -331,6 +385,25 @@
             </table>
         </div>
     </div>
+    {% else %}
+    <div
+        class="oh-wrapper"
+        align="center"
+        style="margin-top: 7vh; margin-bottom: 7vh"
+    >
+        <div align="center">
+            <img
+                src="{% static 'images/ui/search.svg' %}"
+                class="oh-404__image"
+                alt="{% trans 'No records' %}"
+            >
+            <h1 class="oh-404__title">{% trans "No Records Found" %}</h1>
+            <p class="oh-404__subtitle">
+                {% trans "No employees or roster entries match the current filter." %}
+            </p>
+        </div>
+    </div>
+    {% endif %}
 
     <script>
         function rosterUpdatePublishBtn() {
@@ -409,4 +482,3 @@
         );
         rosterUpdatePublishBtn();
     </script>
-{% endif %}

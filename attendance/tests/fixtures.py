@@ -1,12 +1,13 @@
 """Shared fixtures for attendance holiday tests."""
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from base.models import (
     Company,
     Department,
     EmployeeShift,
     EmployeeShiftDay,
+    EmployeeShiftSchedule,
     Holidays,
     WorkType,
 )
@@ -39,6 +40,14 @@ class HolidayFixtureMixin:
 
         cls.shift = EmployeeShift.objects.create(employee_shift="Day Shift")
         cls.shift.company_id.add(cls.company)
+        for shift_day in EmployeeShiftDay.objects.all():
+            EmployeeShiftSchedule.objects.create(
+                shift_id=cls.shift,
+                day=shift_day,
+                start_time=time(9, 0),
+                end_time=time(18, 0),
+                minimum_working_hour="08:00",
+            )
 
         cls.work_type = WorkType.objects.create(work_type="Office")
         cls.work_type.company_id.add(cls.company)
