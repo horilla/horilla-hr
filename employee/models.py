@@ -315,6 +315,20 @@ class Employee(models.Model):
             return self.employee_profile.url
         return static("images/ui/default_avatar.jpg")
 
+    def punch_treatment_col(self):
+        """The punch treatment column of the Punch Treatments list: a select that saves on change."""
+        from base.models import PunchTreatment
+
+        own = getattr(self, "punch_treatment", None)
+        return render_template(
+            path="attendance/settings/_punch_treatment_cell.html",
+            context={
+                "instance": self,
+                "mode": own.mode if own else PunchTreatment.DEFAULT_MODE,
+                "choices": PunchTreatment.MODE_CHOICES,
+            },
+        )
+
     def get_active_status(self):
         """
         This method is used to return the active/inactive status of the employee
