@@ -22,6 +22,14 @@ from horilla.horilla_middlewares import _thread_locals
 register = template.Library()
 
 
+@register.filter(name="punch_info")
+def punch_info(request):
+    """What the header's info icon shows: the address and network status, and whether a place applies."""
+    from attendance.methods.utils import punch_info as info
+
+    return info(request)
+
+
 @register.filter(name="is_string")
 def is_string(value):
     return isinstance(value, str)
