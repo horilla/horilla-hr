@@ -1,0 +1,44 @@
+{% load i18n %}{% comment %}
+    The info icon inside the check in / check out button: the treatment, the public address and whether it is on
+    an allowed network, and (looked up when it is opened) where the person stands against their active places.
+    Needs ``info`` (the punch_info filter). Built from divs, as the buttons hide and show their spans.
+{% endcomment %}{% if info.network or info.location %}
+<div class="clock-ip-info" tabindex="0" role="note" aria-label="{% trans 'Your Network And Location Status' %}"
+     onclick="event.stopPropagation(); window.clockIpOpen && window.clockIpOpen(this, event)">
+    {% if fa %}<i class="fa-solid fa-circle-info"></i>{% else %}<ion-icon name="information-circle-outline" style="font-size:18px"></ion-icon>{% endif %}
+    <div class="clock-ip-tip">
+        <div class="clock-ip-row">
+            <small class="clock-ip-label">{% trans "Treatment" %}</small>
+            <strong>{{ info.treatment }}</strong>
+        </div>
+        {% if info.network %}
+            <div class="clock-ip-row">
+                <div class="clock-ip-copy" role="button" tabindex="0" title="{% trans "Copy" %}" aria-label="{% trans "Copy" %}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></div>
+                <small class="clock-ip-label">{% if ":" in info.ip %}{% trans "Your Public IPv6" %}{% else %}{% trans "Your Public IPv4" %}{% endif %}</small>
+                <strong>{{ info.ip }}</strong>
+                {% if info.on_network %}
+                    <em class="clock-ip-ok">{% trans "On An Allowed Network" %}</em>
+                {% else %}
+                    <em class="clock-ip-bad">{% trans "Not On An Allowed Network" %}</em>
+                {% endif %}
+            </div>
+        {% endif %}
+        {% if not info.network %}
+            <div class="clock-ip-row" data-ip-row data-url="{% url 'my-ip' %}">
+                <div class="clock-ip-copy" role="button" tabindex="0" title="{% trans "Copy" %}" aria-label="{% trans "Copy" %}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></div>
+                <small class="clock-ip-label" data-ip-label>{% trans "Your Public IP" %}</small>
+                <strong data-ip-value hidden></strong>
+                <div class="clock-ip-show" role="button" tabindex="0">{% trans "Show My IP" %}</div>
+            </div>
+        {% endif %}
+        {% if info.location %}
+            <div class="clock-ip-row" data-location-status data-url="{% url 'punch-status' %}">
+                <div class="clock-ip-copy" role="button" tabindex="0" title="{% trans "Copy" %}" aria-label="{% trans "Copy" %}"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/></svg></div>
+                <small class="clock-ip-label">{% trans "Your Location" %}</small>
+                <strong data-loc-coords>—</strong>
+                <em data-loc-result>{% trans "Hover Or Tap To Check" %}</em>
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endif %}
