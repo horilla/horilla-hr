@@ -367,10 +367,11 @@ def is_check_in_enabled(request):
 @register.filter(name="is_geofencing_enabled")
 def is_geofencing_enabled(request):
     """
-    Whether the selected company has an active geo-fence -- the web
-    check-in/out buttons only need to capture the browser's location (and
-    the backend only needs to enforce it) when this is true.
+    Whether the selected company has an active geo-fence, or the employee falls under one of the company's
+    locations -- the web check-in/out buttons only need to capture the browser's location (and the backend
+    only needs to enforce it) when this is true.
     """
+    from attendance.methods.punch_restrictions import location_sites
     from geofencing.models import GeoFencing
 
     selected_company = request.session.get("selected_company")
@@ -384,7 +385,12 @@ def is_geofencing_enabled(request):
     if not company:
         return False
     fence = GeoFencing.for_company(company)
-    return bool(fence and fence.start)
+    if fence and fence.start:
+        return True
+    # a location of the company (not the default fence) can restrict this employee too: without this the
+    # buttons sent no position and every such punch was refused as "could not verify your location"
+    employee = getattr(request.user, "employee_get", None)
+    return bool(employee is not None and location_sites(employee, company))
 
 
 @register.filter(name="is_asset_fine_enabled")
