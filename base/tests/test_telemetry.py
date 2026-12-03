@@ -86,6 +86,51 @@ ACCEPTANCE_KEYS = frozenset({"terms_version", "terms_accepted_on"})
 TELEMETRY_DIR = Path(__file__).resolve().parents[1] / "telemetry"
 
 
+class TelemetryNoticeLinkTests(SimpleTestCase):
+    """The full-notice link: a website address when the operator sets one, the bundled file otherwise."""
+
+    def _get(self, **overrides):
+        from django.test import RequestFactory
+
+        from base.telemetry import views
+
+        view = views.telemetry_docs_view
+        while hasattr(view, "__wrapped__"):
+            view = view.__wrapped__
+        request = RequestFactory().get("/settings/privacy-product-insights/docs/")
+        request.user = MagicMock(is_authenticated=True, is_superuser=True)
+        with override_settings(**overrides):
+            return view(request)
+
+    def test_without_an_address_the_bundled_notice_is_served(self):
+        response = self._get(HORILLA_TELEMETRY_NOTICE_URL="")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(b"telemetry.horilla.com", response.content)
+
+    def test_an_https_address_is_followed(self):
+        response = self._get(
+            HORILLA_TELEMETRY_NOTICE_URL="https://example.com/privacy/usage-statistics"
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            response["Location"], "https://example.com/privacy/usage-statistics"
+        )
+
+    def test_anything_but_a_plain_https_address_is_ignored(self):
+        for bad in (
+            "http://example.com/notice",
+            "javascript:alert(1)",
+            "//example.com/notice",
+            "https://user:pw@example.com/notice",
+            "https:///nohost",
+            "ftp://example.com/x",
+            "/relative/path",
+        ):
+            response = self._get(HORILLA_TELEMETRY_NOTICE_URL=bad)
+            self.assertEqual(response.status_code, 200, bad)
+            self.assertNotIn("Location", response, bad)
+
+
 class TelemetryPrivacySourceTests(SimpleTestCase):
     def test_client_does_not_import_hr_models(self):
         source = (TELEMETRY_DIR / "client.py").read_text()

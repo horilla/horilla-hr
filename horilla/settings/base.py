@@ -526,6 +526,9 @@ HORILLA_TELEMETRY = env.bool("HORILLA_TELEMETRY", default=True)
 HORILLA_VERSION_CHECK = env.bool("HORILLA_VERSION_CHECK", default=True)
 HORILLA_TELEMETRY_FORCE = env.bool("HORILLA_TELEMETRY_FORCE", default=False)
 HORILLA_TELEMETRY_LOCAL = env.bool("HORILLA_TELEMETRY_LOCAL", default=False)
+# Optional web address of the full privacy notice. When set (https only), the "full privacy
+# notice" and "What is sent" links go there; empty serves docs/installation-intelligence.md.
+HORILLA_TELEMETRY_NOTICE_URL = env("HORILLA_TELEMETRY_NOTICE_URL", default="")
 HORILLA_INSTALLATION_ID = env("HORILLA_INSTALLATION_ID", default="")
 HORILLA_EDITION = env("HORILLA_EDITION", default="community")
 

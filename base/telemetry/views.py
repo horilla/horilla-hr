@@ -1,6 +1,7 @@
 import json
 import logging
 from pathlib import Path
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.contrib import messages
@@ -190,6 +191,15 @@ def telemetry_prompt_view(request):
 @login_required
 @superuser_required
 def telemetry_docs_view(request):
+    # The notice may live on a website. Only an https address set by the operator (never
+    # anything from the request) is followed; otherwise the bundled file is shown.
+    notice_url = str(
+        getattr(settings, "HORILLA_TELEMETRY_NOTICE_URL", "") or ""
+    ).strip()
+    if notice_url:
+        parsed = urlparse(notice_url)
+        if parsed.scheme == "https" and parsed.netloc and not parsed.username:
+            return redirect(notice_url)
     path = Path(settings.BASE_DIR) / "docs" / "installation-intelligence.md"
     try:
         text = path.read_text(encoding="utf-8")
