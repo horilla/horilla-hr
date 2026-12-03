@@ -27,7 +27,7 @@ from horilla.decorators import permission_required
 from horilla_tour.filters import TourFilter
 from horilla_tour.forms import TourForm, TourStepForm
 from horilla_tour.models import Tour, TourProgress, TourStep
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import AddOrChangePermissionMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
     HorillaListView,
@@ -288,10 +288,11 @@ class TourList(HorillaListView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required("horilla_tour.add_tour"), name="dispatch")
-class TourFormView(HorillaFormView):
+class TourFormView(AddOrChangePermissionMixin, HorillaFormView):
     """Create / edit a tour (modal)."""
 
+    add_perm = "horilla_tour.add_tour"
+    change_perm = "horilla_tour.change_tour"
     model = Tour
     form_class = TourForm
     new_display_title = _("Create Tour")
