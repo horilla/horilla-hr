@@ -14,7 +14,11 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import JobRoleFilter
 from base.forms import JobRoleForm
 from base.models import JobPosition, JobRole
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -109,12 +113,13 @@ class JobRoleDetailView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required(perm="base.add_jobrole"), name="dispatch")
-class JobRoleFormView(HorillaFormView):
+class JobRoleFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     Create and edit form
     """
 
+    add_perm = "base.add_jobrole"
+    change_perm = "base.change_jobrole"
     model = JobRole
     form_class = JobRoleForm
     new_display_title = _("Create Job Role")

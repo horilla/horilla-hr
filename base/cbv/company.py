@@ -15,7 +15,11 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import CompanyFilter
 from base.forms import CompanyForm
 from base.models import Company
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.forms import DynamicBulkUpdateForm
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
@@ -153,12 +157,13 @@ class CompanyNavView(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required(perm="base.add_company"), name="dispatch")
-class CompanyCreateForm(HorillaFormView):
+class CompanyCreateForm(AddOrChangePermissionMixin, HorillaFormView):
     """
     form view for creating and editing company in settings
     """
 
+    add_perm = "base.add_company"
+    change_perm = "base.change_company"
     model = Company
     form_class = CompanyForm
     new_display_title = _("Create Company")

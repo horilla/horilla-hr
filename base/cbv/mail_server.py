@@ -13,7 +13,11 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import MailServerFilter
 from base.forms import DynamicMailConfForm
 from base.models import DynamicEmailConfiguration
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
     HorillaListView,
@@ -93,14 +97,13 @@ class MailServerNav(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(
-    permission_required(perm="base.add_dynamicemailconfiguration"), name="dispatch"
-)
-class MailServerFormView(HorillaFormView):
+class MailServerFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     Create and edit form
     """
 
+    add_perm = "base.add_dynamicemailconfiguration"
+    change_perm = "base.change_dynamicemailconfiguration"
     model = DynamicEmailConfiguration
     form_class = DynamicMailConfForm
     new_display_title = _("Create Mail Server")

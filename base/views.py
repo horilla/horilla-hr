@@ -1716,19 +1716,27 @@ def update_group_permission(
     if not instance:
         messages.error(request, _("Group not found"))
         return JsonResponse({"message": "Group not found", "type": "danger"})
+    if request.POST.get("name_update"):
+        name = (request.POST.get("name") or "").strip()
+        if len(name) < 4:
+            messages.info(request, _("At least 4 characters required"))
+            return JsonResponse({})
+        if len(name) > 150:
+            messages.error(request, _("Role name is too long"))
+            return JsonResponse({"message": "Role name is too long", "type": "danger"})
+        if Group.objects.filter(name__iexact=name).exclude(pk=instance.pk).exists():
+            messages.error(request, _("A role with this name already exists"))
+            return JsonResponse(
+                {"message": "A role with this name already exists", "type": "danger"}
+            )
+        instance.name = name
+        instance.save(update_fields=["name"])
+        messages.success(request, _("Name updated"))
+        return JsonResponse({"message": "Name updated", "type": "success"})
     form = UserGroupForm(request.POST, instance=instance)
     if form.is_valid():
         form.save()
         messages.success(request, _("Updated the permissions"))
-        return JsonResponse({})
-    if request.POST.get("name_update"):
-        name = request.POST["name"]
-        if len(name) > 3:
-            instance.name = name
-            instance.save()
-            messages.success(request, _("Name updated"))
-            return JsonResponse({"message": "Name updated", "type": "success"})
-        messages.info(request, _("At least 4 characters required"))
         return JsonResponse({})
     perms = form.cleaned_data.get("permissions")
     if not perms:

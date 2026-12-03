@@ -15,7 +15,11 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import DepartmentViewFilter
 from base.forms import DepartmentForm
 from base.models import Department
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -164,12 +168,13 @@ class DepartmentDetailView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required(perm="base.add_department"), name="dispatch")
-class DepartmentCreateForm(HorillaFormView):
+class DepartmentCreateForm(AddOrChangePermissionMixin, HorillaFormView):
     """
     form view for creating and editing departments in settings
     """
 
+    add_perm = "base.add_department"
+    change_perm = "base.change_department"
     model = Department
     form_class = DepartmentForm
     new_display_title = _("Create Department")

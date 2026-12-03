@@ -15,17 +15,22 @@ from django.utils.translation import gettext_lazy as _
 from base.forms import MailTemplateForm
 from base.models import HorillaMailTemplate
 from horilla.http.response import HorillaRedirect
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import HorillaFormView, HorillaNavView
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required("base.add_horillamailtemplate"), name="dispatch")
-class MailTemplateFormView(HorillaFormView):
+class MailTemplateFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     form view for create and edit mail template
     """
 
+    add_perm = "base.add_horillamailtemplate"
+    change_perm = "base.change_horillamailtemplate"
     form_class = MailTemplateForm
     model = HorillaMailTemplate
     template_name = "cbv/mail_template/form_inherit.html"
