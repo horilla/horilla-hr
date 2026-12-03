@@ -8,7 +8,15 @@
             {% trans "Audit Fields" %} —
             <span class="text-primary-600">{{ config.model_name }}</span>
         </span>
-        <a href="{% url 'audit-model-settings' %}"
+        <a id="auditFieldsBackLink"
+           href="{% url 'audit-history-view' %}"
+           hx-boost="true"
+           hx-target="#settingsContainer"
+           hx-select="#settingsContainer"
+           hx-select-oob="#breadcrumbs-container"
+           hx-swap="outerHTML show:none"
+           hx-push-url="true"
+           hx-headers='{"HX-Sidebar-Nav": "true"}'
            class="text-xs text-[#666] hover:text-primary-600">
             &larr; {% trans "Back" %}
         </a>
@@ -18,25 +26,64 @@
         <p class="text-xs text-[#666] mb-4">
             {% blocktrans with model_name=config.model_name app_label=config.app_label %}
                 Select the fields of <strong>{{ app_label }}.{{ model_name }}</strong>
-                that should be recorded in the audit log. Leave the list empty to
-                track every field.
+                that should be recorded in the audit log. Leave every box
+                unchecked to track every field.
             {% endblocktrans %}
         </p>
 
-        <form method="post" action="">
+        <form method="post"
+              action="{{ request.path }}"
+              hx-post="{{ request.path }}"
+              hx-swap="none"
+              hx-on::after-request="auditFieldsSaved(event)">
             {% csrf_token %}
-            <div class="grid grid-cols-12 gap-4 myform">
+            <div class="grid grid-cols-12 gap-4">
                 <div class="col-span-12">
-                    <div class="flex space-x-2 pb-2">
-                        <label class="text-sm font-medium">{% trans "Tracked Fields" %}</label>
+                    <div class="border border-[#ebebeb] rounded-md overflow-hidden" id="auditFieldsPicker">
+                        <div class="flex items-center justify-between gap-3 bg-[#f7f7f7] px-4 py-3 border-b border-[#ebebeb]">
+                            <label class="text-sm font-semibold text-[#333] m-0">{% trans "Tracked Fields" %}</label>
+                            <input type="search"
+                                   id="auditFieldsSearch"
+                                   autocomplete="off"
+                                   placeholder="{% trans 'Search fields' %}"
+                                   class="w-60 max-w-full h-9 border border-[#e5e7eb] rounded-md px-2.5 py-1.5 text-sm bg-white text-[#374151] outline-none">
+                        </div>
+                        <div class="px-4 py-3 max-h-[420px] overflow-y-auto">
+                            <label class="flex items-center gap-2 text-sm font-semibold text-[#666] cursor-pointer pb-3 mb-3 border-b border-[#f0f0f0]">
+                                <input type="checkbox" id="auditFieldsSelectAll" class="accent-[#e54f38] shrink-0">
+                                {% trans "Select All" %}
+                            </label>
+                            <div id="auditFieldsGrid" class="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-x-6 gap-y-3">
+                                {% for value, label in form.fields_to_track.field.choices %}
+                                    <label class="audit-field-item flex items-center gap-2 text-sm text-[#666] cursor-pointer m-0"
+                                           data-label="{{ label|lower }}">
+                                        <input type="checkbox"
+                                               name="fields_to_track"
+                                               value="{{ value }}"
+                                               class="accent-[#e54f38] shrink-0"
+                                               {% if value in form.fields_to_track.value %}checked{% endif %}>
+                                        {{ label|capfirst }}
+                                    </label>
+                                {% endfor %}
+                            </div>
+                            <p id="auditFieldsEmpty" class="hidden text-xs text-[#666] mt-2">
+                                {% trans "No fields match your search." %}
+                            </p>
+                        </div>
                     </div>
-                    {{ form.fields_to_track }}
                 </div>
                 <div class="col-span-12 flex gap-2 mt-2">
                     <button class="btn h-[36px]" type="submit">
                         {% trans "Save Fields" %}
                     </button>
-                    <a href="{% url 'audit-model-settings' %}"
+                    <a href="{% url 'audit-history-view' %}"
+                       hx-boost="true"
+                       hx-target="#settingsContainer"
+                       hx-select="#settingsContainer"
+                       hx-select-oob="#breadcrumbs-container"
+                       hx-swap="outerHTML show:none"
+                       hx-push-url="true"
+                       hx-headers='{"HX-Sidebar-Nav": "true"}'
                        class="btn h-[36px] bg-[#f3f3f3] text-[#333] border border-[#ddd] hover:bg-[#e9e9e9]">
                         {% trans "Cancel" %}
                     </a>
@@ -47,10 +94,57 @@
 </div>
 
 <script>
+    window.auditFieldsSaved = function (event) {
+        if (!event.detail.successful) return;
+        var back = document.getElementById('auditFieldsBackLink');
+        var messagesButton = document.getElementById('reloadMessagesButton');
+        if (!messagesButton) {
+            back.click();
+            return;
+        }
+        messagesButton.addEventListener('htmx:afterRequest', function () {
+            back.click();
+        }, { once: true });
+        messagesButton.click();
+    };
+
     $(document).ready(function () {
-        $('select[name="fields_to_track"]')
-            .removeClass('select2-hidden-accessible')
-            .addClass('oh-select oh-select-2');
+        var $picker = $('#auditFieldsPicker');
+        var $items = $picker.find('.audit-field-item');
+        var $selectAll = $('#auditFieldsSelectAll');
+
+        function visibleBoxes() {
+            return $items.filter(':visible').find('input[name="fields_to_track"]');
+        }
+
+        function syncSelectAll() {
+            var $boxes = visibleBoxes();
+            var total = $boxes.length;
+            var checked = $boxes.filter(':checked').length;
+            $selectAll.prop('checked', total > 0 && checked === total);
+            $selectAll.prop('indeterminate', checked > 0 && checked < total);
+        }
+
+        $selectAll.on('change', function () {
+            visibleBoxes().prop('checked', this.checked);
+            syncSelectAll();
+        });
+
+        $picker.on('change', 'input[name="fields_to_track"]', syncSelectAll);
+
+        $('#auditFieldsSearch').on('input', function () {
+            var term = $.trim(this.value).toLowerCase();
+            var shown = 0;
+            $items.each(function () {
+                var match = !term || String($(this).data('label')).indexOf(term) !== -1;
+                $(this).toggle(match);
+                if (match) shown++;
+            });
+            $('#auditFieldsEmpty').toggle(shown === 0);
+            syncSelectAll();
+        });
+
+        syncSelectAll();
     });
 </script>
 {% endblock settings %}

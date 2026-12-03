@@ -125,10 +125,7 @@ def edit_audit_model_fields(request, pk):
                 % {"model": config.model_name},
             )
             if request.headers.get("HX-Request"):
-                return HttpResponse(
-                    status=200,
-                    headers={"HX-Redirect": reverse("audit-history-view")},
-                )
+                return HttpResponse(status=204)
             return HorillaRedirect(request)
     else:
         form = AuditModelFieldsForm(

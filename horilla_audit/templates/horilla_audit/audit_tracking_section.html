@@ -95,6 +95,13 @@
                             <td class="py-3 px-3 align-middle text-right">
                                 {% if perms.horilla_audit.change_auditmodelconfig %}
                                     <a href="{% url 'audit-model-fields-edit' cfg.pk %}"
+                                       hx-boost="true"
+                                       hx-target="#settingsContainer"
+                                       hx-select="#settingsContainer"
+                                       hx-select-oob="#breadcrumbs-container"
+                                       hx-swap="outerHTML show:none"
+                                       hx-push-url="true"
+                                       hx-headers='{"HX-Sidebar-Nav": "true"}'
                                        class="btn h-[32px] inline-flex items-center px-3 text-xs">
                                         {% trans "Edit Fields" %}
                                     </a>

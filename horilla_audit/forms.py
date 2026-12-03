@@ -176,12 +176,7 @@ class AuditModelFieldsForm(forms.Form):
     fields_to_track = forms.MultipleChoiceField(
         required=False,
         label=_("Tracked Fields"),
-        widget=forms.SelectMultiple(
-            attrs={
-                "class": "oh-select oh-select-2 select2-hidden-accessible",
-                "style": "width:100%; height:240px;",
-            }
-        ),
+        widget=forms.CheckboxSelectMultiple,
         help_text=_("Leave empty to track every field on the model."),
     )
 
