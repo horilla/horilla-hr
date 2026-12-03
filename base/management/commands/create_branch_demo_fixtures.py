@@ -37,12 +37,20 @@ import contextlib
 import datetime
 import random
 import re
+import unicodedata
 
 from django.core.files.base import ContentFile
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
 
 EMPLOYEES_PER_COMPANY = 30
+
+
+def ascii_fold(text):
+    """``Müller`` as ``Muller``: an email address takes only plain letters."""
+    return unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+
+
 NORTHWIND = "Northwind Technologies Inc."
 MERIDIAN = "Meridian Industries GmbH"
 # Monthly gross wage per company, in that company's own market (USD / EUR).
@@ -4524,7 +4532,7 @@ class Command(ExtrasMixin, BaseCommand):
                     recruitment_id=recruitment,
                     job_position_id=position,
                     stage_id=stages[stage_type],
-                    email=f"{first}.{last}.{recruitment.pk}.{i}@example.com".lower(),
+                    email=f"{ascii_fold(first)}.{ascii_fold(last)}.{recruitment.pk}.{i}@example.com".lower(),
                     mobile=f"{location[2]}{recruitment.pk % 100:02d}{i:02d}{(i * 37) % 1000:03d}",
                     gender="female" if (i + r) % 2 else "male",
                     source=RECRUITMENT_SOURCES[(i + r) % len(RECRUITMENT_SOURCES)],
