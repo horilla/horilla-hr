@@ -1,12 +1,12 @@
 {% load static horillafilters attendancefilters i18n %}
 
 {% if request.user.employee_get %}
-    {% with get_forecasted_at_work=request.user.employee_get.get_forecasted_at_work geo_on=request|is_geofencing_enabled %}
+    {% with get_forecasted_at_work=request.user.employee_get.get_forecasted_at_work geo_on=request|is_geofencing_enabled punch_info=request|punch_info %}
         {% if request.session.selected_company == "all" or request.user.employee_get.employee_work_info.company_id.id == request.session.selected_company|default:"-1"|add:"0" %}
             <!-- "CHEKING WETHER Check in/check out enabled" -->
             {% if request|is_check_in_enabled %}
                 {% if request.user|is_clocked_in and get_forecasted_at_work.has_attendance %}
-                    {% comment %} <button class="check checkout" hx-get="{% url 'clock-out' %}"  hx-target='#attendance-activity-container' hx-swap='innerHTML'>
+                    {% comment %} <button class="check checkout" hx-post="{% url 'clock-out' %}"  hx-target='#attendance-activity-container' hx-swap='innerHTML'>
                         <span class="date">
                             <i class="fa-solid fa-right-from-bracket pe-2"></i><div class="time-runner"></div>
                         </span>
@@ -14,11 +14,11 @@
                     </button>
                     <span class="at_work_seconds" data-at-work-seconds = "{{ get_forecasted_at_work.forecasted_at_work_seconds|default:0 }}" data-run= "{{run|default:1}}" ></span> {% endcomment %}
                     <button
-                        class="check checkout{% if geo_on %} geo-clock-btn{% endif %}"
+                        class="check checkout clock-btn{% if geo_on %} geo-clock-btn{% endif %}"
                         {% if geo_on %}
                             data-clock-url="{% url 'clock-out' %}"
                         {% else %}
-                            hx-get="{% url 'clock-out' %}"
+                            hx-post="{% url 'clock-out' %}"
                         {% endif %}
                         hx-target="#attendance-activity-container"
                         hx-swap="innerHTML"
@@ -36,6 +36,7 @@
                                     {% trans "Check Out" %}
                                 {% endif %}
                             </div>
+                            {% include "attendance/components/clock_ip_info.html" with info=punch_info fa=1 %}
                         </span>
                         <span
                             class="con hr-Check-In-out-text"
@@ -44,6 +45,7 @@
                             {% endif %}
                         >
                             {% trans "Check Out" %}
+                            {% include "attendance/components/clock_ip_info.html" with info=punch_info fa=1 %}
                         </span>
                     </button>
                     <span
@@ -53,7 +55,7 @@
                     >
                     </span>
                 {% else %}
-                    {% comment %} <button class="check checkin" hx-get="{% url 'clock-in' %}"  hx-target='#attendance-activity-container' hx-swap='innerHTML'>
+                    {% comment %} <button class="check checkin" hx-post="{% url 'clock-in' %}"  hx-target='#attendance-activity-container' hx-swap='innerHTML'>
                         <span class="date">
                             <i class="fa-solid fa-right-to-bracket pe-2"></i> <div class="at-work-seconds"></div>
                         </span>
@@ -61,11 +63,11 @@
                     </button>
                     <span class="at_work_seconds" data-at-work-seconds = "{{ get_forecasted_at_work.forecasted_at_work_seconds|default:0 }}" data-run= "{{run|default:0}}" ></span> {% endcomment %}
                     <button
-                        class="check checkin{% if geo_on %} geo-clock-btn{% endif %}"
+                        class="check checkin clock-btn{% if geo_on %} geo-clock-btn{% endif %}"
                         {% if geo_on %}
                             data-clock-url="{% url 'clock-in' %}"
                         {% else %}
-                            hx-get="{% url 'clock-in' %}"
+                            hx-post="{% url 'clock-in' %}"
                         {% endif %}
                         hx-target="#attendance-activity-container"
                         hx-swap="innerHTML"
@@ -83,6 +85,7 @@
                                     {% trans "Check In" %}
                                 {% endif %}
                             </div>
+                            {% include "attendance/components/clock_ip_info.html" with info=punch_info fa=1 %}
                         </span>
                         <span
                             class="con hr-Check-In-out-text"
@@ -91,6 +94,7 @@
                             {% endif %}
                         >
                             {% trans "Check In" %}
+                            {% include "attendance/components/clock_ip_info.html" with info=punch_info fa=1 %}
                         </span>
                     </button>
                     <span
@@ -111,6 +115,252 @@
                 {% endif %}
             {% endif %}
         {% endif %}
+        <style>
+            /* shown while a check in or out is being checked: the button cannot be pressed again */
+            .clock-btn { position: relative; }
+            /* the info icon inside the buttons: treatment, the address the server sees, and where the person stands */
+            .clock-ip-info { position: relative; display: inline-flex; align-items: center; margin-left: 6px; cursor: help; color: inherit; opacity: .75; outline: none; text-shadow: none; }
+            .clock-ip-info:hover, .clock-ip-info:focus, .clock-ip-info.is-open { opacity: 1; }
+            .check .clock-ip-info { margin-left: 8px; }
+            /* fixed, placed by the script, so a button that clips its content cannot cut it off */
+            .clock-ip-tip {
+                display: none; position: fixed; top: 0; left: 0; min-width: 250px; white-space: nowrap; z-index: 100000;
+                background: #fff; color: #111827; border: 1px solid #e5e7eb; box-shadow: 0 8px 24px rgba(17, 24, 39, .14);
+                padding: 10px 12px; border-radius: 8px; font-size: 12px; font-weight: 400; line-height: 1.4;
+                text-align: left; text-shadow: none; text-transform: none; cursor: default; filter: none;
+            }
+            .clock-ip-tip strong { display: block; font-size: 13px; font-weight: 600; color: #111827; }
+            .clock-ip-row { display: block; }
+            .clock-ip-row + .clock-ip-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid #e5e7eb; }
+            .clock-ip-label { display: block; color: #6b7280; font-size: 11px; }
+            .clock-ip-tip em { display: block; font-style: normal; font-size: 12px; margin-top: 2px; }
+            .clock-ip-ok { color: #059669; }
+            .clock-ip-bad { color: #dc2626; }
+            /* opened and closed by the script (kept open while the pointer travels to the tip, so it can be read and copied) */
+            .clock-ip-info.is-open .clock-ip-tip { display: block; }
+            .clock-ip-tip { user-select: text; -webkit-user-select: text; }
+            /* covers the gap between the button and the tip, so moving the pointer down to it does not close it */
+            .clock-ip-tip::before { content: ""; position: absolute; left: 0; right: 0; top: -14px; height: 14px; }
+            .clock-ip-row { position: relative; }
+            .clock-ip-copy { position: absolute; top: 0; right: 0; display: inline-flex; padding: 2px; border-radius: 4px; color: #6b7280; cursor: pointer; }
+            .clock-ip-copy:hover, .clock-ip-copy:focus { color: #111827; background: #f3f4f6; outline: none; }
+            .clock-ip-copy.is-copied { color: #059669; background: #ecfdf5; }
+            .clock-ip-tip [hidden] { display: none; }
+            /* the copy button of the address row appears once the address is shown */
+            .clock-ip-row[data-ip-row]:not(.is-shown) .clock-ip-copy { display: none; }
+            .clock-ip-show { display: inline-block; margin-top: 4px; padding: 3px 10px; border: 1px solid #d1d5db; border-radius: 6px; color: #111827; font-size: 12px; font-weight: 500; cursor: pointer; background: #fff; }
+            .clock-ip-show:hover, .clock-ip-show:focus { background: #f3f4f6; outline: none; }
+            .clock-ip-row.is-shown .clock-ip-show { display: none; }
+            .clock-ip-copy.is-copied::after { content: "Copied"; margin: 0 2px 0 4px; font-size: 11px; font-weight: 600; line-height: 14px; }
+            /* the label is blurred and the spinner sits in the middle of the button, over it */
+            .clock-btn.is-loading {
+                cursor: progress; pointer-events: none;
+                color: transparent; text-shadow: 0 0 7px var(--clock-fg, #fff);
+            }
+            .clock-btn.is-loading > :not(.clock-spinner) { filter: blur(3px); }
+            .clock-btn .clock-spinner {
+                position: absolute; left: 50%; top: 50%; width: 18px; height: 18px; margin: -9px 0 0 -9px;
+                border: 2px solid var(--clock-fg, #fff); border-top-color: transparent; border-radius: 50%;
+                animation: ohClockSpin .7s linear infinite;
+            }
+            @keyframes ohClockSpin { to { transform: rotate(360deg); } }
+        </style>
+        <script>
+            // The location line of the info icon: when the icon is hovered, focused or tapped, the browser is asked
+            // where it is and the server says whether that is inside one of the person's active places.
+            if (!window.__clockIpInfoBound) {
+                window.__clockIpInfoBound = true;
+                var fixed = function (n) { return Number(n).toFixed(5); };
+                var far = function (m) { return m < 1000 ? m + " m" : (m / 1000).toFixed(1) + " km"; };
+                var show = function (box, coords, text, good) {
+                    box.querySelector("[data-loc-coords]").textContent = coords;
+                    var out = box.querySelector("[data-loc-result]");
+                    out.textContent = text;
+                    out.className = good === null ? "" : (good ? "clock-ip-ok" : "clock-ip-bad");
+                };
+                var refresh = function (box) {
+                    if (box.dataset.busy === "1" || Date.now() - (+box.dataset.at || 0) < 10000) return;
+                    box.dataset.busy = "1";
+                    var done = function () { box.dataset.busy = ""; box.dataset.at = Date.now(); };
+                    var url = box.dataset.url;
+                    if (!navigator.geolocation || window.isSecureContext === false) {
+                        show(box, "—", "Needs A Secure (HTTPS) Page To Read Your Location", false);
+                        return done();
+                    }
+                    show(box, "…", "Checking…", null);
+                    var held = window.__clockFix;
+                    var read = function (ok, bad) {
+                        // the position the page already holds, when it is recent: no waiting for the device
+                        if (held && Date.now() - held.at < 45000) return ok(held.pos);
+                        // else the quick (network) fix first; the precise one only if the device cannot give it
+                        navigator.geolocation.getCurrentPosition(function (pos) {
+                            window.__clockFix = { pos: pos, at: Date.now() };
+                            ok(pos);
+                        }, function (err) {
+                            if (err && err.code === 1) return bad(err);
+                            navigator.geolocation.getCurrentPosition(function (pos) {
+                                window.__clockFix = { pos: pos, at: Date.now() };
+                                ok(pos);
+                            }, bad, { enableHighAccuracy: true, timeout: 8000, maximumAge: 30000 });
+                        }, { enableHighAccuracy: false, timeout: 3000, maximumAge: 45000 });
+                    };
+                    read(function (pos) {
+                        var lat = pos.coords.latitude, lon = pos.coords.longitude;
+                        fetch(url + "?latitude=" + lat + "&longitude=" + lon, { credentials: "same-origin" })
+                            .then(function (r) { return r.json(); })
+                            .then(function (d) {
+                                var where = fixed(lat) + ", " + fixed(lon);
+                                if (d.inside === true) {
+                                    show(box, where, "Inside " + d.site + " (" + far(d.distance_m) + " From Its Centre)", true);
+                                } else if (d.inside === false) {
+                                    show(box, where, "Outside Every Zone (Nearest: " + d.site + ", " + far(d.distance_m) + ")", false);
+                                } else {
+                                    show(box, where, "No Zone To Compare With", null);
+                                }
+                            })
+                            .catch(function () { show(box, fixed(lat) + ", " + fixed(lon), "Could Not Check, Try Again", false); })
+                            .finally(done);
+                    }, function (err) {
+                        var why = { 1: "Location Is Blocked In Your Browser", 2: "Your Device Could Not Find Its Location", 3: "Finding Your Location Took Too Long" };
+                        show(box, "—", why[err && err.code] || why[2], false);
+                        done();
+                    });
+                };
+                // the tip is fixed: put it under its icon, kept inside the window
+                var place = function (icon) {
+                    var tip = icon.querySelector(".clock-ip-tip");
+                    if (!tip) return;
+                    // centred under the button the icon sits in
+                    var rect = (icon.closest(".clock-btn") || icon).getBoundingClientRect(), width = tip.offsetWidth;
+                    tip.style.top = (rect.bottom + 8) + "px";
+                    tip.style.left = Math.max(8, Math.min(rect.left + (rect.width - width) / 2, window.innerWidth - width - 8)) + "px";
+                };
+                // the text of one row: "Label: value (status)"
+                var copyRow = function (button) {
+                    var row = button.closest(".clock-ip-row");
+                    var part = function (sel) { var n = row.querySelector(sel); return n ? n.textContent.trim() : ""; };
+                    var text = part(".clock-ip-label") + ": " + part("strong");
+                    var status = part("em");
+                    if (status) text += " (" + status + ")";
+                    var done = function () {
+                        button.classList.add("is-copied");
+                        button.title = "Copied";
+                        setTimeout(function () { button.classList.remove("is-copied"); button.title = "Copy"; }, 1200);
+                    };
+                    if (navigator.clipboard && window.isSecureContext) {
+                        navigator.clipboard.writeText(text).then(done, function () {});
+                        return;
+                    }
+                    // a page that is not HTTPS has no clipboard API
+                    var area = document.createElement("textarea");
+                    area.value = text;
+                    area.style.cssText = "position:fixed;left:-9999px;top:0";
+                    document.body.appendChild(area);
+                    area.select();
+                    try { if (document.execCommand("copy")) done(); } catch (e) {}
+                    area.remove();
+                };
+                // the address button: what the server sees, asked for only when wanted
+                var showIp = function (button) {
+                    var row = button.closest(".clock-ip-row");
+                    if (row.dataset.busy === "1") return;
+                    row.dataset.busy = "1";
+                    button.textContent = "…";
+                    fetch(row.dataset.url, { credentials: "same-origin" })
+                        .then(function (r) { return r.json(); })
+                        .then(function (d) {
+                            var value = row.querySelector("[data-ip-value]");
+                            value.textContent = d.ip || "—";
+                            value.hidden = false;
+                            row.querySelector("[data-ip-label]").textContent = "Your Public IPv" + ((d.ip || "").indexOf(":") >= 0 ? "6" : "4");
+                            row.classList.add("is-shown");
+                        })
+                        .catch(function () { button.textContent = "Could Not Check, Try Again"; })
+                        .finally(function () { row.dataset.busy = ""; });
+                };
+                var open = function (icon) {
+                    clearTimeout(icon._closer);
+                    place(icon);
+                    icon.classList.add("is-open");
+                    var box = icon.querySelector("[data-location-status]");
+                    if (box) refresh(box);
+                };
+                // closed a moment after the pointer leaves, so it can travel from the icon to the tip
+                var later = function (icon) {
+                    clearTimeout(icon._closer);
+                    icon._closer = setTimeout(function () { icon.classList.remove("is-open"); }, 400);
+                };
+                var iconOf = function (node) { return node && node.closest ? node.closest(".clock-ip-info") : null; };
+                document.addEventListener("mouseover", function (ev) { var icon = iconOf(ev.target); if (icon) open(icon); });
+                document.addEventListener("mouseout", function (ev) {
+                    var icon = iconOf(ev.target);
+                    if (icon && !icon.contains(ev.relatedTarget)) later(icon);
+                });
+                document.addEventListener("focusin", function (ev) { var icon = iconOf(ev.target); if (icon) open(icon); });
+                document.addEventListener("focusout", function (ev) {
+                    var icon = iconOf(ev.target);
+                    if (icon && !icon.contains(ev.relatedTarget)) later(icon);
+                });
+                // a tap: there is no hover on a phone; a click inside the tip leaves it as it is
+                window.clockIpOpen = function (icon, ev) {
+                    var copy = ev && ev.target.closest && ev.target.closest(".clock-ip-copy");
+                    if (copy) return copyRow(copy);
+                    var show = ev && ev.target.closest && ev.target.closest(".clock-ip-show");
+                    if (show) return showIp(show);
+                    open(icon);
+                };
+                document.addEventListener("click", function () {
+                    document.querySelectorAll(".clock-ip-info.is-open").forEach(function (i) { i.classList.remove("is-open"); });
+                });
+                document.addEventListener("keydown", function (ev) {
+                    var cls = ev.target.classList;
+                    if (!cls || (ev.key !== "Enter" && ev.key !== " ")) return;
+                    if (cls.contains("clock-ip-copy")) { ev.preventDefault(); ev.stopPropagation(); copyRow(ev.target); }
+                    else if (cls.contains("clock-ip-show")) { ev.preventDefault(); ev.stopPropagation(); showIp(ev.target); }
+                });
+            }
+        </script>
+        <script>
+            // One handler for the page, however often this component is re-rendered. While a punch is being
+            // located and checked the button is switched off and spins, so a second click cannot send a second
+            // punch.
+            if (!window.__clockBusyBound) {
+                window.__clockBusyBound = true;
+                window.setClockBusy = function (btn, on) {
+                    if (on && !btn.classList.contains("is-loading")) {
+                        btn.style.setProperty("--clock-fg", getComputedStyle(btn).color);  // the label's colour, kept for the spinner
+                    }
+                    btn.dataset.busy = on ? "1" : "";
+                    btn.disabled = !!on;
+                    btn.classList.toggle("is-loading", !!on);
+                    var spinner = btn.querySelector(".clock-spinner");
+                    if (on && !spinner) {
+                        spinner = document.createElement("span");
+                        spinner.className = "clock-spinner";
+                        spinner.setAttribute("role", "status");
+                        spinner.setAttribute("aria-label", "Checking");
+                        btn.appendChild(spinner);
+                    } else if (!on && spinner) {
+                        spinner.remove();
+                    }
+                };
+                document.addEventListener("htmx:beforeRequest", function (ev) {
+                    var btn = ev.detail.elt;
+                    if (!btn || !btn.classList || !btn.classList.contains("clock-btn")) return;
+                    if (btn.dataset.busy === "1" && !btn.dataset.locating) { ev.preventDefault(); return; }
+                    window.setClockBusy(btn, true);
+                });
+                ["htmx:afterRequest", "htmx:sendError", "htmx:responseError"].forEach(function (name) {
+                    document.addEventListener(name, function (ev) {
+                        var btn = ev.detail.elt;
+                        if (btn && btn.classList && btn.classList.contains("clock-btn")) {
+                            btn.dataset.locating = "";
+                            window.setClockBusy(btn, false);
+                        }
+                    });
+                });
+            }
+        </script>
         {% if geo_on %}
             <script>
                 // Delegated on document, guarded, so a re-render of this
@@ -120,34 +370,107 @@
                 // denial from the server rather than a silent bypass.
                 if (!window.__geoClockBound) {
                     window.__geoClockBound = true;
+                    // The position is read ahead of the click, so the punch does not wait for the device to find it.
+                    // A fix younger than FRESH_MS is used as it is; the server still checks its accuracy, and the
+                    // zone, on every punch.
+                    var FRESH_MS = 45000, fix = null, pending = null;
+                    // shared with the info popover, so it does not ask the device again for a position just read
+                    var keep = function (pos) { fix = { pos: pos, at: Date.now() }; window.__clockFix = fix; return fix; };
+                    var secure = function () { return !!navigator.geolocation && window.isSecureContext !== false; };
+                    var warm = function (precise) {
+                        if (!secure()) return null;
+                        if (fix && Date.now() - fix.at < 15000) return pending;  // just read: nothing to refresh
+                        if (pending) return pending;
+                        pending = new Promise(function (resolve) {
+                            navigator.geolocation.getCurrentPosition(
+                                function (pos) { pending = null; resolve(keep(pos)); },
+                                function () { pending = null; resolve(null); },
+                                { enableHighAccuracy: !!precise, timeout: 12000, maximumAge: 20000 }
+                            );
+                        });
+                        return pending;
+                    };
+                    // on a page that already has permission, read it as the page loads; otherwise as the pointer
+                    // reaches the button (asking for permission at page load would be a surprise)
+                    if (secure() && navigator.permissions && navigator.permissions.query) {
+                        navigator.permissions.query({ name: "geolocation" }).then(function (p) {
+                            if (p.state === "granted") warm(true);
+                        }).catch(function () {});
+                    }
+                    ["pointerenter", "focusin", "touchstart"].forEach(function (name) {
+                        document.addEventListener(name, function (ev) {
+                            if (ev.target.closest && ev.target.closest(".geo-clock-btn")) warm(true);
+                        }, { passive: true });
+                    });
                     document.addEventListener("click", function (ev) {
                         var btn = ev.target.closest(".geo-clock-btn");
                         if (!btn) return;
                         ev.preventDefault();
+                        if (btn.dataset.busy === "1") return;  // already locating or being checked
+                        window.setClockBusy(btn, true);
+                        btn.dataset.locating = "1";
                         var url = btn.dataset.clockUrl;
-                        var go = function (finalUrl) {
-                            htmx.ajax("GET", finalUrl, {
+                        // a punch is a POST: the position travels in the body, never in the address
+                        var go = function (values) {
+                            var sent = htmx.ajax("POST", url, {
+                                source: btn,
                                 target: "#attendance-activity-container",
                                 swap: "innerHTML",
+                                values: values,
                             });
+                            if (sent && sent.catch) {
+                                sent.catch(function () {
+                                    btn.dataset.locating = "";
+                                    window.setClockBusy(btn, false);
+                                });
+                            }
                         };
-                        if (!navigator.geolocation) {
-                            go(url);
+                        // why no position was given is sent along, so the refusal can say what to fix
+                        if (!navigator.geolocation || window.isSecureContext === false) {
+                            go({ geo_error: "insecure" });
                             return;
                         }
-                        navigator.geolocation.getCurrentPosition(
-                            function (pos) {
-                                go(
-                                    url +
-                                        "?latitude=" + pos.coords.latitude +
-                                        "&longitude=" + pos.coords.longitude
-                                );
-                            },
-                            function () {
-                                go(url);
-                            },
-                            { enableHighAccuracy: true, timeout: 10000 }
-                        );
+                        var send = function (pos) {
+                            go({
+                                latitude: pos.coords.latitude.toFixed(7),
+                                longitude: pos.coords.longitude.toFixed(7),
+                                accuracy: Math.round(pos.coords.accuracy),
+                            });
+                        };
+                        // the position read ahead of the click, when there is a recent one: no waiting
+                        if (fix && Date.now() - fix.at < FRESH_MS) { send(fix.pos); return; }
+                        var failed = function (err) {
+                            var why = { 1: "denied", 2: "unavailable", 3: "timeout" }[err && err.code] || "unavailable";
+                            go({ geo_error: why });
+                        };
+                        var ask = function () {
+                            // the quick (network) fix first, which most desktops give in well under a second; only a
+                            // device that cannot give one goes on to wait for the precise one
+                            navigator.geolocation.getCurrentPosition(
+                                function (pos) { keep(pos); send(pos); },
+                                function (err) {
+                                    if (err && err.code === 1) return failed(err);
+                                    navigator.geolocation.getCurrentPosition(
+                                        function (pos) { keep(pos); send(pos); },
+                                        failed,
+                                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                                    );
+                                },
+                                { enableHighAccuracy: false, timeout: 3000, maximumAge: FRESH_MS }
+                            );
+                        };
+                        // a precise read that was started a moment ago is worth a short wait; not more
+                        if (pending) {
+                            var settled = false;
+                            var cut = setTimeout(function () { if (!settled) { settled = true; ask(); } }, 2500);
+                            pending.then(function (f) {
+                                if (settled) return;
+                                settled = true; clearTimeout(cut);
+                                if (f) send(f.pos); else ask();
+                            });
+                            return;
+                        }
+                        ask();
                     });
                 }
             </script>
