@@ -1,106 +1,120 @@
-# Horilla HRMS
+<div align="center">
 
-[![License: LGPL v2.1](https://img.shields.io/badge/License-LGPL%20v2.1-blue.svg)](https://www.gnu.org/licenses/lgpl-2.1)
-[![Python](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
-[![Django](https://img.shields.io/badge/django-5.2-green.svg)](https://www.djangoproject.com/)
-[![Stars](https://img.shields.io/github/stars/horilla/horilla-hr)](https://github.com/horilla/horilla-hr/stargazers)
-[![Forks](https://img.shields.io/github/forks/horilla/horilla-hr)](https://github.com/horilla/horilla-hr/network/members)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/logo-dark.png">
+  <img src="docs/images/readme/logo.png" alt="Horilla" width="300">
+</picture>
 
-> **A comprehensive, free, and open-source Human Resource Management System (HRMS) designed to streamline HR operations and enhance organizational efficiency.**
+### Free, open-source HR software for the whole employee lifecycle
 
-## 🚀 Features
+Hiring, onboarding, attendance, leave, payroll, performance and more, in one self-hosted system.
 
-### Core HR Modules
-- 👥 **Employee Management** - Centralized workforce data with LDAP integration
-- 🎯 **Recruitment** - End-to-end hiring process from job posting to onboarding
-- 📋 **Onboarding & Offboarding** - Structured workflows for employee lifecycle
-- ⏰ **Attendance & Time Tracking** - Biometric integration and automated check-in/out
-- 🏖️ **Leave Management** - Policy enforcement, approvals, and balance tracking
-- 💰 **Payroll** - Automated salary processing, tax calculations, and compliance
-- 📊 **Performance Management** - Goal setting, reviews, and continuous feedback
-- 🏢 **Asset Management** - Track and manage company resources
-- 🎫 **Helpdesk** - Centralized HR support and ticketing system
-- 🗂️ **Project Management** - Projects, tasks and timesheets
-- 📄 **Documents** - Employee document requests and approvals
-- 📈 **Dashboards & Reports** - Role-based dashboards, and reports you can export or schedule by email
-- 📥 **Master Data Import** - Bring in employees, leave balances, assets and salary structures from spreadsheets
+[![License: LGPL v2.1](https://img.shields.io/badge/license-LGPL--2.1-blue.svg?style=flat-square)](LICENSE) [![Release](https://img.shields.io/github/v/release/horilla/horilla-hr?style=flat-square&color=E54F38)](https://github.com/horilla/horilla-hr/releases) [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13%20%7C%203.14-blue.svg?style=flat-square)](https://www.python.org/downloads/) [![Django](https://img.shields.io/badge/django-5.2-0C4B33.svg?style=flat-square)](https://www.djangoproject.com/) [![Docker pulls](https://img.shields.io/docker/pulls/horilla/horilla-hr?style=flat-square)](https://hub.docker.com/r/horilla/horilla-hr) [![Stars](https://img.shields.io/github/stars/horilla/horilla-hr?style=flat-square)](https://github.com/horilla/horilla-hr)
 
-### Platform & Integrations
-- 🔌 **REST API** - Token-based API used by the mobile app
-- ✉️ **Automations** - Email and in-app notifications sent when records are created, updated or deleted
-- 🔗 **Integrations** - LDAP, Google Meet, Google Drive backup and WhatsApp
-- 🧩 **Optional add-on apps** - Geofencing, Face Detection and Outlook (Microsoft 365) mail ship in the repository but are not enabled by default
+[**Live demo**](https://hr.demo.horilla.com) · [**Documentation**](https://docs.horilla.com) · [**Quick start**](#quick-start) · [**Community**](https://github.com/horilla/horilla-hr/discussions)
 
+<br>
 
-## 📋 Table of Contents
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/readme/performance-dark.webp">
+  <img src="docs/images/readme/performance.webp" alt="The Horilla performance dashboard: objectives, key results and top performers" width="900">
+</picture>
 
-- [Which Branch Do I Want?](#-which-branch-do-i-want)
-- [Quick Start](#-quick-start)
-- [Installation](#-installation)
-- [Deployment](#-deployment)
-- [Upgrading](#-upgrading)
-- [Contributing](#-contributing)
-- [Security](#-security)
-- [Support](#-support)
-- [License](#-license)
+</div>
 
-## 🌳 Which Branch Do I Want?
+## Why Horilla
 
-- **`2.0`** (default) — the latest stable v2 snapshot. This is what a plain `git clone` gives you. Use it to run or deploy Horilla.
-- **`dev/v2.0`** — the active integration branch. If you want to contribute code, branch from and open PRs against this, not `2.0`.
-- **`1.0`/`master`** — v1, now deprioritized (fixes considered case-by-case, no guaranteed schedule). Not deleted, but no longer where active development happens.
+- **Free and open source.** Licensed under LGPL-2.1: read it, run it, change it.
+- **The whole employee lifecycle in one place.** From the first job posting to the exit interview, without stitching tools together.
+- **Self-hosted.** Run it with Docker or from source, on your own servers, so your people data stays with you.
+- **Open to integration.** A token-based REST API (the one the Horilla mobile app uses), email and in-app automations, LDAP sign-in, Google Meet, Google Drive backup and WhatsApp.
 
-See [Discussion #1127](https://github.com/horilla/horilla-hr/discussions/1127) for full background on this transition.
+## See it in action
 
-## ⚡ Quick Start
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/employees.webp" alt="Employee list with department, shift and reporting manager"><br><sub><b>Employees</b> — one record per person, with work details and reporting lines</sub></td>
+    <td width="50%"><img src="docs/images/readme/attendance.webp" alt="Attendance list with check-in, check-out and hours at work"><br><sub><b>Attendance</b> — daily check-ins, validation and overtime</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/leave.webp" alt="Leave requests with type, dates and approval actions"><br><sub><b>Leave</b> — requests, approvals and balances</sub></td>
+    <td width="50%"><img src="docs/images/readme/payroll.webp" alt="Payslips with gross pay, deductions and net pay"><br><sub><b>Payroll</b> — payslips with gross, deductions and net pay</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/recruitment.webp" alt="Recruitment pipeline board with candidates in each stage"><br><sub><b>Recruitment</b> — a pipeline board from application to offer</sub></td>
+    <td width="50%"><img src="docs/images/readme/reports.webp" alt="Standard reports grouped by category"><br><sub><b>Reports</b> — ready-made reports you can export or schedule by email</sub></td>
+  </tr>
+</table>
 
-### Using the official Docker image (Recommended)
+<details>
+<summary>More screenshots</summary>
+<br>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/readme/projects.webp" alt="Project list with status, managers and dates"><br><sub><b>Projects</b> — projects, tasks and timesheets</sub></td>
+    <td width="50%"><img src="docs/images/readme/assets.webp" alt="Assets grouped by category with status and batch"><br><sub><b>Assets</b> — company equipment, status and batches</sub></td>
+  </tr>
+</table>
+</details>
 
-Published for `linux/amd64` and `linux/arm64` as
-[`horilla/horilla-hr`](https://hub.docker.com/r/horilla/horilla-hr):
+> The screenshots show a fictional sample company. No real employee data is pictured.
+
+## What is inside
+
+| Area | What it covers |
+|---|---|
+| **Employee management** | Centralised workforce data, with LDAP integration |
+| **Recruitment** | The hiring process from job posting to onboarding |
+| **Onboarding and offboarding** | Structured workflows for joining and leaving |
+| **Attendance and time tracking** | Biometric integration and automated check-in and check-out |
+| **Leave** | Policy enforcement, approvals and balance tracking |
+| **Payroll** | Automated salary processing, tax calculations and compliance |
+| **Performance** | Goal setting, reviews and continuous feedback |
+| **Assets** | Track and manage company resources |
+| **Helpdesk** | Centralised HR support and ticketing |
+| **Projects** | Projects, tasks and timesheets |
+| **Documents** | Employee document requests and approvals |
+| **Dashboards and reports** | Role-based dashboards, and reports you can export or schedule by email |
+| **Master data import** | Bring in employees, leave balances, assets and salary structures from spreadsheets |
+| **Platform** | REST API, automations (email and in-app notifications when records change), LDAP, Google Meet, Google Drive backup and WhatsApp |
+
+Geofencing, Face Detection and Outlook (Microsoft 365) mail ship in the repository as **optional add-on apps** and are not enabled by default.
+
+## Quick start
+
+### Try it with Docker Compose
+
+```bash
+git clone https://github.com/horilla/horilla-hr.git
+cd horilla-hr
+docker compose up -d
+```
+
+Then open <http://localhost:8000>. The first boot applies every migration before the web server starts, which takes a few minutes on an empty database.
+
+On a new database the sign-in page shows an **Initialize Database** button. It asks for `DB_INIT_PASSWORD` (in this development Compose file it is `dev-init-password-change-in-production`), then lets you create the first administrator. Full Docker guide, including production deployment: [docker/README.md](docker/README.md).
+
+### Run it in production with the official image
+
+Published for `linux/amd64` and `linux/arm64` as [`horilla/horilla-hr`](https://hub.docker.com/r/horilla/horilla-hr):
 
 ```bash
 docker pull horilla/horilla-hr:2.4.0
 ```
 
-Pin an exact version in production rather than `latest`, so a deploy cannot
-pick up a new release unattended; see
-[all tags](https://hub.docker.com/r/horilla/horilla-hr/tags) for the current
-one. The
-[repository overview](https://hub.docker.com/r/horilla/horilla-hr) documents
-every environment variable, the volumes to back up, and a working Compose file.
+Pin an exact version in production rather than `latest`, so a deploy cannot pick up a new release unattended; see [all tags](https://hub.docker.com/r/horilla/horilla-hr/tags) for the current one. The [repository overview](https://hub.docker.com/r/horilla/horilla-hr) documents every environment variable, the volumes to back up, and a working Compose file.
 
-First boot applies the full migration set before the web server binds, which
-takes a few minutes on an empty database.
+<details>
+<summary><b>Install from source</b></summary>
 
-### Building from source with Docker
+Requires **Python 3.12, 3.13 or 3.14**, and pip 21.3 or newer. Python 3.15 is not usable yet: `spacy` declares `Requires-Python <3.15` and is imported at module scope, so the app cannot start on it.
 
 ```bash
-# Clone the repository (defaults to the stable 2.0 branch)
+# Clone and set up (defaults to the stable 2.0 branch)
 git clone https://github.com/horilla/horilla-hr.git
 cd horilla-hr
 
-# Start with Docker Compose
-docker compose up -d
-
-# Access the application
-open http://localhost:8000
-```
-
-Full Docker guide, including production deployment: [docker/README.md](docker/README.md)
-
-### Manual Installation
-
-Requires **Python 3.12, 3.13 or 3.14**, and pip 21.3 or newer. Python 3.15 is
-not usable yet: `spacy` declares `Requires-Python <3.15` and is imported at
-module scope, so the app cannot start on it.
-
-```bash
-# Clone and setup (defaults to the stable 2.0 branch)
-git clone https://github.com/horilla/horilla-hr.git
-cd horilla-hr
-
-# Create virtual environment
+# Create a virtual environment
 python3 -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
 
@@ -113,55 +127,42 @@ python -m pip install --upgrade pip
 # Install dependencies
 pip install -r requirements.txt
 
-# Setup environment
+# Set up the environment
 cp .env.dist .env
 # Edit .env with your configuration
 
-# Initialize database
+# Initialise the database
 python manage.py migrate
 python manage.py compilemessages
 python manage.py collectstatic
 
-# Run development server
+# Run the development server
 python manage.py runserver
 
 # In a second terminal: run the background scheduler
 python manage.py run_scheduler
 ```
 
-On a new database the sign-in page shows an **Initialize Database** button. It
-asks for the `DB_INIT_PASSWORD` from your `.env`, then lets you create the first
-administrator.
+On a new database the sign-in page shows an **Initialize Database** button. It asks for the `DB_INIT_PASSWORD` from your `.env`, then lets you create the first administrator.
 
-> **Run the scheduler.** Scheduled jobs (for example automatic payslips, leave resets, work
-> records, shift rotation, contract expiry, document and asset reminders, clearing
-> expired sessions, trimming old job-run history) only run while `run_scheduler` is
-> running. The Docker Compose file starts it for you as the `scheduler` service.
+> **Run the scheduler.** Scheduled jobs (for example automatic payslips, leave resets, work records, shift rotation, contract expiry, document and asset reminders, clearing expired sessions, trimming old job-run history) only run while `run_scheduler` is running. The Docker Compose file starts it for you as the `scheduler` service.
 
+</details>
 
-## 🛠 Installation
+### Installation and deployment guides
 
-For detailed installation instructions, configuration guides, and platform-specific setup instructions, please visit our comprehensive documentation:
+- 📖 [Complete installation guide](https://docs.horilla.com/technical/v2.0/): platform-specific setup, database and environment configuration, troubleshooting
+- 🚀 [Deployment guide](https://docs.horilla.com/technical/v2.0/doc/deployment/nginx-gunicorn): production deployment with Nginx and Gunicorn
 
-### 📖 [Complete Installation Guide → docs.horilla.com/technical/v2.0/ ](https://docs.horilla.com/technical/v2.0/)
+## Which branch do I want?
 
-Our documentation includes:
-- **Step-by-step installation** for all supported platforms
-- **Database configuration** guides
-- **Environment setup** instructions
-- **Production deployment** best practices
-- **Troubleshooting** common issues
-- **Advanced configuration** options
+- **`2.0`** (default): the latest stable v2 snapshot. This is what a plain `git clone` gives you. Use it to run or deploy Horilla.
+- **`dev/v2.0`**: the active integration branch. If you want to contribute code, branch from and open PRs against this, not `2.0`.
+- **`1.0` / `master`**: v1, now deprioritised (fixes considered case by case, no guaranteed schedule). Not deleted, but no longer where active development happens.
 
-<!-- Need help? Check out the [Installation FAQ](https://docs.horilla.com) or reach out to our [community support](#-support). -->
+See [Discussion #1127](https://github.com/horilla/horilla-hr/discussions/1127) for the full background on this transition.
 
-## 🚀 Deployment
-
-For production deployment guides including Nginx, Apache, and cloud platforms:
-### 📖 [Deployment Guide → docs.horilla.com/technical/v2.0/doc/deployment/nginx-gunicorn](https://docs.horilla.com/technical/v2.0/doc/deployment/nginx-gunicorn)
-
-
-## 🔄 Upgrading
+## Upgrading
 
 1. Read [CHANGELOG.md](CHANGELOG.md) and the [GitHub releases](https://github.com/horilla/horilla-hr/releases) for the versions you are skipping.
 2. Back up the database and the media volume.
@@ -169,24 +170,22 @@ For production deployment guides including Nginx, Apache, and cloud platforms:
 4. **Docker Compose from this repository** (it builds the image locally): `git pull`, then `docker compose up -d --build`.
 5. **From source:** `git pull`, `pip install -r requirements.txt`, `python manage.py migrate`, `python manage.py compilemessages`, `python manage.py collectstatic`, then restart the web server and the scheduler.
 
-## 🤝 Contributing
+## Contributing
 
-We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) for details.
-
-### Development Setup
+Contributions are welcome. Please read the [Contributing Guide](CONTRIBUTING.md) first.
 
 ```bash
 # Fork and clone your fork
 git clone -b dev/v2.0 https://github.com/YOUR_USERNAME/horilla-hr.git
 cd horilla-hr
 
-# Add upstream remote
+# Add the upstream remote
 git remote add upstream https://github.com/horilla/horilla-hr.git
 
-# Create feature branch
+# Create a feature branch
 git checkout -b feature/your-feature-name
 
-# Install development dependencies
+# Install dependencies
 pip install -r requirements.txt
 
 # Enable the formatting and lint hooks (Black, isort, ruff)
@@ -195,13 +194,11 @@ pre-commit install
 
 # Run the tests for the app you changed
 python manage.py test employee
-
-# Submit pull request
 ```
 
-> **Note:** `2.0` is the repo default, so GitHub pre-selects it as your PR base. Before submitting, change the base branch to `dev/v2.0` — that's where active development and reviews happen, not `2.0`.
+> **Note:** `2.0` is the repository default, so GitHub pre-selects it as your PR base. Before submitting, change the base branch to `dev/v2.0`. That is where active development and reviews happen, not `2.0`.
 
-### Code Standards
+**Code standards**
 
 - Follow [PEP 8](https://pep8.org/) for Python code
 - Format with [Black](https://black.readthedocs.io/) and sort imports with isort (`--profile black`); the pre-commit hooks above also run [ruff](https://docs.astral.sh/ruff/)
@@ -209,51 +206,33 @@ python manage.py test employee
 - New user-visible strings go through Django's translation functions
 - Update documentation for user-facing changes
 
-## 🔒 Security
+## Security
 
-### Security Features
+- **Authentication and authorisation:** permission-based access control
+- **Two-factor login:** optional one-time code sent by email
+- **Brute-force protection:** account lockout after repeated failed logins, and rate limiting on the API
+- **Audit trails:** change history on records across the modules
+- **Input validation:** XSS checks on saved text
 
-- 🔐 **Authentication & Authorization** - Permission-based access control
-- 🔑 **Two-Factor Login** - Optional one-time code sent by email
-- 🛡️ **Brute-Force Protection** - Account lockout after repeated failed logins, and rate limiting on the API
-- 🔍 **Audit Trails** - Change history on records across the modules
-- 🚫 **Input Validation** - XSS checks on saved text
+Please report security vulnerabilities through [GitHub Private Vulnerability Reporting](https://github.com/horilla/horilla-hr/security/advisories/new), not by email, and do not open public issues for them. See [SECURITY.md](SECURITY.md) for details.
 
-### Reporting Security Issues
+Good practice for your own deployment: always use HTTPS in production, keep dependencies up to date, use strong passwords and enable the optional two-factor login, and monitor the logs for suspicious activity.
 
-Please report security vulnerabilities via [GitHub Private Vulnerability Reporting](https://github.com/horilla/horilla-hr/security/advisories/new), not email. Do not create public GitHub issues for security vulnerabilities. See [SECURITY.md](SECURITY.md) for full details.
+## Support
 
-### Security Best Practices
+- 📖 **Documentation:** [docs.horilla.com](https://docs.horilla.com)
+- 💬 **Questions and ideas:** [GitHub Discussions](https://github.com/horilla/horilla-hr/discussions), including the [ideas category](https://github.com/horilla/horilla-hr/discussions/categories/ideas)
+- 🐛 **Bugs and feature requests:** [GitHub Issues](https://github.com/horilla/horilla-hr/issues)
+- 🏢 **Enterprise support, custom development and consulting:** [support@horilla.com](mailto:support@horilla.com) or [www.horilla.com](https://www.horilla.com)
 
-- Always use HTTPS in production
-- Regularly update dependencies
-- Use strong passwords and enable the optional two-factor login
-- Monitor logs for suspicious activities
+## License
 
-## 📞 Support
-
-### Community Support
-
-- 📖 **Documentation**: [docs.horilla.com](https://docs.horilla.com)
-- 💬 **GitHub Discussions**: [GitHub Discussions](https://github.com/horilla/horilla-hr/discussions)
-- 🐛 **Bug Reports**: [GitHub Issues](https://github.com/horilla/horilla-hr/issues)
-- ✨ **Feature Requests**: [GitHub Issues](https://github.com/horilla/horilla-hr/issues), or share an idea in [GitHub Discussions](https://github.com/horilla/horilla-hr/discussions/categories/ideas)
-
-### Professional Support
-
-For enterprise support, custom development, and consulting services:
-- 📧 **Email**: support@horilla.com
-- 🌐 **Website**: [www.horilla.com](https://www.horilla.com)
-
-
-## 📄 License
-
-This project is licensed under the [LGPL-2.1 License](LICENSE) - see the LICENSE file for details.
+Horilla HR is licensed under the [LGPL-2.1 License](LICENSE).
 
 <div align="center">
 
-**Made with ❤️ by the Horilla Team**
+**Made with ❤️ by the Horilla team**
 
-[⭐ Star us on GitHub](https://github.com/horilla/horilla-hr) | [🐛 Report Bug](https://github.com/horilla/horilla-hr/issues) | [💡 Request Feature](https://github.com/horilla/horilla-hr/issues)
+[⭐ Star us on GitHub](https://github.com/horilla/horilla-hr) · [🐛 Report a bug](https://github.com/horilla/horilla-hr/issues) · [💡 Request a feature](https://github.com/horilla/horilla-hr/issues)
 
 </div>
