@@ -60,9 +60,11 @@ with sync_playwright() as p:
         page.goto(APP + path)
         page.wait_for_load_state("networkidle")
         if click:
+            # click is passed as a default argument so each lambda keeps this page's value
+            # (ruff B023); they run immediately, so the behaviour is the same.
             for finder in (
-                lambda: page.get_by_role("button", name=click),
-                lambda: page.get_by_text(click, exact=False),
+                lambda click=click: page.get_by_role("button", name=click),
+                lambda click=click: page.get_by_text(click, exact=False),
             ):
                 try:
                     finder().first.click(timeout=4000)
