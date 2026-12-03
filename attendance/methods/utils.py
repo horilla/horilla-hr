@@ -5,6 +5,7 @@ This module is used write custom methods
 """
 
 import calendar
+import re
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
@@ -220,6 +221,199 @@ def geofence_denial_web(request, company):
     if distance > fence.radius_in_meters:
         return _("Check-In Restricted: You are outside the permitted work location.")
     return None
+
+
+# a browser punch carries a plain decimal position and the accuracy the device reported, nothing else
+_COORDINATE = re.compile(r"^-?\d{1,3}(?:\.\d{1,15})?$")
+_ACCURACY = re.compile(r"^\d{1,6}(?:\.\d{1,6})?$")
+_GEO_ERRORS = ("denied", "insecure", "unavailable", "timeout")
+
+
+def punch_position(request):
+    """
+    The position a browser punch was sent with, as ``(latitude, longitude, problem)``. Only the POST body is read
+    (a link or a query string cannot carry one), and a position that is malformed, impossible, exactly 0,0 or
+    reported less accurately than ``HORILLA_PUNCH_MAX_ACCURACY_M`` (1000 by default) is dropped, so it counts as
+    no position and the punch is refused if a location rule applies. ``problem`` says why there is none.
+    """
+    data = request.POST
+    latitude, longitude, accuracy = (
+        data.get(name) for name in ("latitude", "longitude", "accuracy")
+    )
+    if not latitude and not longitude:
+        reported = data.get("geo_error")
+        return None, None, reported if reported in _GEO_ERRORS else None
+    try:
+        if not (
+            _COORDINATE.match(latitude or "") and _COORDINATE.match(longitude or "")
+        ):
+            raise ValueError
+        lat, lon = float(latitude), float(longitude)
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (lat == 0 and lon == 0):
+            raise ValueError
+    except ValueError:
+        return None, None, "invalid"
+    limit = getattr(settings, "HORILLA_PUNCH_MAX_ACCURACY_M", 1000)
+    if not _ACCURACY.match(accuracy or "") or float(accuracy) > limit:
+        return None, None, "inaccurate"
+    return latitude, longitude, None
+
+
+def punch_denial_web(request, company, action="Check-In"):
+    """
+    The message to show an employee whose browser punch is refused, or None when it may go ahead.
+
+    ``company`` is the one selected in the session (None for "all companies"): the IP rule is that company's
+    own, while the fence and the treatment follow the employee's company when none is selected. What is
+    checked, and how the checks are combined, is decided in ``punch_restrictions``.
+    """
+    from attendance.methods.punch_restrictions import (
+        NEITHER,
+        NETWORK,
+        OUTSIDE,
+        UNVERIFIED,
+        WEB,
+        evaluate_punch,
+    )
+
+    employee = getattr(request.user, "employee_get", None)
+    fence_company = company
+    if fence_company is None and employee is not None:
+        fence_company = employee.get_company()
+    latitude, longitude, position_problem = punch_position(request)
+    decision = evaluate_punch(
+        employee,
+        fence_company=fence_company,
+        ip_company=company,
+        latitude=latitude,
+        longitude=longitude,
+        ip=lambda: get_client_ip(request),
+        channel=WEB,
+        clock_out=action == "Check-Out",
+    )
+    if decision.allowed:
+        return None
+    check_out = action == "Check-Out"
+    prefix = _("Check-Out Restricted:") if check_out else _("Check-In Restricted:")
+    failed = decision.failed or (decision.reason,)
+
+    def cause(reason):
+        """What went wrong for one check, as exactly as is known."""
+        if reason == NETWORK:
+            text = str(
+                _("Your current network is not authorized (the server sees %(ip)s).")
+            ) % {"ip": get_client_ip(request)}
+            allowed = _allowed_networks_text(
+                employee, company, fence_company, check_out
+            )
+            return f"{text} {allowed}" if allowed else text
+        if reason == OUTSIDE:
+            return str(_("You are outside the permitted work location."))
+        if reason == UNVERIFIED:
+            return str(_location_unverified_text(position_problem))
+        return ""
+
+    if decision.reason == NEITHER:
+        details = " ".join(
+            text for text in (cause(why) for why in failed if why != OUTSIDE) if text
+        )
+        return (
+            f"{prefix} {_('You are not at a permitted work location or on an authorized network.')}"
+            + (f" {details}" if details else "")
+        )
+    causes = " ".join(
+        text for text in (cause(why) for why in dict.fromkeys(failed)) if text
+    )
+    if not causes:
+        causes = cause(OUTSIDE)
+    note = ""
+    if len(set(failed)) > 1:
+        note = " " + str(_("Your Treatment Needs Every Active Restriction To Be Met."))
+    return f"{prefix} {causes}{note}"
+
+
+def punch_info(request):
+    """
+    What the header's info icon has to say about the signed-in person, or ``{}`` when nothing applies to them:
+    ``network`` (an active IP restriction applies and their treatment looks at it) with the address the server
+    sees and whether it is allowed, and ``location`` (an active place applies and their treatment looks at it).
+    """
+    from attendance.methods.punch_restrictions import (
+        PunchTreatment,
+        in_ip_restriction,
+        ip_on_networks,
+        location_sites,
+        network_entries,
+        resolve_treatment,
+    )
+    from base.methods import get_session_company
+
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None:
+        return {}
+    company = get_session_company(request)
+    fence_company = company or employee.get_company()
+    try:
+        mode = resolve_treatment(employee, fence_company).mode
+        info = {
+            "network": False,
+            "location": False,
+            "treatment": str(dict(PunchTreatment.MODE_CHOICES).get(mode, "")),
+        }
+        if in_ip_restriction(employee, company, fence_company):
+            ip = get_client_ip(request) or ""
+            entries, _restricted = network_entries(employee, company, fence_company)
+            info.update(network=True, ip=ip, on_network=ip_on_networks(ip, entries))
+        if mode in (
+            PunchTreatment.ALL,
+            PunchTreatment.ANY,
+            PunchTreatment.LOCATION_ONLY,
+        ) and location_sites(employee, fence_company):
+            info["location"] = True
+    except Exception:  # an icon is never worth a broken header
+        return {}
+    return info
+
+
+def _allowed_networks_text(employee, ip_company, company, clock_out):
+    """The addresses and ranges the employee may punch from, written for the refusal message (or empty)."""
+    from attendance.methods.punch_restrictions import network_entries
+
+    try:
+        entries, _restricted = network_entries(employee, ip_company, company, clock_out)
+    except Exception:  # the message is still worth showing without the list
+        return ""
+    return (
+        str(_("Allowed networks: %(list)s.")) % {"list": ", ".join(entries)}
+        if entries
+        else ""
+    )
+
+
+def _location_unverified_text(reason):
+    """Why the browser gave no location, from what the page reported (``geo_error``)."""
+    return {
+        "denied": _(
+            "Your browser is blocking location access for this site. Click the lock icon beside the address, "
+            "allow Location, then try again."
+        ),
+        "insecure": _(
+            "Your browser only shares its location on a secure (HTTPS) page. Open this site over HTTPS, then try again."
+        ),
+        "unavailable": _(
+            "Your device could not find its location. Turn on location services, then try again."
+        ),
+        "timeout": _("Finding your location took too long. Try again."),
+        "invalid": _(
+            "The location sent with this punch was not valid. Reload the page and try again."
+        ),
+        "inaccurate": _(
+            "Your device could not pinpoint your location closely enough. Turn on precise location or "
+            "move to a better signal, then try again."
+        ),
+    }.get(reason) or _(
+        "Could not verify your location. Please allow location access and try again."
+    )
 
 
 def employee_exists(request):

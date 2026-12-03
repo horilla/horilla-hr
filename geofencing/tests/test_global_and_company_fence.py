@@ -94,14 +94,15 @@ class WhereTheFenceIsReadTests(TestCase):
             company=self.acme, email="fence-employee@test.horilla", user=self.user
         )
 
-    def request_for(self, company):
+    def request_for(self, company, data=None):
         from types import SimpleNamespace
 
         return SimpleNamespace(
             user=SimpleNamespace(
                 id=1, employee_get=SimpleNamespace(get_company=lambda: company)
             ),
-            data={},
+            data=data or {},
+            META={"REMOTE_ADDR": "203.0.113.10"},
         )
 
     def test_the_api_punch_check_enforces_the_global_fence(self, nominatim):
@@ -110,11 +111,11 @@ class WhereTheFenceIsReadTests(TestCase):
         from horilla_api.api_views.attendance.views import geofence_denial
 
         nominatim.return_value.reverse.return_value = MagicMock()
-        make_fence(None, start=True)
-        with patch(self.LOCATION_CHECK) as location_check:
-            location_check.return_value = SimpleNamespace(status_code=200)
-            geofence_denial(self.request_for(self.acme))
-        location_check.assert_called_once()
+        make_fence(None, start=True, radius_in_meters=100)
+        far = self.request_for(self.acme, {"latitude": "40.0", "longitude": "-74.0"})
+        self.assertEqual(geofence_denial(far).status_code, 400)
+        near = self.request_for(self.acme, {"latitude": "12.97", "longitude": "77.59"})
+        self.assertIsNone(geofence_denial(near))
 
     def test_no_fence_at_all_lets_the_punch_through(self, nominatim):
         from horilla_api.api_views.attendance.views import geofence_denial
@@ -135,7 +136,11 @@ class WhereTheFenceIsReadTests(TestCase):
     def test_the_mobile_config_is_off_without_any_fence(self, nominatim):
         from horilla_api.api_views.mobile.views import _geofence_block
 
-        self.assertEqual(_geofence_block(self.employee), {"enabled": False})
+        block = _geofence_block(self.employee)
+        self.assertEqual(
+            {k: v for k, v in block.items() if k == "enabled"}, {"enabled": False}
+        )
+        self.assertEqual((block["geofences"], block["location_required"]), ([], False))
 
     def test_the_login_response_reports_the_global_fence(self, nominatim):
         from rest_framework.test import APIClient
@@ -175,7 +180,13 @@ class WhereTheFenceIsReadTests(TestCase):
         make_fence(None, start=True)
         own = make_fence(self.acme, start=False)
         self.assertEqual(GeoFencing.for_company(self.acme), own)
-        self.assertEqual(_geofence_block(self.employee), {"enabled": False})
+        block = _geofence_block(self.employee)
+        self.assertIs(block["enabled"], False)
+        self.assertEqual(
+            block["geofences"],
+            [],
+            "a company fence that is off lists nothing, global one or not",
+        )
         far_away = RequestFactory().get("/", {"latitude": "40.0", "longitude": "-74.0"})
         self.assertIsNone(geofence_denial_web(far_away, self.acme))
 
@@ -308,9 +319,9 @@ class WebPunchWithAllCompaniesTests(TestCase):
         session = self.client.session
         session["selected_company"] = "all"
         session.save()
-        response = self.client.get(
+        response = self.client.post(
             reverse("clock-in"),
-            {"latitude": latitude, "longitude": longitude},
+            {"latitude": latitude, "longitude": longitude, "accuracy": "10"},
             HTTP_HX_REQUEST="true",
         )
         return [str(message) for message in get_messages(response.wsgi_request)]

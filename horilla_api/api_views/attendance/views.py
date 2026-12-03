@@ -22,6 +22,7 @@ from attendance.models import (
     AttendanceOverTime,
     EmployeeShiftDay,
 )
+from attendance.templatetags.attendancefilters import is_clocked_in
 from attendance.views.clock_in_out import *
 from attendance.views.clock_in_out import clock_out
 from attendance.views.dashboard import (
@@ -61,53 +62,56 @@ from ...api_serializers.attendance.serializers import (
 logger = logging.getLogger(__name__)
 
 
-def geofence_denial(request):
+def geofence_denial(request, clock_out=False):
     """
-    Return a denial ``Response`` when the caller's company enforces a geo-fence
-    and the caller is not inside it, or ``None`` when the punch may proceed.
+    Return a denial ``Response`` when the caller's company restricts where punches may come from and the
+    caller does not meet it, or ``None`` when the punch may proceed.
 
-    Fails **closed**. This block previously sat inside a bare ``except: pass``,
-    so a missing company, an absent ``geo_fencing`` relation or a geopy timeout
-    inside the location check silently allowed the punch -- precisely the case
-    the fence exists to stop. An enabled fence that cannot be evaluated now
-    denies instead.
+    What is checked, and how the checks combine, is decided in ``attendance.methods.punch_restrictions``,
+    the same place the web views ask. For a company with only the original fence the answers are the
+    ones this endpoint always gave: ``None`` inside it, a 400 outside it, a 400 with the serializer's errors
+    for a missing or malformed coordinate. The network list is checked here only for a treatment that
+    switches that on.
 
-    A company with no ``GeoFencing`` row, or one whose fence is switched off, is
-    not using the feature: there is nothing to enforce and the punch proceeds.
+    Fails **closed**. This block previously sat inside a bare ``except: pass``, so a missing company, an
+    absent relation or a geopy timeout silently allowed the punch -- precisely the case the restriction
+    exists to stop. A restriction that is on but cannot be evaluated denies instead.
+
+    A caller with no employee record, or an employee with no company, has nothing to be restricted by and
+    the punch proceeds: nothing downstream could attribute it anyway.
     """
-    # Each lookup is resolved separately and on its own terms. An earlier
-    # version wrapped the lot in `except (ObjectDoesNotExist, AttributeError)`,
-    # which is barely narrower than the bare except it replaced:
-    # RelatedObjectDoesNotExist subclasses AttributeError, so any unrelated
-    # attribute error in this chain also read as "no fence, carry on" -- the
-    # same fail-open shape, one level down.
+    from attendance.methods.punch_restrictions import (
+        MOBILE,
+        NEITHER,
+        NETWORK,
+        OUTSIDE,
+        UNVERIFIED,
+        evaluate_punch,
+    )
+    from geofencing.serializers import EmployeeLocationSerializer
+    from horilla.client_ip import client_ip
+
     employee = getattr(request.user, "employee_get", None)
     if employee is None:
-        # No employee record: nothing downstream can attribute a punch anyway.
         return None
-
     company = employee.get_company()
     if company is None:
         return None
 
-    # The company's own fence, else the global one.
-    from geofencing.models import GeoFencing
-
-    geo_fencing = GeoFencing.for_company(company)
-    if geo_fencing is None:
-        # No GeoFencing row at all: the feature is not in use here.
-        return None
-
-    if not geo_fencing.start:
-        return None
-
-    from geofencing.views import GeoFencingEmployeeLocationCheckAPIView
-
     try:
-        response = GeoFencingEmployeeLocationCheckAPIView().post(request)
+        decision = evaluate_punch(
+            employee,
+            fence_company=company,
+            ip_company=company,
+            latitude=request.data.get("latitude"),
+            longitude=request.data.get("longitude"),
+            ip=lambda: client_ip(request),
+            channel=MOBILE,
+            clock_out=clock_out,
+        )
     except Exception:
         logger.exception(
-            "Geo-fence location check failed for employee %s; denying the punch",
+            "Punch restriction check failed for employee %s; denying the punch",
             getattr(request.user, "id", None),
         )
         return Response(
@@ -115,7 +119,35 @@ def geofence_denial(request):
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
 
-    return response if response.status_code != 200 else None
+    if decision.allowed:
+        return None
+    if decision.reason == OUTSIDE:
+        return Response(
+            {"message": "Outside the geofence"}, status=status.HTTP_400_BAD_REQUEST
+        )
+    if decision.reason == UNVERIFIED:
+        serializer = EmployeeLocationSerializer(data=request.data)
+        if not serializer.is_valid():
+            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        # well-formed but not a place on the globe: unverifiable, as it was when the distance maths raised
+        return Response(
+            {"error": _("Could not verify your location. Please try again.")},
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    if decision.reason == NETWORK:
+        return Response(
+            {"message": _("Your current network is not authorized.")},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    # NEITHER, or any reason a later change adds: refuse rather than guess
+    return Response(
+        {
+            "message": _(
+                "You are not at a permitted work location or on an authorized network."
+            )
+        },
+        status=status.HTTP_400_BAD_REQUEST,
+    )
 
 
 def query_dict(data):
@@ -140,7 +172,7 @@ class ClockInAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        if not request.user.employee_get.check_online():
+        if not is_clocked_in(request.user):
             denial = geofence_denial(request)
             if denial is not None:
                 return denial
@@ -190,10 +222,10 @@ class ClockOutAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        denial = geofence_denial(request)
+        denial = geofence_denial(request, clock_out=True)
         if denial is not None:
             return denial
-        if request.user.employee_get.check_online():
+        if is_clocked_in(request.user):
             current_date = date.today()
             current_time = datetime.now().time()
             current_datetime = datetime.now()

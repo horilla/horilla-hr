@@ -4,10 +4,10 @@ clock_in_out.py
 This module is used register endpoints to the check-in check-out functionalities
 """
 
-import ipaddress
 import logging
 
 from django.shortcuts import render
+from django.template.loader import render_to_string
 
 from horilla.http.response import HorillaRedirect
 
@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 from django.contrib import messages
 from django.db.models import Q
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
@@ -25,9 +25,8 @@ from attendance.methods.utils import (
     clock_in_day,
     employee_exists,
     format_time,
-    geofence_denial_web,
-    get_client_ip,
     overtime_calculation,
+    punch_denial_web,
     resolved_schedule,
     strtime_seconds,
 )
@@ -43,7 +42,7 @@ from base.context_processors import (
     enable_late_come_early_out_tracking,
     timerunner_enabled,
 )
-from base.models import AttendanceAllowedIP, Company, EmployeeShiftDay, Roster
+from base.models import Company, EmployeeShiftDay, Roster
 from horilla.decorators import hx_request_required, login_required
 from horilla.horilla_middlewares import _thread_locals
 
@@ -203,6 +202,50 @@ def clock_in_attendance_and_activity(
 
 
 @login_required
+def punch_status(request):
+    """
+    Where the signed-in person stands against their active places, for the header's info icon: the page asks
+    for it with the position the browser gave (``latitude`` and ``longitude``), when the icon is opened.
+    """
+    from attendance.methods.punch_restrictions import locate
+    from base.methods import get_session_company
+
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None:
+        return JsonResponse(
+            {"has_position": False, "inside": None, "site": "", "distance_m": None}
+        )
+    company = get_session_company(request) or employee.get_company()
+    return JsonResponse(
+        locate(
+            employee, company, request.GET.get("latitude"), request.GET.get("longitude")
+        )
+    )
+
+
+@login_required
+def my_ip(request):
+    """The address the server sees the signed-in person on, for the info popover's "Show My IP" button."""
+    from attendance.methods.utils import get_client_ip
+
+    return JsonResponse({"ip": get_client_ip(request) or ""})
+
+
+def punch_refused(request, run):
+    """
+    Answer a check in or out that was refused (the message is already in ``messages``) without reloading the page:
+    the button is drawn as it is and the message appears as a toast. ``run`` is 1 while the employee is checked in.
+    A request made for a biometric device has no page to update and is redirected as before.
+    """
+    if request.__dict__.get("datetime"):
+        return HorillaRedirect(request)
+    body = render_to_string(
+        "attendance/components/in_out_component.html", {"run": run}, request=request
+    )
+    return HttpResponse(body + '<script>$("#reloadMessagesButton").click();</script>')
+
+
+@login_required
 @hx_request_required
 def clock_in(request):
     """
@@ -226,56 +269,35 @@ def clock_in(request):
         and attendance_general_settings.enable_check_in
         or request.__dict__.get("datetime")
     ):
-        allowed_attendance_ips = AttendanceAllowedIP.objects.filter(
-            company_id=company
-        ).first()
-
-        if (
-            not request.__dict__.get("datetime")
-            and allowed_attendance_ips
-            and allowed_attendance_ips.is_enabled
-        ):
-            # get_client_ip() only trusts X-Forwarded-For as far as the
-            # deployment's declared proxy count -- taking the client-supplied
-            # header at face value let anyone claim to be on the office
-            # network.
-            ip = get_client_ip(request)
-
-            allowed_ips = (allowed_attendance_ips.additional_data or {}).get(
-                "allowed_ips", []
-            )
-            ip_allowed = False
-            for allowed_ip in allowed_ips:
-                try:
-                    if ipaddress.ip_address(ip) in ipaddress.ip_network(
-                        allowed_ip, strict=False
-                    ):
-                        ip_allowed = True
-                        break
-                except ValueError:
-                    continue
-
-            if not ip_allowed:
-                messages.error(
-                    request,
-                    _("Check-In Restricted: Your current network is not authorized "),
-                )
-                return HorillaRedirect(request)
-
         if not request.__dict__.get("datetime"):
-            # The mobile/API clock-in already enforces a configured
-            # geo-fence; this view didn't, so an employee outside the fence
-            # could still punch in from a browser.
-            geofence_error = geofence_denial_web(request, company)
-            if geofence_error:
-                messages.error(request, geofence_error)
-                return HorillaRedirect(request)
+            if request.method != "POST":
+                return HttpResponseNotAllowed(
+                    ["POST"]
+                )  # a punch is never made by a link or a prefetch
+            # the network list and the location fence, treated as the company says
+            # (attendance.methods.punch_restrictions)
+            denial = punch_denial_web(request, company, "Check-In")
+            if denial:
+                messages.error(request, denial)
+                return punch_refused(request, 0)
 
         employee, work_info = employee_exists(request)
         datetime_now = timezone.localtime()
         if request.__dict__.get("datetime"):
             datetime_now = request.datetime
         if employee and work_info is not None:
+            if (
+                not request.__dict__.get("datetime")
+                and AttendanceActivity.objects.filter(
+                    employee_id=employee, clock_out__isnull=True
+                ).exists()
+            ):
+                # a second click while the first was still being checked: the punch is already open, so
+                # nothing more is recorded and the button is drawn as it now is
+                employee.refresh_from_db()
+                return render(
+                    request, "attendance/components/in_out_component.html", {"run": 1}
+                )
             date_today = date.today()
             if request.__dict__.get("date"):
                 date_today = request.date
@@ -306,7 +328,7 @@ def clock_in(request):
                 "Check-In Unavailable: Your employee profile or work information is incomplete."
             ),
         )
-        return HorillaRedirect(request)
+        return punch_refused(request, 0)
     else:
         messages.error(
             request,
@@ -314,7 +336,7 @@ def clock_in(request):
                 "The attendance check-in/check-out feature has not been enabled for your company."
             ),
         )
-        return HorillaRedirect(request)
+        return punch_refused(request, 0)
 
 
 def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=None):
@@ -468,47 +490,17 @@ def clock_out(request):
         and attendance_general_settings.enable_check_in
         or request.__dict__.get("datetime")
     ):
-        allowed_attendance_ips = AttendanceAllowedIP.objects.filter(
-            company_id=company
-        ).first()
-
-        if (
-            not request.__dict__.get("datetime")
-            and allowed_attendance_ips
-            and allowed_attendance_ips.is_enabled
-        ):
-            # get_client_ip() only trusts X-Forwarded-For as far as the
-            # deployment's declared proxy count -- taking the client-supplied
-            # header at face value let anyone claim to be on the office
-            # network.
-            ip = get_client_ip(request)
-
-            allowed_ips = (allowed_attendance_ips.additional_data or {}).get(
-                "allowed_ips", []
-            )
-            ip_allowed = False
-            for allowed_ip in allowed_ips:
-                try:
-                    if ipaddress.ip_address(ip) in ipaddress.ip_network(
-                        allowed_ip, strict=False
-                    ):
-                        ip_allowed = True
-                        break
-                except ValueError:
-                    continue
-
-            if not ip_allowed:
-                messages.error(
-                    request,
-                    _("Check-Out Restricted: Your current network is not authorized"),
-                )
-                return HorillaRedirect(request)
-
         if not request.__dict__.get("datetime"):
-            geofence_error = geofence_denial_web(request, company)
-            if geofence_error:
-                messages.error(request, geofence_error)
-                return HorillaRedirect(request)
+            if request.method != "POST":
+                return HttpResponseNotAllowed(
+                    ["POST"]
+                )  # a punch is never made by a link or a prefetch
+            # the network list and the location fence, treated as the company says
+            # (attendance.methods.punch_restrictions)
+            denial = punch_denial_web(request, company, "Check-Out")
+            if denial:
+                messages.error(request, denial)
+                return punch_refused(request, 1)
 
         datetime_now = timezone.localtime()
         if request.__dict__.get("datetime"):
@@ -579,4 +571,4 @@ def clock_out(request):
                 "The attendance check-in/check-out feature has not been enabled for your company."
             ),
         )
-        return HorillaRedirect(request)
+        return punch_refused(request, 1)
