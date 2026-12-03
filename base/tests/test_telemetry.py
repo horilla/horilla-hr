@@ -86,6 +86,25 @@ ACCEPTANCE_KEYS = frozenset({"terms_version", "terms_accepted_on"})
 TELEMETRY_DIR = Path(__file__).resolve().parents[1] / "telemetry"
 
 
+class TelemetryDialogStylesTests(SimpleTestCase):
+    def test_the_dialog_stays_usable_while_the_product_tour_runs(self):
+        """driver.js sets `.driver-active * { pointer-events: none }` for a brand-new
+        administrator; without this rule the terms dialog could not be scrolled or clicked.
+        """
+        css = (
+            Path(__file__).resolve().parents[1]
+            / "static"
+            / "base"
+            / "telemetry"
+            / "telemetry.css"
+        ).read_text()
+        compact = " ".join(css.split())
+        self.assertIn(
+            ".driver-active #tl-question, .driver-active #tl-question * { pointer-events: auto; }",
+            compact,
+        )
+
+
 class TelemetryNoticeLinkTests(SimpleTestCase):
     """The full-notice link: a website address when the operator sets one, the bundled file otherwise."""
 

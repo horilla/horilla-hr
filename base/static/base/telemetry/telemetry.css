@@ -603,3 +603,12 @@ body.dark .tl {
     transition: none;
   }
 }
+
+/* The product tour (driver.js) runs for new users and switches pointer events off for the whole
+   page except its own popover (`.driver-active * { pointer-events: none }`). That made this dialog
+   impossible to scroll or click for a brand-new administrator. Keep the dialog usable while the
+   tour is active; it sits in the top layer, above the tour. */
+.driver-active #tl-question,
+.driver-active #tl-question * {
+  pointer-events: auto;
+}
