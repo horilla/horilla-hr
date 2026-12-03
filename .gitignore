@@ -131,10 +131,6 @@ dmypy.json
 
 *.pyc
 
-# migration files
-#**/migrations/**
-#!**/migrations
-#!**/migrations/__init__.py
 
 # media file
 media/
@@ -163,4 +159,9 @@ CLAUDE.md
 .mcp.json
 .mcp.safe.json
 .claudeignore
-.specify/
+
+# One-off audit_perms --output snapshots; regenerate, never commit.
+perm_baseline*.json
+
+# Installation-intelligence scheduler lock (created at runtime)
+.horilla-telemetry/

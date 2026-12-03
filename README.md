@@ -206,6 +206,18 @@ python manage.py test employee
 - New user-visible strings go through Django's translation functions
 - Update documentation for user-facing changes
 
+## Usage statistics and privacy
+
+Horilla never sends employee, payroll or other HR records. It does send two small reports to `telemetry.horilla.com`, and an administrator sees exactly what they contain before anything leaves the server:
+
+- **Anonymous usage statistics (on by default):** at the first administrator login a "Terms And Privacy Notice" screen is shown. Once it is accepted, a weekly report of versions, database and deployment type, official module names and a size range for active employees (such as `51-200`) is sent, with **no installation ID**. The country is worked out from the connection and the IP address is not kept.
+- **Trend report (on by default):** a second switch on the same screen adds a random installation ID and the exact employee count, so the team can follow setups across versions. While it is on it replaces the anonymous report.
+
+On installations whose time zone looks European, both switches start off and an administrator turns them on.
+- **Version and security notices (on by default):** a weekly check that sends only version numbers and shows a notice when an update is out.
+
+Change any of them under Settings → Privacy & Product Insights, or forbid them in the environment with `HORILLA_TELEMETRY=0` and `HORILLA_VERSION_CHECK=0`. Details, including where the data is kept and for how long: [docs/installation-intelligence.md](docs/installation-intelligence.md).
+
 ## Security
 
 - **Authentication and authorisation:** permission-based access control

@@ -1,0 +1,100 @@
+{% load i18n static %}
+{% if show_telemetry_prompt or show_telemetry_advisory %}
+<link rel="stylesheet" href="{% static 'base/telemetry/telemetry.css' %}">
+{% endif %}
+{% if show_telemetry_prompt %}
+{# First admin login: accept the terms and privacy notice. It has one primary action and returns on every page until accepted. #}
+<dialog id="tl-question" class="tl tl-dialog" open aria-labelledby="tl-question-title" aria-describedby="tl-question-lead">
+    <form method="post" action="{% url 'telemetry-prompt' %}" class="tl-dialog__body">
+        {% csrf_token %}
+        <input type="hidden" name="choice" value="accept">
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <div class="tl-dialog__head">
+            <span class="tl-badge" aria-hidden="true">
+                <svg class="tl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            </span>
+            <div>
+                <h2 id="tl-question-title" tabindex="-1">{% trans "Terms And Privacy Notice" %}</h2>
+                <p id="tl-question-lead" class="tl-lead">
+                    {% trans "Before you continue, please review how this installation shares technical information with the Horilla team. It helps decide which versions and setups to support and fix next." %}
+                </p>
+            </div>
+        </div>
+
+        <div class="tl-cols">
+            <section class="tl-card" aria-labelledby="tl-shared">
+                <h3 id="tl-shared">{% trans "What is shared" %}</h3>
+                <ul class="tl-list tl-list--yes">
+                    {% for item in telemetry_shared_items %}
+                    <li><svg class="tl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg><span>{{ item }}</span></li>
+                    {% endfor %}
+                </ul>
+            </section>
+            <section class="tl-card tl-card--sunken" aria-labelledby="tl-never">
+                <h3 id="tl-never">{% trans "What is never shared" %}</h3>
+                <ul class="tl-list tl-list--no">
+                    {% for item in telemetry_never_items %}
+                    <li><svg class="tl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg><span>{{ item }}</span></li>
+                    {% endfor %}
+                </ul>
+            </section>
+        </div>
+
+        <fieldset class="tl-choices">
+            <legend class="tl-choices__legend">{% trans "Your choices" %}</legend>
+            <div class="tl-setting">
+                <div>
+                    <label class="tl-setting__title" for="tl-q-stats">{% trans "Share Anonymous Usage Statistics" %}</label>
+                    <p class="tl-setting__text">{% trans "A weekly report with no installation ID. Horilla does not match reports to installations." %}</p>
+                </div>
+                <span class="tl-switch">
+                    <input type="checkbox" id="tl-q-stats" name="anonymous_stats" role="switch" {% if telemetry_default_on %}checked{% endif %}>
+                    <span class="tl-switch__track" aria-hidden="true"></span>
+                </span>
+            </div>
+            <div class="tl-setting">
+                <div>
+                    <label class="tl-setting__title" for="tl-q-trend">{% trans "Let Horilla Follow This Installation Over Time" %}</label>
+                    <p class="tl-setting__text">{% trans "Adds a random installation ID so the team can see how setups change between versions, and an exact count of active employees. While on, it replaces the anonymous report. You can delete it later." %}</p>
+                </div>
+                <span class="tl-switch">
+                    <input type="checkbox" id="tl-q-trend" name="trend_report" role="switch" {% if telemetry_default_on %}checked{% endif %}>
+                    <span class="tl-switch__track" aria-hidden="true"></span>
+                </span>
+            </div>
+        </fieldset>
+
+        <p class="tl-fine">
+            {% trans "Horilla also checks once a week for new versions and security notices. That check sends only version numbers, with no installation ID." %}
+            {% trans "Both switches and the version check can be changed any time under Settings, Privacy & Product Insights, where the exact report is shown. Where reports are kept and for how long is in the full notice." %}
+            <a href="{% url 'telemetry-docs' %}" target="_blank" rel="noopener">{% trans "Read the full privacy notice" %}</a>
+        </p>
+
+        <div class="tl-dialog__foot">
+            <p class="tl-dialog__consent">{% trans "By continuing you accept these terms and the privacy notice." %}</p>
+            <button type="submit" class="tl-btn tl-btn--primary">{% trans "Accept And Continue" %}</button>
+        </div>
+    </form>
+</dialog>
+<script src="{% static 'base/telemetry/telemetry.js' %}" defer></script>
+{% endif %}
+{% if show_telemetry_advisory %}
+{# A page-level notice that stays until dismissed, in the bottom corner clear of the toolbar. #}
+<aside class="tl tl-notice" role="status" aria-live="polite">
+    <span class="tl-notice__icon" aria-hidden="true">
+        <svg class="tl-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+    </span>
+    <div>
+        <p class="tl-notice__title">{% blocktrans with version=telemetry_advisory_version %}Horilla {{ version }} is available{% endblocktrans %}</p>
+        <p class="tl-notice__text">{% trans "A newer version is out. Read what is new before upgrading." %}</p>
+        <div class="tl-notice__actions">
+            <a class="tl-btn tl-btn--secondary tl-btn--sm" href="{{ telemetry_advisory_url }}" target="_blank" rel="noopener noreferrer">{% trans "Read Release Notes" %}</a>
+            <form method="post" action="{% url 'telemetry-dismiss-advisory' %}">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ request.path }}">
+                <button type="submit" class="tl-btn tl-btn--ghost tl-btn--sm">{% trans "Dismiss" %}</button>
+            </form>
+        </div>
+    </div>
+</aside>
+{% endif %}

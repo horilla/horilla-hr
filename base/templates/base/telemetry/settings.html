@@ -1,0 +1,132 @@
+{% extends 'settings.html' %}
+{% load i18n static %}
+{% block settings %}
+<link rel="stylesheet" href="{% static 'base/telemetry/telemetry.css' %}">
+<script src="{% static 'base/telemetry/telemetry.js' %}" defer></script>
+<div class="tl tl-page">
+
+    <form method="post" class="tl-panel">
+        {% csrf_token %}
+        <div class="tl-panel__head">
+            <h2>{% trans "Privacy & Product Insights" %}</h2>
+            <p>{% trans "Help the Horilla team see which versions and setups are in use. Only technical details and a size range for active employees are sent, never who they are or any payroll, leave or other HR records." %}</p>
+        </div>
+        <div class="tl-panel__body">
+            <div class="tl-setting">
+                <div>
+                    <label class="tl-setting__title" for="tl-stats">{% trans "Share Anonymous Usage Statistics" %}</label>
+                    <p class="tl-setting__text">
+                        {% trans "A weekly report of versions, database type, deployment type, official module names and a size range for active employees. It has no installation ID, and Horilla does not match reports to installations. Horilla works out the country from the connection and does not keep the IP address." %}
+                        {% if row.prompt_answered_at %}
+                        {% blocktrans with who=row.prompt_answered_by when=row.prompt_answered_at version=row.terms_version %}Terms accepted by {{ who }} on {{ when }} (version {{ version }}).{% endblocktrans %}
+                        {% endif %}
+                    </p>
+                </div>
+                <span class="tl-switch">
+                    <input type="checkbox" id="tl-stats" name="anonymous_stats_enabled" role="switch" {% if row.anonymous_stats_enabled %}checked{% endif %}>
+                    <span class="tl-switch__track" aria-hidden="true"></span>
+                </span>
+            </div>
+            <div class="tl-setting">
+                <div>
+                    <label class="tl-setting__title" for="tl-ping">{% trans "Let Horilla Follow This Installation Over Time" %}</label>
+                    <p class="tl-setting__text">
+                        {% trans "Replaces the anonymous report with one that carries a random installation ID and the exact number of active employees, so the team can see how setups change between versions. You can delete the history at any time." %}
+                    </p>
+                </div>
+                <span class="tl-switch">
+                    <input type="checkbox" id="tl-ping" name="ping_enabled" role="switch" {% if row.ping_enabled %}checked{% endif %}>
+                    <span class="tl-switch__track" aria-hidden="true"></span>
+                </span>
+            </div>
+            <div class="tl-setting">
+                <div>
+                    <label class="tl-setting__title" for="tl-version">{% trans "Check For New Versions And Security Notices" %}</label>
+                    <p class="tl-setting__text">
+                        {% trans "Once a week, sends only the Horilla and Python version numbers, with no installation ID, and shows a notice when an update is available." %}
+                    </p>
+                </div>
+                <span class="tl-switch">
+                    <input type="checkbox" id="tl-version" name="version_check_enabled" role="switch" {% if row.version_check_enabled %}checked{% endif %}>
+                    <span class="tl-switch__track" aria-hidden="true"></span>
+                </span>
+            </div>
+        </div>
+        <div class="tl-panel__foot">
+            <button type="submit" class="tl-btn tl-btn--primary">{% trans "Save Changes" %}</button>
+        </div>
+    </form>
+
+    <section class="tl-panel" aria-labelledby="tl-sent-title">
+        <div class="tl-panel__head">
+            <h2 id="tl-sent-title">{% trans "What This Installation Sends" %}</h2>
+            <p>{% trans "The exact report is shown below, before and after any report is sent." %}</p>
+        </div>
+        <div class="tl-panel__body">
+            <dl class="tl-facts">
+                {% if row.ping_enabled %}
+                <dt>{% trans "Installation ID" %}</dt>
+                <dd><code>{{ installation_id_short }}</code></dd>
+                <dt>{% trans "Last report" %}</dt>
+                <dd>
+                    {% if row.last_ping_at %}
+                        {{ row.last_ping_at }}
+                        {% if row.last_ping_ok is False %}<span class="tl-chip tl-chip--bad">{% trans "Did not reach Horilla" %}</span>{% else %}<span class="tl-chip tl-chip--ok">{% trans "Received" %}</span>{% endif %}
+                    {% else %}
+                        <span class="tl-chip">{% trans "None sent yet" %}</span>
+                    {% endif %}
+                </dd>
+                {% else %}
+                <dt>{% trans "Installation ID" %}</dt>
+                <dd><span class="tl-chip">{% trans "None, reports are anonymous" %}</span></dd>
+                <dt>{% trans "Last report" %}</dt>
+                <dd>
+                    {% if row.last_stats_at %}
+                        {{ row.last_stats_at }}
+                        {% if row.last_stats_ok is False %}<span class="tl-chip tl-chip--bad">{% trans "Did not reach Horilla" %}</span>{% else %}<span class="tl-chip tl-chip--ok">{% trans "Received" %}</span>{% endif %}
+                    {% else %}
+                        <span class="tl-chip">{% trans "None sent yet" %}</span>
+                    {% endif %}
+                </dd>
+                {% endif %}
+                <dt>{% trans "Fields" %}</dt>
+                <dd class="tl-chips">{% for key in allowed_keys %}<span class="tl-chip">{{ key }}</span>{% endfor %}</dd>
+            </dl>
+            {% if payload_pretty %}
+            <details class="tl-details" open>
+                <summary>{% trans "Report preview" %}</summary>
+                <pre class="tl-code">{{ payload_pretty }}</pre>
+            </details>
+            {% elif anonymous_payload_pretty %}
+            <details class="tl-details" open>
+                <summary>{% trans "Report preview" %}{% if not row.anonymous_stats_enabled %} {% trans "(not sent while the switch is off)" %}{% endif %}</summary>
+                <pre class="tl-code">{{ anonymous_payload_pretty }}</pre>
+            </details>
+            {% endif %}
+        </div>
+        <div class="tl-panel__foot">
+            <form method="post" action="{% url 'telemetry-send' %}">
+                {% csrf_token %}
+                <button type="submit" class="tl-btn tl-btn--secondary">{% trans "Send Test Report" %}</button>
+            </form>
+            {% if row.installation_id %}
+            {% trans "Regenerate installation ID?" as confirm_regenerate %}
+            <form method="post" action="{% url 'telemetry-regenerate' %}" data-confirm="{{ confirm_regenerate }}">
+                {% csrf_token %}
+                <button type="submit" class="tl-btn tl-btn--secondary">{% trans "Regenerate ID" %}</button>
+            </form>
+            {% trans "Delete this installation from Horilla servers?" as confirm_delete %}
+            <form method="post" action="{% url 'telemetry-delete' %}" data-confirm="{{ confirm_delete }}">
+                {% csrf_token %}
+                <button type="submit" class="tl-btn tl-btn--danger">{% trans "Delete History" %}</button>
+            </form>
+            {% endif %}
+        </div>
+    </section>
+
+    <p class="tl-footnote">
+        {% trans "Operators can forbid usage reports with HORILLA_TELEMETRY=0 and version checks with HORILLA_VERSION_CHECK=0." %}
+        <a class="tl-link" href="{% url 'telemetry-docs' %}" target="_blank" rel="noopener">{% trans "What is sent" %}</a>
+    </p>
+</div>
+{% endblock settings %}

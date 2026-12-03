@@ -1,0 +1,605 @@
+/*
+ * Installation intelligence: the question dialog, the update notice and the privacy page.
+ *
+ * Values are the role tokens of the Horilla design guide (design/03-color-tokens.md, 05-spacing-
+ * radius-elevation.md), named --hz-* and scoped to .tl so they cannot leak into the rest of the
+ * app. When the app ships the shared token file, delete the two blocks below and keep the rest.
+ * Dark mode follows HR's switch: body.dark.
+ */
+
+.tl {
+  --hz-surface: #ffffff;
+  --hz-surface-sunken: #eef0f4;
+  --hz-line: #e2e5eb;
+  --hz-line-control: #868c9b;
+  --hz-ink: #12161f;
+  --hz-ink-2: #2f333d;
+  --hz-muted: #5a6070;
+  --hz-action: #d72a1a;
+  --hz-action-hover: #b82214;
+  --hz-action-active: #9e1d11;
+  --hz-on-action: #ffffff;
+  --hz-accent-text: #b00e0a;
+  --hz-accent-soft: #fdece8;
+  --hz-info: #2a62c9;
+  --hz-info-bg: #e8f0fd;
+  --hz-success: #1f7a45;
+  --hz-success-bg: #e6f5ec;
+  --hz-danger: #b3261e;
+  --hz-danger-bg: #fce9e6;
+  --hz-scrim: rgba(18, 22, 31, 0.4);
+  --hz-focus-ring: #e54f38;
+  --hz-shadow-2: 0 4px 14px rgba(18, 22, 31, 0.08);
+  --hz-shadow-3: 0 16px 48px rgba(18, 22, 31, 0.18);
+  --hz-radius-md: 8px;
+  --hz-radius-lg: 12px;
+  --hz-radius-xl: 16px;
+  font-family: inherit;
+  color: var(--hz-ink-2);
+}
+
+body.dark .tl {
+  --hz-surface: #151517;
+  --hz-surface-sunken: #101012;
+  --hz-line: #26262a;
+  --hz-line-control: #73737b;
+  --hz-ink: #ededed;
+  --hz-ink-2: #d0d0d3;
+  --hz-muted: #a1a1a6;
+  --hz-accent-text: #f4a393;
+  --hz-accent-soft: #341e1c;
+  --hz-info: #6ea2ff;
+  --hz-info-bg: #212735;
+  --hz-success: #3dd68c;
+  --hz-success-bg: #1a2c25;
+  --hz-danger: #ff6b5c;
+  --hz-danger-bg: #332020;
+  --hz-scrim: rgba(0, 0, 0, 0.6);
+  --hz-shadow-2: 0 4px 14px rgba(0, 0, 0, 0.35);
+  --hz-shadow-3: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+.tl *,
+.tl *::before,
+.tl *::after {
+  box-sizing: border-box;
+}
+
+.tl :focus-visible {
+  outline: 2px solid var(--hz-focus-ring);
+  outline-offset: 2px;
+}
+
+.tl-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+/* ---- buttons ------------------------------------------------------------------------------- */
+
+.tl .tl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: var(--hz-radius-md);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+
+.tl .tl-btn--primary {
+  background: var(--hz-action);
+  color: var(--hz-on-action);
+}
+.tl .tl-btn--primary:hover {
+  background: var(--hz-action-hover);
+}
+.tl .tl-btn--primary:active {
+  background: var(--hz-action-active);
+}
+
+.tl .tl-btn--secondary {
+  background: var(--hz-surface);
+  border-color: var(--hz-line-control);
+  color: var(--hz-ink);
+}
+.tl .tl-btn--secondary:hover {
+  background: var(--hz-surface-sunken);
+}
+
+.tl .tl-btn--ghost {
+  background: transparent;
+  color: var(--hz-accent-text);
+}
+.tl .tl-btn--ghost:hover {
+  background: var(--hz-accent-soft);
+}
+
+.tl .tl-btn--danger {
+  background: var(--hz-surface);
+  border-color: var(--hz-danger);
+  color: var(--hz-danger);
+}
+.tl .tl-btn--danger:hover {
+  background: var(--hz-danger-bg);
+}
+
+.tl .tl-btn--sm {
+  min-height: 32px;
+  padding: 0 12px;
+}
+
+.tl .tl-btn[disabled],
+.tl .tl-btn[aria-busy="true"] {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* ---- the question (native dialog) ---------------------------------------------------------- */
+
+.tl-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-radius-xl);
+  background: var(--hz-surface);
+  color: var(--hz-ink-2);
+  box-shadow: var(--hz-shadow-3);
+  overflow: auto;
+}
+/* Without scripting the dialog is shown through its open attribute: keep it centred. */
+.tl-dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  animation: tl-rise 180ms ease-out;
+}
+.tl-dialog::backdrop {
+  background: var(--hz-scrim);
+}
+
+.tl-dialog__body {
+  padding: 28px;
+}
+
+.tl-dialog__head {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.tl-badge {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--hz-accent-soft);
+  color: var(--hz-accent-text);
+}
+.tl-badge .tl-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.tl-dialog h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 700;
+  color: var(--hz-ink);
+}
+.tl-dialog h2:focus {
+  outline: none;
+}
+
+.tl-lead {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--hz-muted);
+}
+
+.tl-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 24px 0 16px;
+}
+@media (max-width: 560px) {
+  .tl-cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tl-card {
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-radius-lg);
+  background: var(--hz-surface);
+  padding: 16px;
+}
+.tl-card--sunken {
+  background: var(--hz-surface-sunken);
+}
+
+.tl-card h3 {
+  margin: 0 0 12px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hz-muted);
+}
+
+.tl-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--hz-ink);
+}
+.tl-list li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.tl-list .tl-icon {
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+.tl-list--yes .tl-icon {
+  color: var(--hz-success);
+}
+.tl-list--no .tl-icon {
+  color: var(--hz-danger);
+}
+
+.tl-fine {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--hz-muted);
+}
+.tl-fine a,
+.tl-link {
+  color: var(--hz-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Stays at the bottom of the dialog while the text scrolls, so the one action is never below the fold. */
+.tl-dialog__foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: center;
+  justify-content: space-between;
+  margin: 20px -28px -28px;
+  padding: 16px 28px;
+  border-top: 1px solid var(--hz-line);
+  background: var(--hz-surface);
+}
+.tl-dialog__foot form {
+  margin: 0;
+}
+.tl-dialog__consent {
+  margin: 0;
+  flex: 1 1 240px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--hz-muted);
+}
+
+/* The two sharing switches on the terms screen: one bordered group, like a settings list. */
+.tl-choices {
+  margin: 0 0 16px;
+  padding: 0 16px;
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-radius-lg);
+  background: var(--hz-surface);
+}
+.tl-choices__legend {
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--hz-muted);
+}
+.tl-choices .tl-setting:first-of-type {
+  padding-top: 8px;
+}
+
+/* ---- the update notice --------------------------------------------------------------------- */
+
+.tl-notice {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 9999;
+  display: flex;
+  gap: 12px;
+  width: min(380px, calc(100vw - 32px));
+  padding: 16px;
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-radius-lg);
+  background: var(--hz-surface);
+  box-shadow: var(--hz-shadow-2);
+  animation: tl-rise 180ms ease-out;
+}
+.tl-notice__icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 10px;
+  background: var(--hz-info-bg);
+  color: var(--hz-info);
+}
+.tl-notice__title {
+  margin: 0 0 2px;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 700;
+  color: var(--hz-ink);
+}
+.tl-notice__text {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--hz-muted);
+}
+.tl-notice__actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.tl-notice__actions form {
+  margin: 0;
+}
+
+/* ---- the privacy page ---------------------------------------------------------------------- */
+
+.tl-page {
+  display: grid;
+  gap: 16px;
+  max-width: 820px;
+}
+.tl-panel {
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-radius-lg);
+  background: var(--hz-surface);
+  overflow: hidden;
+}
+.tl-panel__head {
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--hz-line);
+}
+.tl-panel__head h2 {
+  margin: 0;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 700;
+  color: var(--hz-ink);
+}
+.tl-panel__head p {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--hz-muted);
+}
+.tl-panel__body {
+  padding: 20px;
+}
+.tl-panel__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--hz-line);
+  background: var(--hz-surface-sunken);
+}
+.tl-panel__foot form {
+  margin: 0;
+}
+
+.tl-setting {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--hz-line);
+}
+.tl-setting:first-child {
+  padding-top: 0;
+}
+.tl-setting:last-of-type {
+  border-bottom: 0;
+}
+.tl-setting__title {
+  display: block;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 600;
+  color: var(--hz-ink);
+}
+.tl-setting__text {
+  margin: 4px 0 0;
+  max-width: 560px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--hz-muted);
+}
+
+/* A real switch: a checkbox with role="switch", so it is announced and works with the keyboard. */
+.tl-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex: none;
+  margin-top: 2px;
+}
+.tl-switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.tl-switch__track {
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--hz-line-control);
+  border-radius: 9999px;
+  background: var(--hz-surface-sunken);
+  pointer-events: none;
+  transition: background-color 120ms, border-color 120ms;
+}
+.tl-switch__track::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--hz-line-control);
+  transition: transform 120ms, background-color 120ms;
+}
+.tl-switch input:checked + .tl-switch__track {
+  border-color: var(--hz-action);
+  background: var(--hz-action);
+}
+.tl-switch input:checked + .tl-switch__track::after {
+  background: var(--hz-on-action);
+  transform: translateX(20px);
+}
+.tl-switch input:focus-visible + .tl-switch__track {
+  outline: 2px solid var(--hz-focus-ring);
+  outline-offset: 2px;
+}
+
+.tl-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  background: var(--hz-surface-sunken);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  color: var(--hz-ink-2);
+}
+.tl-chip--ok {
+  background: var(--hz-success-bg);
+  color: var(--hz-success);
+}
+.tl-chip--bad {
+  background: var(--hz-danger-bg);
+  color: var(--hz-danger);
+}
+.tl-chip--info {
+  background: var(--hz-info-bg);
+  color: var(--hz-info);
+}
+.tl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tl-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 24px;
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.tl-facts dt {
+  color: var(--hz-muted);
+}
+.tl-facts dd {
+  margin: 0;
+  color: var(--hz-ink);
+}
+.tl-facts code {
+  font-size: 12px;
+}
+
+.tl-code {
+  max-height: 280px;
+  margin: 0;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--hz-line);
+  border-radius: var(--hz-radius-md);
+  background: var(--hz-surface-sunken);
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--hz-ink);
+}
+.tl-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hz-accent-text);
+}
+.tl-details[open] summary {
+  margin-bottom: 12px;
+}
+
+.tl-footnote {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--hz-muted);
+}
+
+@keyframes tl-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tl-dialog[open],
+  .tl-notice {
+    animation: none;
+  }
+  .tl-btn,
+  .tl-switch__track,
+  .tl-switch__track::after {
+    transition: none;
+  }
+}

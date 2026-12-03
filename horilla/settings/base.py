@@ -360,6 +360,7 @@ TEMPLATES = [
                 "base.context_processors.first_day_of_week",
                 "horilla_tour.context_processors.pending_tours_flag",
                 "horilla_crumbs.context_processors.breadcrumbs",
+                "base.telemetry.context_processors.telemetry_banners",
             ],
             "loaders": [("django.template.loaders.cached.Loader", _TEMPLATE_LOADERS)],
         },
@@ -517,6 +518,16 @@ COMPANY_SCOPED_PERMISSIONS = env.bool("COMPANY_SCOPED_PERMISSIONS", default=True
 HORILLA_ALLOW_PYTHON_TAX_FORMULAS = env.bool(
     "HORILLA_ALLOW_PYTHON_TAX_FORMULAS", default=False
 )
+# Installation intelligence (docs/installation-intelligence.md).
+# Usage reports: sent only after a superuser accepts the terms and privacy screen at first
+# login. HORILLA_TELEMETRY=False forbids them and hides that screen.
+HORILLA_TELEMETRY = env.bool("HORILLA_TELEMETRY", default=True)
+# Version notices: on by default, identifier-free. False forbids them.
+HORILLA_VERSION_CHECK = env.bool("HORILLA_VERSION_CHECK", default=True)
+HORILLA_TELEMETRY_FORCE = env.bool("HORILLA_TELEMETRY_FORCE", default=False)
+HORILLA_TELEMETRY_LOCAL = env.bool("HORILLA_TELEMETRY_LOCAL", default=False)
+HORILLA_INSTALLATION_ID = env("HORILLA_INSTALLATION_ID", default="")
+HORILLA_EDITION = env("HORILLA_EDITION", default="community")
 
 NO_PERMISSION_MODALS = [
     "companygroupassignment",

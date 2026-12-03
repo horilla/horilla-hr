@@ -19,6 +19,7 @@ class BaseConfig(AppConfig):
 
         super().ready()
         check_for_no_permissions_models()
+        _start_installation_intelligence()
 
 
 def check_for_no_permissions_models():
@@ -29,3 +30,27 @@ def check_for_no_permissions_models():
             model_names.add(model._meta.model_name)
 
     settings.NO_PERMISSION_MODALS.extend(list(model_names))
+
+
+def _start_installation_intelligence():
+    """Menu entry, audit-log registration and the weekly scheduler (see base/telemetry)."""
+    import logging
+
+    logger = logging.getLogger(__name__)
+    from base.telemetry import sidebar  # noqa: F401
+
+    try:
+        from base.telemetry import scheduler  # noqa: F401
+    except Exception:
+        logger.exception("installation intelligence scheduler not started")
+    try:
+        from auditlog.registry import auditlog
+
+        from base.telemetry.models import HorillaTelemetrySettings
+
+        if not auditlog.contains(HorillaTelemetrySettings):
+            auditlog.register(
+                HorillaTelemetrySettings, exclude_fields=["deletion_token"]
+            )
+    except Exception:
+        logger.exception("installation intelligence audit-log registration failed")
