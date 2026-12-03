@@ -1,0 +1,53 @@
+{% load i18n %}{% for employee in rows %}{% if readonly %}
+<tr data-pick-row data-pk="{{ employee.pk }}" data-locked class="is-locked">
+    <td><input type="checkbox" data-pick-box value="{{ employee.pk }}" checked disabled title="{% trans 'Reached by the default' %}"></td>
+    <td title="{{ employee.badge_id|default:'' }}">{{ employee.badge_id|default:"-" }}</td>
+    <td title="{{ employee.get_full_name }}">{{ employee.get_full_name }}</td>
+    <td title="{{ employee.employee_work_info.department_id|default:'' }}">{{ employee.employee_work_info.department_id|default:"-" }}</td>
+    <td title="{{ employee.employee_work_info.job_position_id|default:'' }}">{{ employee.employee_work_info.job_position_id|default:"-" }}</td>
+    <td><span class="oh-applies__pill oh-applies__pill--structure" title="{{ company_name }}">{{ company_name }}</span></td>
+</tr>
+{% elif employee.pk in matched %}
+<tr data-pick-row data-pk="{{ employee.pk }}" data-locked class="is-locked">
+    <td><input type="checkbox" data-pick-box value="{{ employee.pk }}" checked disabled title="{% trans 'Reached through the chosen groups' %}"></td>
+    <td title="{{ employee.badge_id|default:'' }}">{{ employee.badge_id|default:"-" }}</td>
+    <td title="{{ employee.get_full_name }}">{{ employee.get_full_name }}</td>
+    <td title="{{ employee.employee_work_info.department_id|default:'' }}">{{ employee.employee_work_info.department_id|default:"-" }}</td>
+    <td title="{{ employee.employee_work_info.job_position_id|default:'' }}">{{ employee.employee_work_info.job_position_id|default:"-" }}</td>
+    <td><span class="oh-applies__pill oh-applies__pill--structure" title="{% trans 'Via' %} {{ via }}">{% trans "Via" %} {{ via }}</span></td>
+</tr>
+{% elif employee.pk in excluded and not everyone %}
+<tr data-pick-row data-pk="{{ employee.pk }}" data-excluded class="is-locked">
+    <td><input type="checkbox" data-pick-box value="{{ employee.pk }}" disabled title="{% trans 'Excluded from the groups' %}"></td>
+    <td title="{{ employee.badge_id|default:'' }}">{{ employee.badge_id|default:"-" }}</td>
+    <td title="{{ employee.get_full_name }}">{{ employee.get_full_name }}</td>
+    <td title="{{ employee.employee_work_info.department_id|default:'' }}">{{ employee.employee_work_info.department_id|default:"-" }}</td>
+    <td title="{{ employee.employee_work_info.job_position_id|default:'' }}">{{ employee.employee_work_info.job_position_id|default:"-" }}</td>
+    <td><span class="oh-applies__pill oh-applies__pill--outside" title="{% trans 'Excluded' %}">{% trans "Excluded" %}</span></td>
+</tr>
+{% elif everyone %}
+<tr data-pick-row data-everyone data-pk="{{ employee.pk }}">
+    <td><input type="checkbox" data-pick-box value="{{ employee.pk }}"{% if employee.pk not in excluded %} checked{% endif %} title="{% trans 'Untick To Leave This Employee Out' %}"></td>
+    <td title="{{ employee.badge_id|default:'' }}">{{ employee.badge_id|default:"-" }}</td>
+    <td title="{{ employee.get_full_name }}">{{ employee.get_full_name }}</td>
+    <td title="{{ employee.employee_work_info.department_id|default:'' }}">{{ employee.employee_work_info.department_id|default:"-" }}</td>
+    <td title="{{ employee.employee_work_info.job_position_id|default:'' }}">{{ employee.employee_work_info.job_position_id|default:"-" }}</td>
+    <td>
+        <span class="oh-applies__pill oh-applies__pill--structure" data-reach-pill title="{{ company_name }}"{% if employee.pk in excluded %} hidden{% endif %}>{{ company_name }}</span>
+        <span class="oh-applies__pill oh-applies__pill--outside" data-left-pill title="{% trans 'Excluded' %}"{% if employee.pk not in excluded %} hidden{% endif %}>{% trans "Excluded" %}</span>
+    </td>
+</tr>
+{% else %}
+<tr data-pick-row data-pk="{{ employee.pk }}">
+    <td><input type="checkbox" data-pick-box value="{{ employee.pk }}"></td>
+    <td title="{{ employee.badge_id|default:'' }}">{{ employee.badge_id|default:"-" }}</td>
+    <td title="{{ employee.get_full_name }}">{{ employee.get_full_name }}</td>
+    <td title="{{ employee.employee_work_info.department_id|default:'' }}">{{ employee.employee_work_info.department_id|default:"-" }}</td>
+    <td title="{{ employee.employee_work_info.job_position_id|default:'' }}">{{ employee.employee_work_info.job_position_id|default:"-" }}</td>
+    <td>
+        <span class="oh-applies__pill oh-applies__pill--named" data-named-pill hidden>{% trans "Picked" %}</span>
+    </td>
+</tr>
+{% endif %}{% empty %}
+<tr data-pick-empty><td colspan="6" class="oh-applies__none">{% if no_company %}{% trans "Choose A Company To See Its Employees." %}{% else %}{% trans "No Employees Found." %}{% endif %}</td></tr>
+{% endfor %}

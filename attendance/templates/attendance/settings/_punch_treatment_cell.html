@@ -1,0 +1,16 @@
+{% load i18n %}
+<select
+    class="oh-select oh-select--sm w-100"
+    style="min-width: 0; text-overflow: ellipsis"
+    name="mode"
+    aria-label="{% trans 'Treatment' %}"
+    onclick="event.stopPropagation()"
+    hx-post="{% url 'punch-treatment-set' instance.pk %}"
+    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+    hx-trigger="change"
+    hx-swap="none"
+>
+    {% for value, label in choices %}
+        <option value="{{ value }}"{% if value == mode %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+</select>

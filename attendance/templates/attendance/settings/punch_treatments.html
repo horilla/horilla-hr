@@ -1,0 +1,54 @@
+{% extends 'settings.html' %}
+{% block settings %}{% load i18n %}
+    <div class="mb-4">
+        <h4 class="text-base font-semibold text-[#333]">{% trans "Punch Treatments" %}</h4>
+        <p class="text-xs text-gray-500 mt-1">
+            {% trans "Choose how the location and network checks are combined for each employee. Anyone not changed here is treated as: any one active restriction is enough. Change one from its row, or select several and use Update Treatment." %}
+        </p>
+    </div>
+
+    {% include "generic/components.html" %}
+    <style>
+        /* one scroll only: the table scrolls inside the room the settings pane has, the pane itself does not */
+        [class*="calc(100vh_-_190px)"] { overflow: hidden !important; }
+        #punch-section-treatment [class*="max-h-"].overflow-y-auto { max-height: 420px; }
+        /* a header never breaks over two lines; a long one is cut short */
+        #punch-section-treatment thead th, #punch-section-treatment thead th * { white-space: nowrap; }
+    </style>
+    <div class="oh-inner-sidebar-content border border-[#ebebeb] rounded-md mb-5 mr-3" id="punch-section-treatment">
+        <div hx-get="{% url 'punch-treatment-nav' %}" hx-trigger="load"></div>
+        <div
+            class="oh-checkpoint-badge mb-2"
+            id="selectedInstances"
+            data-ids="[]"
+            data-clicked=""
+            style="display: none"
+        ></div>
+        <div class="oh-wrapper" id="listContainer" hx-get="{% url 'punch-treatment-list' %}" hx-trigger="load"></div>
+    </div>
+
+    <script>
+        // the table takes the room left below what is above it in the pane (title, bar, buttons) and no more
+        function fitPunchTable() {
+            var pane = document.querySelector('[class*="calc(100vh_-_190px)"]');
+            if (!pane) return;
+            var boxes = document.querySelectorAll('#punch-section-treatment [class*="max-h-"].overflow-y-auto');
+            var room = pane.getBoundingClientRect().bottom;
+            boxes.forEach(function (box) {
+                var height = Math.max(220, room - box.getBoundingClientRect().top - 12);
+                box.style.setProperty("max-height", height + "px", "important");
+            });
+        }
+        ["htmx:afterSettle", "htmx:afterSwap"].forEach(function (name) {
+            document.body.addEventListener(name, function () { setTimeout(fitPunchTable, 30); });
+        });
+        window.addEventListener("resize", fitPunchTable);
+        // the treatment column saves on change: say so
+        document.body.addEventListener("punchTreatmentSaved", function (event) {
+            if (window.Swal) {
+                Swal.fire({toast: true, position: "top-end", icon: "success", title: event.detail.value,
+                           showConfirmButton: false, timer: 1500});
+            }
+        });
+    </script>
+{% endblock settings %}

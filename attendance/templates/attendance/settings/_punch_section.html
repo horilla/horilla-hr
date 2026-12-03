@@ -1,0 +1,23 @@
+{% load i18n %}
+{% comment %}
+One Punch Restrictions list, as the Horilla list view: its navigation bar (title and Create button) and the list.
+Needs ``kind``: location, network or treatment.
+{% endcomment %}
+{% include "generic/components.html" %}
+<div class="oh-inner-sidebar-content border border-[#ebebeb] rounded-md mb-5 mr-3" id="punch-section-{{ kind }}">
+    <div hx-get="{% url 'punch-rule-nav' kind %}" hx-trigger="load"></div>
+    <div class="oh-checkpoint-badge mb-2" id="selectedInstances" data-ids="[]" data-clicked="" style="display: none"></div>
+    <div class="oh-wrapper" hx-get="{% url 'punch-rule-list' kind %}" hx-trigger="load"></div>
+</div>
+<script>
+    // a form saved, or an entry removed: close the form and reload the list alone, without reloading the page
+    (function () {
+        if (window.__punchListWired) return;
+        window.__punchListWired = true;
+        document.body.addEventListener("punchListChanged", function () {
+            $(".oh-modal--show").removeClass("oh-modal--show");
+            $(".reload-record").click();
+            $("#reloadMessagesButton").click();
+        });
+    })();
+</script>

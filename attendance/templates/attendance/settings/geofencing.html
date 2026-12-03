@@ -1,0 +1,11 @@
+{% extends 'settings.html' %}
+{% block settings %}{% load i18n %}
+    <div class="mb-4">
+        <h4 class="text-base font-semibold text-[#333]">{% trans "Geofencing" %}</h4>
+        <p class="text-xs text-gray-500 mt-1">
+            {% trans "Choose where employees may mark attendance from. Each location belongs to a company and applies to the whole company, or only to the departments, job positions, job roles, shifts, work types and employees you pick." %}
+        </p>
+    </div>
+
+    {% include "attendance/settings/_punch_section.html" with kind="location" %}
+{% endblock settings %}

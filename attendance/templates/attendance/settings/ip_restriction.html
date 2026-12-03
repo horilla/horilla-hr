@@ -1,0 +1,15 @@
+{% extends 'settings.html' %}
+{% block settings %}{% load i18n %}
+    <div class="mb-4">
+        <h4 class="text-base font-semibold text-[#333]">{% trans "IP Restriction" %}</h4>
+        <p class="text-xs text-gray-500 mt-1">
+            {% trans "Choose the networks employees may mark attendance from. Each network belongs to a company and applies to the whole company, or only to the departments, job positions, job roles, shifts, work types and employees you pick." %}
+        </p>
+        <p class="text-xs text-gray-500 mt-1" id="yourAddress">
+            {% trans "The Server Sees Your Address As" %} <strong>{{ your_address }}</strong>.
+            {% trans "On A Live Site This Is The Public Address Of Your Office Connection, Not The Local 10.x Or 192.168.x Address Of Your Computer: Enter That One. Behind A Proxy Or Load Balancer, Set HORILLA_TRUSTED_PROXIES So It Is Read Correctly." %}
+        </p>
+    </div>
+
+    {% include "attendance/settings/_punch_section.html" with kind="network" %}
+{% endblock settings %}

@@ -1,0 +1,25 @@
+{% load i18n %}
+<div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
+    <a
+        hx-get="{{ row.row_url }}"
+        hx-target="#genericModalBody"
+        type="button"
+        data-toggle="oh-modal-toggle"
+        data-target="#genericModal"
+        class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
+        title="{% trans 'Edit' %}"
+    >
+        <ion-icon name="create-outline"></ion-icon>
+    </a>
+    <button
+        type="button"
+        class="oh-btn oh-btn--danger oh-btn--sq-sm"
+        title="{% trans 'Remove' %}"
+        hx-post="{% if row.default %}{% url 'punch-default-delete' row.kind row.entry_pk %}{% else %}{% url 'punch-rule-delete' row.kind row.entry_pk %}{% endif %}"
+        hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+        hx-confirm="{% trans 'Do you really want to remove this?' %}"
+        hx-swap="none"
+    >
+        <ion-icon name="trash-outline" class="text-white"></ion-icon>
+    </button>
+</div>

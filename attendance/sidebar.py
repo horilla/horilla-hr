@@ -149,15 +149,16 @@ def attendance_rule_accessibility(request, submenu, user_perms, *args, **kwargs)
             apps.is_installed("biometric")
             and user.has_perm("base.view_biometricattendance")
         )
-        or user.has_perm("attendance.add_attendance")
-        or (
-            apps.is_installed("geofencing")
-            and user.has_perm("geofencing.add_geofencing")
-        )
         or (
             apps.is_installed("facedetection")
             and user.has_perm("facedetection.add_facedetection")
         )
+    )
+
+
+def geofencing_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return apps.is_installed("geofencing") and request.user.has_perm(
+        "geofencing.add_geofencing"
     )
 
 
@@ -201,12 +202,6 @@ class AttendanceSettings:
                     ),
                 },
                 {
-                    "text": _("IP Login Restriction"),
-                    "description": _(
-                        "Restrict attendance marking to specific IP addresses only"
-                    ),
-                },
-                {
                     "text": _("Biometric Attendance"),
                     "description": _("Enable biometric devices for attendance marking"),
                 },
@@ -216,10 +211,55 @@ class AttendanceSettings:
                         "Allow employees to mark attendance using face detection"
                     ),
                 },
+            ],
+        },
+        {
+            "label": _("Geofencing"),
+            "url": reverse_lazy("geofencing-settings"),
+            "accessibility": geofencing_accessibility,
+            "search_entries": [
                 {
                     "text": _("Geofencing"),
                     "description": _(
                         "Restrict attendance marking to a geographic area"
+                    ),
+                },
+                {
+                    "text": _("Allowed Locations"),
+                    "description": _(
+                        "Add more places employees may punch from, for everyone or assigned employees and departments"
+                    ),
+                },
+            ],
+        },
+        {
+            "label": _("IP Restriction"),
+            "url": reverse_lazy("ip-restriction-settings"),
+            "accessibility": ip_restriction_accessibility,
+            "search_entries": [
+                {
+                    "text": _("IP Login Restriction"),
+                    "description": _(
+                        "Restrict attendance marking to specific IP addresses only"
+                    ),
+                },
+                {
+                    "text": _("Allowed Networks"),
+                    "description": _(
+                        "Add more IP addresses and ranges employees may punch from"
+                    ),
+                },
+            ],
+        },
+        {
+            "label": _("Punch Treatments"),
+            "url": reverse_lazy("punch-treatments"),
+            "accessibility": ip_restriction_accessibility,
+            "search_entries": [
+                {
+                    "text": _("Punch Treatments"),
+                    "description": _(
+                        "Choose how location and network checks are combined for employees"
                     ),
                 },
             ],

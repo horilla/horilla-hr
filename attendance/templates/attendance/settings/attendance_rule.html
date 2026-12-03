@@ -3,7 +3,7 @@
     <div class="mb-4">
         <h4 class="text-base font-semibold text-[#333]">{% trans "Attendance Rules" %}</h4>
         <p class="text-xs text-gray-500 mt-1">
-            {% trans "Configure attendance tracking, check-in/out, biometric and IP restriction rules." %}
+            {% trans "Configure attendance tracking, check-in/out and biometric rules." %}
         </p>
     </div>
 
@@ -164,63 +164,6 @@
         {% endif %}
     </div>
 
-    {% if perms.attendance.add_attendance %}
-        <div class="border border-[#ebebeb] rounded-md overflow-hidden mb-5 mr-3">
-            <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333] flex items-center justify-between">
-                {% trans "IP Restriction" %}
-            </h5>
-            <div class="p-4">
-                <div class="grid grid-cols-12 gap-4 myform">
-                    <div class="col-span-12">
-                        <div class="flex items-center justify-between mb-4">
-                            <div>
-                                <div class="flex space-x-2">
-                                    <h3 class="text-sm font-medium">
-                                        {% trans "IP Login Restriction" %}
-                                    </h3>
-                                    <span
-                                        class="oh-info mr-2"
-                                        title="{% trans 'Enable this feature to restrict attendance marking to specific IP addresses only.' %}"
-                                        data-doc-url="{{ DOC_BASE_URL }}/blogs/how-to-configure-ip-restrictions-check-inout-controls-in-horilla-hrms/"
-                                    >
-                                    </span>
-                                </div>
-                                <p class="text-xs text-gray-500 mt-1">
-                                    {% trans "Enable this feature to restrict attendance marking to specific IP addresses only." %}
-                                </p>
-                            </div>
-                            <label class="toggle-label">
-                                <input
-                                    type="checkbox"
-                                    name="is_enabled"
-                                    data-widget="style-widget"
-                                    class="toggle-input"
-                                    id="is_enabled_ip"
-                                    hx-post="{% url 'enable-ip-restriction' %}"
-                                    hx-target="#objectDetailsModalW25Target"
-                                    hx-trigger="change"
-                                    hx-on-htmx-after-request="window.location.reload()"
-                                    {% if allowed_ips.is_enabled %}
-                                        checked
-                                    {% endif %}
-                                >
-                                <div class="toggle-switch"></div>
-                            </label>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-            {% if allowed_ips.is_enabled %}
-                <div class="px-4" hx-get="{% url 'allowed-ips-nav' %}" hx-trigger="load"></div>
-                {% if allowed_ips.additional_data.allowed_ips %}
-                    <div hx-get="{% url 'allowed-ips-list' %}" hx-trigger="load">
-                    </div>
-                {% endif %}
-            {% endif %}
-        </div>
-    {% endif %}
-
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {% if "biometric"|app_installed and perms.base.view_biometricattendance %}
             <div class="border border-[#ebebeb] rounded-md overflow-hidden mb-5">
@@ -336,23 +279,4 @@
             </div>
         {% endif %}
     </div>
-
-    {% if "geofencing"|app_installed and perms.geofencing.add_geofencing %}
-        <div class="border border-[#ebebeb] rounded-md overflow-hidden mb-5 mr-3">
-            <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333] flex items-center justify-between">
-                <span class="flex items-center space-x-2">
-                    <span>{% trans "Geofencing" %}</span>
-                    <span
-                        class="oh-info mr-2"
-                        title="{% trans 'Configure the location and radius within which employees are allowed to mark their attendance.' %}"
-                        data-doc-url="{{ DOC_BASE_URL }}/blogs/how-to-set-up-geofencing-for-location-based-attendance-in-horilla-hrms/"
-                    ></span>
-                </span>
-            </h5>
-            <div class="p-4">
-                <div hx-get="{% url 'geo-config' %}" hx-trigger="load" hx-target="#geo"></div>
-                <div id="geo"></div>
-            </div>
-        </div>
-    {% endif %}
 {% endblock settings %}

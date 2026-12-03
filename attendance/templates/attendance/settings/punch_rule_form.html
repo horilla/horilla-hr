@@ -1,0 +1,683 @@
+{% load i18n widget_tweaks %}
+{% comment %}
+Create or edit one location, network or treatment, in three steps laid out like the payroll allowance form:
+1 Details (the company is always required), 2 the groups it applies to (all optional), 3 the employees.
+Stepping is presentation only: every field belongs to the one form and Save is on every step.
+A rule with nothing picked on steps 2 and 3 reaches the whole company; employees picked are always reached.
+Nothing can be made for a company other than the one selected: it is fixed, and its options only are offered.
+{% endcomment %}
+<style>
+  .oh-component-form [hidden] { display: none !important; }
+  .oh-component-form__section { width: 100%; margin: 18px 0 2px; }
+  .oh-component-form__section:first-of-type { margin-top: 4px; }
+  .oh-component-form__heading { display: flex; align-items: baseline; gap: 10px; width: 100%; }
+  .oh-component-form__heading h3 {
+    font-size: 11px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .06em; color: #6b7280; margin: 0; white-space: nowrap;
+  }
+  .oh-component-form__heading .rule { flex: 1; height: 1px; background: #e5e7eb; }
+  .oh-component-form__hint { font-size: 12px; color: #9ca3af; margin-top: 2px; }
+  .oh-component-field__label { display: flex; align-items: center; gap: 6px; min-height: 22px; margin-bottom: 4px; }
+  .oh-component-field__label .oh-info { flex: 0 0 auto; margin: 0; }
+  .oh-component-field { margin-bottom: 12px; }
+
+  /* ---- steps ---- */
+  .oh-steps { display: flex; gap: 8px; flex-wrap: wrap; padding: 0 0 4px; margin-bottom: 4px; }
+  .oh-steps__step {
+    flex: 1 1 180px; min-width: 0; display: flex; align-items: center; gap: 10px;
+    border: 1px solid #e6e7eb; border-radius: 10px; background: #fff; padding: 10px 12px;
+    cursor: pointer; text-align: left; position: relative;
+  }
+  .oh-steps__step:hover { border-color: #cfd2da; }
+  .oh-steps__num {
+    flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #eceef2; color: #6b7280; font-size: 12px; font-weight: 700;
+  }
+  .oh-steps__text { min-width: 0; display: block; }
+  .oh-steps__label {
+    display: block; font-size: 13px; font-weight: 600; color: #1f2430;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .oh-steps__hint {
+    display: block; font-size: 11.5px; color: #9ca3af;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .oh-steps__step.is-current { border-color: var(--primary-600, #e54f38); box-shadow: inset 0 0 0 1px var(--primary-600, #e54f38); }
+  .oh-steps__step.is-current .oh-steps__num { background: var(--primary-600, #e54f38); color: #fff; }
+  .oh-steps__step.is-done .oh-steps__num { background: #d6e9e1; color: #0f7b5f; }
+  .oh-steps__flag {
+    position: absolute; top: 6px; right: 8px; width: 16px; height: 16px; border-radius: 50%;
+    background: #b00020; color: #fff; font-size: 11px; font-weight: 700; line-height: 16px; text-align: center;
+  }
+  .oh-step-panel[hidden] { display: none !important; }
+  .oh-step-nav {
+    display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 14px; padding-top: 14px;
+    border-top: 1px solid #ececf0;
+  }
+  .oh-step-nav__spacer { flex: 1; }
+  .oh-step-nav [hidden] { display: none !important; }
+  @media (max-width: 640px) { .oh-steps__hint { display: none; } .oh-steps__step { flex: 1 1 100%; } }
+
+  /* ---- the employee table, as the payroll "Applied to" one ---- */
+  .oh-applies__note { font-size: 12px; color: #6b7280; margin: 4px 0 8px; }
+  .oh-applies__no-company { display: block; margin-top: 4px; color: #92400e; font-weight: 600; }
+  .oh-applies__bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .oh-applies__search { width: 100%; max-width: 260px; height: 34px; padding: 0 10px; margin-bottom: 0; border: 1px solid #e5e7eb; border-radius: 8px; font-size: 13px; }
+  .oh-applies__scroll { max-height: 280px; overflow-y: auto; overflow-x: hidden; border: 1px solid #e5e7eb; border-radius: 8px; }
+  .oh-applies__auto { display: flex; gap: 6px; align-items: center; margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: #fdeeeb; color: #b4412f; font-size: 12px; }
+  .oh-applies__more { padding: 8px; text-align: center; font-size: 12px; color: #6b7280; }
+  .oh-applies__table { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 0; font-size: 13px; }
+  .oh-applies__table th { position: sticky; top: 0; background: #f9fafb; text-align: left; font-size: 11px;
+    text-transform: uppercase; letter-spacing: .04em; color: #6b7280; padding: 7px 8px; border-bottom: 1px solid #e5e7eb; z-index: 1; }
+  .oh-applies__table th:nth-child(2) { width: 84px; }
+  .oh-applies__table th:nth-child(3), .oh-applies__table th:nth-child(4), .oh-applies__table th:nth-child(5) { width: 21%; }
+  .oh-applies__table th:last-child { width: 150px; }
+  .oh-applies__table td:last-child, .oh-applies__table th:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .oh-applies__table th:first-child, .oh-applies__table td:first-child { width: 28px; padding-left: 10px; padding-right: 0; }
+  .oh-applies__table td { padding: 6px 8px; border-bottom: 1px solid #f3f4f6; }
+  .oh-applies__table td:nth-child(n+2):nth-child(-n+5) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .oh-applies__table tr.is-locked td { background: #f8fafc; color: #475569; }
+  .oh-applies__pill { display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; vertical-align: middle; box-sizing: border-box; white-space: nowrap; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; }
+  .oh-applies__pill--structure { background: rgba(99, 102, 241, .14); color: #4338ca; }
+  .oh-applies__pill--named { background: rgba(16, 185, 129, .16); color: #047857; }
+  .oh-applies__pill--outside { background: rgba(245, 158, 11, .16); color: #b45309; }
+  .oh-applies__pill[hidden] { display: none; }
+  .oh-applies__none { color: #9ca3af; padding: 14px; text-align: center; }
+  /* a disabled input keeps its borders and a grey fill: the company fixed to the one selected, and the
+     exclusion input until a group is chosen */
+  /* more specific than the global ".oh-select:disabled + .select2-container" rule, which strips the border */
+  .oh-component-form select:disabled + .select2-container--disabled .select2-selection,
+  .oh-component-form select:disabled + .select2-container--disabled .select2-selection--multiple,
+  .oh-component-form .select2-container--disabled .select2-selection,
+  .oh-component-form .select2-container--disabled .select2-selection--multiple {
+    background: #f3f4f6 !important; border: 1px solid #d1d5db !important; border-radius: 8px; cursor: not-allowed;
+  }
+  .oh-component-form select:disabled + .select2-container--disabled .select2-selection__rendered { color: #6b7280 !important; }
+  .oh-component-form select:disabled {
+    display: block; width: 100%; height: 40px; padding: 0 10px; background: #f3f4f6; color: #6b7280;
+    border: 1px solid #d1d5db; border-radius: 8px; cursor: not-allowed; opacity: 1;
+  }
+  .oh-punch-errors { color: #dc2626; font-size: 12px; list-style: none; padding: 0; margin: 4px 0 0; }
+  .oh-punch-errors .errorlist { list-style: none; padding: 0; margin: 0; color: #dc2626; font-size: 12px; }
+  .oh-component-field .errorlist { color: #dc2626; font-size: 12px; list-style: none; padding: 0; margin: 4px 0 0; }
+</style>
+
+<div class="oh-modal__dialog-header">
+  <h2 class="oh-modal__dialog-title">{% if pk %}{% trans "Edit" %}{% else %}{% trans "Create" %}{% endif %} {{ title }}</h2>
+  <button type="button" class="oh-modal__close--custom"
+          onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
+          aria-label="{% trans 'Close' %}">
+    <ion-icon name="close-outline" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
+  </button>
+</div>
+
+<div class="oh-modal__dialog-body oh-modal__dialog-relative">
+  <form
+    id="punchRuleForm"
+    class="oh-general__tab-target oh-profile-section oh-component-form"
+    data-punch-wizard
+    data-kind="{{ kind }}"
+    data-employees-url="{% url 'punch-rule-employees' %}"
+    {% if default_readonly %}data-company="{{ default_company_pk }}" data-readonly="1"{% endif %}
+    hx-post="{% if is_default %}{% url 'punch-default-form' kind pk %}{% elif pk %}{% url 'punch-rule-form' kind pk %}{% else %}{% url 'punch-rule-form' kind %}{% endif %}"
+    hx-target="#genericModalBody"
+    hx-swap="innerHTML"
+  >
+    {% csrf_token %}
+    <div class="oh-profile-section__card row">
+      <div class="row" style="padding-right:0">
+        {% if form.non_field_errors %}<div class="col-12 oh-punch-errors" data-has-error style="padding-right:0">{{ form.non_field_errors }}</div>{% endif %}
+
+        <div class="col-12 oh-steps" role="tablist" data-steps>
+          <button type="button" class="oh-steps__step" role="tab" data-step-tab="1">
+            <span class="oh-steps__num">1</span>
+            <span class="oh-steps__text">
+              <span class="oh-steps__label">{% trans "Details" %}</span>
+              <span class="oh-steps__hint">{% trans "Name it and say what it is" %}</span>
+            </span>
+            <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something on this step needs attention' %}">!</span>
+          </button>
+          <button type="button" class="oh-steps__step" role="tab" data-step-tab="2">
+            <span class="oh-steps__num">2</span>
+            <span class="oh-steps__text">
+              <span class="oh-steps__label">{% trans "Applies To" %}</span>
+              <span class="oh-steps__hint">{% if default_readonly %}{% trans "The company it covers" %}{% else %}{% trans "Company, and groups if you want" %}{% endif %}</span>
+            </span>
+            <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something on this step needs attention' %}">!</span>
+          </button>
+          <button type="button" class="oh-steps__step" role="tab" data-step-tab="3">
+            <span class="oh-steps__num">3</span>
+            <span class="oh-steps__text">
+              <span class="oh-steps__label">{% trans "Employees" %}</span>
+              <span class="oh-steps__hint">{% if default_readonly %}{% trans "Everyone it reaches" %}{% else %}{% trans "Add specific people, if you want" %}{% endif %}</span>
+            </span>
+            <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something on this step needs attention' %}">!</span>
+          </button>
+        </div>
+
+        <div class="col-12 oh-step-panel" data-step-panel="1" role="tabpanel">
+          <div class="row" style="padding-right:0">
+            <div class="oh-component-form__section col-12">
+              <div class="oh-component-form__heading"><h3>{% if is_default %}{% trans "The Default" %}{% elif kind == "location" %}{% trans "What This Place Is" %}{% elif kind == "network" %}{% trans "What This Network Is" %}{% else %}{% trans "What This Treatment Is" %}{% endif %}</h3><span class="rule"></span></div>
+              <div class="oh-component-form__hint">{% trans "What it is, and how it behaves." %}</div>
+            </div>
+            {% for field in details %}
+              <div class="col-12 col-md-6 oh-component-field" id="id_{{ field.name }}_parent_div">
+                <div class="oh-component-field__label">
+                  <label class="oh-label mb-0{% if field.field.required %} required-star{% endif %}" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                  {% if field.help_text %}<span class="oh-info" title="{{ field.help_text }}"></span>{% endif %}
+                </div>
+                {% if field.field.widget.input_type == 'checkbox' %}
+                  <div class="oh-switch" style="width:30px">{{ field|add_class:'oh-switch__checkbox' }}</div>
+                {% elif field.field.widget.input_type == 'select' %}
+                  {{ field }}
+                {% else %}
+                  {{ field|add_class:"form-control oh-input w-100" }}
+                {% endif %}
+                {% if field.errors %}<div data-has-error>{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="col-12 oh-step-panel" data-step-panel="2" role="tabpanel" hidden>
+          <div class="row" style="padding-right:0">
+            <div class="oh-component-form__section col-12">
+              <div class="oh-component-form__heading"><h3>{% trans "Who It Applies To" %}</h3><span class="rule"></span></div>
+              <div class="oh-component-form__hint">{% if default_readonly %}{% trans "The default applies to the whole of its company. To narrow it to departments, job positions, job roles, shifts, work types or employees, create an entry instead." %}{% else %}{% trans "Every entry belongs to one company. Leave every group empty to apply it to the whole of that company. Fill in groups to narrow it: an employee is reached when they match every group you fill in. Only the chosen company's own groups are offered." %}{% endif %} {% trans "Employees With No Company Are Never Restricted By A Location Or A Network." %}</div>
+            </div>
+            {% if default_readonly %}
+            <div class="col-12 col-md-6 oh-component-field">
+              <div class="oh-component-field__label">
+                <label class="oh-label mb-0 required-star">{% trans "Company" %}</label>
+              </div>
+              <input type="text" class="form-control oh-input w-100" value="{{ company }}" disabled style="background:#f3f4f6;color:#6b7280;border:1px solid #d1d5db;cursor:not-allowed">
+            </div>
+            {% else %}
+            <div class="col-12 col-md-6 oh-component-field" id="id_company_id_parent_div">
+              <div class="oh-component-field__label">
+                <label class="oh-label mb-0 required-star" for="{{ company_field.id_for_label }}">{{ company_field.label }}</label>
+                <span class="oh-info" title="{% trans 'The company this entry belongs to. When a company is selected in the header, it is that one and cannot be changed.' %}"></span>
+              </div>
+              {{ company_field }}
+              {% if company_field.errors %}<div data-has-error>{{ company_field.errors }}</div>{% endif %}
+            </div>
+            {% for field in groups %}
+              <div class="col-12 col-md-6 oh-component-field">
+                <div class="oh-component-field__label">
+                  <label class="oh-label mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                </div>
+                {{ field }}
+                {% if field.errors %}<div data-has-error>{{ field.errors }}</div>{% endif %}
+              </div>
+            {% endfor %}
+            <div class="oh-component-form__section col-12">
+              <div class="oh-component-form__heading"><h3>{% trans "Leave Some Employees Out" %}</h3><span class="rule"></span></div>
+              <div class="oh-component-form__hint" data-exclusion-note>{% trans "Choose a department, job position, job role, shift or work type first: employees can only be excluded from the groups chosen." %}</div>
+            </div>
+            <div class="col-12 oh-component-field">
+              <div class="oh-component-field__label">
+                <label class="oh-label mb-0" for="{{ excluded.id_for_label }}">{{ excluded.label }}</label>
+                {% if excluded.help_text %}<span class="oh-info" title="{{ excluded.help_text }}"></span>{% endif %}
+              </div>
+              {{ excluded }}
+              {% if excluded.errors %}<div data-has-error>{{ excluded.errors }}</div>{% endif %}
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="col-12 oh-step-panel" data-step-panel="3" role="tabpanel" hidden>
+          <div class="row" style="padding-right:0">
+            <div class="oh-component-form__section col-12">
+              <div class="oh-component-form__heading"><h3>{% trans "Who Gets It" %}</h3><span class="rule"></span></div>
+            </div>
+            <div class="col-12 oh-component-field oh-applies" data-row>
+              <div style="display:flex;align-items:baseline;gap:10px;margin-bottom:2px">
+                <strong style="font-size:14px">{% trans "Applied to" %}</strong>
+                <span style="font-size:12px;color:#6b7280" data-reach-count></span>
+              </div>
+              <p class="oh-applies__note">{% if default_readonly %}{% trans "The default reaches every employee of its company." %}{% else %}{% trans "With no groups chosen, every employee of the company is ticked: untick anyone to leave them out. Employees that match the groups chosen are reached already; tick anyone else to apply it to them directly." %}{% endif %}
+                <strong class="oh-applies__no-company">{% trans "Employees With No Company Are Never Restricted By A Location Or A Network, So They Are Not Listed." %}</strong></p>
+              {% if form.employees.errors %}<div data-has-error>{{ form.employees.errors }}</div>{% endif %}
+              <div class="oh-applies__bar">
+                <input type="search" class="oh-applies__search" placeholder="{% trans 'Search by name or code' %}"
+                       aria-label="{% trans 'Search employees' %}" data-pick-search autocomplete="off">
+              </div>
+              <div class="oh-applies__scroll" data-pick-scroll>
+                <table class="oh-applies__table">
+                  <thead>
+                    <tr>
+                      <th style="width:34px">{% if default_readonly %}<input type="checkbox" checked disabled aria-label="{% trans 'Every employee' %}">{% else %}<input type="checkbox" data-pick-all title="{% trans 'Select Every Employee Not Already Reached' %}" aria-label="{% trans 'Select all employees' %}">{% endif %}</th>
+                      <th>{% trans "Code" %}</th>
+                      <th>{% trans "Employee" %}</th>
+                      <th>{% trans "Department" %}</th>
+                      <th>{% trans "Job Position" %}</th>
+                      <th>{% trans "Applied" %}</th>
+                    </tr>
+                  </thead>
+                  <tbody data-pick-body></tbody>
+                </table>
+                <div class="oh-applies__more" data-pick-more hidden>{% trans "Loading..." %}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div hidden data-left-out></div>
+        <div hidden data-picked>{% for employee_pk in picked %}<input type="hidden" name="employees" value="{{ employee_pk }}">{% endfor %}</div>
+      </div>
+
+      <div class="oh-step-nav">
+        <button type="button" class="oh-btn oh-btn--light" data-step-back hidden>
+          <ion-icon name="chevron-back-outline" class="mr-1"></ion-icon>
+          {% trans "Back" %}
+        </button>
+        <span class="oh-step-nav__spacer"></span>
+        <button type="submit" class="oh-btn oh-btn--secondary" data-step-save>{% trans "Save" %}</button>
+        <button type="button" class="oh-btn oh-btn--secondary" data-step-next>
+          {% trans "Next" %}
+          <ion-icon name="chevron-forward-outline" class="ml-1"></ion-icon>
+        </button>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+    var form = document.getElementById("punchRuleForm");
+    if (!form || form.dataset.wired) return;
+    form.dataset.wired = "1";
+
+    var panels = form.querySelectorAll("[data-step-panel]");
+    var tabs = form.querySelectorAll("[data-step-tab]");
+    var back = form.querySelector("[data-step-back]");
+    var next = form.querySelector("[data-step-next]");
+    var body = form.querySelector("[data-pick-body]");
+    var scroller = form.querySelector("[data-pick-scroll]");
+    var more = form.querySelector("[data-pick-more]");
+    var search = form.querySelector("[data-pick-search]");
+    var count = form.querySelector("[data-reach-count]");
+    var picked = form.querySelector("[data-picked]");
+    var leftOut = form.querySelector("[data-left-out]");
+    var all = form.querySelector("[data-pick-all]");
+    var exclusion = form.querySelector("[data-exclusion]");
+    var current = 1, nextPage = "", loading = false, timer = null, tableStale = true, tickable = [];
+    var GROUPS = ["departments", "job_positions", "job_roles", "shifts", "work_types"];
+    var lastCompany = null;
+
+    function show(step) {
+        current = step;
+        panels.forEach(function (p) { p.hidden = p.getAttribute("data-step-panel") != step; });
+        tabs.forEach(function (t) {
+            var n = +t.getAttribute("data-step-tab");
+            t.classList.toggle("is-current", n === step);
+            t.classList.toggle("is-done", n < step);
+        });
+        back.hidden = step === 1;
+        next.hidden = step === panels.length;
+        if (step === 3 && tableStale) { load(true); }
+    }
+    // ---- the addresses and ranges typed in: each one is checked as it is typed, and the form is not sent with a wrong one
+    function validIPv4(text) {
+        var parts = text.split(".");
+        return parts.length === 4 && parts.every(function (p) { return /^\d{1,3}$/.test(p) && +p <= 255 && (p === "0" || p[0] !== "0" || p.length === 1); });
+    }
+    function validIPv6(text) {
+        if (text.indexOf(":") < 0 || /[^0-9a-fA-F:.]/.test(text) || /:::/.test(text)) return false;
+        var halves = text.split("::");
+        if (halves.length > 2) return false;
+        var groups = [];
+        halves.forEach(function (half) { if (half !== "") groups = groups.concat(half.split(":")); });
+        var count = 0;
+        for (var i = 0; i < groups.length; i++) {
+            if (groups[i].indexOf(".") >= 0) {
+                if (i !== groups.length - 1 || !validIPv4(groups[i])) return false;
+                count += 2;  // an embedded IPv4 address takes two groups
+            } else if (/^[0-9a-fA-F]{1,4}$/.test(groups[i])) {
+                count += 1;
+            } else {
+                return false;
+            }
+        }
+        return halves.length === 2 ? count < 8 : count === 8;
+    }
+    function validAddress(text) {
+        var slash = text.indexOf("/"), host = slash < 0 ? text : text.slice(0, slash), mask = slash < 0 ? null : text.slice(slash + 1);
+        if (text !== text.trim() || /\s/.test(text)) return false;
+        var v4 = host.indexOf(":") < 0;
+        if (!(v4 ? validIPv4(host) : validIPv6(host))) return false;
+        if (mask === null) return true;
+        if (/^\d{1,3}$/.test(mask)) return +mask <= (v4 ? 32 : 128);
+        if (!v4 || !validIPv4(mask)) return false;
+        // a subnet mask such as 255.255.254.0 (ones then zeros), or its inverse such as 0.0.1.255
+        var bits = mask.split(".").reduce(function (n, p) { return n * 256 + (+p); }, 0) >>> 0;
+        function onesFromTheRight(n) { return ((n & ((n + 1) >>> 0)) >>> 0) === 0; }
+        return onesFromTheRight((~bits) >>> 0) || onesFromTheRight(bits);
+    }
+    function addressProblem(value) {
+        var parts = value.replace(/\n/g, ",").split(",").map(function (p) { return p.trim(); });
+        if (!parts.some(function (p) { return p; })) return "";  // an empty box is the server's "required"
+        for (var i = 0; i < parts.length; i++) {
+            if (!parts[i]) return "Remove The Empty Entry Between The Commas.";
+            if (!validAddress(parts[i])) return "Invalid IP address or network prefix: " + parts[i];
+        }
+        return "";
+    }
+    var ipBoxes = Array.prototype.slice.call(form.querySelectorAll("[data-ip-list]"));
+    function checkBox(box) {
+        var note = box.parentNode.querySelector("[data-ip-note]");
+        var problem = addressProblem(box.value);
+        if (problem && !note) {
+            note = document.createElement("div");
+            note.setAttribute("data-ip-note", "");
+            note.className = "oh-punch-errors";
+            box.insertAdjacentElement("afterend", note);
+        }
+        if (note) { note.textContent = problem; if (!problem) note.remove(); }
+        box.classList.toggle("is-invalid", !!problem);
+        return !problem;
+    }
+    function addressesOk() {
+        var ok = true;
+        ipBoxes.forEach(function (box) { if (!checkBox(box)) ok = false; });
+        var flag = tabs[0] && tabs[0].querySelector("[data-step-flag]");
+        if (flag && !ok) flag.hidden = false;
+        return ok;
+    }
+    ipBoxes.forEach(function (box) {
+        box.addEventListener("input", function () { checkBox(box); });
+        box.addEventListener("blur", function () { checkBox(box); });
+    });
+    form.addEventListener("htmx:beforeRequest", function (ev) {
+        if (ev.target === form && !addressesOk()) { ev.preventDefault(); show(1); }
+    });
+
+    tabs.forEach(function (t) { t.addEventListener("click", function () { show(+t.getAttribute("data-step-tab")); }); });
+    back.addEventListener("click", function () { show(Math.max(1, current - 1)); });
+    next.addEventListener("click", function () {
+        if (current === 1 && !addressesOk()) return;
+        show(Math.min(panels.length, current + 1));
+    });
+
+    // a step with something to fix is flagged, and the first of them opens
+    var firstBad = 0;
+    panels.forEach(function (p, i) {
+        if (p.querySelector("[data-has-error]")) {
+            tabs[i].querySelector("[data-step-flag]").hidden = false;
+            if (!firstBad) firstBad = i + 1;
+        }
+    });
+    if (form.querySelector(".oh-punch-errors")) { firstBad = firstBad || 1; }
+
+    function companyValue() {
+        var field = form.querySelector("[name=company_id]");
+        return field ? field.value : (form.dataset.company || "");
+    }
+    function pickedIds() {
+        return Array.prototype.map.call(picked.querySelectorAll("input"), function (i) { return i.value; });
+    }
+    function leftOutIds() {
+        return Array.prototype.map.call(leftOut.querySelectorAll("input"), function (i) { return i.value; });
+    }
+    function exclusionIds() {
+        var chosen = exclusion ? Array.prototype.map.call(exclusion.selectedOptions, function (o) { return o.value; }) : [];
+        return chosen.concat(leftOutIds());
+    }
+    // with no group and nobody picked every employee of the company is reached: the table starts all ticked and
+    // unticking leaves someone out (the select of excluded employees stays off, these are saved as exclusions too)
+    function everyoneMode() { return !hasGroup() && pickedIds().length === 0; }
+    function addLeftOut(id) {
+        if (leftOut.querySelector('input[value="' + id + '"]')) return;
+        var input = document.createElement("input");
+        input.type = "hidden"; input.name = "excluded_employees"; input.value = id;
+        leftOut.appendChild(input);
+    }
+    function removeLeftOut(id) {
+        var existing = leftOut.querySelector('input[value="' + id + '"]');
+        if (existing) existing.remove();
+    }
+    function hasGroup() {
+        return GROUPS.some(function (g) {
+            var sel = form.querySelector("[name=" + g + "]");
+            return sel && sel.selectedOptions.length > 0;
+        });
+    }
+    function addPicked(id) {
+        if (picked.querySelector('input[value="' + id + '"]')) return;
+        var input = document.createElement("input");
+        input.type = "hidden"; input.name = "employees"; input.value = id;
+        picked.appendChild(input);
+    }
+    function removePicked(id) {
+        var existing = picked.querySelector('input[value="' + id + '"]');
+        if (existing) existing.remove();
+    }
+
+    function request(extra) {
+        var data = new FormData();
+        data.append("csrfmiddlewaretoken", form.querySelector("[name=csrfmiddlewaretoken]").value);
+        data.append("kind", form.dataset.kind);
+        data.append("company", companyValue());
+        if (form.dataset.readonly) data.append("readonly", "1");
+        GROUPS.forEach(function (g) {
+            var sel = form.querySelector("[name=" + g + "]");
+            if (sel) Array.prototype.forEach.call(sel.selectedOptions, function (o) { data.append(g, o.value); });
+        });
+        pickedIds().forEach(function (id) { data.append("named", id); });
+        exclusionIds().forEach(function (id) { data.append("excluded", id); });
+        data.append("q", search.value.trim());
+        Object.keys(extra || {}).forEach(function (k) { data.append(k, extra[k]); });
+        return fetch(form.dataset.employeesUrl, { method: "POST", body: data, credentials: "same-origin" });
+    }
+    function summary(response) {
+        var total = response.headers.get("X-Total") || "0", reached = response.headers.get("X-Reached") || "0";
+        count.textContent = reached + " / " + total + " {% trans 'Chosen' %}";
+    }
+    function mark() {
+        var ids = pickedIds();
+        var out = leftOutIds();
+        body.querySelectorAll("[data-pick-row]").forEach(function (row) {
+            var box = row.querySelector("[data-pick-box]");
+            if (row.hasAttribute("data-everyone")) {
+                var kept = out.indexOf(row.dataset.pk) < 0;
+                box.checked = kept;
+                row.querySelector("[data-reach-pill]").hidden = !kept;
+                row.querySelector("[data-left-pill]").hidden = kept;
+                return;
+            }
+            if (box.disabled) return;   // reached through the groups, or excluded: nothing to add
+            var on = ids.indexOf(row.dataset.pk) >= 0;
+            box.checked = on;
+            row.querySelector("[data-named-pill]").hidden = !on;
+            var reach = row.querySelector("[data-reach-pill]");
+            if (reach) reach.hidden = on;
+        });
+    }
+
+    // the select-all box ticks every employee that can still be ticked (not reached through the groups, not
+    // excluded), narrowed by the search; it shows how many of them are ticked
+    function updateAll() {
+        if (!all) return;
+        var ids = everyoneMode() ? leftOutIds() : pickedIds();
+        var n = tickable.filter(function (id) { return (ids.indexOf(id) >= 0) !== everyoneMode(); }).length;
+        all.disabled = tickable.length === 0;
+        all.checked = tickable.length > 0 && n === tickable.length;
+        all.indeterminate = n > 0 && n < tickable.length;
+    }
+    function refreshTickable() {
+        return request({ ids_only: 1 }).then(function (r) { return r.json(); }).then(function (data) {
+            tickable = (data.ids || []).map(String);
+            updateAll();
+        });
+    }
+    if (all) {
+        all.addEventListener("change", function () {
+            if (everyoneMode()) tickable.forEach(all.checked ? removeLeftOut : addLeftOut);
+            else tickable.forEach(all.checked ? addPicked : removePicked);
+            mark(); updateAll();
+            clearTimeout(timer); timer = setTimeout(recount, 150);
+        });
+    }
+
+    function load(reset) {
+        if (loading) return;
+        loading = true;
+        if (reset) { body.innerHTML = ""; nextPage = ""; }
+        more.hidden = false;
+        request({ page: reset ? 1 : nextPage }).then(function (response) {
+            nextPage = response.headers.get("X-Next") || "";
+            summary(response);
+            return response.text();
+        }).then(function (html) {
+            body.insertAdjacentHTML("beforeend", html);
+            mark();
+            tableStale = false;
+            if (reset) refreshTickable();
+        }).finally(function () { loading = false; more.hidden = true; });
+    }
+    function recount() { request({ count_only: 1 }).then(summary); refreshTickable(); }
+    function stale() {
+        tableStale = true;
+        clearTimeout(timer);
+        timer = setTimeout(current === 3 ? function () { load(true); } : recount, 350);
+    }
+
+    // only the chosen company's own groups are listed: the others are taken out of the choices, not greyed out
+    var everyOption = {};
+    GROUPS.forEach(function (g) {
+        var sel = form.querySelector("[name=" + g + "]");
+        if (sel) everyOption[g] = Array.prototype.slice.call(sel.options);
+    });
+    function offerOnlyThisCompanysGroups() {
+        var company = companyValue();
+        GROUPS.forEach(function (g) {
+            var sel = form.querySelector("[name=" + g + "]");
+            if (!sel) return;
+            var chosen = Array.prototype.map.call(sel.selectedOptions, function (o) { return o.value; });
+            sel.innerHTML = "";
+            everyOption[g].forEach(function (o) {
+                var owners = o.getAttribute("data-companies");
+                if (company && owners && owners.split(",").indexOf(company) < 0) return;
+                o.disabled = false;
+                o.selected = chosen.indexOf(o.value) >= 0;
+                sel.appendChild(o);
+            });
+            if (window.jQuery) window.jQuery(sel).trigger("change.select2");
+        });
+    }
+
+    // the employees to leave out are the ones the groups reach, so the input is off until a group is chosen
+    function setExclusion(on) {
+        exclusion.disabled = !on;
+        if (window.jQuery) window.jQuery(exclusion).prop("disabled", !on).trigger("change.select2");
+    }
+    // the choices are searched on the server as you type (and paged), from the employees the groups reach
+    function exclusionAjax() {
+        if (!window.jQuery || !exclusion) return;
+        var $exclusion = window.jQuery(exclusion);
+        var current = $exclusion.data("select2");
+        if (current && current.options.get("ajax")) return;
+        if (current) $exclusion.select2("destroy");
+        $exclusion.select2({
+            width: "100%",
+            closeOnSelect: false,
+            placeholder: "{% trans 'Search employees...' %}",
+            ajax: {
+                delay: 250,
+                transport: function (params, success, failure) {
+                    var wanted = params.data || {};
+                    request({ matched_json: 1, q: wanted.term || "", page: wanted.page || 1 })
+                        .then(function (response) { return response.json(); })
+                        .then(success)
+                        .catch(failure);
+                },
+                processResults: function (data, params) {
+                    params.page = params.page || 1;
+                    return { results: data.results, pagination: { more: data.more } };
+                },
+            },
+        });
+    }
+    function refreshExclusion() {
+        if (!exclusion) return Promise.resolve();
+        if (!hasGroup()) {
+            // no group to leave anyone out of: the ones already left out are kept as the unticked rows
+            Array.prototype.forEach.call(exclusion.selectedOptions, function (o) { addLeftOut(o.value); });
+            exclusion.innerHTML = "";
+            setExclusion(false);
+            return Promise.resolve();
+        }
+        setExclusion(true);
+        exclusionAjax();
+        // the ones unticked before a group was chosen are carried over, when the groups reach them
+        var carried = leftOutIds();
+        if (!carried.length) return Promise.resolve();
+        return request({ matched_json: 1, only: carried.join(",") }).then(function (r) { return r.json(); }).then(function (data) {
+            data.results.forEach(function (p) {
+                var present = Array.prototype.some.call(exclusion.options, function (o) { return o.value === String(p.id); });
+                if (!present) exclusion.appendChild(new Option(p.text, p.id, true, true));
+            });
+            carried.forEach(removeLeftOut);
+            if (window.jQuery) window.jQuery(exclusion).trigger("change.select2");
+        });
+    }
+    function exclusionChanged() {
+        // nobody is both picked and excluded
+        exclusionIds().forEach(removePicked);
+        mark();
+        stale();
+    }
+
+    function companyChanged() {
+        if (lastCompany !== null && lastCompany !== companyValue()) {
+            // the employees ticked and excluded belong to the company that was chosen before
+            picked.innerHTML = "";
+            leftOut.innerHTML = "";
+            if (exclusion) exclusion.innerHTML = "";
+        }
+        lastCompany = companyValue();
+        offerOnlyThisCompanysGroups();
+        refreshExclusion().then(stale);
+    }
+    function groupsChanged() {
+        refreshExclusion().then(stale);
+    }
+
+    scroller.addEventListener("scroll", function () {
+        if (nextPage && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 40) load(false);
+    });
+    search.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { load(true); }, 300); });
+    body.addEventListener("change", function (event) {
+        var box = event.target.closest("[data-pick-box]");
+        if (!box || box.disabled) return;
+        if (box.closest("[data-pick-row]").hasAttribute("data-everyone")) {
+            if (box.checked) removeLeftOut(box.value); else addLeftOut(box.value);
+        } else if (box.checked) addPicked(box.value); else removePicked(box.value);
+        mark(); updateAll();
+        clearTimeout(timer); timer = setTimeout(function () { request({ count_only: 1 }).then(summary); }, 250);
+    });
+
+    // select2 announces a change through jQuery, which a plain listener does not hear
+    var groupWatch = "[name=" + GROUPS.join("],[name=") + "]";
+    if (window.jQuery) {
+        window.jQuery(form).on("change", "[name=company_id]", companyChanged);
+        window.jQuery(form).on("change", groupWatch, groupsChanged);
+        if (exclusion) window.jQuery(form).on("change", "[data-exclusion]", exclusionChanged);
+    } else {
+        form.addEventListener("change", function (e) {
+            if (e.target.matches("[name=company_id]")) companyChanged();
+            else if (e.target.matches(groupWatch)) groupsChanged();
+            else if (e.target.matches("[data-exclusion]")) exclusionChanged();
+        });
+    }
+
+    lastCompany = companyValue();
+    setTimeout(function () { if (hasGroup()) exclusionAjax(); }, 400);
+    offerOnlyThisCompanysGroups();
+    show(firstBad || 1);
+    refreshExclusion().then(recount);
+})();
+</script>

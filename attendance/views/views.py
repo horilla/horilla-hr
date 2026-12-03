@@ -3486,10 +3486,11 @@ def enable_ip_restriction(request):
 @login_required
 def attendance_rule_settings_view(request):
     """
-    Merged "Attendance Rule" settings page that groups four attendance
+    Merged "Attendance Rule" settings page that groups the attendance
     settings under a single header: Track Late Come & Early Out, Check In/Out,
-    Biometric Attendance and IP Restriction. Each section reuses its existing
+    Biometric Attendance and Face Detection. Each section reuses its existing
     toggle endpoint; this view only gathers the current state of each.
+    IP Restriction and Geofencing have their own pages.
     """
     from base.models import BiometricAttendance
 
@@ -3504,8 +3505,6 @@ def attendance_rule_settings_view(request):
     show_company = len(attendance_general_settings) > 1
 
     biometric = BiometricAttendance.objects.filter(company_id=company).first()
-
-    allowed_ips = AttendanceAllowedIP.objects.filter(company_id=company).first()
 
     facedetection = None
     from django.apps import apps
@@ -3523,7 +3522,6 @@ def attendance_rule_settings_view(request):
             "attendance_general_settings": attendance_general_settings,
             "show_company": show_company,
             "biometric": biometric,
-            "allowed_ips": allowed_ips,
             "facedetection": facedetection,
         },
     )

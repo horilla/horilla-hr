@@ -23,9 +23,16 @@ from attendance.cbv import (
     late_come_and_early_out,
     my_attendances,
 )
+from attendance.cbv import punch_restrictions as punch_cbv
 from attendance.views import clock_in_out
 from attendance.views import dashboard as attendance_dashboard
-from attendance.views import geofaceconfig, penalty, requests, search
+from attendance.views import (
+    geofaceconfig,
+    penalty,
+    punch_restrictions,
+    requests,
+    search,
+)
 from base.forms import AttendanceAllowedIPForm
 from base.models import AttendanceAllowedIP
 from base.views import add_remove_dynamic_fields
@@ -331,6 +338,8 @@ urlpatterns = [
     ),
     path("clock-in/", clock_in_out.clock_in, name="clock-in"),
     path("clock-out/", clock_in_out.clock_out, name="clock-out"),
+    path("punch-status/", clock_in_out.punch_status, name="punch-status"),
+    path("my-ip/", clock_in_out.my_ip, name="my-ip"),
     path(
         "on-time-view/",
         views.on_time_view,
@@ -843,6 +852,76 @@ urlpatterns = [
         "settings/attendance-settings-update/<int:obj_id>/",
         views.validation_condition_update,
         name="attendance-settings-update",
+    ),
+    path(
+        "geofencing-settings/",
+        punch_restrictions.geofencing_settings_view,
+        name="geofencing-settings",
+    ),
+    path(
+        "ip-restriction-settings/",
+        punch_restrictions.ip_restriction_settings_view,
+        name="ip-restriction-settings",
+    ),
+    path(
+        "punch-treatments/",
+        punch_restrictions.punch_treatments_settings_view,
+        name="punch-treatments",
+    ),
+    path(
+        "punch-rule/<str:kind>/",
+        punch_restrictions.punch_rule_form,
+        name="punch-rule-form",
+    ),
+    path(
+        "punch-rule/<str:kind>/<int:pk>/",
+        punch_restrictions.punch_rule_form,
+        name="punch-rule-form",
+    ),
+    path(
+        "punch-rule-delete/<str:kind>/<int:pk>/",
+        punch_restrictions.punch_rule_delete,
+        name="punch-rule-delete",
+    ),
+    path(
+        "punch-treatment-list/",
+        punch_cbv.PunchTreatmentList.as_view(),
+        name="punch-treatment-list",
+    ),
+    path(
+        "punch-treatment-nav/",
+        punch_cbv.PunchTreatmentNav.as_view(),
+        name="punch-treatment-nav",
+    ),
+    path(
+        "punch-treatment-set/<int:pk>/",
+        punch_restrictions.punch_treatment_set,
+        name="punch-treatment-set",
+    ),
+    path(
+        "punch-rule-list/<str:kind>/",
+        punch_cbv.punch_rule_list,
+        name="punch-rule-list",
+    ),
+    path(
+        "punch-rule-nav/<str:kind>/",
+        punch_cbv.PunchRuleNav.as_view(),
+        name="punch-rule-nav",
+    ),
+    path(
+        "punch-rule-employees/",
+        punch_restrictions.punch_rule_employees,
+        name="punch-rule-employees",
+    ),
+    path(
+        "punch-default/<str:kind>/<int:pk>/",
+        punch_restrictions.punch_default_form,
+        name="punch-default-form",
+    ),
+    path(
+        "punch-default-delete/<str:kind>/<int:pk>/",
+        punch_restrictions.punch_default_delete,
+        name="punch-default-delete",
     ),
     path(
         "allowed-ips/",

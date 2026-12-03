@@ -1,0 +1,65 @@
+{% load i18n %}
+<div class="oh-dropdown__filter-body">
+    <div class="row">
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.name_or_badge.id_for_label }}">{% trans "Name or Badge ID" %}</label>
+                {{ form.name_or_badge }}
+            </div>
+        </div>
+    </div>
+    <div class="row">
+        <div class="col-sm-12 col-md-12 col-lg-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.employee_id.id_for_label }}">{% trans "Employee" %}</label>
+                {{ form.employee_id }}
+            </div>
+        </div>
+    </div>
+    <div class="oh-accordion{% if modern_filter %} oh-accordion--show{% endif %}">
+        <div class="oh-accordion-header">
+            <span class="oh-filter-section-icon"><ion-icon name="briefcase-outline"></ion-icon></span>
+            {% trans "Work Info" %}
+        </div>
+        <div class="oh-accordion-body">
+            <div class="row">
+                <div class="col-sm-12 col-md-12 col-lg-12">
+                    <div class="oh-input-group">
+                        <label class="oh-label" for="{{ form.employee_work_info__company_id.id_for_label }}">{% trans "Company" %}</label>
+                        {{ form.employee_work_info__company_id }}
+                    </div>
+                    <div class="oh-input-group">
+                        <label class="oh-label" for="{{ form.employee_work_info__department_id.id_for_label }}">{% trans "Department" %}</label>
+                        {{ form.employee_work_info__department_id }}
+                    </div>
+                    <div class="oh-input-group">
+                        <label class="oh-label" for="{{ form.employee_work_info__job_position_id.id_for_label }}">{% trans "Job Position" %}</label>
+                        {{ form.employee_work_info__job_position_id }}
+                    </div>
+                </div>
+                <div class="col-sm-12 col-md-12 col-lg-12">
+                    <div class="oh-input-group">
+                        <label class="oh-label" for="{{ form.employee_work_info__job_role_id.id_for_label }}">{% trans "Job Role" %}</label>
+                        {{ form.employee_work_info__job_role_id }}
+                    </div>
+                    <div class="oh-input-group">
+                        <label class="oh-label" for="{{ form.employee_work_info__shift_id.id_for_label }}">{% trans "Shift" %}</label>
+                        {{ form.employee_work_info__shift_id }}
+                    </div>
+                    <div class="oh-input-group">
+                        <label class="oh-label" for="{{ form.employee_work_info__work_type_id.id_for_label }}">{% trans "Work Type" %}</label>
+                        {{ form.employee_work_info__work_type_id }}
+                    </div>
+                </div>
+                {% if form.treatment %}
+                    <div class="col-sm-12">
+                        <div class="oh-input-group">
+                            <label class="oh-label" for="{{ form.treatment.id_for_label }}">{% trans "Treatment" %}</label>
+                            {{ form.treatment }}
+                        </div>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>

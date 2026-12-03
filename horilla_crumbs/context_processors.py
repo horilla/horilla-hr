@@ -105,6 +105,9 @@ def sync_session_ids(request, key, queryset):
 
 BREADCRUMB_URL_NAMES = {
     "monthly-summary": "Monthly Summary",
+    "geofencing-settings": _("Geofencing"),
+    "ip-restriction-settings": _("IP Restriction"),
+    "punch-treatments": _("Punch Treatments"),
     "my-dashboard": _("My Dashboard"),
     "candidate-tasks-view": _("Candidate Tasks View"),
     "ess": "Employee",
@@ -303,6 +306,9 @@ sidebar_urls = [
     "default-export-access",
     "encashment-settings-view",
     "attendance-rule-view",
+    "geofencing-settings",
+    "ip-restriction-settings",
+    "punch-treatments",
     "leave-rules-view",
     "restrict-leaves-view",
     "holidays-view",

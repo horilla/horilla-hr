@@ -1,0 +1,32 @@
+{% load i18n %}
+<div class="oh-modal__dialog-header">
+    <h2 class="oh-modal__dialog-title">{% trans "Update Treatment" %} ({{ count }} {% trans "Employees" %})</h2>
+    <button type="button" class="oh-modal__close--custom"
+            onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
+            aria-label="{% trans 'Close' %}">
+        <ion-icon name="close-outline" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
+    </button>
+</div>
+<form
+    class="oh-modal__dialog-body"
+    hx-post="/{{ post_path }}"
+    hx-swap="outerHTML"
+>
+    {% csrf_token %}
+    <input type="hidden" name="instance_ids" value="{{ ids }}">
+    {% if count %}
+        <div class="oh-input-group mb-3">
+            <label class="oh-label required-star" for="punchBulkMode">{% trans "Treatment" %}</label>
+            <select id="punchBulkMode" name="mode" class="oh-select w-100">
+                {% for value, label in choices %}
+                    <option value="{{ value }}"{% if value == default %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="d-flex flex-row-reverse">
+            <button type="submit" class="oh-btn oh-btn--secondary mt-2 mr-0 pl-4 pr-5 oh-btn--w-100-resp">{% trans "Save" %}</button>
+        </div>
+    {% else %}
+        <p class="text-sm">{% trans "Select At Least One Employee In The List First." %}</p>
+    {% endif %}
+</form>
