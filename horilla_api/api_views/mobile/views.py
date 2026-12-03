@@ -21,6 +21,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from attendance.methods.utils import get_client_ip
 from attendance.models import Attendance, AttendanceActivity
 from horilla_api.api_methods.base.announcements import announcements_for
 from horilla_api.api_methods.base.capabilities import build_capabilities
@@ -90,21 +91,66 @@ def _punch_block(employee, activities):
     }
 
 
-def _geofence_block(employee):
-    """Config only. The client sends coordinates and the punch endpoint rules."""
+def _geofence_block(employee, client_ip=None):
+    """
+    Config only. The client sends coordinates and the punch endpoint rules.
+
+    ``geofences`` lists every place this employee may punch from and ``location_required`` says whether a
+    mobile punch of theirs is checked against them at all (their treatment decides). The other keys are the
+    original ones, for app versions that read only those: the company's default fence when it reaches the
+    employee, otherwise ``enabled: false``, so an old app never blocks a punch the server would allow.
+    """
+    from attendance.methods.punch_restrictions import (
+        in_ip_restriction,
+        ip_on_networks,
+        location_required_on_mobile,
+        location_sites,
+        network_entries,
+    )
     from geofencing.models import GeoFencing
 
     company = employee.get_company()
+    sites = location_sites(employee, company) if company else []
+    block = {"enabled": False}
     # the company's own fence, else the global one
     fence = GeoFencing.for_company(company) if company else None
-    if fence is None or not fence.start:
-        return {"enabled": False}
-    return {
-        "enabled": True,
-        "latitude": fence.latitude,
-        "longitude": fence.longitude,
-        "radius_in_meters": fence.radius_in_meters,
-    }
+    if fence is not None and fence.start:
+        default = next(
+            (
+                s
+                for s in sites
+                if (s[1], s[2], s[3])
+                == (fence.latitude, fence.longitude, fence.radius_in_meters)
+            ),
+            None,
+        )
+        if default is not None:
+            block = {
+                "enabled": True,
+                "latitude": fence.latitude,
+                "longitude": fence.longitude,
+                "radius_in_meters": fence.radius_in_meters,
+            }
+    block["geofences"] = [
+        {
+            "name": name,
+            "latitude": lat,
+            "longitude": lon,
+            "radius_in_meters": radius,
+            "unrestricted_out": unrestricted_out,
+        }
+        for name, lat, lon, radius, unrestricted_out in sites
+    ]
+    block["location_required"] = bool(sites) and location_required_on_mobile(
+        employee, company
+    )
+    # the address the server sees, only for someone an IP restriction applies to: for the rest it means nothing
+    if client_ip and company and in_ip_restriction(employee, company, company):
+        block["client_ip"] = client_ip
+        block["on_network"] = ip_on_networks(
+            client_ip, network_entries(employee, company, company)[0]
+        )
+    return block
 
 
 def _on_leave_today(employee):
@@ -261,7 +307,7 @@ class MobileHomeAPIView(APIView):
                 },
                 "capabilities": build_capabilities(request.user),
                 "punch": _punch_block(employee, activities),
-                "geofence": _geofence_block(employee),
+                "geofence": _geofence_block(employee, get_client_ip(request)),
                 "today": {
                     "worked": _format_seconds(worked_seconds),
                     "break": _format_seconds(_break_seconds(activities)),
