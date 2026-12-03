@@ -11,8 +11,8 @@
         var leaveDaysValues = {};
 
         function getAvatar(id) {
-            var row = $(".oh-sticky-table__tr--custom[data-instance-id='" + id + "']");
-            return row.attr("data-avatar") || "";
+            var option = $("#" + employeeFieldId + " option[value='" + id + "']");
+            return option.attr("data-avatar") || "";
         }
 
         function renderLeaveDaysTable() {
