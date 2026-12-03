@@ -106,10 +106,19 @@ class LoginAPIView(APIView):
                     except (ObjectDoesNotExist, AttributeError):
                         pass
                     # the company's own fence, else the global one
+                    from attendance.methods.punch_restrictions import (
+                        location_required_on_mobile,
+                        location_sites,
+                    )
                     from geofencing.models import GeoFencing
 
                     fence = GeoFencing.for_company(company)
-                    geo_fencing = bool(fence and fence.start)
+                    # also true for an employee that one of the company's locations restricts, not only the
+                    # default fence, so a client that reads this flag still sends the position
+                    geo_fencing = bool(fence and fence.start) or bool(
+                        location_sites(employee, company)
+                        and location_required_on_mobile(employee, company)
+                    )
                 try:
                     face_detection_image = employee.face_detection.image.url
                 except (ObjectDoesNotExist, AttributeError, ValueError):
