@@ -156,6 +156,7 @@ from base.models import (
     EmployeeShift,
     EmployeeShiftSchedule,
     EmployeeType,
+    ForcePasswordChangeSetting,
     Holidays,
     HorillaMailTemplate,
     IntegrationApps,
@@ -1154,11 +1155,18 @@ def change_password(request):
     Returns:
         HttpResponse: Renders the password change form if the request method is GET or
                       the form is invalid. If the form is valid and the password is changed
-                      successfully, the page reloads with a success message.
+                      successfully, the page reloads with a success message. A POST with
+                      ``dismiss`` set clears the new-employee flag without changing the
+                      password and redirects to the home page.
     """
     user = request.user
     form = ChangePasswordForm(user=user)
     if request.method == "POST":
+        if request.POST.get("dismiss"):
+            if getattr(user, "is_new_employee", False):
+                user.is_new_employee = False
+                user.save(update_fields=["is_new_employee"])
+            return redirect("/")
         form = ChangePasswordForm(user, request.POST)
         if form.is_valid():
             new_password = form.cleaned_data["new_password"]
@@ -6076,6 +6084,12 @@ def _system_preferences_context(request):
     enabled_export_access = (
         export_access_instance is None or export_access_instance.is_enabled
     )
+    force_password_instance = ForcePasswordChangeSetting.objects.filter(
+        company_id=export_access_company
+    ).first()
+    enabled_force_password_change = (
+        force_password_instance is None or force_password_instance.is_enabled
+    )
     history_fields_form = HistoryTrackingFieldsForm(initial=history_fields_form_initial)
 
     from base.auth_backends import company_scoped_active, get_allowed_company_ids
@@ -6161,6 +6175,7 @@ def _system_preferences_context(request):
         "enabled_block_unblock": enabled_block_unblock,
         "enabled_profile_edit": enabled_profile_edit,
         "enabled_export_access": enabled_export_access,
+        "enabled_force_password_change": enabled_force_password_change,
         "prefix_form": prefix_form,
         "companies": companies,
         "selected_company_id": selected_company_id,
@@ -6653,6 +6668,45 @@ def enable_default_export_access(request):
         if request.META.get("HTTP_HX_REQUEST"):
             return HttpResponse()
         return redirect(default_export_access_settings_view)
+    return HttpResponse(status=405)
+
+
+@login_required
+@hx_request_required
+@permission_required("base.change_forcepasswordchangesetting")
+def enable_force_password_change(request):
+    """
+    Turn the forced password change for new employees on or off for the
+    session-selected company.
+
+    Parameters:
+        request (HttpRequest): POST request carrying the
+            ``enable_force_password_change`` checkbox value.
+
+    Returns:
+        HttpResponse: Empty response for HTMX requests, a redirect to System
+        Preferences otherwise, or 405 for non-POST requests.
+    """
+    if request.method == "POST":
+        enabled = request.POST.get("enable_force_password_change") == "on"
+        company = get_session_company(request)
+        instance, _created = ForcePasswordChangeSetting.objects.get_or_create(
+            company_id=company
+        )
+        instance.is_enabled = enabled
+        instance.save()
+        if enabled:
+            messages.success(
+                request, _("Forced password change for new employees has been enabled.")
+            )
+        else:
+            messages.success(
+                request,
+                _("Forced password change for new employees has been disabled."),
+            )
+        if request.META.get("HTTP_HX_REQUEST"):
+            return HttpResponse()
+        return redirect("system-preferences-view")
     return HttpResponse(status=405)
 
 

@@ -3892,6 +3892,41 @@ class CompanyLanguageSetting(HorillaModel):
     objects = models.Manager()
 
 
+class ForcePasswordChangeSetting(HorillaModel):
+    """
+    Per-company toggle for forcing newly created employees to change their
+    password on first login. A company without a row keeps the forced change
+    enabled.
+    """
+
+    is_enabled = models.BooleanField(default=True)
+    company_id = models.ForeignKey(
+        Company,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        verbose_name=_("Company"),
+    )
+    objects = models.Manager()
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company_id"],
+                condition=Q(company_id__isnull=False),
+                name="unique_force_password_change_per_company",
+            ),
+            models.UniqueConstraint(
+                Q(company_id__isnull=True),
+                condition=Q(company_id__isnull=True),
+                name="unique_force_password_change_all_companies",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Force password change for {self.company_id} is {'enabled' if self.is_enabled else 'disabled'}"
+
+
 # User.add_to_class("is_new_employee", models.BooleanField(default=False))
 
 

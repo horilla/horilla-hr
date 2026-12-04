@@ -17,7 +17,13 @@ from django.utils.translation import gettext_lazy as _
 from base.backends import ConfiguredEmailBackend
 from base.context_processors import AllCompany, AllMyCompanies, company_icon_url
 from base.horilla_company_manager import HorillaCompanyManager
-from base.models import Company, ShiftRequest, WorkTypeRequest
+from base.methods import get_session_company
+from base.models import (
+    Company,
+    ForcePasswordChangeSetting,
+    ShiftRequest,
+    WorkTypeRequest,
+)
 from employee.models import (
     DisciplinaryAction,
     Employee,
@@ -445,6 +451,12 @@ class ForcePasswordChangeMiddleware:
 
         if hasattr(request, "user") and request.user.is_authenticated:
             if getattr(request.user, "is_new_employee", True):
+                force_setting = ForcePasswordChangeSetting.objects.filter(
+                    company_id=get_session_company(request)
+                ).first()
+                if force_setting is not None and not force_setting.is_enabled:
+                    return self.get_response(request)
+
                 # HTMX sub-requests that originate from the change-password page
                 # (e.g. the notification button's hx-trigger="load") must be allowed
                 # through. Without this, the middleware redirects those sub-requests

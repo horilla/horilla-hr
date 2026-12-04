@@ -42,6 +42,7 @@ EXEMPT = {
     "base.CompanyGroupAssignment": "Looked up by explicit company + user.",
     "base.CompanyLanguageSetting": "Per-company settings singleton.",
     "base.DefaultExportPermission": "Per-company settings singleton.",
+    "base.ForcePasswordChangeSetting": "Per-company settings singleton.",
     "base.DynamicEmailConfiguration": "Per-company mail-server singleton.",
     "base.IntegrationApps": "Per-company integration toggle.",
     "base.SetupChecklistDismissal": "Per-user, per-company UI dismissal flag.",

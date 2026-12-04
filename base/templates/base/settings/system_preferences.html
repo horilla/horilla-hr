@@ -45,7 +45,7 @@
         </div>
     {% endif %}
 
-    {% if perms.horilla_audit.view_accountblockunblock or perms.horilla_audit.view_historytrackingfields or perms.base.view_defaultexportpermission %}
+    {% if perms.horilla_audit.view_accountblockunblock or perms.horilla_audit.view_historytrackingfields or perms.base.view_defaultexportpermission or perms.base.view_forcepasswordchangesetting %}
         <div class="border border-[#ebebeb] rounded-md overflow-hidden mb-5">
             <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333]">
                 {% trans "Data & Access Controls" %}
@@ -59,6 +59,9 @@
                 {% endif %}
                 {% if perms.base.view_defaultexportpermission %}
                     {% include "base/settings/default_export_access_toggle.html" %}
+                {% endif %}
+                {% if perms.base.view_forcepasswordchangesetting %}
+                    {% include "base/settings/force_password_change_toggle.html" %}
                 {% endif %}
             </div>
         </div>

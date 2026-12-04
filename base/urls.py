@@ -1382,6 +1382,11 @@ urlpatterns = [
         name="enable-default-export-access",
     ),
     path(
+        "enable-force-password-change/",
+        views.enable_force_password_change,
+        name="enable-force-password-change",
+    ),
+    path(
         "settings/update-language-settings/",
         views.update_language_settings,
         name="update-language-settings",
