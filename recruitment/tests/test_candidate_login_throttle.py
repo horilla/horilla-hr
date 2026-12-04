@@ -10,6 +10,7 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from horilla.testkit.factories import make_candidate, make_company, make_recruitment
+from recruitment.models import RecruitmentGeneralSetting
 from recruitment.views.views import (
     CANDIDATE_LOGIN_ADDRESS_LIMIT,
     CANDIDATE_LOGIN_EMAIL_LIMIT,
@@ -23,7 +24,11 @@ class CandidateLoginThrottleTests(TestCase):
     def setUp(self):
         cache.clear()
         self.addCleanup(cache.clear)
-        recruitment = make_recruitment(company=make_company("Hiring Co"))
+        company = make_company("Hiring Co")
+        RecruitmentGeneralSetting.objects.create(
+            company_id=company, candidate_self_tracking=True
+        )
+        recruitment = make_recruitment(company=company)
         self.candidate = make_candidate(
             recruitment=recruitment, email="applicant@test.horilla"
         )

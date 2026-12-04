@@ -22,7 +22,13 @@ from django.urls import reverse
 
 from base.models import Company, Department, JobPosition
 from horilla_auth.models import HorillaUser
-from recruitment.models import Candidate, Recruitment, Stage, StageNote
+from recruitment.models import (
+    Candidate,
+    Recruitment,
+    RecruitmentGeneralSetting,
+    Stage,
+    StageNote,
+)
 from recruitment.views.views import candidate_reachable_by
 
 
@@ -39,6 +45,7 @@ class CandidateNoteScopingTests(TestCase):
     def setUpTestData(cls):
         cls.acme = Company.objects.create(company="Acme", hq=True)
         cls.other = Company.objects.create(company="Rival")
+        RecruitmentGeneralSetting.objects.create(candidate_self_tracking=True)
 
         department = Department.objects.create(department="Engineering")
         job_position = JobPosition.objects.create(

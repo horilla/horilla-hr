@@ -3515,6 +3515,9 @@ def candidate_send_invitation(request, cand_id):
     if not candidate.email:
         messages.error(request, _("The candidate has no email address."))
         return reload_messages
+    if not candidate.self_tracking_enabled():
+        messages.error(request, _("Application Tracking is disabled for this company."))
+        return reload_messages
 
     password = Candidate.generate_portal_password()
     company = (

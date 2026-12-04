@@ -1118,8 +1118,9 @@ class Candidate(HorillaModel):
         """
         Whether the candidate may use the application tracking page right now.
         Access is suspended - not removed; the password is kept - while the
-        candidate is archived or its recruitment is archived or closed, and
-        returns on its own once they are unarchived / reopened.
+        candidate is archived, its recruitment is archived or closed, or
+        Application Tracking is off for its company, and returns on its own
+        once they are unarchived / reopened / the setting is switched on.
         """
         if not self.is_active:
             return False
@@ -1128,7 +1129,7 @@ class Candidate(HorillaModel):
             recruitment.closed or not recruitment.is_active
         ):
             return False
-        return True
+        return self.self_tracking_enabled()
 
     def stage_drop_down(self):
         """
@@ -1292,10 +1293,21 @@ class Candidate(HorillaModel):
 
     def self_tracking_enabled(self):
         """
-        Application tracking actions (view tracking, send invitation) are
-        offered for every candidate, whatever the company's setting says.
+        Whether Application Tracking is switched on for this candidate's company.
+
+        Returns:
+            bool: True only when the company's recruitment setting has it
+            enabled; False when it is off or the company has no setting.
         """
-        return True
+        company_id = (
+            self.recruitment_id.company_id_id if self.recruitment_id_id else None
+        )
+        setting = (
+            RecruitmentGeneralSetting.objects.entire()
+            .filter(company_id_id=company_id)
+            .first()
+        )
+        return bool(setting and setting.candidate_self_tracking)
 
     def resume_pdf(self):
         """
