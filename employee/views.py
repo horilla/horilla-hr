@@ -4578,17 +4578,21 @@ def employee_get_mail_log(request, pk=None):
     """
     This method is used to track mails sent along with the status
     """
-    employee = Employee.objects.filter(id=pk).first() if pk else None
+    employee = None
+    if pk:
+        employee = filtersubordinatesemployeemodel(
+            request, Employee.objects.filter(id=pk), "employee.view_employee"
+        ).first()
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
     tracked_mails = EmailLog.objects.none()
     if employee.email:
-        tracked_mails = EmailLog.objects.filter(to__icontains=employee.email)
+        tracked_mails = EmailLog.objects.filter(to__iexact=employee.email)
     try:
         if employee.employee_work_info and employee.employee_work_info.email:
             tracked_mails = tracked_mails | EmailLog.objects.filter(
-                to__icontains=employee.employee_work_info.email
+                to__iexact=employee.employee_work_info.email
             )
         tracked_mails = tracked_mails.order_by("-created_at")
 

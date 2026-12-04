@@ -215,15 +215,17 @@ class ConfiguredEmailBackend(BACKEND_CLASS):
                 or message.from_email
                 or getattr(settings, "DEFAULT_FROM_EMAIL", "")
             )
-            email_log = EmailLog(
-                subject=message.subject,
-                from_email=from_email,
-                to=message.to,
-                body=redact_credential_body(message.subject, message.body),
-                status="sent" if response else "failed",
-                company_id=get_current_company(),
-            )
-            email_log.save()
+            # One row per recipient: EmailLog.to holds a single address, and
+            # message.to is always a list, even for one recipient.
+            for recipient in message.to:
+                EmailLog.objects.create(
+                    subject=message.subject,
+                    from_email=from_email,
+                    to=recipient,
+                    body=redact_credential_body(message.subject, message.body),
+                    status="sent" if response else "failed",
+                    company_id=get_current_company(),
+                )
         return response
 
 

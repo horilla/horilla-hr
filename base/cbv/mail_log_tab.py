@@ -82,7 +82,7 @@ class MailLogTabList(HorillaListView):
         addresses = [employee.email, getattr(work_info, "email", None)]
         query_filter = Q()
         for address in filter(None, addresses):
-            query_filter |= Q(to__icontains=address)
+            query_filter |= Q(to__iexact=address)
         if not query_filter:
             return queryset.none()
         return queryset.filter(query_filter).order_by("-created_at")

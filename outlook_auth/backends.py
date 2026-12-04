@@ -164,14 +164,16 @@ def send_mail(self, *args, **kwargs):
         self.email_data["message"]["attachments"] = outlook_attachments
     response, _ = send_outlook_email(self.request, self.email_data)
 
-    email_log = EmailLog(
-        subject=self.subject,
-        from_email=self.from_email,
-        to=self.to,
-        body=self.body,
-        status="sent" if response else "failed",
-    )
-    email_log.save()
+    # One row per recipient: EmailLog.to holds a single address, and self.to
+    # is always a list, even for one recipient.
+    for recipient in self.to:
+        EmailLog.objects.create(
+            subject=self.subject,
+            from_email=self.from_email,
+            to=recipient,
+            body=self.body,
+            status="sent" if response else "failed",
+        )
 
 
 EmailMessage.__init__ = __init__

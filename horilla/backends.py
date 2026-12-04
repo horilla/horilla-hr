@@ -66,15 +66,16 @@ class ZimbraBackend(SMTPBackend):
 
         response = super().send_messages(email_messages)
         for message in email_messages:
-            # Log each email to the EmailLog model
-            email_log = EmailLog(
-                subject=message.subject,
-                from_email=message.from_email,
-                to=message.to,
-                body=message.body,
-                status="sent" if response else "failed",
-            )
-            email_log.save()
+            # One row per recipient: EmailLog.to holds a single address, and
+            # message.to is always a list, even for one recipient.
+            for recipient in message.to:
+                EmailLog.objects.create(
+                    subject=message.subject,
+                    from_email=message.from_email,
+                    to=recipient,
+                    body=message.body,
+                    status="sent" if response else "failed",
+                )
         return response
 
     def close(self):
