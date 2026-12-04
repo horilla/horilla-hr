@@ -2296,7 +2296,15 @@ class LeaveRequest(HorillaModel):
                 )
 
         # Past date restriction
-        if not request.user.is_superuser:
+        from base.methods import check_manager
+
+        requester = getattr(request.user, "employee_get", None)
+        is_exempt = request.user.is_superuser or (
+            requester is not None
+            and requester != self.employee_id
+            and check_manager(requester, self)
+        )
+        if not is_exempt:
             emp_company = getattr(
                 getattr(self.employee_id, "employee_work_info", None),
                 "company_id",
