@@ -4454,16 +4454,14 @@ class Reimbursement(HorillaModel):
 
     def save(self, *args, **kwargs) -> None:
         request = getattr(horilla_middlewares._thread_locals, "request", None)
-        amount_for_leave = (
-            EncashmentGeneralSettings.objects.first().leave_amount
-            if EncashmentGeneralSettings.objects.first()
-            else 1
-        )
-        amount_for_bonus = (
-            EncashmentGeneralSettings.objects.first().bonus_amount
-            if EncashmentGeneralSettings.objects.first()
-            else 1
-        )
+        encashment_settings = EncashmentGeneralSettings.objects.first()
+        amount_for_leave = 1
+        amount_for_bonus = 1
+        if encashment_settings:
+            if encashment_settings.leave_amount is not None:
+                amount_for_leave = encashment_settings.leave_amount
+            if encashment_settings.bonus_amount is not None:
+                amount_for_bonus = encashment_settings.bonus_amount
 
         # Setting the created use if the used dont have the permission
         has_perm = request.user.has_perm("payroll.change_reimbursement")

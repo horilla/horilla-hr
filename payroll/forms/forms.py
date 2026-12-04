@@ -345,6 +345,8 @@ class reimbursementCommentForm(ModelForm):
 
 
 class EncashmentGeneralSettingsForm(ModelForm):
+    leave_amount = forms.IntegerField(label=_("Amount"), required=True, min_value=0)
+
     class Meta:
         model = EncashmentGeneralSettings
         fields = "__all__"
