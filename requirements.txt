@@ -74,7 +74,11 @@ XlsxWriter==3.2.9
 # which XSS-checks the rendered body before wkhtmltopdf sees it.
 pdfkit==1.0.0
 PyMuPDF>=1.28.2,<2
-reportlab==4.0.9
+# svglib arrives through xhtml2pdf and is pinned because 1.5.1 has an unbounded
+# <use> expansion in svg2rlg() (CVE-2026-132275); 2.3.1 fixes it and needs
+# reportlab 4.4.3 or newer, which xhtml2pdf 0.2.17 allows (reportlab<5).
+reportlab==4.4.10
+svglib==2.3.1
 xhtml2pdf==0.2.17
 
 # Web scraping & HTML
@@ -155,8 +159,8 @@ bleach==6.4.0
 # bleach's CSS sanitizer (used by base.templatetags.basefilters.sanitize_html to
 # keep inline colour in rich text) imports tinycss2, which bleach does not
 # require -- it is the bleach[css] extra. It currently arrives only as a
-# transitive dependency of svglib, which is itself not pinned here, so without
-# this line the filter breaks at import on a clean install.
+# transitive dependency of svglib (pinned above), so without this line the
+# filter breaks at import on a clean install if svglib ever stops requiring it.
 tinycss2==1.5.1
 gunicorn==23.0.0
 packaging==26.3
