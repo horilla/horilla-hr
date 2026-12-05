@@ -12,9 +12,11 @@ from django.template.loader import render_to_string
 from horilla.http.response import HorillaRedirect
 
 logger = logging.getLogger(__name__)
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
@@ -25,7 +27,6 @@ from attendance.methods.utils import (
     clock_in_day,
     employee_exists,
     format_time,
-    overtime_calculation,
     punch_denial_web,
     resolved_schedule,
     strtime_seconds,
@@ -42,7 +43,8 @@ from base.context_processors import (
     enable_late_come_early_out_tracking,
     timerunner_enabled,
 )
-from base.models import Company, EmployeeShiftDay, Roster
+from base.models import Company, Roster
+from employee.models import Employee
 from horilla.decorators import hx_request_required, login_required
 from horilla.horilla_middlewares import _thread_locals
 
@@ -120,6 +122,22 @@ def late_come(attendance, start_time, end_time, shift):
     return True
 
 
+def _create_attendance(activity, clock_in, shift, minimum_hour, start_time, end_time):
+    attendance = Attendance.objects.create(
+        employee_id=activity.employee_id,
+        shift_id=shift,
+        work_type_id=activity.employee_id.employee_work_info.work_type_id,
+        attendance_date=activity.attendance_date,
+        attendance_day=activity.shift_day,
+        attendance_clock_in=clock_in,
+        attendance_clock_in_date=activity.clock_in_date,
+        minimum_hour=minimum_hour,
+    )
+    late_come(attendance, start_time, end_time, shift)
+    return attendance
+
+
+@transaction.atomic
 def clock_in_attendance_and_activity(
     employee,
     date_today,
@@ -146,6 +164,8 @@ def clock_in_attendance_and_activity(
         end_time        : end time in shift schedule
     """
 
+    Employee._base_manager.select_for_update().only("id").get(pk=employee.pk)
+
     # attendance activity create
     activity = AttendanceActivity.objects.filter(
         employee_id=employee,
@@ -171,33 +191,21 @@ def clock_in_attendance_and_activity(
     # create attendance if not exist
     attendance = Attendance.objects.filter(
         employee_id=employee, attendance_date=attendance_date
-    )
-    if not attendance.exists():
-        attendance = Attendance()
-        attendance.employee_id = employee
-        attendance.shift_id = shift
-        attendance.work_type_id = attendance.employee_id.employee_work_info.work_type_id
-        attendance.attendance_date = attendance_date
-        attendance.attendance_day = day
-        attendance.attendance_clock_in = now
-        attendance.attendance_clock_in_date = date_today
-        attendance.minimum_hour = minimum_hour
-        attendance.save()
-        # check here late come or not
-
-        attendance = Attendance.find(attendance.id)
-        late_come(
-            attendance=attendance, start_time=start_time, end_time=end_time, shift=shift
+    ).first()
+    if attendance is None:
+        return _create_attendance(
+            new_activity,
+            datetime.strptime(now, "%H:%M").time(),
+            shift,
+            minimum_hour,
+            start_time,
+            end_time,
         )
-    else:
-        attendance = attendance[0]
-        attendance.attendance_clock_out = None
-        attendance.attendance_clock_out_date = None
-        attendance.save()
-        # delete if the attendance marked the early out
-        early_out_instance = attendance.late_come_early_out.filter(type="early_out")
-        if early_out_instance.exists():
-            early_out_instance[0].delete()
+
+    attendance.attendance_clock_out = None
+    attendance.attendance_clock_out_date = None
+    attendance.save()
+    attendance.late_come_early_out.filter(type="early_out").delete()
     return attendance
 
 
@@ -339,61 +347,173 @@ def clock_in(request):
         return punch_refused(request, 0)
 
 
-def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=None):
-    """
-    Clock out the attendance and activity
-    args:
-        employee    : employee instance
-        date_today  : today date
-        now         : now
-    """
+def _consolidate_attendance(attendance, *, update_clock_in=False):
+    activities = AttendanceActivity.objects.filter(
+        employee_id=attendance.employee_id,
+        attendance_date=attendance.attendance_date,
+        clock_in_date__isnull=False,
+    ).order_by("clock_in_date", "clock_in", "pk")
+    first_activity = None
+    last_out = None
+    duration = 0
+    for activity in activities:
+        if first_activity is None:
+            first_activity = activity
+        if activity.clock_out is None or activity.clock_out_date is None:
+            continue
+        start, end = activity_datetime(activity)
+        if end < start:
+            continue
+        duration += (end - start).total_seconds()
+        if last_out is None or end > last_out:
+            last_out = end
 
-    attendance_activities = AttendanceActivity.objects.filter(
-        employee_id=employee,
-    ).order_by("attendance_date", "id")
-    attendance_activity = None  # Initialize attendance_activity
+    if update_clock_in and first_activity:
+        first_in = (first_activity.clock_in_date, first_activity.clock_in)
+        if first_in != (
+            attendance.attendance_clock_in_date,
+            attendance.attendance_clock_in,
+        ):
+            (
+                attendance.attendance_clock_in_date,
+                attendance.attendance_clock_in,
+            ) = first_in
+            late_arrivals = attendance.late_come_early_out.filter(type="late_come")
+            late_arrivals.filter(penaltyaccounts__isnull=True).delete()
+            if not late_arrivals.exists():
+                resolved = Roster.day_info(
+                    attendance.employee_id, attendance.attendance_date
+                )
+                _, start_time, end_time = resolved_schedule(resolved)
+                late_come(
+                    attendance,
+                    start_time,
+                    end_time,
+                    resolved.shift or attendance.shift_id,
+                )
 
-    if attendance_activities.filter(clock_out__isnull=True).exists():
-        attendance_activity = attendance_activities.filter(
-            clock_out__isnull=True
-        ).last()
-        attendance_activity.clock_out = out_datetime
-        attendance_activity.clock_out_date = date_today
-        attendance_activity.out_datetime = out_datetime
-        attendance_activity.save()
-
-        attendance_activities = attendance_activities.filter(
-            attendance_date=attendance_activity.attendance_date
-        )
-        # Here calculate the total durations between the attendance activities
-
-        duration = 0
-        for activity in attendance_activities:
-            in_datetime, out_datetime = activity_datetime(activity)
-            difference = out_datetime - in_datetime
-            days_second = difference.days * 24 * 3600
-            seconds = difference.seconds
-            total_seconds = days_second + seconds
-            duration = duration + total_seconds
-        duration = format_time(duration)
-        # update clock out of attendance
-        attendance = Attendance.objects.filter(employee_id=employee).order_by(
-            "-attendance_date", "-id"
-        )[0]
-        attendance.attendance_clock_out = now + ":00"
-        attendance.attendance_clock_out_date = date_today
-        attendance.attendance_worked_hour = duration
-        # Overtime calculation
-        attendance.attendance_overtime = overtime_calculation(attendance)
-
-        # Validate the attendance as per the condition
+    if last_out is not None:
+        checkout = (last_out.date(), last_out.time())
+        if checkout != (
+            attendance.attendance_clock_out_date,
+            attendance.attendance_clock_out,
+        ):
+            attendance.late_come_early_out.filter(
+                type="early_out", penaltyaccounts__isnull=True
+            ).delete()
+            (
+                attendance.attendance_clock_out_date,
+                attendance.attendance_clock_out,
+            ) = checkout
+        attendance.attendance_worked_hour = format_time(duration)
         attendance.attendance_validated = attendance_validate(attendance)
-        attendance.save()
+    attendance.save()
+    if last_out is not None:
+        _track_early_out(attendance, last_out)
 
-        return attendance
 
-    logger.error("No attendance clock in activity found that needs clocking out.")
-    return
+def _close_activity(activity, clock_out_date, clock_out_time, out_datetime):
+    activity.clock_out = clock_out_time
+    activity.clock_out_date = clock_out_date
+    activity.out_datetime = out_datetime
+    activity.save()
+
+
+@transaction.atomic
+def import_attendance_activity(employee, check_in, check_out):
+    """Import a spreadsheet row without matching its checkout to another row."""
+    # Serialize imports for this employee, including retries of the same sheet.
+    Employee._base_manager.select_for_update().only("id").get(pk=employee.pk)
+    employee_activities = AttendanceActivity.objects.filter(employee_id=employee)
+    matching = employee_activities.filter(
+        clock_in_date=check_in.date(), clock_in=check_in.time()
+    )
+    if check_out is None:
+        activity = matching.first()
+    else:
+        activity = matching.filter(
+            clock_out_date=check_out.date(), clock_out=check_out.time()
+        ).first()
+        if activity is None:
+            activity = matching.filter(clock_out__isnull=True).first()
+            if activity is None and matching.exists():
+                raise ValidationError("This check-in already has a different checkout.")
+
+    new_activity = activity is None
+    work_info = employee.employee_work_info
+    if new_activity:
+        punch_day = clock_in_day(
+            employee, work_info, check_in.date(), check_in.strftime("%H:%M")
+        )
+        activity = employee_activities.create(
+            employee_id=employee,
+            attendance_date=punch_day["attendance_date"],
+            shift_day=punch_day["day"],
+            clock_in_date=check_in.date(),
+            clock_in=check_in.time(),
+            in_datetime=timezone.make_aware(check_in),
+        )
+
+    attendance = Attendance.objects.filter(
+        employee_id=employee, attendance_date=activity.attendance_date
+    ).first()
+    if attendance is None:
+        resolved = Roster.day_info(employee, activity.attendance_date)
+        minimum_hour, start_time, end_time = resolved_schedule(resolved)
+        attendance = _create_attendance(
+            activity,
+            activity.clock_in,
+            resolved.shift or work_info.shift_id,
+            minimum_hour,
+            start_time,
+            end_time,
+        )
+    elif not new_activity and (check_out is None or activity.clock_out is not None):
+        return
+
+    if check_out is not None and activity.clock_out is None:
+        _close_activity(
+            activity, check_out.date(), check_out.time(), timezone.make_aware(check_out)
+        )
+    _consolidate_attendance(attendance, update_clock_in=True)
+
+
+@transaction.atomic
+def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=None):
+    """Close the latest eligible activity and update its own attendance."""
+    Employee._base_manager.select_for_update().only("id").get(pk=employee.pk)
+    punch_time = (
+        out_datetime.time()
+        if out_datetime is not None
+        else datetime.strptime(now, "%H:%M").time()
+    )
+    activity = (
+        AttendanceActivity.objects.filter(
+            employee_id=employee,
+            clock_out__isnull=True,
+            attendance_date__isnull=False,
+        )
+        .filter(
+            Q(clock_in_date__lt=date_today)
+            | Q(clock_in_date=date_today, clock_in__lte=punch_time)
+        )
+        .order_by("clock_in_date", "clock_in", "pk")
+        .last()
+    )
+    if activity is None:
+        logger.error("No attendance clock in activity found that needs clocking out.")
+        return
+
+    attendance = Attendance.objects.filter(
+        employee_id=employee, attendance_date=activity.attendance_date
+    ).first()
+    if attendance is None:
+        logger.error("No attendance found for the open activity.")
+        return
+
+    _close_activity(activity, date_today, punch_time, out_datetime)
+    _consolidate_attendance(attendance)
+    return attendance
 
 
 def early_out_create(attendance):
@@ -467,6 +587,19 @@ def early_out(attendance, start_time, end_time, shift):
     return
 
 
+def _track_early_out(attendance, checkout):
+    if attendance.late_come_early_out.filter(type="early_out").exists():
+        return
+    resolved = Roster.day_info(attendance.employee_id, attendance.attendance_date)
+    if checkout.date() == attendance.attendance_date or (
+        resolved.is_night
+        and checkout.date() == attendance.attendance_date + timedelta(days=1)
+        and checkout.time() <= time(12)
+    ):
+        _, start_time, end_time = resolved_schedule(resolved)
+        early_out(attendance, start_time, end_time, resolved.shift or attendance.shift_id)
+
+
 @login_required
 @hx_request_required
 def clock_out(request):
@@ -505,58 +638,16 @@ def clock_out(request):
         datetime_now = timezone.localtime()
         if request.__dict__.get("datetime"):
             datetime_now = request.datetime
-        employee, work_info = employee_exists(request)
+        employee, _ = employee_exists(request)
         date_today = date.today()
         if request.__dict__.get("date"):
             date_today = request.date
-        attendance = (
-            Attendance.objects.filter(employee_id=employee)
-            .order_by("id", "attendance_date")
-            .last()
-        )
-        schedule_date = date_today
-        if attendance is not None:
-            if not attendance.attendance_day:
-                day_name = attendance.attendance_date.strftime("%A").lower()
-                attendance.attendance_day = EmployeeShiftDay.objects.get(day=day_name)
-                attendance.save(update_fields=["attendance_day"])
-            schedule_date = attendance.attendance_date
         now = datetime.now().strftime("%H:%M")
         if request.__dict__.get("time"):
             now = request.time.strftime("%H:%M")
-        resolved = Roster.day_info(employee, schedule_date)
-        shift = resolved.shift or work_info.shift_id
-        minimum_hour, start_time_sec, end_time_sec = resolved_schedule(resolved)
-        attendance = clock_out_attendance_and_activity(
+        clock_out_attendance_and_activity(
             employee=employee, date_today=date_today, now=now, out_datetime=datetime_now
         )
-        if attendance:
-            early_out_instance = attendance.late_come_early_out.filter(type="early_out")
-            is_night_shift = attendance.is_night_shift()
-            next_date = attendance.attendance_date + timedelta(days=1)
-            if not early_out_instance.exists():
-                if is_night_shift:
-                    now_sec = strtime_seconds(now)
-                    mid_sec = strtime_seconds("12:00")
-
-                    if (attendance.attendance_date == date_today) or (
-                        # check is next day mid
-                        mid_sec >= now_sec
-                        and date_today == next_date
-                    ):
-                        early_out(
-                            attendance=attendance,
-                            start_time=start_time_sec,
-                            end_time=end_time_sec,
-                            shift=shift,
-                        )
-                elif attendance.attendance_date == date_today:
-                    early_out(
-                        attendance=attendance,
-                        start_time=start_time_sec,
-                        end_time=end_time_sec,
-                        shift=shift,
-                    )
 
         # Refresh employee from DB so template re-evaluates is_clocked_in correctly
         employee.refresh_from_db()
