@@ -859,6 +859,17 @@ _EXPORT_SENSITIVE_PARTS = {
     "basic_pay": "payroll.view_payslip",
     "contract_wage": "payroll.view_payslip",
     "pay_head_data": "payroll.view_payslip",
+    "deduction": "payroll.view_payslip",
+    # contract wage / CTC
+    "wage": "payroll.view_contract",
+    "monthly_ctc": "payroll.view_contract",
+    "hourly_wage": "payroll.view_contract",
+    # work-info salary
+    "basic_salary": "employee.view_employeeworkinformation",
+    "salary_hour": "employee.view_employeeworkinformation",
+    # loans
+    "loan_amount": "payroll.view_loanaccount",
+    "installment_amount": "payroll.view_loanaccount",
 }
 
 
