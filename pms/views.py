@@ -517,6 +517,12 @@ def objective_delete(request, obj_id):
     """
     try:
         objective = Objective.objects.get(id=obj_id)
+        if not (
+            request.user.has_perm("pms.delete_employeeobjective")
+            or request.user.employee_get in objective.managers.all()
+        ):
+            messages.info(request, _("You don't have permission."))
+            return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
         if not objective.employee_objective.exists():
             objective.delete()
             messages.success(
@@ -595,6 +601,12 @@ def assignees_remove(request, obj_id, emp_id):
     HttpResponse indicating success.
     """
     objective = get_object_or_404(Objective, id=obj_id)
+    if not (
+        request.user.has_perm("pms.delete_employeeobjective")
+        or request.user.employee_get in objective.managers.all()
+    ):
+        messages.info(request, _("You don't have permission."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     get_object_or_404(
         EmployeeObjective, employee_id=emp_id, objective_id=obj_id
     ).delete()
@@ -1234,6 +1246,13 @@ def archive_employee_objective(request, emp_obj_id):
         return HorillaRedirect(
             request, message=_("No Employee Objective found matching the query.")
         )
+    if not (
+        request.user.has_perm("pms.delete_employeeobjective")
+        or request.user.employee_get in emp_objective.objective_id.managers.all()
+        or request.user.employee_get == emp_objective.employee_id
+    ):
+        messages.info(request, _("You don't have permission."))
+        return HorillaRedirect(request)
 
     if emp_objective.archive:
         emp_objective.archive = False
@@ -1265,6 +1284,13 @@ def delete_employee_objective(request, emp_obj_id):
         return HorillaRedirect(
             request, message=_("No Employee Objective found matching the query.")
         )
+    if not (
+        request.user.has_perm("pms.delete_employeeobjective")
+        or request.user.employee_get in emp_objective.objective_id.managers.all()
+        or request.user.employee_get == emp_objective.employee_id
+    ):
+        messages.info(request, _("You don't have permission."))
+        return HorillaRedirect(request)
 
     employee = emp_objective.employee_id
     objective = emp_objective.objective_id
@@ -1505,6 +1531,19 @@ def key_result_update(request, id):
 
     key_result = EmployeeKeyResult.objects.filter(id=id).first()
     if not key_result:
+        return HttpResponse()
+    emp_objective = key_result.employee_objective_id
+    if not (
+        request.user.has_perm("pms.update_employeekeyresult")
+        or (
+            emp_objective
+            and (
+                request.user.employee_get in emp_objective.objective_id.managers.all()
+                or request.user.employee_get == emp_objective.employee_id
+            )
+        )
+    ):
+        messages.info(request, _("You don't have permission."))
         return HttpResponse()
     key_result_form = KeyResultForm(instance=key_result)
     context = {"key_result_form": key_result_form, "key_result_id": key_result.id}
@@ -2219,6 +2258,11 @@ def feedback_detailed_view_status(request, id):
     """
     status = request.POST.get("feedback_status")
     feedback = get_object_or_404(Feedback, id=id)
+    if not check_permission_feedback_detailed_view(
+        request, feedback, perm="pms.change_feedback"
+    ):
+        messages.info(request, _("You don't have permission."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     answer = Answer.objects.filter(feedback_id=feedback)
     if status == "Not Started" and answer:
         messages.warning(request, _("Feedback is already started"))
