@@ -923,7 +923,7 @@ def parse_time(time_str):
         return time_str
 
     if isinstance(time_str, str):
-        for format_str in settings.HORILLA_TIME_FORMATS.values():
+        for format_str in (*settings.HORILLA_TIME_FORMATS.values(), "%H:%M:%S"):
             try:
                 return datetime.strptime(time_str, format_str).time()
             except ValueError:
@@ -933,10 +933,13 @@ def parse_time(time_str):
 
 def parse_date(date_str, error_key, activity):
     try:
-        return pd.to_datetime(date_str).date()
+        parsed = pd.to_datetime(date_str)
     except (pd.errors.ParserError, ValueError):
+        parsed = None
+    if pd.isna(parsed):
         activity[error_key] = f"Invalid date format for {error_key.split()[-1]}"
         return None
+    return parsed.date()
 
 
 def parse_datetime(date_str, time_str):
