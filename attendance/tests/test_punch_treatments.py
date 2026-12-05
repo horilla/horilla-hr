@@ -237,12 +237,8 @@ class SetTests(TreatmentBase):
 
 class BulkTests(TreatmentBase):
     def paths(self):
-        response = self.rows()
-        session = self.client.session.session_key
-        return (
-            "/" + response.context["bulk_path"],
-            f"/post-bulk-update-punch-employee-treatments-{session}/",
-        )
+        bulk = self.rows().context["bulk_path"]
+        return "/" + bulk, "/" + bulk.replace("get-bulk-update", "post-bulk-update", 1)
 
     def test_the_update_button_is_among_the_select_buttons(self):
         body = self.rows().content.decode()
@@ -346,10 +342,9 @@ class EmployeeWithNoCompanyListTests(TreatmentBase):
 
     def test_a_bulk_update_leaves_them_out(self):
         self.select(None)
-        response = self.rows()
-        session = self.client.session.session_key
+        bulk = self.rows().context["bulk_path"]
         self.client.post(
-            f"/post-bulk-update-punch-employee-treatments-{session}/",
+            "/" + bulk.replace("get-bulk-update", "post-bulk-update", 1),
             {"instance_ids": json.dumps([self.ada.pk, self.nobody.pk]), "mode": "none"},
             **HX,
         )

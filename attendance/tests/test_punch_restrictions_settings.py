@@ -1522,12 +1522,8 @@ class GeolocationBulkTests(SettingsBase):
         )
 
     def paths(self):
-        response = self.listing("location")
-        session = self.client.session.session_key
-        return (
-            "/" + response.context["bulk_path"],
-            f"/post-bulk-update-punch-rules-location-{session}/",
-        )
+        bulk = self.listing("location").context["bulk_path"]
+        return "/" + bulk, "/" + bulk.replace("get-bulk-update", "post-bulk-update", 1)
 
     def pick(self, *tokens, **extra):
         _, post = self.paths()
@@ -1654,11 +1650,10 @@ class NetworkBulkTests(SettingsBase):
         )
 
     def post_path(self):
-        session = self.client.session.session_key
-        return f"/post-bulk-update-punch-rules-network-{session}/"
+        bulk = self.listing("network").context["bulk_path"]
+        return "/" + bulk.replace("get-bulk-update", "post-bulk-update", 1)
 
     def pick(self, *tokens, **extra):
-        self.listing("network")
         return self.client.post(
             self.post_path(), {"instance_ids": json.dumps(list(tokens)), **extra}, **HX
         )

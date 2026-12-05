@@ -689,7 +689,13 @@ class CandidateList(HorillaListView):
         """
         if not self.kwargs.get("stage_id"):
             return super().bulk_update_accessibility()
-        first_cand_in_stage = self.queryset.first()
+        queryset = self.queryset
+        if queryset is None:
+            # a bulk update request: another request drew the list
+            queryset = models.Candidate.objects.filter(
+                stage_id=self.kwargs["stage_id"], is_active=True
+            )
+        first_cand_in_stage = queryset.first()
         return super().bulk_update_accessibility() or (
             first_cand_in_stage
             and (
