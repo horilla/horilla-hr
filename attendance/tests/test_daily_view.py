@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from attendance.models import Attendance
 from attendance.views.summary import DAILY_VIEW_MAX_DAYS, daily_cell
-from horilla.testkit import make_company, make_employee, make_user
+from horilla.testkit import make_company, make_employee, make_shift, make_user
 
 DAY = datetime.date(2026, 9, 2)  # a Wednesday
 
@@ -24,11 +24,9 @@ class DailyViewMixin:
     """Shared setUp and helpers; the test classes below mix it in so each test runs once."""
 
     def setUp(self):
-        from base.models import EmployeeShift
-
         company = make_company("Daily View Co")
         # The summary lists employees with a shift (and anyone who attended).
-        shift = EmployeeShift.objects.create(employee_shift="Day")
+        shift = make_shift("Day")
         self.employee = make_employee(
             company=company, email="daily@test.horilla", shift=shift
         )

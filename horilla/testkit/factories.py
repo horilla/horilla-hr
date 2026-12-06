@@ -2,7 +2,16 @@
 
 from __future__ import annotations
 
-from base.models import Company, Department, EmployeeShift, WorkType
+from datetime import time
+
+from base.models import (
+    Company,
+    Department,
+    EmployeeShift,
+    EmployeeShiftDay,
+    EmployeeShiftSchedule,
+    WorkType,
+)
 from employee.models import Employee, EmployeeWorkInformation
 from horilla_auth.models import HorillaUser
 
@@ -19,6 +28,26 @@ def make_company(name: str = "Test Corp", **overrides) -> Company:
     }
     defaults.update(overrides)
     return Company.objects.create(**defaults)
+
+
+def make_shift(name: str = "Day", days=None) -> EmployeeShift:
+    """
+    A shift that is scheduled on the given weekdays (every day by default).
+
+    A shift with no schedule row for a weekday counts that weekday as a week off,
+    so a test that needs working days has to give its shift some.
+    """
+    shift = EmployeeShift.objects.create(employee_shift=name)
+    for shift_day in EmployeeShiftDay.objects.all():
+        if days is None or shift_day.day in days:
+            EmployeeShiftSchedule.objects.create(
+                shift_id=shift,
+                day=shift_day,
+                start_time=time(9, 0),
+                end_time=time(18, 0),
+                minimum_working_hour="08:00",
+            )
+    return shift
 
 
 def make_user(

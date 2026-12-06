@@ -11,12 +11,12 @@ from django.test import TestCase
 from django.urls import reverse
 
 from attendance.models import Attendance
-from base.models import EmployeeShift
 from horilla.testkit.factories import (
     make_company,
     make_employee,
     make_leave_request,
     make_leave_type,
+    make_shift,
     make_user,
 )
 from leave.models import LeaveRequest
@@ -42,7 +42,7 @@ class TestDailyAttendanceRate(TestCase):
     @classmethod
     def setUpTestData(cls):
         company = make_company("Daily Rate Ltd")
-        shift = EmployeeShift.objects.create(employee_shift="Day")
+        shift = make_shift("Day", days=("monday", "tuesday", "wednesday", "thursday", "friday"))
         shift.company_id.add(company)
         cls.first = make_employee(
             company=company, email="first@rate.test", first_name="First", shift=shift
