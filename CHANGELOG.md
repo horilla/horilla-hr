@@ -32,6 +32,166 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.5.0] — 2026-12-08
+
+Attendance, leave and installation release. It adds Surveys, admin-defined Additional Info
+fields on the employee profile, a roster that is the source of shift information, Geofencing
+extras (more locations, allowed networks and punch treatments), forecasted leave requests, the
+Allowance and Deduction report, Google Workspace sign in, and an opt-out usage and version
+notice. It also fixes twelve vulnerabilities reported privately, five of them rated critical
+or high.
+
+**Upgrading from 2.4.0:** run `python manage.py migrate` (new migrations in `additional_info`,
+`asset`, `attendance`, `base`, `employee`, `geofencing`, `horilla_sso`, `leave`, `payroll`,
+`report` and `surveys`), then read *Upgrading* below, in particular the notes on the roster,
+the usage and version notice, and the optional employee fields.
+
+### Breaking
+
+- **Week offs now follow the roster.** A day counts as a week off when the roster says so,
+  when it is a company leave, or when the employee's default shift has no schedule for that
+  weekday. An employee whose shift has no schedule on any day is therefore off every day.
+  Give each shift a schedule for the days it is worked before you upgrade.
+- **A usage and version notice appears at first login.** A superuser has to accept a terms
+  and privacy screen before anything is sent. It has one switch for anonymous usage
+  statistics and one for an ID-carrying trend report; both start on, except in European time
+  zones, where they start off. A weekly, identifier-free version check is on by default.
+  `HORILLA_TELEMETRY=0` and `HORILLA_VERSION_CHECK=0` turn them off. See
+  `docs/installation-intelligence.md` for exactly what is sent.
+
+### Added
+
+- **Surveys.** Employee surveys with a constructor, token links, autosave, results and a
+  dashboard, a library of questionnaires to start a survey from, and a 0-10 scale with the
+  NPS score. Thanks to **@yuri-val**.
+- **Additional Info.** Admins define extra fields that appear on the employee profile and
+  forms. They are offered as columns in the employee export and the master import, and in the
+  Advanced filter.
+- **Roster.** A new roster model is the source of shift information; the API, the shift
+  lookup on the employee and the attendance views read from it.
+- **Geofencing, IP restriction and punch treatments.** Extra locations and allowed networks,
+  with a treatment per employee and a scope for the default location. New settings pages for
+  Geofencing, IP Restriction and Punch Treatments. Web and mobile punches are decided in one
+  place, and the mobile app receives every place an employee may punch from.
+- **Check-in.** An info tooltip inside the check-in button shows the treatment, network and
+  location status. Duplicate check-ins are stopped and a spinner shows while a punch is
+  checked.
+- **Leave forecast.** Forecasted leave requests are judged by the end date, with a summary
+  before approving and a forecast dialog for HR and managers. A forecast endpoint serves the
+  mobile leave request form. Unlimited balances read "No Limit".
+- **Attendance.** An Attendance Status column and filter on the Attendances lists; Frequent
+  Late Arrivals and Frequent Early Departures on the dashboard; the day-wise view loads in a
+  handful of queries and pulses a cell after a manual regularisation; monthly summary hours
+  read as HH:MM.
+- **Payroll.** An Allowance and Deduction report with a filter panel and a page per
+  component, in the main menu, and the component's lines highlighted on the payslip opened
+  from it.
+- **Asset.** A lifecycle view with a table, a timeline and a unit summary.
+- **Sign in.** Google Workspace sign in on a shared provider layer next to Microsoft.
+- **Settings.** A switch that forces a password change; `WHITE_LABELLING` is read from the
+  environment (thanks to **@Kamidu**).
+- **Recruitment.** A light/dark switch on the public careers pages and a confirmation before
+  shortlisting into a filled vacancy.
+- **Interface.** Every file upload field is a dashed drop zone, and the help menu links to the
+  user guide.
+
+### Changed
+
+- **Employee fields.** Email is optional, phone and gender are optional, and gender has no
+  default. Badge ID is called Badge ID everywhere. Imported employees get a random initial
+  password.
+- **Export.** The employee export uses the standard styled layout and gives file fields as
+  full media URLs.
+- **Validation.** Saving a record runs only the field validators.
+- **Settings pages** use separate add and change permissions, and the Always Applied tab is
+  called System Defaults.
+- **Interface.** Reports, helpdesk, assets, surveys, audit tracking and the biometric filter
+  panel have been restyled, and dark mode is fixed across payslips, contracts, documents,
+  dashboards and modals. The employee dashboard loads faster and ApexCharts is served from
+  the application.
+- **Dependencies.** `reportlab` 4.4.10 and `svglib` 2.3.1 (see *Security*).
+
+### Fixed
+
+- **Leave.** A self-service request for a leave type that needs no approval deducts the
+  balance (#1417), and on PostgreSQL it saves instead of returning a 404 page. A carry
+  forward leave type saves without a maximum (#1384), and unused carry forward figures are
+  hidden (#1385).
+- **Attendance.** Attendance % and the Daily Attendance Rate count only people expected in
+  (#1418, #1419); the monthly summary leaves out employees without a shift who never attended
+  and decides in one place whether a day has happened and how much was worked
+  (#1431, #1436, #1437); a worked week off or holiday no longer shows as overtime (#1433).
+- **Payroll.** Tax brackets without a maximum income, the employer share of a failing
+  deduction, the ESI ceiling in CTC Down, and a crash on leave encashment saved without a
+  leave amount; the loan repayment schedule is ordered by due date.
+- **Employee.** The mail log matches the whole recipient address, and the login page opens on
+  an empty database.
+- **Lists.** Saved filters show only on their own page and apply by default (#1424, #1426);
+  bulk update and import no longer return a 404 when several workers run; bulk update of
+  leave balances skips `save()`.
+- **Biometric.** Adding a device no longer fails with a 500 on the default interval.
+- **Recruitment.** Closed, unpublished and inactive recruitments are not shown on the public
+  details page.
+- **Other.** Dynamic fields work under any web server and on PostgreSQL; the English
+  translations compile; translations inside JavaScript strings are escaped; Test Mail tests
+  the chosen server and reports a silent failure (#1422).
+
+### Security
+
+Twelve reports, all made privately, are fixed in this release. With thanks to **@adamsthws**,
+**@TianMaXingK**, **@adityasunny06help-coder** and **@superbot-helper** for reporting them
+responsibly.
+
+- **Default password from a phone number.** Employee import and the LDAP commands set a new
+  login's password from the employee's phone number —
+  [GHSA-9cfj-4w3f-5rwc](https://github.com/horilla/horilla-hr/security/advisories/GHSA-9cfj-4w3f-5rwc)
+  and [GHSA-5xj5-4w3f-vxgg](https://github.com/horilla/horilla-hr/security/advisories/GHSA-5xj5-4w3f-vxgg)
+  (Critical). An imported employee now gets a random initial password, and the LDAP commands
+  no longer set passwords at all.
+- **Code injection through reload fields** —
+  [GHSA-gjx6-33ff-jhgf](https://github.com/horilla/horilla-hr/security/advisories/GHSA-gjx6-33ff-jhgf)
+  (High). A request could name a module to import. It can no longer.
+- **Mail log disclosure** —
+  [GHSA-j37r-7x2h-fvwq](https://github.com/horilla/horilla-hr/security/advisories/GHSA-j37r-7x2h-fvwq)
+  (High). A reporting manager could read anyone's mail log by ID, and recipients were matched
+  by substring. Access is checked and the whole address is matched.
+- **Employee document access** —
+  [GHSA-95q2-x9px-73h8](https://github.com/horilla/horilla-hr/security/advisories/GHSA-95q2-x9px-73h8)
+  (High) and
+  [GHSA-fcr6-6ghv-99vx](https://github.com/horilla/horilla-hr/security/advisories/GHSA-fcr6-6ghv-99vx).
+  Replacing a document or changing its title now needs to be the owner, the owner's reporting
+  manager, or hold the change permission.
+- **Payroll and salary data** —
+  [GHSA-x5g3-2vq7-rh8r](https://github.com/horilla/horilla-hr/security/advisories/GHSA-x5g3-2vq7-rh8r)
+  and
+  [GHSA-v58v-j92f-qxx5](https://github.com/horilla/horilla-hr/security/advisories/GHSA-v58v-j92f-qxx5).
+  The allowance and deduction tab needs the payroll permissions, and the quick export no
+  longer discloses salary and loan fields.
+- **Missing authorization** —
+  [GHSA-fv27-fvrg-xhr4](https://github.com/horilla/horilla-hr/security/advisories/GHSA-fv27-fvrg-xhr4)
+  (helpdesk comments),
+  [GHSA-2f65-9qcm-7p5g](https://github.com/horilla/horilla-hr/security/advisories/GHSA-2f65-9qcm-7p5g)
+  (performance objectives and feedback) and
+  [GHSA-q332-7c49-3hgv](https://github.com/horilla/horilla-hr/security/advisories/GHSA-q332-7c49-3hgv)
+  (unpublished recruitments). Each now checks the record, not only the role.
+- **Resume file type** —
+  [GHSA-2r46-p2c8-x9pr](https://github.com/horilla/horilla-hr/security/advisories/GHSA-2r46-p2c8-x9pr).
+  Field validators were skipped on save, so the public application form accepted any file as
+  a resume.
+- **`svglib` denial of service.** CVE-2026-132275: unbounded `<use>` expansion in `svg2rlg()`.
+  `svglib` is pinned to 2.3.1 and `reportlab` to 4.4.10.
+
+### Upgrading
+
+- Run `python manage.py migrate`.
+- Source installs run `pip install -r requirements.txt` again: `reportlab` and `svglib` change.
+- Check that every shift has a schedule for the days it is worked (see *Breaking*).
+- The first superuser to sign in sees the usage and version notice. Set `HORILLA_TELEMETRY=0`
+  and `HORILLA_VERSION_CHECK=0` to opt out before first login.
+- `horilla_firma` (Firma e-signature) is not in the installed apps in this release.
+
+`docker pull horilla/horilla-hr:2.5.0`
+
 ## [2.4.0] — 2026-11-10
 
 Payroll and recruitment release. It adds Arrears & Recovery entries, a much faster payslip
@@ -1161,6 +1321,7 @@ docker pull horilla/horilla-hr:2.1.1
 ```
 
 [Unreleased]: https://github.com/horilla/horilla-hr/compare/2.4.0...HEAD
+[2.5.0]: https://github.com/horilla/horilla-hr/compare/2.4.0...2.5.0
 [2.4.0]: https://github.com/horilla/horilla-hr/compare/2.3.1...2.4.0
 [2.3.1]: https://github.com/horilla/horilla-hr/compare/2.3.0...2.3.1
 [2.3.0]: https://github.com/horilla/horilla-hr/compare/2.2.0...2.3.0

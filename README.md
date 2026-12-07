@@ -99,7 +99,7 @@ On a new database the sign-in page shows an **Initialize Database** button. It a
 Published for `linux/amd64` and `linux/arm64` as [`horilla/horilla-hr`](https://hub.docker.com/r/horilla/horilla-hr):
 
 ```bash
-docker pull horilla/horilla-hr:2.4.0
+docker pull horilla/horilla-hr:2.5.0
 ```
 
 Pin an exact version in production rather than `latest`, so a deploy cannot pick up a new release unattended; see [all tags](https://hub.docker.com/r/horilla/horilla-hr/tags) for the current one. The [repository overview](https://hub.docker.com/r/horilla/horilla-hr) documents every environment variable, the volumes to back up, and a working Compose file.
