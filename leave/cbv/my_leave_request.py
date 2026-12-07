@@ -430,7 +430,9 @@ class MyLeaveRequestForm(HorillaFormView):
                             leave_type_id = leave_request.leave_type_id
                             with transaction.atomic():
                                 available_leave = (
-                                    AvailableLeave.objects.select_for_update().get(
+                                    AvailableLeave.objects.select_for_update(
+                                        of=("self",)
+                                    ).get(
                                         leave_type_id=leave_type_id,
                                         employee_id=employee_id,
                                     )
@@ -577,11 +579,11 @@ class MyLeaveRequestSingleForm(HorillaFormView):
                     employee_id = leave_request.employee_id
                     leave_type_id = leave_request.leave_type_id
                     with transaction.atomic():
-                        available_leave = (
-                            AvailableLeave.objects.select_for_update().get(
-                                leave_type_id=leave_type_id,
-                                employee_id=employee_id,
-                            )
+                        available_leave = AvailableLeave.objects.select_for_update(
+                            of=("self",)
+                        ).get(
+                            leave_type_id=leave_type_id,
+                            employee_id=employee_id,
                         )
                         # requested_days is still None here: it is only
                         # populated by LeaveRequest.save(). Compute it
