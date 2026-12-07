@@ -3276,8 +3276,11 @@ def recruitment_details(request, id):
     # real public page instead of a bare "Method Not Allowed" error.
     if request.headers.get("Sec-Fetch-Mode") == "navigate":
         return redirect(reverse("open-recruitments"))
-    recruitment_obj = Recruitment.default.filter(id=id).first()
-    if not recruitment_obj or recruitment_obj.closed:
+    # The same rule as the public listing: open, published and active.
+    recruitment_obj = Recruitment.default.filter(
+        id=id, closed=False, is_published=True, is_active=True
+    ).first()
+    if not recruitment_obj:
         messages.error(request, _("Recruitment not found."))
         return HorillaRedirect(request)
     context = {
