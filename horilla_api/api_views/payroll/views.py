@@ -73,6 +73,8 @@ class PayslipView(APIView):
         if field_name:
             url = request.build_absolute_uri()
             return groupby_queryset(request, url, field_name, payslip_filter_queryset)
+        # Newest period first, then id, so a client paging through gets every row once and in a stable order.
+        payslip_filter_queryset = payslip_filter_queryset.order_by("-end_date", "-id")
         pagination = HorillaPageNumberPagination()
         page = pagination.paginate_queryset(payslip_filter_queryset, request)
         serializer = PayslipSerializer(page, many=True)

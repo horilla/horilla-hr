@@ -262,9 +262,10 @@ class LeaveTypeGetCreateSerilaizer(serializers.ModelSerializer):
 
 
 class LeaveTypeAllGetSerializer(serializers.ModelSerializer):
+    # "yes" or "no": lets a client ask for the file up front instead of finding out on submit.
     class Meta:
         model = LeaveType
-        fields = ["id", "name", "icon"]
+        fields = ["id", "name", "icon", "require_attachment"]
 
 
 class LeaveAllocationRequestCreateSerializer(serializers.ModelSerializer):
