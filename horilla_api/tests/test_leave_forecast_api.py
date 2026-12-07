@@ -2,6 +2,8 @@
 
 import datetime
 
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -151,6 +153,143 @@ class ForecastVerdictTests(ForecastApiBase):
         ).json()
         self.assertEqual(body["requested_days"], 0.5)
         self.assertEqual(body["left"], 1.5)
+
+
+class ForecastWorkingTests(ForecastApiBase):
+    """The computation behind the verdict is for HR and managers, as the web's forecast table is."""
+
+    def hr(self):
+        """A client for the same person once they may view leave balances."""
+        users = get_user_model().objects
+        users.get(pk=self.user.pk).user_permissions.add(
+            Permission.objects.get(codename="view_availableleave")
+        )
+        client = APIClient()
+        client.force_authenticate(
+            users.get(pk=self.user.pk)
+        )  # fetched again: permissions are cached on the object
+        return client
+
+    def ask(self, client, start, end=None):
+        query = {"leave_type_id": self.leave_type.pk, "start_date": start.isoformat()}
+        if end is not None:
+            query["end_date"] = end.isoformat()
+        return client.get(URL, query).json()
+
+    def test_an_employee_gets_the_verdict_without_the_working(self):
+        self.hold(0)
+        body = self.forecast(AFTER_RESET).json()
+        self.assertEqual(body["kind"], "ok_forecast")
+        self.assertIsNone(body["report"])
+
+    def test_hr_gets_the_balance_now_and_each_reset_on_the_way(self):
+        self.hold(0)
+        report = self.ask(self.hr(), AFTER_RESET)["report"]
+        events = [
+            (step["event"], step["date"], step["balance"]) for step in report["steps"]
+        ]
+        self.assertEqual(
+            events, [("now", TODAY.isoformat(), 0), ("reset", RESET.isoformat(), 10)]
+        )
+        self.assertEqual(report["booked"], [])
+
+    def test_a_leave_the_balance_covers_lists_the_reset_for_reference(self):
+        self.hold(5)
+        body = self.ask(self.hr(), AFTER_RESET)
+        self.assertEqual(body["kind"], "ok_now")
+        self.assertEqual(body["left_now"], 4)  # still taken from the 5 days held now
+        self.assertEqual(
+            body["left"], 10
+        )  # which the reset then refills (no carryforward)
+        self.assertEqual(body["refilled_on"], RESET.isoformat())
+        events = [
+            (step["event"], step["date"], step["balance"])
+            for step in body["report"]["steps"]
+        ]
+        self.assertEqual(
+            events, [("now", TODAY.isoformat(), 5), ("reset", RESET.isoformat(), 10)]
+        )
+
+    def test_an_employee_gets_the_refilled_balance_too(self):
+        self.hold(5)
+        body = self.forecast(AFTER_RESET).json()
+        self.assertEqual(
+            (body["left_now"], body["left"], body["refilled_on"]),
+            (4, 10, RESET.isoformat()),
+        )
+        self.assertIsNone(body["report"])
+
+    def test_nothing_is_refilled_when_no_reset_comes_first(self):
+        self.hold(5)
+        body = self.forecast(BEFORE_RESET).json()
+        self.assertEqual(
+            (body["left_now"], body["left"], body["refilled_on"]), (4, 4, None)
+        )
+
+    def test_a_forecasted_leave_refills_nothing_it_is_charged_to_the_new_cycle(self):
+        self.hold(0)
+        body = self.forecast(AFTER_RESET).json()
+        self.assertEqual(
+            (body["kind"], body["left"], body["refilled_on"]), ("ok_forecast", 9, None)
+        )
+
+    def test_a_leave_before_any_reset_has_only_the_balance_now(self):
+        self.hold(5)
+        steps = self.ask(self.hr(), BEFORE_RESET)["report"]["steps"]
+        self.assertEqual([step["event"] for step in steps], ["now"])
+
+    def test_leave_already_booked_is_listed(self):
+        self.hold(10)
+        LeaveRequest(
+            employee_id=self.employee,
+            leave_type_id=self.leave_type,
+            start_date=BEFORE_RESET,
+            end_date=BEFORE_RESET,
+            description="booked",
+            status="requested",
+        ).save()
+        other_day = weekday_on_or_after(BEFORE_RESET + datetime.timedelta(days=1))
+        report = self.ask(self.hr(), other_day)["report"]
+        self.assertEqual(
+            report["booked"],
+            [
+                {
+                    "start_date": BEFORE_RESET.isoformat(),
+                    "end_date": BEFORE_RESET.isoformat(),
+                    "days": 1,
+                    "status": "requested",
+                    "forecasted": False,
+                }
+            ],
+        )
+
+    def test_a_reset_that_is_overdue_is_one_step_dated_today(self):
+        self.hold(0)
+        AvailableLeave.objects.filter(employee_id=self.employee).update(
+            reset_date=TODAY - datetime.timedelta(days=40)
+        )
+        report = self.ask(self.hr(), AFTER_RESET)["report"]
+        dates = [step["date"] for step in report["steps"]]
+        self.assertTrue(all(date >= TODAY.isoformat() for date in dates), dates)
+        self.assertEqual([step["due_now"] for step in report["steps"]], [False, True])
+
+    def test_a_late_reset_carries_the_date_it_was_meant_for(self):
+        self.hold(0)
+        AvailableLeave.objects.filter(employee_id=self.employee).update(
+            reset_date=TODAY - datetime.timedelta(days=40)
+        )
+        steps = self.ask(self.hr(), AFTER_RESET)["report"]["steps"]
+        self.assertEqual(steps[1]["date"], TODAY.isoformat())
+        self.assertEqual(
+            steps[1]["scheduled"], (TODAY - datetime.timedelta(days=40)).isoformat()
+        )
+        self.assertEqual(steps[0]["scheduled"], steps[0]["date"])
+
+    def test_a_leave_type_without_a_limit_has_no_working(self):
+        self.leave_type.limit_leave = False
+        self.leave_type.save()
+        self.hold(0)
+        self.assertIsNone(self.ask(self.hr(), BEFORE_RESET)["report"])
 
 
 class UnlimitedForecastTests(ForecastApiBase):

@@ -4,6 +4,7 @@ from django.contrib.auth.decorators import permission_required
 from django.contrib.auth.models import AnonymousUser
 from django.db.models import Count
 from django.http import Http404, QueryDict
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
@@ -96,6 +97,25 @@ class EmployeeLeaveForecastAPIView(APIView):
         result = forecast.check(available_leave, end, days, include_pending=True)
         balance = result.balance
         limited = bool(leave_type.limit_leave)
+        # A leave today's balance covers comes off it, and the resets before the end date then refill what is left.
+        refills = (
+            forecast.reference_steps(available_leave, end, days, include_pending=True)
+            if limited and result.kind == forecast.OK_NOW
+            else []
+        )
+        refilled_on = next(
+            (step["date"] for step in reversed(refills) if step["kind"] == "reset"),
+            None,
+        )
+        from leave.views import (  # the web's rule: HR and managers see the working, others the result
+            _can_see_forecast,
+        )
+
+        report = (
+            self.working(available_leave, result, end, days, refills)
+            if limited and days > 0 and _can_see_forecast(request.user)
+            else None
+        )
         return Response(
             {
                 "leave_type_id": leave_type.pk,
@@ -111,15 +131,83 @@ class EmployeeLeaveForecastAPIView(APIView):
                 # The balance on those dates, before the other waiting requests and this one come off.
                 "available": round(balance.total + balance.pending, 3),
                 "pending": balance.pending,
-                "left": round(balance.total - result.needed, 3) if limited else None,
+                "left": (
+                    forecast.left_after(
+                        available_leave, balance, result.needed, refills
+                    )
+                    if limited
+                    else None
+                ),
+                # What is left until ``refilled_on``, when that reset is what makes ``left`` more than this.
+                "left_now": (
+                    round(balance.total - result.needed, 3) if limited else None
+                ),
                 "short_by": result.shortfall,
                 "reset_on": (
                     balance.cycle_start.isoformat()
                     if result.ahead and balance.cycle_start
                     else None
                 ),
+                # The last reset counted in ``left`` when the leave comes off today's balance; else null.
+                "refilled_on": refilled_on.isoformat() if refilled_on else None,
+                "report": report,
             }
         )
+
+    @staticmethod
+    def working(available_leave, result, end, days, refills):
+        """
+        The computation behind the verdict, as the web's forecast table shows it: the balance now, each reset or
+        expiry on the way with the balance right after it, and the leave already booked. A leave the balance held
+        now covers is still taken from it; the resets listed then refill what is left (``left`` counts them).
+        """
+        shown = refills if result.kind == forecast.OK_NOW else result.balance.steps
+        today = timezone.localdate()
+        now_allowance = float(available_leave.available_days or 0)
+        now_carryforward = float(available_leave.carryforward_days or 0)
+        steps = [
+            {
+                "date": today.isoformat(),
+                "event": "now",
+                "due_now": False,
+                "scheduled": today.isoformat(),
+                "allowance": now_allowance,
+                "carryforward": now_carryforward,
+                "balance": round(now_allowance + now_carryforward, 3),
+            }
+        ]
+        for step in shown:
+            steps.append(
+                {
+                    "date": step["date"].isoformat(),
+                    "event": step["kind"],  # reset or expiry
+                    "due_now": bool(step.get("due_now")),
+                    "scheduled": step[
+                        "scheduled"
+                    ].isoformat(),  # the day a late reset was meant for
+                    "allowance": step["allowance"],
+                    "carryforward": step["carryforward"],
+                    "balance": round(step["allowance"] + step["carryforward"], 3),
+                }
+            )
+        upcoming = (
+            forecast._employee_requests(
+                available_leave, ("requested", "approved"), None
+            )
+            .filter(end_date__gte=today)
+            .order_by("start_date")[:10]
+        )
+        booked = [
+            {
+                "start_date": other.start_date.isoformat(),
+                "end_date": other.end_date.isoformat(),
+                "days": other.requested_days or 0,
+                "status": other.status,
+                "forecasted": bool(other.provided_cycle),
+            }
+            for other in upcoming
+        ]
+        return {"steps": steps, "booked": booked}
 
 
 class EmployeeLeaveRequestGetCreateAPIView(APIView):
