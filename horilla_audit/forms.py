@@ -152,8 +152,9 @@ class AuditModelConfigForm(forms.ModelForm):
         ),
         help_text=_(
             "Select the models whose changes should be recorded in the audit log. "
-            "If no models are selected, the built-in defaults (Employee, "
-            "EmployeeWorkInformation, EmployeeBankDetails) are used."
+            "Until a list is saved, the built-in defaults (employee, payroll, "
+            "leave and attendance models) are tracked. Saving adds the "
+            "selection to them; the defaults cannot be removed."
         ),
     )
 
