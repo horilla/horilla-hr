@@ -39,7 +39,7 @@
             input.style.paddingRight = "40px";
             var toggle = document.createElement("span");
             toggle.setAttribute("role", "button");
-            toggle.title = "{% trans 'Show Secret' %}";
+            toggle.title = "{% trans 'Show Secret'|escapejs %}";
             toggle.style.cssText = "position:absolute;right:12px;top:50%;transform:translateY(-50%);cursor:pointer;font-size:18px;display:flex;color:#666";
             toggle.innerHTML = '<ion-icon name="eye-outline"></ion-icon>';
             wrap.appendChild(toggle);

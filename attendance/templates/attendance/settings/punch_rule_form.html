@@ -474,7 +474,7 @@ Nothing can be made for a company other than the one selected: it is fixed, and 
     }
     function summary(response) {
         var total = response.headers.get("X-Total") || "0", reached = response.headers.get("X-Reached") || "0";
-        count.textContent = reached + " / " + total + " {% trans 'Chosen' %}";
+        count.textContent = reached + " / " + total + " {% trans 'Chosen'|escapejs %}";
     }
     function mark() {
         var ids = pickedIds();
@@ -584,7 +584,7 @@ Nothing can be made for a company other than the one selected: it is fixed, and 
         $exclusion.select2({
             width: "100%",
             closeOnSelect: false,
-            placeholder: "{% trans 'Search employees...' %}",
+            placeholder: "{% trans 'Search employees...'|escapejs %}",
             ajax: {
                 delay: 250,
                 transport: function (params, success, failure) {
