@@ -130,7 +130,7 @@ BREADCRUMB_URL_NAMES = {
     "compensation-templates": _("Pay Structures"),
     "wage-bases": _("Wage Bases"),
     "statutory-rules": _("Statutory Rules"),
-    "settings": _("Payroll Settings"),
+    "settings": _("Settings"),
     "employee-compensation": _("Employee Compensation"),
     "loans": _("Loans, Advances & Fines"),
     "reimbursements": _("Reimbursements"),

@@ -1347,7 +1347,7 @@ urlpatterns = [
         name="update-announcement-expire-days",
     ),
     path(
-        "settings/encashment-settings-view/",
+        "payroll/encashment-settings-view/",
         views.encashment_general_settings_view,
         name="encashment-settings-view",
     ),
