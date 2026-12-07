@@ -135,12 +135,14 @@ def _ensure_calendar(company):
 def _ensure_leave_types():
     from leave.models import LeaveType
 
+    # LeaveType.name is capped at 30 characters; a longer name fails the
+    # model's clean_fields() and aborts the whole seeder.
     paid_type, _c = LeaveType._base_manager.get_or_create(
-        name="Precise Payroll Demo — Paid Leave",
+        name="Payroll Demo — Paid Leave",
         defaults={"payment": "paid", "limit_leave": False},
     )
     unpaid_type, _c = LeaveType._base_manager.get_or_create(
-        name="Precise Payroll Demo — Unpaid Leave",
+        name="Payroll Demo — Unpaid Leave",
         defaults={"payment": "unpaid", "limit_leave": False},
     )
     return paid_type, unpaid_type
