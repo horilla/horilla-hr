@@ -92,7 +92,7 @@ urllib3>=2.8.0,<3
 # Google integration
 google-api-python-client==2.200.0
 google-auth-oauthlib==1.4.1
-google-cloud-storage==3.0.0
+google-cloud-storage==3.17.3
 
 # Geolocation
 geopy==2.5.0
