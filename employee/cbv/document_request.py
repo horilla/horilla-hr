@@ -29,6 +29,7 @@ from employee.filters import DocumentPipelineFilter, DocumentRequestFilter
 from employee.models import Employee
 from horilla.decorators import manager_can_enter
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_documents.forms import DocumentForm
 from horilla_documents.forms import DocumentRejectCbvForm as RejectForm
 from horilla_documents.forms import DocumentRequestForm, DocumentUpdateForm
@@ -229,8 +230,53 @@ class DocumentRejectCbvForm(HorillaFormView):
         return super().form_valid(form)
 
 
+class DocumentAccessMixin:
+    """
+    Restrict a document form view to people who may change the document.
+
+    The caller must be the document owner, the owner's reporting manager, or
+    hold ``change_perm``. Fields named in ``locked_fields`` are read-only, so a
+    submitted value cannot change them. Put it first in the bases, before
+    ``HorillaFormView``; ``login_required`` applied to ``dispatch`` still runs
+    before it.
+    """
+
+    change_perm = None
+    locked_fields = ()
+
+    def dispatch(self, request, *args, **kwargs):
+        """
+        Refuse the request unless the caller may change the document.
+
+        Parameters:
+        request (HttpRequest): The HTTP request object.
+
+        Returns: the view response, or a permission-denied response.
+        """
+        from employee.views import can_access_document
+
+        document = Document.objects.filter(pk=kwargs.get("pk")).first()
+        if document is not None and not can_access_document(
+            request, document, self.change_perm
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
+    def init_form(self, *args, **kwargs):
+        """
+        Build the form with the locked fields read-only.
+
+        Returns: the initialized form.
+        """
+        form = super().init_form(*args, **kwargs)
+        for name in self.locked_fields:
+            form.fields[name].disabled = True
+            form.fields[name].required = False
+        return form
+
+
 @method_decorator(login_required, name="dispatch")
-class DocumentUploadForm(HorillaFormView):
+class DocumentUploadForm(DocumentAccessMixin, HorillaFormView):
     """
     form view for upload documents on document request and employee individual view
     """
@@ -238,6 +284,15 @@ class DocumentUploadForm(HorillaFormView):
     model = Document
     form_class = DocumentUpdateForm
     template_name = "cbv/documents/inherit_form.html"
+    change_perm = "horilla_documents.change_document"
+    locked_fields = (
+        "title",
+        "employee_id",
+        "document_request_id",
+        "status",
+        "reject_reason",
+        "is_digital_asset",
+    )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

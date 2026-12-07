@@ -455,6 +455,11 @@ def allowances_deductions_tab(request, pk):
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
+    if getattr(request.user, "employee_get", None) != employee and not (
+        request.user.has_perm("payroll.view_allowance")
+        and request.user.has_perm("payroll.view_deduction")
+    ):
+        return handle_no_permission(request)
     active_contracts = (
         employee.contract_set.filter(contract_status="active").first()
         if apps.is_installed("payroll")
@@ -822,7 +827,15 @@ def update_document_title(request, id):
 
     Returns: return document_tab template
     """
-    document = get_object_or_404(Document, id=id)
+    document = Document.find(id)
+    if document is None:
+        messages.error(request, _("No Document found matching the query."))
+        return HttpResponse("")
+    if not can_access_document(request, document, "horilla_documents.change_document"):
+        messages.error(
+            request, _("You do not have permission to update this document.")
+        )
+        return HttpResponse("")
     name = request.POST.get("title")
     if request.method == "POST":
         document.title = name
