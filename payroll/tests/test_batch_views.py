@@ -285,7 +285,7 @@ class CombinedPageTests(Fixture):
         response = self.client.get(reverse("payroll-batch-home"))
         self.assertRedirects(
             response,
-            f"{reverse('view-payslip')}?open_tab=2",
+            f"{reverse('view-payslip')}?open_tab=Batches",
             fetch_redirect_response=False,
         )
 

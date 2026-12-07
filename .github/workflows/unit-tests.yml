@@ -50,7 +50,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             libcairo2 libpango-1.0-0 libpangocairo-1.0-0 \
-            libgdk-pixbuf-2.0-0 libffi8 shared-mime-info
+            libgdk-pixbuf-2.0-0 libffi8 shared-mime-info gettext
 
       - name: Cache spaCy model wheel
         uses: actions/cache@v4
@@ -93,6 +93,16 @@ jobs:
           # sqlite-only OPTIONS.timeout that Postgres rejects.
           DATABASE_URL: postgres://horilla_ci:horilla_ci@localhost:5432/horilla_ci
         run: python manage.py makemigrations --check --dry-run
+
+      # The .mo files are not committed; the tests that read a translated title need them.
+      - name: Compile translations
+        env:
+          DJANGO_SETTINGS_MODULE: horilla.settings
+          DEBUG: "True"
+          SECRET_KEY: ci-dev-not-for-production
+          ALLOWED_HOSTS: localhost,127.0.0.1
+          DATABASE_URL: postgres://horilla_ci:horilla_ci@localhost:5432/horilla_ci
+        run: python manage.py compilemessages
 
       - name: Run smoke unit tests with coverage floor
         env:
