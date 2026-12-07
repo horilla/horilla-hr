@@ -2,10 +2,6 @@
 horilla_api/api_views/helpdesk/views.py
 """
 
-from django.contrib.auth.models import AnonymousUser
-from django.db.models import Q
-from django.http import Http404
-from django.shortcuts import get_object_or_404
 from django.utils.translation import gettext_lazy as _
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status
@@ -13,8 +9,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from base.methods import filtersubordinates
 from helpdesk.filter import FAQCategoryFilter, FAQFilter, TicketFilter
+from helpdesk.methods import is_department_manager
 from helpdesk.models import (
     FAQ,
     Attachment,
@@ -37,14 +33,12 @@ from horilla_api.api_serializers.helpdesk.serializers import (
     TicketTypeSerializer,
 )
 
-from ...api_decorators.base.decorators import (
-    manager_permission_required,
-    permission_required,
-)
+from ...api_decorators.base.decorators import permission_required
 from ...api_methods.base.methods import groupby_queryset, permission_based_queryset
 
 
 def object_check(cls, pk):
+    """Return the object of ``cls`` with the given id, or None if it does not exist."""
     try:
         obj = cls.objects.get(id=pk)
         return obj
@@ -52,29 +46,39 @@ def object_check(cls, pk):
         return None
 
 
-def can_access_ticket(user, ticket):
-    """Viewer perm, ticket owner, or an assignee."""
+def can_access_ticket(request, ticket):
+    """
+    Viewer perm, ticket owner, owner's reporting manager, department
+    manager of the ticket, or an assignee.
+    """
+    user = request.user
     employee = user.employee_get
-    return (
+    return bool(
         user.has_perm("helpdesk.view_ticket")
+        or ticket.employee_id.get_reporting_manager() == employee
+        or is_department_manager(request, ticket)
         or ticket.employee_id == employee
-        or ticket.assigned_to.filter(id=employee.id).exists()
+        or employee in ticket.assigned_to.all()
     )
 
 
 # Ticket Type Views
 class TicketTypeGetCreateAPIView(APIView):
+    """API view to list and create ticket types."""
+
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     queryset = TicketType.objects.none()  # For drf-yasg schema generation
 
     def get_queryset(self):
+        """Return the base queryset for ticket types."""
         # Handle schema generation for DRF-YASG
         if getattr(self, "swagger_fake_view", False):
             return TicketType.objects.none()
         return TicketType.objects.all()
 
     def get(self, request):
+        """List ticket types."""
         ticket_types = self.get_queryset()
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(ticket_types, request)
@@ -83,6 +87,7 @@ class TicketTypeGetCreateAPIView(APIView):
 
     @permission_required("helpdesk.add_tickettype")
     def post(self, request):
+        """Create a ticket type."""
         serializer = TicketTypeSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -91,9 +96,12 @@ class TicketTypeGetCreateAPIView(APIView):
 
 
 class TicketTypeGetUpdateDeleteAPIView(APIView):
+    """API view to retrieve, update and delete a ticket type."""
+
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, pk):
+    def get(self, _request, pk):
+        """Retrieve ticket type data."""
         ticket_type = object_check(TicketType, pk)
         if ticket_type is None:
             return Response({"error": _("TicketType not found")}, status=404)
@@ -102,6 +110,7 @@ class TicketTypeGetUpdateDeleteAPIView(APIView):
 
     @permission_required("helpdesk.change_tickettype")
     def put(self, request, pk):
+        """Update a ticket type."""
         ticket_type = object_check(TicketType, pk)
         if ticket_type is None:
             return Response({"error": _("TicketType not found")}, status=404)
@@ -112,7 +121,8 @@ class TicketTypeGetUpdateDeleteAPIView(APIView):
         return Response(serializer.errors, status=400)
 
     @permission_required("helpdesk.delete_tickettype")
-    def delete(self, request, pk):
+    def delete(self, _request, pk):
+        """Delete a ticket type."""
         ticket_type = object_check(TicketType, pk)
         if ticket_type is None:
             return Response({"error": _("TicketType not found")}, status=404)
@@ -125,18 +135,22 @@ class TicketTypeGetUpdateDeleteAPIView(APIView):
 
 # FAQ Category Views
 class FAQCategoryGetCreateAPIView(APIView):
+    """API view to list and create FAQ categories."""
+
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_class = FAQCategoryFilter
     queryset = FAQCategory.objects.none()  # For drf-yasg schema generation
 
     def get_queryset(self):
+        """Return the base queryset for FAQ categories."""
         # Handle schema generation for DRF-YASG
         if getattr(self, "swagger_fake_view", False):
             return FAQCategory.objects.none()
         return FAQCategory.objects.all()
 
     def get(self, request):
+        """List FAQ categories."""
         faq_categories = self.get_queryset()
         filterset = self.filterset_class(request.GET, queryset=faq_categories)
         paginator = HorillaPageNumberPagination()
@@ -146,6 +160,7 @@ class FAQCategoryGetCreateAPIView(APIView):
 
     @permission_required("helpdesk.add_faqcategory")
     def post(self, request):
+        """Create a FAQ category."""
         serializer = FAQCategorySerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -154,9 +169,12 @@ class FAQCategoryGetCreateAPIView(APIView):
 
 
 class FAQCategoryGetUpdateDeleteAPIView(APIView):
+    """API view to retrieve, update and delete a FAQ category."""
+
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, pk):
+    def get(self, _request, pk):
+        """Retrieve FAQ category data."""
         faq_category = object_check(FAQCategory, pk)
         if faq_category is None:
             return Response({"error": _("FAQCategory not found")}, status=404)
@@ -165,6 +183,7 @@ class FAQCategoryGetUpdateDeleteAPIView(APIView):
 
     @permission_required("helpdesk.change_faqcategory")
     def put(self, request, pk):
+        """Update a FAQ category."""
         faq_category = object_check(FAQCategory, pk)
         if faq_category is None:
             return Response({"error": _("FAQCategory not found")}, status=404)
@@ -175,7 +194,8 @@ class FAQCategoryGetUpdateDeleteAPIView(APIView):
         return Response(serializer.errors, status=400)
 
     @permission_required("helpdesk.delete_faqcategory")
-    def delete(self, request, pk):
+    def delete(self, _request, pk):
+        """Delete a FAQ category."""
         faq_category = object_check(FAQCategory, pk)
         if faq_category is None:
             return Response({"error": _("FAQCategory not found")}, status=404)
@@ -188,18 +208,22 @@ class FAQCategoryGetUpdateDeleteAPIView(APIView):
 
 # FAQ Views
 class FAQGetCreateAPIView(APIView):
+    """API view to list and create FAQs."""
+
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_class = FAQFilter
     queryset = FAQ.objects.none()  # For drf-yasg schema generation
 
     def get_queryset(self):
+        """Return the base queryset for FAQs."""
         # Handle schema generation for DRF-YASG
         if getattr(self, "swagger_fake_view", False):
             return FAQ.objects.none()
         return FAQ.objects.all()
 
     def get(self, request, category_id=None):
+        """List FAQs."""
         if category_id:
             faqs = FAQ.objects.filter(category_id=category_id)
         else:
@@ -212,6 +236,7 @@ class FAQGetCreateAPIView(APIView):
 
     @permission_required("helpdesk.add_faq")
     def post(self, request):
+        """Create a FAQ."""
         serializer = FAQSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -220,9 +245,12 @@ class FAQGetCreateAPIView(APIView):
 
 
 class FAQGetUpdateDeleteAPIView(APIView):
+    """API view to retrieve, update and delete a FAQ."""
+
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, pk):
+    def get(self, _request, pk):
+        """Retrieve FAQ data."""
         faq = object_check(FAQ, pk)
         if faq is None:
             return Response({"error": _("FAQ not found")}, status=404)
@@ -231,6 +259,7 @@ class FAQGetUpdateDeleteAPIView(APIView):
 
     @permission_required("helpdesk.change_faq")
     def put(self, request, pk):
+        """Update a FAQ."""
         faq = object_check(FAQ, pk)
         if faq is None:
             return Response({"error": _("FAQ not found")}, status=404)
@@ -241,7 +270,8 @@ class FAQGetUpdateDeleteAPIView(APIView):
         return Response(serializer.errors, status=400)
 
     @permission_required("helpdesk.delete_faq")
-    def delete(self, request, pk):
+    def delete(self, _request, pk):
+        """Delete a FAQ."""
         faq = object_check(FAQ, pk)
         if faq is None:
             return Response({"error": _("FAQ not found")}, status=404)
@@ -254,12 +284,15 @@ class FAQGetUpdateDeleteAPIView(APIView):
 
 # Ticket Views
 class TicketGetCreateAPIView(APIView):
+    """API view to list and create tickets."""
+
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
     filterset_class = TicketFilter
     queryset = Ticket.objects.none()  # For drf-yasg schema generation
 
     def get_queryset(self):
+        """Return the base queryset for tickets."""
         # Handle schema generation for DRF-YASG
         if getattr(self, "swagger_fake_view", False):
             return Ticket.objects.none()
@@ -272,6 +305,7 @@ class TicketGetCreateAPIView(APIView):
         return queryset
 
     def get(self, request):
+        """List tickets."""
         tickets = self.get_queryset()
         filterset = self.filterset_class(request.GET, queryset=tickets)
         field_name = request.GET.get("groupby_field", None)
@@ -284,6 +318,7 @@ class TicketGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     def post(self, request):
+        """Create a ticket."""
         # Set employee_id from request user if not provided
         data = request.data.copy()
         if not request.user.has_perm("helpdesk.add_ticket") or not (
@@ -300,9 +335,12 @@ class TicketGetCreateAPIView(APIView):
 
 
 class TicketGetUpdateDeleteAPIView(APIView):
+    """API view to retrieve, update and delete a ticket."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        """Retrieve ticket data."""
         ticket = object_check(Ticket, pk)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
@@ -319,6 +357,7 @@ class TicketGetUpdateDeleteAPIView(APIView):
 
     @permission_required("helpdesk.change_ticket")
     def put(self, request, pk):
+        """Update a ticket."""
         ticket = object_check(Ticket, pk)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
@@ -329,7 +368,8 @@ class TicketGetUpdateDeleteAPIView(APIView):
         return Response(serializer.errors, status=400)
 
     @permission_required("helpdesk.delete_ticket")
-    def delete(self, request, pk):
+    def delete(self, _request, pk):
+        """Delete a ticket."""
         ticket = object_check(Ticket, pk)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
@@ -341,10 +381,13 @@ class TicketGetUpdateDeleteAPIView(APIView):
 
 
 class TicketChangeStatusAPIView(APIView):
+    """API view to change the status of a ticket."""
+
     permission_classes = [IsAuthenticated]
 
     @permission_required("helpdesk.change_ticket")
     def put(self, request, pk):
+        """Change the status of a ticket."""
         ticket = object_check(Ticket, pk)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
@@ -363,10 +406,13 @@ class TicketChangeStatusAPIView(APIView):
 
 
 class TicketArchiveAPIView(APIView):
+    """API view to archive a ticket."""
+
     permission_classes = [IsAuthenticated]
 
     @permission_required("helpdesk.change_ticket")
-    def put(self, request, pk):
+    def put(self, _request, pk):
+        """Archive a ticket."""
         ticket = object_check(Ticket, pk)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
@@ -377,12 +423,17 @@ class TicketArchiveAPIView(APIView):
 
 # Comment Views
 class CommentGetCreateAPIView(APIView):
+    """API view to list and create comments."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, ticket_id):
+        """List comments."""
         ticket = object_check(Ticket, ticket_id)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
+        if not can_access_ticket(request, ticket):
+            return Response({"error": _("Permission denied")}, status=403)
         comments = Comment.objects.filter(ticket_id=ticket_id)
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(comments, request)
@@ -390,12 +441,13 @@ class CommentGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     def post(self, request, ticket_id):
+        """Create a comment."""
         ticket = object_check(Ticket, ticket_id)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
         data = request.data.copy()
         data["ticket_id"] = ticket_id
-        if not can_access_ticket(request.user, ticket):
+        if not can_access_ticket(request, ticket):
             return Response({"error": _("Permission denied")}, status=403)
         data["employee_id_write"] = request.user.employee_get.id
         serializer = CommentSerializer(data=data)
@@ -408,16 +460,22 @@ class CommentGetCreateAPIView(APIView):
 
 
 class CommentGetUpdateDeleteAPIView(APIView):
+    """API view to retrieve, update and delete a comment."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
+        """Retrieve comment data."""
         comment = object_check(Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
+        if not can_access_ticket(request, comment.ticket):
+            return Response({"error": _("Permission denied")}, status=403)
         serializer = CommentSerializer(comment)
         return Response(serializer.data, status=200)
 
     def put(self, request, pk):
+        """Update a comment."""
         comment = object_check(Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
@@ -431,6 +489,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
         return Response(serializer.errors, status=400)
 
     def delete(self, request, pk):
+        """Delete a comment."""
         comment = object_check(Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
@@ -449,9 +508,12 @@ class CommentGetUpdateDeleteAPIView(APIView):
 
 # Attachment Views
 class AttachmentGetCreateAPIView(APIView):
+    """API view to list and create attachments."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, ticket_id=None, comment_id=None):
+        """List attachments."""
         if ticket_id:
             attachments = Attachment.objects.filter(ticket_id=ticket_id)
         elif comment_id:
@@ -466,6 +528,7 @@ class AttachmentGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     def post(self, request):
+        """Create an attachment."""
         serializer = AttachmentSerializer(data=request.data)
         if serializer.is_valid():
             comment = serializer.validated_data.get("comment")
@@ -476,7 +539,7 @@ class AttachmentGetCreateAPIView(APIView):
                 return Response(
                     {"error": _("ticket_id or comment_id required")}, status=400
                 )
-            if not can_access_ticket(request.user, ticket):
+            if not can_access_ticket(request, ticket):
                 return Response({"error": _("Permission denied")}, status=403)
             attachment = serializer.save()
             return Response(
@@ -486,9 +549,12 @@ class AttachmentGetCreateAPIView(APIView):
 
 
 class AttachmentGetDeleteAPIView(APIView):
+    """API view to retrieve and delete an attachment."""
+
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, pk):
+    def get(self, _request, pk):
+        """Retrieve attachment data."""
         attachment = object_check(Attachment, pk)
         if attachment is None:
             return Response({"error": _("Attachment not found")}, status=404)
@@ -496,6 +562,7 @@ class AttachmentGetDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     def delete(self, request, pk):
+        """Delete an attachment."""
         attachment = object_check(Attachment, pk)
         if attachment is None:
             return Response({"error": _("Attachment not found")}, status=404)
@@ -503,7 +570,7 @@ class AttachmentGetDeleteAPIView(APIView):
             attachment.comment.ticket if attachment.comment else None
         )
         if not request.user.has_perm("helpdesk.delete_attachment") and not (
-            ticket and can_access_ticket(request.user, ticket)
+            ticket and can_access_ticket(request, ticket)
         ):
             return Response({"error": _("Permission denied")}, status=403)
         try:
@@ -515,9 +582,12 @@ class AttachmentGetDeleteAPIView(APIView):
 
 # Claim Request Views
 class ClaimRequestGetCreateAPIView(APIView):
+    """API view to list and create claim requests."""
+
     permission_classes = [IsAuthenticated]
 
     def get(self, request, ticket_id=None):
+        """List claim requests."""
         claim_requests = permission_based_queryset(
             request.user, "helpdesk.view_claimrequest", ClaimRequest.objects.all()
         )
@@ -529,6 +599,7 @@ class ClaimRequestGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     def post(self, request):
+        """Create a claim request."""
         data = request.data.copy()
         data["employee_id_write"] = request.user.employee_get.id
         serializer = ClaimRequestSerializer(data=data)
@@ -542,10 +613,13 @@ class ClaimRequestGetCreateAPIView(APIView):
 
 
 class ClaimRequestApproveAPIView(APIView):
+    """API view to approve a ticket claim request."""
+
     permission_classes = [IsAuthenticated]
 
     @permission_required("helpdesk.change_ticket")
-    def put(self, request, pk):
+    def put(self, _request, pk):
+        """Approve a ticket claim request."""
         claim_request = object_check(ClaimRequest, pk)
         if claim_request is None:
             return Response({"error": _("ClaimRequest not found")}, status=404)
@@ -559,10 +633,13 @@ class ClaimRequestApproveAPIView(APIView):
 
 
 class ClaimRequestRejectAPIView(APIView):
+    """API view to reject a ticket claim request."""
+
     permission_classes = [IsAuthenticated]
 
     @permission_required("helpdesk.change_ticket")
-    def put(self, request, pk):
+    def put(self, _request, pk):
+        """Reject a ticket claim request."""
         claim_request = object_check(ClaimRequest, pk)
         if claim_request is None:
             return Response({"error": _("ClaimRequest not found")}, status=404)
@@ -574,15 +651,19 @@ class ClaimRequestRejectAPIView(APIView):
 
 # Department Manager Views
 class DepartmentManagerGetCreateAPIView(APIView):
+    """API view to list and create department managers."""
+
     permission_classes = [IsAuthenticated]
 
     def get_queryset(self):
+        """Return the base queryset for department managers."""
         # Handle schema generation for DRF-YASG
         if getattr(self, "swagger_fake_view", False):
             return DepartmentManager.objects.none()
         return DepartmentManager.objects.all()
 
     def get(self, request):
+        """List department managers."""
         department_managers = self.get_queryset()
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(department_managers, request)
@@ -591,6 +672,7 @@ class DepartmentManagerGetCreateAPIView(APIView):
 
     @permission_required("helpdesk.add_departmentmanager")
     def post(self, request):
+        """Create a department manager."""
         serializer = DepartmentManagerSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -599,9 +681,12 @@ class DepartmentManagerGetCreateAPIView(APIView):
 
 
 class DepartmentManagerGetUpdateDeleteAPIView(APIView):
+    """API view to retrieve, update and delete a department manager."""
+
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, pk):
+    def get(self, _request, pk):
+        """Retrieve department manager data."""
         department_manager = object_check(DepartmentManager, pk)
         if department_manager is None:
             return Response({"error": _("DepartmentManager not found")}, status=404)
@@ -610,6 +695,7 @@ class DepartmentManagerGetUpdateDeleteAPIView(APIView):
 
     @permission_required("helpdesk.change_departmentmanager")
     def put(self, request, pk):
+        """Update a department manager."""
         department_manager = object_check(DepartmentManager, pk)
         if department_manager is None:
             return Response({"error": _("DepartmentManager not found")}, status=404)
@@ -620,7 +706,8 @@ class DepartmentManagerGetUpdateDeleteAPIView(APIView):
         return Response(serializer.errors, status=400)
 
     @permission_required("helpdesk.delete_departmentmanager")
-    def delete(self, request, pk):
+    def delete(self, _request, pk):
+        """Delete a department manager."""
         department_manager = object_check(DepartmentManager, pk)
         if department_manager is None:
             return Response({"error": _("DepartmentManager not found")}, status=404)

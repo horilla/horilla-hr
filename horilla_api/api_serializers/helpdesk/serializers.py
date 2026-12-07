@@ -19,18 +19,28 @@ from helpdesk.models import (
 
 
 class TicketTypeSerializer(serializers.ModelSerializer):
+    """Serializer for ticket type data."""
+
     class Meta:
+        """Meta options for TicketTypeSerializer."""
+
         model = TicketType
         fields = "__all__"
 
 
 class FAQCategorySerializer(serializers.ModelSerializer):
+    """Serializer for FAQ category data."""
+
     class Meta:
+        """Meta options for FAQCategorySerializer."""
+
         model = FAQCategory
         fields = "__all__"
 
 
 class FAQSerializer(serializers.ModelSerializer):
+    """Serializer for FAQ data."""
+
     category = FAQCategorySerializer(read_only=True)
     category_id = serializers.PrimaryKeyRelatedField(
         queryset=FAQCategory.objects.all(), source="category", write_only=True
@@ -40,19 +50,26 @@ class FAQSerializer(serializers.ModelSerializer):
     )
 
     class Meta:
+        """Meta options for FAQSerializer."""
+
         model = FAQ
         fields = "__all__"
 
 
 class DepartmentManagerSerializer(serializers.ModelSerializer):
+    """Serializer for department manager data."""
+
     manager = serializers.SerializerMethodField()
     department = serializers.SerializerMethodField()
 
     class Meta:
+        """Meta options for DepartmentManagerSerializer."""
+
         model = DepartmentManager
         fields = "__all__"
 
     def get_manager(self, obj):
+        """Return the manager's id and name details."""
         if obj.manager:
             return {
                 "id": obj.manager.id,
@@ -63,6 +80,7 @@ class DepartmentManagerSerializer(serializers.ModelSerializer):
         return None
 
     def get_department(self, obj):
+        """Return the department's id and name."""
         if obj.department:
             return {
                 "id": obj.department.id,
@@ -72,6 +90,8 @@ class DepartmentManagerSerializer(serializers.ModelSerializer):
 
 
 class CommentSerializer(serializers.ModelSerializer):
+    """Serializer for comment data."""
+
     employee_id = serializers.SerializerMethodField()
     employee_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -84,10 +104,13 @@ class CommentSerializer(serializers.ModelSerializer):
     )
 
     class Meta:
+        """Meta options for CommentSerializer."""
+
         model = Comment
         fields = "__all__"
 
     def get_employee_id(self, obj):
+        """Return the related employee's id and name details."""
         if obj.employee_id:
             return {
                 "id": obj.employee_id.id,
@@ -99,6 +122,8 @@ class CommentSerializer(serializers.ModelSerializer):
 
 
 class AttachmentSerializer(serializers.ModelSerializer):
+    """Serializer for attachment data."""
+
     ticket_id = serializers.PrimaryKeyRelatedField(
         queryset=Ticket.objects.all(), source="ticket", write_only=True, required=False
     )
@@ -110,11 +135,15 @@ class AttachmentSerializer(serializers.ModelSerializer):
     )
 
     class Meta:
+        """Meta options for AttachmentSerializer."""
+
         model = Attachment
         fields = "__all__"
 
 
 class ClaimRequestSerializer(serializers.ModelSerializer):
+    """Serializer for claim request data."""
+
     ticket_id = serializers.SerializerMethodField()
     ticket_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Ticket.objects.all(), source="ticket_id", write_only=True
@@ -125,11 +154,14 @@ class ClaimRequestSerializer(serializers.ModelSerializer):
     )
 
     class Meta:
+        """Meta options for ClaimRequestSerializer."""
+
         model = ClaimRequest
         fields = "__all__"
         read_only_fields = ("is_approved",)
 
     def get_ticket_id(self, obj):
+        """Return the related ticket's id and title."""
         if obj.ticket_id:
             return {
                 "id": obj.ticket_id.id,
@@ -138,6 +170,7 @@ class ClaimRequestSerializer(serializers.ModelSerializer):
         return None
 
     def get_employee_id(self, obj):
+        """Return the related employee's id and name details."""
         if obj.employee_id:
             return {
                 "id": obj.employee_id.id,
@@ -149,6 +182,8 @@ class ClaimRequestSerializer(serializers.ModelSerializer):
 
 
 class TicketSerializer(serializers.ModelSerializer):
+    """Serializer for ticket data."""
+
     employee_id = serializers.SerializerMethodField()
     employee_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -181,6 +216,8 @@ class TicketSerializer(serializers.ModelSerializer):
     attachments = AttachmentSerializer(many=True, read_only=True)
 
     class Meta:
+        """Meta options for TicketSerializer."""
+
         model = Ticket
         fields = "__all__"
         extra_kwargs = {
@@ -190,6 +227,7 @@ class TicketSerializer(serializers.ModelSerializer):
         }
 
     def get_employee_id(self, obj):
+        """Return the related employee's id and name details."""
         if obj.employee_id:
             return {
                 "id": obj.employee_id.id,
@@ -200,6 +238,7 @@ class TicketSerializer(serializers.ModelSerializer):
         return None
 
     def get_assigned_to(self, obj):
+        """Return the id and name details of the assigned employees."""
         if obj.assigned_to.exists():
             return [
                 {
@@ -213,11 +252,13 @@ class TicketSerializer(serializers.ModelSerializer):
         return []
 
     def get_tags(self, obj):
+        """Return the id and name of each tag on the ticket."""
         if obj.tags.exists():
-            return [{"id": tag.id, "name": tag.name} for tag in obj.tags.all()]
+            return [{"id": tag.id, "name": tag.title} for tag in obj.tags.all()]
         return []
 
     def get_raised_on_display(self, obj):
+        """Return the display name of the object the ticket is raised on."""
         try:
             return obj.get_raised_on()
         except:
