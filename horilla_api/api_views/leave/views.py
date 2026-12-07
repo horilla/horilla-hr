@@ -21,6 +21,7 @@ from leave import forecast
 from leave.filters import *
 from leave.methods import (
     decide_leave_cancellation,
+    effective_requested_days,
     filter_conditional_leave_request,
     request_leave_cancellation,
 )
@@ -46,6 +47,79 @@ class EmployeeAvailableLeaveGetAPIView(APIView):
         page = paginator.paginate_queryset(available_leave, request)
         serializer = GetAvailableLeaveTypeSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
+
+
+class EmployeeLeaveForecastAPIView(APIView):
+    """How a leave of the caller would be judged, by the rule the request itself is (``leave.forecast``)."""
+
+    permission_classes = [IsAuthenticated]
+    BREAKDOWNS = ("full_day", "first_half", "second_half")
+
+    def get(self, request):
+        params = request.query_params
+        errors = {}
+        try:
+            leave_type_id = int(params.get("leave_type_id"))
+        except (TypeError, ValueError):
+            leave_type_id = None
+            errors["leave_type_id"] = [_("A leave type is required.")]
+        start = forecast.as_date(params.get("start_date"))
+        end = forecast.as_date(params.get("end_date")) or start
+        if start is None:
+            errors["start_date"] = [_("A start date (YYYY-MM-DD) is required.")]
+        elif end < start:
+            errors["end_date"] = [_("End date should not be less than start date.")]
+        start_breakdown = params.get("start_date_breakdown", "full_day")
+        end_breakdown = params.get("end_date_breakdown", "full_day")
+        for field, value in (
+            ("start_date_breakdown", start_breakdown),
+            ("end_date_breakdown", end_breakdown),
+        ):
+            if value not in self.BREAKDOWNS:
+                errors[field] = [_("Choose full_day, first_half or second_half.")]
+        if errors:
+            return Response(errors, status=400)
+
+        employee = request.user.employee_get
+        available_leave = (
+            AvailableLeave.objects.select_related("leave_type_id")
+            .filter(employee_id=employee, leave_type_id=leave_type_id)
+            .first()
+        )
+        if available_leave is None:
+            raise Http404(_("This leave type is not assigned to you."))
+
+        leave_type = available_leave.leave_type_id
+        days = effective_requested_days(
+            employee, start, end, leave_type, start_breakdown, end_breakdown
+        )
+        result = forecast.check(available_leave, end, days, include_pending=True)
+        balance = result.balance
+        limited = bool(leave_type.limit_leave)
+        return Response(
+            {
+                "leave_type_id": leave_type.pk,
+                "limit_leave": limited,
+                "requested_days": days,
+                # ok_now, ok_forecast (taken from the balance after a reset before the end date) or short.
+                "kind": result.kind,
+                "balance_now": round(
+                    float(available_leave.available_days or 0)
+                    + float(available_leave.carryforward_days or 0),
+                    3,
+                ),
+                # The balance on those dates, before the other waiting requests and this one come off.
+                "available": round(balance.total + balance.pending, 3),
+                "pending": balance.pending,
+                "left": round(balance.total - result.needed, 3) if limited else None,
+                "short_by": result.shortfall,
+                "reset_on": (
+                    balance.cycle_start.isoformat()
+                    if result.ahead and balance.cycle_start
+                    else None
+                ),
+            }
+        )
 
 
 class EmployeeLeaveRequestGetCreateAPIView(APIView):

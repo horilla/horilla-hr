@@ -8,6 +8,7 @@ from horilla_api.api_views.leave.views import *
 
 urlpatterns = [
     path("available-leave/", EmployeeAvailableLeaveGetAPIView.as_view()),
+    path("forecast/", EmployeeLeaveForecastAPIView.as_view()),
     path("user-request/", EmployeeLeaveRequestGetCreateAPIView.as_view()),
     path("user-request/<int:pk>/", EmployeeLeaveRequestUpdateDeleteAPIView.as_view()),
     path("leave-type/", LeaveTypeGetCreateAPIView.as_view()),
