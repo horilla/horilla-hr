@@ -3255,12 +3255,20 @@ def open_recruitments(request):
 
 def recruitment_details(request, id):
     """
-    This method is used to render the recruitment details page.
+    This method is used to render the recruitment details sidebar fragment.
 
     Public/unauthenticated visitors can view this (it's reached from the
     public open-recruitments page); recruitment_details.html itself gates
     the sensitive applied/capacity numbers behind
     perms.recruitment.view_recruitment.
+
+    A top-level browser navigation (Sec-Fetch-Mode: navigate) is redirected
+    to the open-recruitments page. If the recruitment does not exist or is
+    closed, an error message is shown and the user is redirected back.
+
+    Args:
+        request: The HTTP request.
+        id: Primary key of the recruitment to display.
     """
     # This endpoint returns only the sidebar fragment loaded via HTMX from
     # the open-recruitments page; a genuine top-level browser navigation
@@ -3268,12 +3276,12 @@ def recruitment_details(request, id):
     # real public page instead of a bare "Method Not Allowed" error.
     if request.headers.get("Sec-Fetch-Mode") == "navigate":
         return redirect(reverse("open-recruitments"))
-    recruitment = Recruitment.default.filter(id=id).first()
-    if not recruitment:
+    recruitment_obj = Recruitment.default.filter(id=id).first()
+    if not recruitment_obj or recruitment_obj.closed:
         messages.error(request, _("Recruitment not found."))
         return HorillaRedirect(request)
     context = {
-        "recruitment": recruitment,
+        "recruitment": recruitment_obj,
     }
     return render(request, "recruitment/recruitment_details.html", context)
 
