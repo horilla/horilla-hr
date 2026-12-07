@@ -17,7 +17,7 @@ from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
 from horilla_widgets.forms import default_select_option_template
 
-from .models import BiometricDevices, BiometricEmployees
+from .models import BiometricDevices, BiometricEmployees, validate_schedule_time_format
 
 
 class BiometricDeviceForm(ModelForm):
@@ -100,6 +100,15 @@ class BiometricDeviceSchedulerForm(ModelForm):
         labels = {
             "scheduler_duration": _("Interval duration"),
         }
+
+    def clean_scheduler_duration(self):
+        """
+        The device is not scheduled yet while this form is filled in, so the
+        model skips this check; validate the interval here instead.
+        """
+        value = self.cleaned_data.get("scheduler_duration")
+        validate_schedule_time_format(value or "")
+        return value
 
 
 class EmployeeBiometricAddForm(Form):

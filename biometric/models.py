@@ -222,6 +222,16 @@ class BiometricDevices(HorillaModel):
         url = f"https://ui-avatars.com/api/?name={self.name}&background=random"
         return url
 
+    def clean_fields(self, exclude=None):
+        """
+        The scheduler interval only matters while the scheduler is on. It
+        defaults to "00:00", which its own validator rejects, so skip it
+        when the device is not scheduled.
+        """
+        if not self.is_scheduler:
+            exclude = set(exclude or []) | {"scheduler_duration"}
+        super().clean_fields(exclude=exclude)
+
     def clean(self, *args, **kwargs):
         super().clean(*args, **kwargs)
         required_fields = {}
