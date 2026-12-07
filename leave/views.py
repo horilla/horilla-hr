@@ -5121,6 +5121,8 @@ def _forecast_report(available_leave, end_date, needed, own_request_id=None):
         {
             "date": timezone.localdate().strftime(fmt),
             "event": _("Balance Now"),
+            "scheduled": "",
+            "not_applied": False,
             "allowance": _days(now_available),
             "carryforward": _days(now_carryforward),
             "balance": _days(now_available + now_carryforward),
@@ -5131,20 +5133,40 @@ def _forecast_report(available_leave, end_date, needed, own_request_id=None):
         if leave_type.reset_based
         else _("Reset")
     )
-    for step in balance.steps:
+    # A leave the balance held now covers is taken from it; the resets on the way are listed because they refill
+    # what is left, which is the figure the form ends on.
+    shown = balance.steps
+    after = ()  # the resets that refill a balance a leave was taken from
+    if result.kind == forecast.OK_NOW:
+        shown = after = forecast.reference_steps(
+            available_leave, end_date, needed, exclude=own, include_pending=True
+        )
+    for step in shown:
+        event = reset_label if step["kind"] == "reset" else _("Carry Forward Expiry")
+        if step.get(
+            "due_now"
+        ):  # the date has passed; the scheduler applies it at its next run
+            event = "%s (%s)" % (event, _("Due Now"))
         steps.append(
             {
                 "date": step["date"].strftime(fmt),
-                "event": (
-                    reset_label
-                    if step["kind"] == "reset"
-                    else _("Carry Forward Expiry")
+                "event": event,
+                # A reset applied late also shows the day it was meant for.
+                "scheduled": (
+                    step["scheduled"].strftime(fmt)
+                    if step["scheduled"] != step["date"]
+                    else ""
                 ),
+                # Past its date and still to be applied by the leave reset job.
+                "not_applied": bool(step.get("due_now")),
                 "allowance": _days(step["allowance"]),
                 "carryforward": _days(step["carryforward"]),
                 "balance": _days(step["allowance"] + step["carryforward"]),
             }
         )
+    refilled_on = next(
+        (step["date"] for step in reversed(after) if step["kind"] == "reset"), None
+    )
     deductions = []
     if balance.pending:
         deductions.append((_("Waiting Requests"), "-" + _days(balance.pending)))
@@ -5172,8 +5194,15 @@ def _forecast_report(available_leave, end_date, needed, own_request_id=None):
         "kind": result.kind,
         "policy": _reset_policy(leave_type),
         "steps": steps,
+        "has_unapplied": any(step["not_applied"] for step in steps),
         "deductions": deductions,
-        "left": _days(balance.total - result.needed),
+        "left": _days(
+            forecast.left_after(available_leave, balance, result.needed, after)
+        ),
+        # A leave the balance now covers comes off it first; ``left_now`` is what that leaves until the reset on
+        # ``refilled_on`` (the last one listed) refills it, which ``left`` counts.
+        "left_now": _days(balance.total - result.needed) if refilled_on else "",
+        "refilled_on": refilled_on.strftime(fmt) if refilled_on else "",
         "short_by": _days(result.shortfall),
         "reset_on": balance.cycle_start,
     }

@@ -82,6 +82,19 @@
     margin-top: 4px;
     color: #6b7280;
 }
+.leave-forecast__sub {
+    font-size: 11px;
+    color: #6b7280;
+}
+.leave-forecast__flag {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 0 7px;
+    border-radius: 10px;
+    background: #fef3c7;
+    color: #92400e;
+    font-weight: 700;
+}
 </style>
 <div class="leave-forecast__policy">{{ report.policy }}</div>
 <div class="leave-forecast__scroll">
@@ -99,7 +112,15 @@
             {% for step in report.steps %}
                 <tr>
                     <td>{{ step.date }}</td>
-                    <td>{{ step.event }}</td>
+                    <td>
+                        {{ step.event }}
+                        {% if step.scheduled or step.not_applied %}
+                            <div class="leave-forecast__sub">
+                                {% if step.scheduled %}{% trans "Scheduled For" %} {{ step.scheduled }}{% endif %}
+                                {% if step.not_applied %}<span class="leave-forecast__flag">{% trans "Not Yet Applied" %}</span>{% endif %}
+                            </div>
+                        {% endif %}
+                    </td>
                     <td class="num">{{ step.allowance }}</td>
                     <td class="num">{{ step.carryforward }}</td>
                     <td class="num"><strong>{{ step.balance }}</strong></td>
@@ -108,6 +129,9 @@
         </tbody>
     </table>
 </div>
+{% if report.has_unapplied %}
+    <div class="leave-forecast__note">{% trans "A Reset Marked Not Yet Applied Has Passed Its Date Without Running. It Is Applied The Next Time The Leave Reset Job Runs." %}</div>
+{% endif %}
 {% if report.booked %}
     <div class="leave-forecast__title mt-2">{% trans "Already Booked" %}</div>
     <div class="leave-forecast__scroll">
@@ -154,7 +178,11 @@
         {% if report.kind == "ok_forecast" %}
             {% trans "Approving Brings The Balance Forward To The Cycle Starting On" %} {{ report.reset_on|date:"d M Y" }}.
         {% else %}
-            {% trans "Counted Against The Current Balance." %}
+            {% if report.refilled_on %}
+                {% blocktrans with left=report.left_now date=report.refilled_on %}Counted Against The Current Balance, Which Leaves {{ left }} For Now. The Balance Left After This Leave Is Counted After The Reset On {{ date }}.{% endblocktrans %}
+            {% else %}
+                {% trans "Counted Against The Current Balance." %}
+            {% endif %}
         {% endif %}
     </div>
 {% endif %}

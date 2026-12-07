@@ -130,6 +130,265 @@ class BalanceOnTests(ForecastBase):
         )
 
 
+class ReferenceStepsTests(ForecastBase):
+    """The rows for a leave the balance held now already covers."""
+
+    def test_the_resets_up_to_the_first_that_covers_the_leave(self):
+        avail = self.balance(available=5)
+        steps = forecast.reference_steps(avail, NEXT_RESET + timedelta(days=3), 2)
+        self.assertEqual([step["date"] for step in steps], [RESET])
+
+    def test_a_reset_that_leaves_too_little_is_not_listed(self):
+        avail = self.balance(available=5)
+        self.leave_type.total_days = 1
+        self.leave_type.save()
+        self.assertEqual(
+            forecast.reference_steps(avail, NEXT_RESET + timedelta(days=3), 2), []
+        )
+
+    def test_nothing_before_the_first_reset(self):
+        self.assertEqual(
+            forecast.reference_steps(
+                self.balance(available=5), TODAY + timedelta(days=2), 2
+            ),
+            [],
+        )
+
+    def test_waiting_requests_of_the_cycle_are_held_back_from_the_reset(self):
+        avail = self.balance(available=5)
+        self.leave(
+            RESET + timedelta(days=1), RESET + timedelta(days=9)
+        )  # 9 of the 10 days of the next cycle
+        end = RESET + timedelta(days=12)
+        self.assertEqual(
+            forecast.reference_steps(avail, end, 2, include_pending=True), []
+        )
+        self.assertEqual(len(forecast.reference_steps(avail, end, 2)), 1)
+
+
+class LeftAfterTests(ForecastBase):
+    """What is left once a leave comes off the balance now and the resets after it refill what remains."""
+
+    def left(self, avail, days, end):
+        result = forecast.check(avail, end, days)
+        shown = (
+            forecast.reference_steps(avail, end, days)
+            if result.kind == forecast.OK_NOW
+            else []
+        )
+        return forecast.left_after(avail, result.balance, days, shown)
+
+    def test_with_no_reset_it_is_the_balance_less_the_leave(self):
+        avail = self.balance(available=5)
+        self.assertEqual(self.left(avail, 2, TODAY + timedelta(days=2)), 3)
+
+    def test_without_carryforward_the_reset_gives_a_fresh_allowance(self):
+        avail = self.balance(available=5)
+        self.assertEqual(self.left(avail, 2, RESET + timedelta(days=2)), 10)
+
+    def test_the_leave_comes_off_before_the_carryforward_is_capped(self):
+        self.leave_type.carryforward_type = "carryforward"
+        self.leave_type.carryforward_max = 5
+        self.leave_type.save()
+        avail = self.balance(available=8)
+        # 8 - 2 = 6 is carried (to the cap of 5) into the 10 of the new cycle; 2 off the table's 15 would say 13.
+        self.assertEqual(self.left(avail, 2, RESET + timedelta(days=2)), 15)
+
+    def test_waiting_requests_come_off_with_it(self):
+        avail = self.balance(available=5)
+        self.leave_type.carryforward_type = "carryforward"
+        self.leave_type.carryforward_max = 20
+        self.leave_type.save()
+        avail = AvailableLeave.objects.get(pk=avail.pk)
+        waiting = self.leave(
+            TODAY + timedelta(days=1), TODAY + timedelta(days=1)
+        ).requested_days  # this cycle
+        end = RESET + timedelta(days=2)
+        result = forecast.check(avail, end, 2, include_pending=True)
+        shown = forecast.reference_steps(avail, end, 2, include_pending=True)
+        self.assertEqual(result.balance.pending, waiting)
+        self.assertEqual(
+            forecast.left_after(avail, result.balance, 2, shown), 10 + (5 - waiting - 2)
+        )
+
+    def test_it_is_what_approving_and_the_scheduler_leave(self):
+        """Charged the way approval does it, then reset the way the scheduler does: the balance is the one promised."""
+        self.leave_type.carryforward_type = "carryforward"
+        self.leave_type.carryforward_max = 20
+        self.leave_type.save()
+        avail = AvailableLeave.objects.get(pk=self.balance(available=8).pk)
+        AvailableLeave.objects.filter(pk=avail.pk).update(
+            reset_date=TODAY - timedelta(days=40)
+        )
+        avail.refresh_from_db()
+        leave = self.leave(RESET + timedelta(days=1), RESET + timedelta(days=3))
+        days = leave.requested_days
+        result = forecast.check(avail, leave.end_date, days)
+        self.assertEqual(result.kind, forecast.OK_NOW)
+        shown = forecast.reference_steps(avail, leave.end_date, days)
+        promised = forecast.left_after(avail, result.balance, days, shown)
+        charge_leave_request(leave, avail, result=result)
+        avail.save()
+        for step in shown:
+            if step["kind"] == "reset":
+                reset_available_leave(
+                    avail, step["date"], "Leave reset", "Carryforward expired"
+                )
+        avail.refresh_from_db()
+        self.assertEqual(promised, avail.available_days + avail.carryforward_days)
+
+
+class OverdueResetTests(ForecastBase):
+    """A reset whose date has passed is applied once, today, by the scheduler; the forecast counts it the same way."""
+
+    carryforward_type = "carryforward"
+    carryforward_max = 20
+
+    def overdue(self, available=8, days_ago=40):
+        avail = self.balance(available=available)
+        AvailableLeave.objects.filter(pk=avail.pk).update(
+            reset_date=TODAY - timedelta(days=days_ago)
+        )
+        avail.refresh_from_db()
+        return avail
+
+    def test_the_missed_dates_are_one_reset_dated_today(self):
+        avail = self.overdue()
+        self.assertEqual(
+            forecast.reset_dates(avail, NEXT_RESET), [TODAY, RESET, NEXT_RESET]
+        )
+
+    def test_nothing_is_dated_in_the_past(self):
+        avail = self.overdue(days_ago=200)
+        steps = forecast.steps_until(avail, NEXT_RESET)
+        self.assertTrue(all(step["date"] >= TODAY for step in steps))
+
+    def test_only_the_reset_still_to_be_applied_is_marked_due(self):
+        steps = forecast.steps_until(self.overdue(), NEXT_RESET)
+        self.assertEqual([step["due_now"] for step in steps], [True, False, False])
+
+    def test_a_late_reset_keeps_the_date_it_was_meant_for(self):
+        steps = forecast.steps_until(self.overdue(days_ago=40), NEXT_RESET)
+        self.assertEqual(steps[0]["date"], TODAY)
+        self.assertEqual(steps[0]["scheduled"], TODAY - timedelta(days=40))
+        self.assertEqual(
+            [step["scheduled"] for step in steps[1:]],
+            [step["date"] for step in steps[1:]],
+        )
+
+    def test_after_the_catch_up_the_next_reset_is_the_regular_day(self):
+        """The late reset is applied once; the cycle then goes back to the type's own day (the 1st here)."""
+        avail = self.overdue(days_ago=40)
+        reset_available_leave(avail, TODAY, "Leave reset", "Carryforward expired")
+        avail.refresh_from_db()
+        self.assertEqual(avail.reset_date, RESET)
+        self.assertEqual(RESET.day, 1)
+
+    def test_a_reset_dated_today_is_due_now_too(self):
+        avail = self.balance(available=2)
+        AvailableLeave.objects.filter(pk=avail.pk).update(reset_date=TODAY)
+        avail.refresh_from_db()
+        self.assertEqual(forecast.steps_until(avail, RESET)[0]["due_now"], True)
+
+    def test_a_reset_still_to_come_is_not_due(self):
+        steps = forecast.steps_until(self.balance(available=2), NEXT_RESET)
+        self.assertEqual([step["due_now"] for step in steps], [False, False])
+
+    def test_the_forecast_ends_where_the_scheduler_does(self):
+        """The balance the forecast gives for a day is what the scheduler leaves by then."""
+        avail = self.overdue(available=8)
+        forecast_balance = forecast.balance_on(avail, RESET + timedelta(days=1))
+        for day in (TODAY, RESET):
+            reset_available_leave(avail, day, "Leave reset", "Carryforward expired")
+        avail.refresh_from_db()
+        self.assertEqual(
+            (forecast_balance.available, forecast_balance.carryforward),
+            (avail.available_days, avail.carryforward_days),
+        )
+
+    def test_the_table_dates_the_missed_reset_today_and_says_it_is_due(self):
+        self.overdue(available=1)
+        self.client.force_login(self.admin_user)
+        response = self.client.get(
+            reverse("employee-available-leave-count"),
+            {
+                "leave_type_id": self.leave_type.pk,
+                "employee_id": self.employee.pk,
+                "start_date": (RESET + timedelta(days=1)).isoformat(),
+                "end_date": (RESET + timedelta(days=3)).isoformat(),
+                "start_date_breakdown": "full_day",
+                "end_date_breakdown": "full_day",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        steps = response.context["report"]["steps"]
+        self.assertEqual(steps[1]["date"], TODAY.strftime("%d %b %Y"))
+        self.assertEqual(steps[1]["event"], "Monthly Reset (Due Now)")
+
+    def test_the_table_shows_the_date_a_late_reset_was_meant_for(self):
+        self.overdue(available=1, days_ago=40)
+        steps = self.report_steps()
+        meant = (TODAY - timedelta(days=40)).strftime("%d %b %Y")
+        self.assertEqual(steps[1]["event"], "Monthly Reset (Due Now)")
+        self.assertEqual([step["scheduled"] for step in steps][:2], ["", meant])
+        self.assertEqual({step["scheduled"] for step in steps[2:]} - {""}, set())
+        self.assertContains(self.report_response, "Scheduled For %s" % meant, count=1)
+
+    def test_the_reset_that_has_not_run_is_flagged_not_yet_applied(self):
+        self.overdue(available=1, days_ago=40)
+        steps = self.report_steps()
+        # Now, then the late reset: the first one already leaves enough, so the rows stop there.
+        self.assertEqual([step["not_applied"] for step in steps], [False, True])
+        self.assertTrue(self.report_response.context["report"]["has_unapplied"])
+        self.assertContains(
+            self.report_response,
+            '<span class="leave-forecast__flag">Not Yet Applied</span>',
+            count=1,
+        )
+        self.assertContains(
+            self.report_response, "Has Passed Its Date Without Running", count=1
+        )
+
+    def test_a_reset_still_to_come_is_not_flagged(self):
+        self.balance(available=1)
+        steps = self.report_steps()
+        self.assertEqual({step["not_applied"] for step in steps}, {False})
+        self.assertFalse(self.report_response.context["report"]["has_unapplied"])
+        self.assertNotContains(self.report_response, 'class="leave-forecast__flag"')
+        self.assertNotContains(
+            self.report_response, "Has Passed Its Date Without Running"
+        )
+
+    def test_a_reset_due_today_has_no_second_date(self):
+        avail = self.balance(available=1)
+        AvailableLeave.objects.filter(pk=avail.pk).update(reset_date=TODAY)
+        steps = self.report_steps()
+        self.assertEqual(steps[1]["event"], "Monthly Reset (Due Now)")
+        self.assertEqual({step["scheduled"] for step in steps}, {""})
+        self.assertNotContains(self.report_response, "Scheduled For")
+        self.assertContains(
+            self.report_response,
+            '<span class="leave-forecast__flag">Not Yet Applied</span>',
+            count=1,
+        )  # still to be applied, though dated today
+
+    def report_steps(self):
+        self.client.force_login(self.admin_user)
+        self.report_response = self.client.get(
+            reverse("employee-available-leave-count"),
+            {
+                "leave_type_id": self.leave_type.pk,
+                "employee_id": self.employee.pk,
+                "start_date": (RESET + timedelta(days=1)).isoformat(),
+                "end_date": (RESET + timedelta(days=3)).isoformat(),
+                "start_date_breakdown": "full_day",
+                "end_date_breakdown": "full_day",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        return self.report_response.context["report"]["steps"]
+
+
 class BalanceOnCarryforwardTests(ForecastBase):
     carryforward_type = "carryforward"
     carryforward_max = 3
@@ -881,14 +1140,86 @@ class BalanceWidgetTests(ForecastBase):
         self.assertEqual(report["left"], "7")
         self.assertIn("Resets Monthly On Day 1", report["policy"])
 
-    def test_a_future_leave_the_balance_covers_shows_no_forecast(self):
+    def test_a_future_leave_the_balance_covers_is_still_taken_from_it(self):
         self.balance(available=5)
         response = self.widget(RESET + timedelta(days=5), RESET + timedelta(days=6))
         report = response.context["report"]
         self.assertEqual(report["kind"], forecast.OK_NOW)
-        self.assertEqual(len(report["steps"]), 1)  # just "Balance Now"
-        self.assertEqual(report["left"], "3")
+        self.assertEqual(
+            report["left_now"], "3"
+        )  # 5 held now, less the 2 days of the leave
+        self.assertEqual(
+            report["left"], "10"
+        )  # ...which the reset on the way then refills
         self.assertEqual(response.context["forcasted_days"], 0)
+
+    def test_the_resets_on_the_way_are_listed_for_reference_up_to_the_first_that_covers_it(
+        self,
+    ):
+        self.balance(available=5)
+        response = self.widget(
+            NEXT_RESET + timedelta(days=5), NEXT_RESET + timedelta(days=6)
+        )
+        report = response.context["report"]
+        self.assertEqual(report["kind"], forecast.OK_NOW)
+        # Two resets come before the end date; the first already leaves enough, so the rows stop there.
+        self.assertEqual(
+            [step["event"] for step in report["steps"]],
+            ["Balance Now", "Monthly Reset"],
+        )
+        self.assertEqual(report["steps"][1]["balance"], "10")
+        self.assertEqual((report["left_now"], report["left"]), ("3", "10"))
+        self.assertEqual(report["refilled_on"], RESET.strftime("%d %b %Y"))
+        self.assertContains(
+            response, "Counted Against The Current Balance, Which Leaves 3 For Now."
+        )
+        self.assertContains(
+            response, "Counted After The Reset On %s." % RESET.strftime("%d %b %Y")
+        )
+
+    def test_a_forecasted_request_is_marked_for_everyone_who_asks(self):
+        self.balance(available=1)
+        response = self.widget(RESET + timedelta(days=1), RESET + timedelta(days=3))
+        self.assertContains(response, 'id="forecastedRequestWarning"', count=1)
+        self.assertContains(
+            response,
+            "Forecasted Request: These Dates Fall After The Reset On %s"
+            % RESET.strftime("%d %b %Y"),
+        )
+
+    def test_an_employee_sees_the_mark_but_not_the_table(self):
+        self.balance(available=1)
+        user = make_user("plain_forecast", password="secret123")
+        make_employee(
+            company=self.employee.employee_work_info.company_id,
+            email="plain_forecast@test.horilla",
+            user=user,
+        )
+        self.client.force_login(user)
+        response = self.widget(RESET + timedelta(days=1), RESET + timedelta(days=3))
+        self.assertContains(response, 'id="forecastedRequestWarning"', count=1)
+        self.assertNotContains(response, 'id="forecastReport"')
+
+    def test_a_leave_the_balance_covers_is_not_marked_forecasted(self):
+        self.balance(available=5)
+        response = self.widget(RESET + timedelta(days=5), RESET + timedelta(days=6))
+        self.assertNotContains(response, "forecastedRequestWarning")
+
+    def test_no_reference_rows_when_no_reset_leaves_enough(self):
+        self.leave_type.total_days = 1
+        self.leave_type.save()
+        self.balance(available=5)
+        response = self.widget(RESET + timedelta(days=5), RESET + timedelta(days=6))
+        report = response.context["report"]
+        self.assertEqual(report["kind"], forecast.OK_NOW)
+        self.assertEqual(
+            len(report["steps"]), 1
+        )  # the reset would leave 1 day, not the 2 the leave needs
+        self.assertEqual(
+            (report["left"], report["left_now"], report["refilled_on"]), ("3", "", "")
+        )
+        self.assertContains(response, "Counted Against The Current Balance.")
+        self.assertNotContains(response, "For Now.")
 
     def test_only_the_resets_up_to_the_first_that_covers_the_leave_are_rows(self):
         self.balance(available=1)

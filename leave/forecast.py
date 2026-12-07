@@ -11,6 +11,8 @@ from bisect import bisect_right
 from dataclasses import dataclass, field
 from datetime import date, datetime
 
+from django.utils import timezone
+
 MAX_RESETS = 400  # stops a stale reset date from looping for years
 OK_NOW = "ok_now"  # fits the balance the employee has now
 OK_FORECAST = (
@@ -85,6 +87,9 @@ def reset_dates(available_leave, until):
     current = as_date(available_leave.reset_date)
     if not leave_type.reset or current is None or until is None:
         return []
+    # A reset already due has not been applied yet. The scheduler applies it once, today, and sets the next reset
+    # from today (``reset_available_leave``), so the dates it missed are not counted one by one.
+    current = max(current, timezone.localdate())
     found = []
     while current <= until and len(found) < MAX_RESETS:
         found.append(current)
@@ -139,6 +144,8 @@ def steps_until(available_leave, until):
     leave_type = available_leave.leave_type_id
     until = as_date(until)
     events = [(day, 0, "reset") for day in reset_dates(available_leave, until)]
+    due = as_date(available_leave.reset_date)
+    overdue = due is not None and due <= timezone.localdate()
     expiry = as_date(available_leave.expired_date)
     if (
         leave_type.reset
@@ -158,12 +165,19 @@ def steps_until(available_leave, until):
             available, carryforward = after_reset(leave_type, available, carryforward)
         else:
             available, carryforward = float(leave_type.total_days or 0), 0.0
+        # ``due_now``: the reset the scheduler has yet to apply (the first one, when the stored date has passed);
+        # it is dated today, the day it will apply, and ``scheduled`` keeps the date it was meant for.
+        due_now = (
+            overdue and kind == "reset" and not any(step["due_now"] for step in steps)
+        )
         steps.append(
             {
                 "date": day,
                 "kind": kind,
                 "allowance": available,
                 "carryforward": carryforward,
+                "due_now": due_now,
+                "scheduled": due if due_now else day,
             }
         )
     return steps
@@ -249,6 +263,43 @@ def candidates(available_leave, end_date, exclude=None, include_pending=False):
         balance.pending = waiting
         found.append(balance)
     return found
+
+
+def reference_steps(
+    available_leave, end_date, needed, exclude=None, include_pending=False
+):
+    """
+    The rows to show for a leave the balance held now already covers: the resets before ``end_date`` up to the first
+    one after which the balance would cover it too, in the order they happen. The leave is still taken from the
+    balance held now; these only show what the balance becomes. Empty when no reset before the end date leaves
+    enough.
+    """
+    needed = float(needed or 0)
+    for balance in candidates(
+        available_leave, end_date, exclude=exclude, include_pending=include_pending
+    ):
+        if balance.total + 1e-9 >= needed:
+            return balance.steps
+    return []
+
+
+def left_after(available_leave, balance, needed, steps=()):
+    """
+    What is left once ``needed`` days (and the ``balance.pending`` ones waiting) have come off ``balance`` and each of
+    ``steps`` has then happened: a leave the balance held now covers is charged to it, and the resets after that
+    refill what is left, as the scheduler does. With no steps it is just the balance less the leave.
+    """
+    leave_type = available_leave.leave_type_id
+    available = (
+        balance.available - balance.pending - float(needed or 0)
+    )  # a reset only looks at the sum
+    carryforward = balance.carryforward
+    for step in steps:
+        if step["kind"] == "reset":
+            available, carryforward = after_reset(leave_type, available, carryforward)
+        else:
+            available, carryforward = float(leave_type.total_days or 0), 0.0
+    return round(available + carryforward, 3)
 
 
 def best_balance(available_leave, end_date, exclude=None, include_pending=False):

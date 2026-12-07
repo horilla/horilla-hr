@@ -71,6 +71,15 @@
             {% endif %}
         </div>
     {% endif %}
+    {% if report.kind == "ok_forecast" %}
+        <div
+            id="forecastedRequestWarning"
+            class="leave-count-badge text-xs font-bold"
+            style="width: 100%; white-space: normal; background-color: #fef3c7; border: 2px solid #92400e; color: #92400e;"
+        >
+            {% blocktrans with date=report.reset_on|date:"d M Y" %}Forecasted Request: These Dates Fall After The Reset On {{ date }}, So They Are Counted Against The Balance Of That Cycle. Approving It Brings The Balance Forward To That Reset.{% endblocktrans %}
+        </div>
+    {% endif %}
     {% if report and can_see_forecast %}
         <div id="forecastReport" class="leave-forecast" style="display: none">
             {% include "leave/leave_request/forecast_report.html" %}
