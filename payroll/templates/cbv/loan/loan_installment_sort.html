@@ -1,0 +1,98 @@
+{% comment %}
+Column sorting for the repayment schedule table (#deductionContainer).
+
+Sorted in the browser: a schedule has at most a few hundred rows, and an edited
+amount swaps the rows in from the server in due date order, so the chosen sort
+is applied again after every swap. Rows carry their own sort values as
+data-sort-* attributes, so the "#" column stays each installment's own number.
+{% endcomment %}
+<style>
+    #deductionContainer .ls-sort {
+        display: inline-flex; align-items: center; gap: 6px;
+        background: none; border: 0; padding: 0; margin: 0;
+        font: inherit; color: inherit; white-space: nowrap; cursor: pointer;
+    }
+    #deductionContainer .ls-sort:hover { color: #111827; }
+    #deductionContainer .ls-sort:focus-visible {
+        outline: 2px solid var(--primary-600, #e54f38); outline-offset: 2px; border-radius: 4px;
+    }
+    #deductionContainer .ls-caret { position: relative; display: inline-block; width: 8px; height: 13px; opacity: .4; }
+    #deductionContainer .ls-caret::before,
+    #deductionContainer .ls-caret::after {
+        content: ""; position: absolute; left: 0;
+        border-left: 4px solid transparent; border-right: 4px solid transparent;
+    }
+    #deductionContainer .ls-caret::before { top: 0; border-bottom: 5px solid currentColor; }
+    #deductionContainer .ls-caret::after { bottom: 0; border-top: 5px solid currentColor; }
+    #deductionContainer th[aria-sort="ascending"] .ls-caret,
+    #deductionContainer th[aria-sort="descending"] .ls-caret { opacity: 1; color: var(--primary-600, #e54f38); }
+    #deductionContainer th[aria-sort="ascending"] .ls-caret::after,
+    #deductionContainer th[aria-sort="descending"] .ls-caret::before { opacity: .25; }
+</style>
+<script>
+    (function () {
+        var container = document.getElementById("deductionContainer");
+        if (!container || container.dataset.sortReady) return;
+        container.dataset.sortReady = "1";
+
+        // Dates are ISO strings, so they compare correctly as text.
+        var COLUMNS = {
+            number: { attr: "sortNumber", numeric: true },
+            due: { attr: "sortDue" },
+            amount: { attr: "sortAmount", numeric: true },
+            status: { attr: "sortStatus" },
+            payslip: { attr: "sortPayslip", blankLast: true }
+        };
+        var current = { key: "due", direction: "ascending" };
+
+        function value(row, column) {
+            var raw = row.dataset[column.attr] || "";
+            return column.numeric ? parseFloat(raw) || 0 : raw;
+        }
+
+        function ordered(rows) {
+            var column = COLUMNS[current.key];
+            var sign = current.direction === "ascending" ? 1 : -1;
+            return rows.slice().sort(function (a, b) {
+                var x = value(a, column), y = value(b, column);
+                if (column.blankLast && (x === "" || y === "")) {
+                    if (x === y) return value(a, COLUMNS.number) - value(b, COLUMNS.number);
+                    return x === "" ? 1 : -1;
+                }
+                if (x !== y) return (x < y ? -1 : 1) * sign;
+                return value(a, COLUMNS.number) - value(b, COLUMNS.number);
+            });
+        }
+
+        function apply() {
+            var body = container.querySelector("#installmentRows");
+            if (!body) return;
+            var rows = Array.prototype.slice.call(body.querySelectorAll("tr[data-installment]"));
+            var sorted = ordered(rows);
+            var changed = sorted.some(function (row, index) { return row !== rows[index]; });
+            if (changed) {
+                var fixed = body.querySelectorAll("tr[data-sort-fixed]");
+                sorted.forEach(function (row) { body.appendChild(row); });
+                Array.prototype.forEach.call(fixed, function (row) { body.appendChild(row); });
+                // Drop the notes about our own reordering so the observer does not run again.
+                observer.takeRecords();
+            }
+            Array.prototype.forEach.call(container.querySelectorAll("th[data-sort-key]"), function (th) {
+                th.setAttribute("aria-sort", th.dataset.sortKey === current.key ? current.direction : "none");
+            });
+        }
+
+        container.addEventListener("click", function (event) {
+            var button = event.target.closest("[data-sort-button]");
+            if (!button) return;
+            var key = button.closest("th").dataset.sortKey;
+            var again = current.key === key && current.direction === "ascending";
+            current = { key: key, direction: again ? "descending" : "ascending" };
+            apply();
+        });
+
+        // Editing an amount replaces the rows with the server's due date order.
+        var observer = new MutationObserver(apply);
+        observer.observe(container, { childList: true, subtree: true });
+    })();
+</script>

@@ -3,17 +3,23 @@
     <div class="max-h-56 overflow-auto">
         <table class="w-full text-sm text-left">
             <thead class="bg-gray-50 text-gray-600 font-bold border-b border-gray-200 sticky top-0 z-[1]">
+                {% trans "Due Date" as due_label %}{% trans "Installment Amount" as amount_label %}{% trans "Status" as status_label %}{% trans "Payslip" as payslip_label %}
                 <tr>
-                    <th class="px-3 py-2 w-14 text-center">#</th>
-                    <th class="px-3 py-2">{% trans "Due Date" %}</th>
-                    <th class="px-3 py-2">{% trans "Installment Amount" %}</th>
-                    <th class="px-3 py-2">{% trans "Status" %}</th>
-                    <th class="px-3 py-2 text-right">{% trans "Payslip" %}</th>
+                    {% include "cbv/loan/loan_installment_sort_header.html" with key="number" label="#" align_class="w-14 text-center" %}
+                    {% include "cbv/loan/loan_installment_sort_header.html" with key="due" label=due_label %}
+                    {% include "cbv/loan/loan_installment_sort_header.html" with key="amount" label=amount_label %}
+                    {% include "cbv/loan/loan_installment_sort_header.html" with key="status" label=status_label %}
+                    {% include "cbv/loan/loan_installment_sort_header.html" with key="payslip" label=payslip_label align_class="text-right" %}
                 </tr>
             </thead>
             <tbody class="divide-y divide-gray-100 bg-white" id="installmentRows">
                 {% for deduction in installments %}
-                    <tr class="hover:bg-gray-50/50 transition-colors">
+                    <tr class="hover:bg-gray-50/50 transition-colors" data-installment
+                        data-sort-number="{{ forloop.counter }}"
+                        data-sort-due="{{ deduction.one_time_date|date:'Y-m-d' }}"
+                        data-sort-amount="{{ deduction.amount|stringformat:'.2f' }}"
+                        data-sort-status="{% if deduction.installment_payslip %}paid{% else %}pending{% endif %}"
+                        data-sort-payslip="{{ deduction.installment_payslip.end_date|date:'Y-m-d' }}">
                         <td class="px-3 py-2 text-center text-gray-400 font-medium">{{ forloop.counter }}</td>
                         <td class="px-3 py-2 text-gray-700 font-medium whitespace-nowrap">
                             {{ deduction.one_time_date|selected_format:request.user.employee_get.get_company }}
@@ -71,7 +77,7 @@
                     </tr>
                 {% endfor %}
                 {% if loan.settled %}
-                    <tr class="hover:bg-gray-50/50 transition-colors bg-success/5">
+                    <tr class="hover:bg-gray-50/50 transition-colors bg-success/5" data-sort-fixed>
                         <td class="px-3 py-2 text-center text-gray-400 font-medium">{{ installments|length|add:1 }}</td>
                         <td class="px-3 py-2 text-gray-700 font-medium whitespace-nowrap">
                             {{ loan.settled_date.date|selected_format:request.user.employee_get.get_company }}
@@ -96,3 +102,4 @@
         </table>
     </div>
 </div>
+{% include "cbv/loan/loan_installment_sort.html" %}

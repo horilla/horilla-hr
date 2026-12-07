@@ -1585,7 +1585,7 @@ def view_installments(request):
     loan = LoanAccount.find(loan_id)
     if not loan:
         return HorillaRedirect(request, message=_("Loan not found."))
-    installments = loan.deduction_ids.all()
+    installments = loan.deduction_ids.order_by("one_time_date", "pk")
 
     requests_ids_json = request.GET.get("instances_ids")
     previous_id, next_id = None, None
@@ -1704,7 +1704,7 @@ def edit_installment_amount(request):
         request,
         "cbv/loan/loan_installment_table.html",
         {
-            "installments": loan.deduction_ids.all().order_by("one_time_date"),
+            "installments": loan.deduction_ids.order_by("one_time_date", "pk"),
             "loan": loan,
         },
     )

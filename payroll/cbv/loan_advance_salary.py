@@ -333,7 +333,9 @@ class LoanDetailView(HorillaDetailedView):
         loan = LoanAccount.objects.filter(id=pk).first()
         if not loan:
             return context
-        installments = list(loan.deduction_ids.all())
+        # The M2M has no order of its own, so rows came back in the order they
+        # were created, which stops being due-date order once a schedule is rebuilt.
+        installments = list(loan.deduction_ids.order_by("one_time_date", "pk"))
         self._attach_installment_payslips(installments)
         loan_id = self.request.GET.get("loan_id")
         ded_id = self.request.GET.get("ded_id")

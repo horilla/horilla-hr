@@ -1,0 +1,7 @@
+{% comment %}
+One sortable column heading of the repayment schedule.
+Expects key (number, due, amount, status or payslip), label and, optionally, align_class.
+{% endcomment %}
+<th class="px-3 py-2 {{ align_class }}" data-sort-key="{{ key }}" aria-sort="{% if key == 'due' %}ascending{% else %}none{% endif %}">
+    <button type="button" class="ls-sort" data-sort-button>{{ label }}<span class="ls-caret" aria-hidden="true"></span></button>
+</th>
