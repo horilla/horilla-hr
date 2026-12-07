@@ -770,7 +770,7 @@ class Employee(models.Model):
         if not mail:
             return None
         return (
-            EmailLog.objects.filter(to__icontains=mail).order_by("-created_at").first()
+            EmailLog.objects.filter(to__iexact=mail).order_by("-created_at").first()
         )
 
     def get_subordinate_employees(self):

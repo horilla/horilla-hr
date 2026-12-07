@@ -739,14 +739,14 @@ class CandidateList(HorillaListView):
             return
         email_q = Q()
         for email in emails:
-            email_q |= Q(to__icontains=email)
+            email_q |= Q(to__iexact=email)
         logs_newest_first = EmailLog.objects.filter(email_q).order_by("-created_at")
         latest_by_email = {}
         for log in logs_newest_first:
             for email in emails:
                 if email in latest_by_email:
                     continue
-                if email in log.to:
+                if (log.to or "").strip().lower() == email.lower():
                     latest_by_email[email] = log
         for candidate in candidates:
             candidate.get_last_sent_mail = latest_by_email.get(candidate.email)

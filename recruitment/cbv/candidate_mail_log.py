@@ -50,7 +50,7 @@ class CandidateMailLogTabList(MailLogTabList):
             return HorillaListView.get_queryset(self).none()
         return (
             HorillaListView.get_queryset(self)
-            .filter(to__icontains=candidate_obj.email)
+            .filter(to__iexact=candidate_obj.email)
             .order_by("-created_at")
         )
 
