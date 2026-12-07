@@ -7,6 +7,7 @@ the result of the send, so a server set to fail silently always showed
 "Mail sent successfully".
 """
 
+import random
 import socketserver
 import threading
 from unittest import mock
@@ -54,7 +55,7 @@ class SMTPCatcher(socketserver.ThreadingTCPServer):
                     else:
                         self.reply("250 ok")
 
-        super().__init__(("127.0.0.1", 0), Handler)
+        super().__init__(("127.0.0.1", _small_port()), Handler)
         self.port = self.server_address[1]
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
@@ -63,10 +64,25 @@ class SMTPCatcher(socketserver.ThreadingTCPServer):
         self.server_close()
 
 
+def _small_port():
+    """
+    A free local port the mail server's port field can hold. That field is a
+    SmallIntegerField (at most 32767), while the operating system often hands
+    out ports above it, which the model's validation then rejects.
+    """
+    for _ in range(200):
+        port = random.randint(10000, 32767)
+        try:
+            with socketserver.TCPServer(("127.0.0.1", port), None):
+                return port
+        except OSError:
+            continue
+    raise RuntimeError("no free port between 10000 and 32767")
+
+
 def closed_port():
     """A local port with nothing listening on it."""
-    with socketserver.TCPServer(("127.0.0.1", 0), None) as probe:
-        return probe.server_address[1]
+    return _small_port()
 
 
 class MailServerTestEmailTests(TestCase):
