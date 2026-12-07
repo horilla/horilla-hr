@@ -24,10 +24,10 @@ the input employees will get. Written so that it runs once per rendering of the 
         if (!label || !options || !optionsBox || !helpBox) return;
 
         var words = {
-            preview: "{% trans 'Preview' %}",
-            untitled: "{% trans 'Label' %}",
-            yes: "{% trans 'Yes' %}",
-            no: "{% trans 'No' %}",
+            preview: "{% trans 'Preview'|escapejs %}",
+            untitled: "{% trans 'Label'|escapejs %}",
+            yes: "{% trans 'Yes'|escapejs %}",
+            no: "{% trans 'No'|escapejs %}",
             none: "---------"
         };
 

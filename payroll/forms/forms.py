@@ -443,21 +443,27 @@ class DashboardExport(Form):
     )
     employees = forms.ChoiceField(
         required=False,
-        choices=[(emp.id, emp.get_full_name()) for emp in Employee.objects.all()],
+        choices=[],
         widget=forms.SelectMultiple,
     )
     status = forms.ChoiceField(required=False, choices=status_choices)
     contributions = forms.ChoiceField(
         required=False,
-        choices=[
-            (emp.id, emp.get_full_name())
-            for emp in get_active_employees(None)["get_active_employees"]
-        ],
+        choices=[],
         widget=forms.SelectMultiple,
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        # Read when the form is built: a query at import time fails on a database
+        # that has no tables yet, such as a fresh install or a test run.
+        self.fields["employees"].choices = [
+            (emp.id, emp.get_full_name()) for emp in Employee.objects.all()
+        ]
+        self.fields["contributions"].choices = [
+            (emp.id, emp.get_full_name())
+            for emp in get_active_employees(None)["get_active_employees"]
+        ]
         self.fields["employees"].widget.attrs.update({"class": "oh-select oh-select-2"})
         self.fields["status"].widget.attrs.update({"class": "oh-select oh-select-2"})
         self.fields["contributions"].widget.attrs.update(
