@@ -1573,7 +1573,7 @@ class Candidate(HorillaModel):
         from base.models import EmailLog
 
         return (
-            EmailLog.objects.filter(to__icontains=self.email)
+            EmailLog.objects.filter(to__iexact=self.email)
             .order_by("-created_at")
             .first()
         )

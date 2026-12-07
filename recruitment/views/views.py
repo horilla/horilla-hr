@@ -3297,7 +3297,7 @@ def get_mail_log(request, pk):
     if not candidate_obj:
         return HorillaRedirect(request, message=_("Candidate not found."))
 
-    tracked_mails = EmailLog.objects.filter(to__icontains=candidate_obj.email).order_by(
+    tracked_mails = EmailLog.objects.filter(to__iexact=candidate_obj.email).order_by(
         "-created_at"
     )
     return render(
