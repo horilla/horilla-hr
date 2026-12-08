@@ -5078,14 +5078,17 @@ def _reset_policy(leave_type):
         }
     if leave_type.carryforward_type == "no carryforward":
         carry = _("No Carry Forward")
-    elif leave_type.carryforward_max is None:
-        carry = _("Carry Forward, No Limit")
     else:
-        carry = _("Carry Forward Up To %(n)s Days") % {
-            "n": _days(leave_type.carryforward_max)
-        }
+        if leave_type.carryforward_max is None:
+            carry = _("Carry Forward, No Limit")
+        else:
+            carry = _("Carry Forward Up To %(n)s Days") % {
+                "n": _days(leave_type.carryforward_max)
+            }
         if leave_type.carryforward_type == "carryforward expire":
-            carry += " (" + str(_("Expires")) + ")"
+            carry = str(carry) + " (" + str(_("Expires")) + ")"
+        else:
+            carry = str(carry) + " (" + str(_("No Expiry")) + ")"
     allowance = _("%(n)s Days Each Reset") % {"n": _days(leave_type.total_days)}
     return " · ".join(str(part) for part in (reset, allowance, carry))
 

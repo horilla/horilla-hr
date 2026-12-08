@@ -5,10 +5,10 @@
         <div class="oh-timeoff-modal__stat-count">{{instance.get_carryforward_type_display}}</div>
     </div>
 </div>
-{% if instance.carryforward_max %}
+{% if instance.carryforward_type != "no carryforward" %}
 <div class="oh-timeoff-modal__stat">
     <span class="oh-timeoff-modal__stat-title">{% trans "Maximum Carryforward" %}</span>
-    <span class="oh-timeoff-modal__stat-count">{{instance.carryforward_max}}</span>
+    <span class="oh-timeoff-modal__stat-count">{% if instance.carryforward_max is None %}{% trans "No Limit" %}{% else %}{{instance.carryforward_max}}{% endif %}</span>
 </div>
 {% endif %}
 {% if instance.carryforward_type == "carryforward expire" %}

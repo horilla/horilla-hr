@@ -438,7 +438,7 @@
                                 </label>
                                 <span
                                     class="oh-info"
-                                    title='{% trans "The maximum number of days that can be carried forward to the next period." %}'
+                                    title='{% trans "The maximum number of days that can be carried forward to the next period. Leave blank for no maximum limit." %}'
                                 ></span>
                             </div>
                             {{ form.carryforward_max|add_class:"mb-3 text-color-600 px-3 p-2 placeholder:text-xs w-full border border-dark-50 rounded-md focus-visible:outline-0 placeholder:text-dark-100 text-xs transition duration-300 focus:border-primary-600" }}
@@ -601,7 +601,7 @@
             }
             if (shouldShow) {
                 $target.removeClass("hidden");
-                $targetInput.prop("required", true);
+                $targetInput.prop("required", $targetInput.attr("name") !== "carryforward_max"); // max is optional: blank = no limit
                 // Clear UpdateLeaveTypeForm inline display:none on empty fields
                 if (!$targetInput.hasClass("select2-hidden-accessible")) {
                     $targetInput.css("display", "");

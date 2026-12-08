@@ -529,7 +529,7 @@
     	}
     	if (shouldShow) {
     		$target.removeClass("hidden");
-    		$targetInput.prop("required", true);
+    		$targetInput.prop("required", $targetInput.attr("name") !== "carryforward_max"); // max is optional: blank = no limit
     		// UpdateLeaveTypeForm hides empty fields with inline display:none —
     		// clear that so the field is actually visible when shown by JS.
     		if (!$targetInput.hasClass("select2-hidden-accessible")) {

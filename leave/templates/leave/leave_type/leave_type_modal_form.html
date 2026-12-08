@@ -177,8 +177,8 @@ between steps.
           <div class="oh-component-form__section col-12" id="carryforwardSection">
             <div class="oh-component-form__heading"><h3>{% trans "Carryforward" %}</h3><span class="rule"></span></div>
           </div>
-          {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_type label=_("Carryforward Type") help=_("What happens to the unused balance when the leave resets: lost, carried forward, or carried forward until it expires.") extra="hidden" %}
-          {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_max label=_("Carryforward Maximum") help=_("The maximum number of days that can be carried forward to the next period.") extra="hidden" %}
+          {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_type label=_("Carryforward Type") help=_("What happens to the unused balance when the leave resets: lost, carried forward with no expiry, or carried forward until it expires.") extra="hidden" %}
+          {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_max label=_("Carryforward Maximum") help=_("The maximum number of days that can be carried forward to the next period. Leave blank for no maximum limit.") extra="hidden" %}
           {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_expiry_method label=_("Expiry Method") help=_("First Expiry Date: all carried forward balances expire together on the first expiry date set below, then again after every expiry duration. Employee Assignment Date: each employee's balance expires one expiry duration after the date the leave was assigned to them, and again after every further duration.") extra="hidden" %}
           {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_expire_date label=_("First Expiry Date") help=_("The date on which carryforward leave resets to 0 for all employees. After this reset, the date moves forward by the expiry duration.") extra="hidden" %}
           {% include "leave/leave_type/_leave_type_field.html" with field=form.carryforward_expire_in label=_("Carryforward Expires In") help=_("How long the carried forward leave stays valid. Used together with the expiry period.") extra="hidden" %}
@@ -250,7 +250,7 @@ between steps.
         if (!$input.length || !$wrap.length) return;
         if (shouldShow) {
             $wrap.removeClass("hidden");
-            $input.prop("required", true);
+            $input.prop("required", $input.attr("name") !== "carryforward_max"); // max is optional: blank = no limit
             if (!$input.hasClass("select2-hidden-accessible")) $input.css("display", "").show();
             $wrap.find(".select2-container").show();
         } else {

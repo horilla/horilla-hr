@@ -103,7 +103,7 @@
         <div id="{{ feed_id }}Timeline" class="space-y-5">
             {% for group in history_groups %}
                 <section data-history-group>
-                    <h3 class="text-xs font-semibold uppercase tracking-wide text-dark-100 mb-2.5">
+                    <h3 class="text-xs font-semibold uppercase tracking-wide text-dark-300 mb-2.5">
                         {{ group.label }}
                     </h3>
                     <ol class="relative space-y-2.5 pl-5 pr-1 list-none m-0">
@@ -139,9 +139,9 @@
                                         <div class="min-w-0 flex-1">
                                             <div class="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                                                 <span class="text-sm font-semibold text-dark-500">{{ history.actor_name }}</span>
-                                                <span class="text-sm text-dark-100">{{ history.action_phrase }}</span>
+                                                <span class="text-sm text-dark-300">{{ history.action_phrase }}</span>
                                                 {% if history.history_date %}
-                                                    <span class="text-xs text-dark-100 sm:ml-auto whitespace-nowrap">
+                                                    <span class="text-xs text-dark-300 sm:ml-auto whitespace-nowrap">
                                                         <span class="dateformat_changer">{{ history.history_date|date }}</span>,
                                                         <span class="timeformat_changer">{{ history.history_date|time }}</span>
                                                     </span>

@@ -262,6 +262,9 @@ class LeaveTypeForm(ConditionForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["payment_percentage"].required = False
+        # A new leave type starts as unpaid (the legacy `payment` default).
+        if not self.instance.pk:
+            self.fields["payment_type"].initial = "unpaid"
 
 
 class UpdateLeaveTypeForm(ConditionForm):

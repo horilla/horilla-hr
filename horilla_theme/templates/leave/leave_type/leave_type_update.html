@@ -243,7 +243,7 @@
                             </label>
                             <span
                                 class="oh-info"
-                                title='{% trans "The maximum number of leave that can be carried forward." %}'
+                                title='{% trans "The maximum number of leave that can be carried forward. Leave blank for no maximum limit." %}'
                             ></span>
                         </div>
                         {{ form.carryforward_max|add_class:"mb-3 text-color-600 px-3 p-2 placeholder:text-xs w-full border border-dark-50 rounded-md focus-visible:outline-0 placeholder:text-dark-100 text-xs transition duration-300 focus:border-primary-600" }}
@@ -429,7 +429,7 @@
                     $target.toggle();
                 } else if (shouldShow) {
                     $target.removeClass("hidden");
-                    $targetInput.prop("required", true);
+                    $targetInput.prop("required", $targetInput.attr("name") !== "carryforward_max"); // max is optional: blank = no limit
                 } else {
                     $target.addClass("hidden");
                     $targetInput.prop("required", false);

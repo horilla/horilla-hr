@@ -141,8 +141,8 @@ LEAVE_CONDITION_TYPE = [
 
 CARRYFORWARD_TYPE = [
     ("no carryforward", _("No Carry Forward")),
-    ("carryforward", _("Carry Forward")),
-    ("carryforward expire", _("Carry Forward with Expire")),
+    ("carryforward", _("Carry Forward (No Expiry)")),
+    ("carryforward expire", _("Carry Forward with Expiry")),
 ]
 
 CARRYFORWARD_EXPIRY_METHOD = [
@@ -295,7 +295,10 @@ class LeaveType(HorillaModel):
         verbose_name=_("Carryforward Type"),
     )
     carryforward_max = models.FloatField(
-        null=True, blank=True, verbose_name=_("Carryforward Max")
+        null=True,
+        blank=True,
+        verbose_name=_("Carryforward Max"),
+        help_text=_("Leave blank to carry forward without a maximum limit."),
     )
     carryforward_expire_in = models.IntegerField(
         null=True, blank=True, verbose_name=_("Carryforward Expire In")
