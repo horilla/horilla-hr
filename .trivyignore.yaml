@@ -47,7 +47,10 @@ vulnerabilities:
     # setuptools 70.3.0, from pip/_vendor/vendor.txt. Path traversal in
     # PackageIndex; reachable only through package installation, not at runtime.
     statement: "pip vendored copy; installed setuptools is 84.0.0"
-    expired_at: 2026-12-06
+    # Re-verified 2026-12-08 for 2.5.0: the newest pip (26.3) still lists
+    # setuptools==70.3.0 in pip/_vendor/vendor.txt, and the image installs
+    # setuptools>=78.1.1 next to it (Dockerfile). The scan reported only this one.
+    expired_at: 2027-01-31
   - id: GHSA-6v7p-g79w-8964
     # msgpack 1.1.0, from pip/_vendor/vendor.txt. Out-of-bounds read on
     # Unpacker reuse; used only by pip's own HTTP cache.
