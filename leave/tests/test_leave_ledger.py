@@ -474,6 +474,25 @@ class LeaveLedgerViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Initial assignment")
 
+    def test_current_balance_keeps_the_decimals(self):
+        """1.25 available plus 3.75 carried is 5 in the tile; adding the whole parts gave 4."""
+        from django.urls import reverse
+
+        self.avail.available_days = 1.25
+        self.avail.carryforward_days = 3.75
+        self.avail.save()
+        self.client.force_login(self.employee.employee_user_id)
+        response = self.client.get(
+            reverse("leave-balance-ledger", args=[self.avail.id]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.context["current_balance"], 5.0)
+        self.assertContains(response, "Current balance")
+        html = response.content.decode()
+        tile = html.split("Current balance", 1)[1].split("</p>", 2)[1]
+        self.assertIn("5", tile)
+        self.assertNotIn("4", tile)
+
 
 class LeaveLedgerResetExpiryKindTests(TestCase):
     def test_reset_and_expiry_rows_are_classified_with_breakdown(self):

@@ -36,7 +36,7 @@
             <div class="bg-white rounded-lg border border-secondary-200 px-3 py-2">
                 <p class="text-xs text-dark-100 mb-0.5">{% trans "Current balance" %}</p>
                 <p class="text-lg font-bold text-dark-200">
-                    {% if instance.leave_type_id.limit_leave %}{{ instance.available_days|add:instance.carryforward_days|floatformat:"-2" }}{% else %}{% trans "No Limit" %}{% endif %}
+                    {% if instance.leave_type_id.limit_leave %}{{ current_balance|floatformat:"-2" }}{% else %}{% trans "No Limit" %}{% endif %}
                 </p>
                 {% if provided_ahead and instance.leave_type_id.limit_leave %}
                     <p class="text-xs text-dark-100">{% blocktrans with n=provided_ahead|floatformat:"-2" %}After {{ n }} Days Provided Ahead{% endblocktrans %}</p>
