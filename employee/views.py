@@ -41,7 +41,7 @@ from django.utils.html import format_html
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from accessibility.decorators import enter_if_accessible
 from accessibility.methods import update_employee_accessibility_cache
@@ -818,6 +818,7 @@ def get_notify_field(request):
 
 
 @login_required
+@require_POST
 def update_document_title(request, id):
     """
     This function is used to create documents from employee individual & profile view.

@@ -39,7 +39,9 @@ class TestAttendancePercentage(TestCase):
     @classmethod
     def setUpTestData(cls):
         company = make_company("Percentage Ltd")
-        shift = make_shift("Day", days=("monday", "tuesday", "wednesday", "thursday", "friday"))
+        shift = make_shift(
+            "Day", days=("monday", "tuesday", "wednesday", "thursday", "friday")
+        )
         shift.company_id.add(company)
         workshop = Department.objects.create(department="Workshop")
         workshop.company_id.add(company)

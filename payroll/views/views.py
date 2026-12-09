@@ -361,6 +361,8 @@ def view_single_contract(request, contract_id):
     """
     Renders a single contract view page.
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     get_data = request.GET.copy()
     get_data.pop("instances_ids", None)
     previous_data = get_data.urlencode()

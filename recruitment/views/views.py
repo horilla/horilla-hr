@@ -3796,6 +3796,7 @@ def _candidate_tracking_context(candidate):
 
 
 @candidate_login_required
+@hx_request_required
 def candidate_tracking_items(request, cand_id, section):
     """
     Next page of one of the tracking page's lists (interviews, documents or

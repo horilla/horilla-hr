@@ -171,6 +171,7 @@ class SurveyTemplateFormView(HorillaFormView):
         return super().form_valid(form)
 
 
+@method_decorator(hx_request_required, name="dispatch")
 class SurveyTemplateDuplicateFormView(SurveyTemplateFormView):
     """
     form view that creates a new survey template prefilled from an existing one

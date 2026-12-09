@@ -5886,6 +5886,7 @@ def notifications(request):
 
 
 @login_required
+@hx_request_required
 def clear_notification(request):
     """
     This method is used to clear notification
@@ -5919,6 +5920,7 @@ def delete_all_notifications(request):
 
 
 @login_required
+@hx_request_required
 def delete_notification(request, id):
     """
     This method is used to delete notification
@@ -7913,7 +7915,11 @@ def driver_viewed_status(request):
     """
     This method is used to update driver viewed status
     """
-    form = DriverForm(request.GET)
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
+    data = request.GET.copy()
+    data["user"] = request.user.pk
+    form = DriverForm(data)
     if form.is_valid():
         form.save()
     return HttpResponse("")
@@ -8149,6 +8155,8 @@ def holiday_creation(request):
 
 @login_required
 def holidays_excel_template(request):
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     try:
         data_frame = import_template_frame("holiday")
         response = HttpResponse(content_type="application/ms-excel")

@@ -47,6 +47,7 @@ class DayWiseImportTests(TestCase):
                 "to_date": end.isoformat(),
                 "search": self.employee.get_full_name(),
             },
+            HTTP_REFERER="http://testserver/attendance/monthly-summary/",
         )
 
     def workbook(self, response):

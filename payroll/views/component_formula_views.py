@@ -408,9 +408,13 @@ def employee_pick_rows(request):
     from django.core.paginator import Paginator
     from django.db.models import Q
     from django.http import HttpResponse
+    from django.shortcuts import render
     from django.template.loader import render_to_string
 
     from employee.models import Employee
+
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
 
     query = (request.GET.get("q") or "").strip()
     employees = (
@@ -465,9 +469,13 @@ def component_applies_rows(request):
     scrolling without parsing the rows.
     """
     from django.http import HttpResponse
+    from django.shortcuts import render
     from django.template.loader import render_to_string
 
     from payroll.forms.component_layout import applies_page
+
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
 
     model = Deduction if request.GET.get("model") == "deduction" else Allowance
     try:

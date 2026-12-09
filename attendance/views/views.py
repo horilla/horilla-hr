@@ -244,13 +244,15 @@ def attendance_create(request):
 
 @login_required
 @permission_required("attendance.add_attendance")
-def attendance_excel(_request):
+def attendance_excel(request):
     """
     Generate an empty Excel template for attendance data with predefined columns.
 
     Returns:
         HttpResponse: An HTTP response containing an empty Excel template with predefined columns.
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     try:
         data_frame = import_template_frame("attendance")
         response = HttpResponse(content_type="application/ms-excel")

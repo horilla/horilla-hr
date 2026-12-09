@@ -1,7 +1,7 @@
 import copy
 from urllib.parse import urlparse
 
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 
 from horilla.decorators import login_required
 
@@ -16,6 +16,12 @@ def breadcrumbs_fragment(request):
     address: its own crumb is added to the stored trail, and the bar is handed
     back for the page to swap in.
     """
+    if request.headers.get("Sec-Fetch-Dest") == "document":
+        target = urlparse(request.GET.get("path") or "").path
+        return redirect(
+            target if target.startswith("/") and not target.startswith("//") else "/"
+        )
+
     # Imported here: the module appends to urlpatterns, which the root URLconf
     # (that imports this view) is still defining.
     from horilla_crumbs.context_processors import _is_sibling_page, build_breadcrumbs

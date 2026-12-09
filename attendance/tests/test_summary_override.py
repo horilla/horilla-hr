@@ -112,6 +112,7 @@ class TemplateTests(Fixture):
         return self.client.get(
             reverse("attendance-regularisation-template"),
             {"from_date": FROM_DATE, "to_date": TO_DATE},
+            HTTP_REFERER="http://testserver/attendance/monthly-summary/",
         )
 
     def test_it_is_one_row_per_employee_not_per_day(self):
@@ -153,6 +154,7 @@ class TotalColumnTests(Fixture):
         return self.client.get(
             reverse("attendance-regularisation-template"),
             {"from_date": FROM_DATE, "to_date": TO_DATE},
+            HTTP_REFERER="http://testserver/attendance/monthly-summary/",
         )
 
     def test_it_is_a_live_formula_not_a_number(self):
@@ -190,6 +192,7 @@ class ReconcilesTests(Fixture):
         response = self.client.get(
             reverse("attendance-regularisation-template"),
             {"from_date": FROM_DATE, "to_date": TO_DATE},
+            HTTP_REFERER="http://testserver/attendance/monthly-summary/",
         )
         frame = pd.read_excel(BytesIO(response.content), sheet_name="Summary")
         row = frame[frame["Badge ID"] == self.badge].iloc[0]

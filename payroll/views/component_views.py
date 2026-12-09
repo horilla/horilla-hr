@@ -1905,6 +1905,7 @@ def search_reimbursement(request):
 
 
 @login_required
+@hx_request_required
 def bonus_points_note(request):
     """
     The note under a Bonus Point Encashment form: how many bonus points the

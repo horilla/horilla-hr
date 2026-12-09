@@ -354,6 +354,8 @@ def asset_delete(request, asset_id):
         Otherwise, redirect to the asset list view for the asset
         category of the deleted asset.
     """
+    if request.method != "POST":
+        return render(request, "405.html", status=405)
 
     request_copy = request.GET.copy()
     request_copy.pop("requests_ids", None)
@@ -1545,8 +1547,10 @@ def _asset_import_file(request, file, error_response):
 
 
 @login_required
-def asset_excel(_request):
+def asset_excel(request):
     """asset excel download view"""
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
 
     try:
         dataframe = import_template_frame("asset")

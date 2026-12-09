@@ -13,7 +13,7 @@ import io
 from django.contrib import messages
 from django.db import transaction
 from django.http import HttpResponse
-from django.shortcuts import redirect
+from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
@@ -112,6 +112,10 @@ def _dates(from_date, to_date):
 @manager_can_enter("attendance.change_attendance")
 def daywise_template(request):
     """The Day-Wise grid for the filtered employees and range, as a sheet to fill in."""
+    if request.META.get("HTTP_SEC_FETCH_SITE") == "none" or not request.META.get(
+        "HTTP_REFERER"
+    ):
+        return render(request, "405.html", status=405)
     import xlsxwriter
 
     employees, from_date, to_date = _scope(request)

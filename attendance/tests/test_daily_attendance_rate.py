@@ -42,7 +42,9 @@ class TestDailyAttendanceRate(TestCase):
     @classmethod
     def setUpTestData(cls):
         company = make_company("Daily Rate Ltd")
-        shift = make_shift("Day", days=("monday", "tuesday", "wednesday", "thursday", "friday"))
+        shift = make_shift(
+            "Day", days=("monday", "tuesday", "wednesday", "thursday", "friday")
+        )
         shift.company_id.add(company)
         cls.first = make_employee(
             company=company, email="first@rate.test", first_name="First", shift=shift

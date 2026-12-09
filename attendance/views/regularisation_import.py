@@ -104,6 +104,10 @@ def regularisation_template(request):
     point: most of them are right, and the ones that are not are far easier to
     spot beside the rest than to reconstruct from nothing.
     """
+    if request.META.get("HTTP_SEC_FETCH_SITE") == "none" or not request.META.get(
+        "HTTP_REFERER"
+    ):
+        return render(request, "405.html", status=405)
     employees, from_date, to_date = _scope(request)
     period_days = (to_date - from_date).days + 1
     rows, _total_working, _totals = build_monthly_summary(from_date, to_date, employees)
@@ -532,6 +536,11 @@ def regularisation_confirm(request):
     upload away. Nothing was written when the file was uploaded, so cancelling
     leaves the attendance record exactly as it was.
     """
+    if (
+        request.META.get("HTTP_SEC_FETCH_MODE") == "navigate"
+        and request.method == "GET"
+    ):
+        return render(request, "405.html", status=405)
     pending = request.session.get(SESSION_KEY)
     if not pending:
         return HttpResponse("")

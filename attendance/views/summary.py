@@ -1572,9 +1572,10 @@ SUMMARY_VIEW_COOKIE = "ms_view"
 
 
 @login_required
-@require_POST
 def monthly_summary_default_range(request):
     """Remember the range the summary opens on (this month, previous month, pay period)."""
+    if request.method != "POST":
+        return render(request, "405.html", status=405)
     mode = request.POST.get("mode")
     if mode not in RANGE_MODES:
         return JsonResponse({"error": "mode"}, status=400)
@@ -2064,6 +2065,10 @@ def attendance_monthly_summary_export(request):
     HR-190 — Download the current summary as an XLSX file.
     Accepts the same GET params as the table view (no pagination).
     """
+    if request.META.get("HTTP_SEC_FETCH_SITE") == "none" or not request.META.get(
+        "HTTP_REFERER"
+    ):
+        return render(request, "405.html", status=405)
     default_from, default_to = default_range(request)
     from_date = _parse_date(request.GET.get("from_date"), default_from)
     to_date = _parse_date(request.GET.get("to_date"), default_to)
@@ -4294,6 +4299,8 @@ def attendance_monthly_summary_daily_hours_edit(request):
     Pass `panel=1` (GET or POST) to use the larger conflict-panel template
     (crp_hours.html) instead of the compact calendar-cell template (cal_day_hours.html).
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     emp_id = request.POST.get("employee_id") or request.GET.get("employee_id")
     date_str = request.POST.get("date") or request.GET.get("date")
     from_date = _parse_date(

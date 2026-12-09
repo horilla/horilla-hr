@@ -2923,6 +2923,10 @@ def period_change(request):
     this function is used to detect the period change and
     return the start and end date of that period
     """
+    # Called through ajax by the period dropdowns; typed in the address bar it
+    # would only show a blank page.
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     is_ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     if is_ajax:
         if request.method == "POST":
@@ -3076,6 +3080,8 @@ def create_period(request):
     This is an ajax method to return json response to create stage related
     to the project in the task-all form fields
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     company_id = request.session.get("selected_company")
     companies = (
         Company.objects.filter(id=company_id)

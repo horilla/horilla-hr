@@ -81,15 +81,22 @@ class ImportPermissionTests(AdminClientTestCase):
     def post_file(self):
         token = ImportStubList().route_token()
         upload = SimpleUploadedFile("people.xlsx", b"not a workbook")
-        with mock.patch.object(generic_views.pd, "read_excel", return_value=pd.DataFrame()) as read:
-            response = self.client.post(f"/post-import-sheet-{token}/", {"file": upload})
+        with mock.patch.object(
+            generic_views.pd, "read_excel", return_value=pd.DataFrame()
+        ) as read:
+            response = self.client.post(
+                f"/post-import-sheet-{token}/", {"file": upload}
+            )
         return response, read
 
     def test_without_the_permission_the_file_is_not_even_read(self):
         response, read = self.post_file()
         self.assertFalse(read.called)
         self.assertEqual(response.status_code, 200)
-        self.assertIn("You don't have permission", [str(m) for m in get_messages(response.wsgi_request)])
+        self.assertIn(
+            "You don't have permission",
+            [str(m) for m in get_messages(response.wsgi_request)],
+        )
 
     def test_with_the_permission_the_file_is_read(self):
         with mock.patch.object(ImportStubList, "allowed", True):
@@ -121,7 +128,9 @@ class ListViewRouteTests(AdminClientTestCase):
         self.assertEqual(body["view_id"], "route-stub")
         self.assertEqual(body["selected"], "selectedStub")
         self.assertEqual(body["post"], f"post-bulk-update-{token}/")
-        self.assertEqual(body["user"], self.user.pk, "the user of this request, not of the page")
+        self.assertEqual(
+            body["user"], self.user.pk, "the user of this request, not of the page"
+        )
 
     def test_url_values_json_cannot_hold_come_back_as_strings(self):
         key = uuid.uuid4()
@@ -132,16 +141,33 @@ class ListViewRouteTests(AdminClientTestCase):
     def test_a_changed_token_is_not_found(self):
         token = token_for(rec_id=1)
         tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
-        self.assertEqual(self.client.post(f"/get-bulk-update-{tampered}/").status_code, 404)
+        self.assertEqual(
+            self.client.post(f"/get-bulk-update-{tampered}/").status_code, 404
+        )
 
     def test_a_token_signed_for_something_else_is_not_found(self):
-        foreign = signing.dumps({"view": "employee.cbv.employees.EmployeesList"}, salt="other")
-        self.assertEqual(self.client.post(f"/get-bulk-update-{foreign}/").status_code, 404)
+        foreign = signing.dumps(
+            {"view": "employee.cbv.employees.EmployeesList"}, salt="other"
+        )
+        self.assertEqual(
+            self.client.post(f"/get-bulk-update-{foreign}/").status_code, 404
+        )
 
     def test_a_signed_name_that_is_not_a_list_view_is_not_found(self):
-        state = {"view": "no.such.module.View", "id": "x", "kwargs": {}, "selected": "s"}
-        token = signing.dumps(state, salt=generic_views._LIST_ROUTE_SALT, serializer=generic_views._RouteJSON)
-        self.assertEqual(self.client.post(f"/get-bulk-update-{token}/").status_code, 404)
+        state = {
+            "view": "no.such.module.View",
+            "id": "x",
+            "kwargs": {},
+            "selected": "s",
+        }
+        token = signing.dumps(
+            state,
+            salt=generic_views._LIST_ROUTE_SALT,
+            serializer=generic_views._RouteJSON,
+        )
+        self.assertEqual(
+            self.client.post(f"/get-bulk-update-{token}/").status_code, 404
+        )
 
     def test_someone_not_logged_in_is_sent_to_the_login_page(self):
         response = Client().post(f"/get-bulk-update-{token_for()}/")
@@ -159,12 +185,16 @@ class ListViewRouteTests(AdminClientTestCase):
         from employee.cbv.employees import EmployeesList
 
         self.assertIn("employee.cbv.employees.EmployeesList", LIST_VIEW_REGISTRY)
-        self.assertIs(LIST_VIEW_REGISTRY["employee.cbv.employees.EmployeesList"], EmployeesList)
+        self.assertIs(
+            LIST_VIEW_REGISTRY["employee.cbv.employees.EmployeesList"], EmployeesList
+        )
         response = self.client.get("/employee/employees-list/", HTTP_HX_REQUEST="true")
         self.assertEqual(response.status_code, 200)
         bulk = response.context["bulk_path"]
         self.assertRegex(bulk, r"^get-bulk-update-[\w.-]+:[\w.:-]+/$")
         self.assertNotIn(self.client.session.session_key, bulk)
         self.assertIs(resolve("/" + bulk).func, list_view_route)
-        form = self.client.post("/" + bulk, {"instance_ids": "[]"}, HTTP_HX_REQUEST="true")
+        form = self.client.post(
+            "/" + bulk, {"instance_ids": "[]"}, HTTP_HX_REQUEST="true"
+        )
         self.assertEqual(form.status_code, 200)

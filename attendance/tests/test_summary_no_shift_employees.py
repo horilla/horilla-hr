@@ -50,6 +50,7 @@ class SummaryNoShiftEmployeesTests(TestCase):
         response = self.client.get(
             reverse("attendance-monthly-summary-export"),
             {"from_date": DAY.isoformat(), "to_date": DAY.isoformat(), **extra},
+            HTTP_REFERER="http://testserver/attendance/monthly-summary/",
         )
         sheet = load_workbook(io.BytesIO(response.content)).active
         return " ".join(str(c.value) for row in sheet.iter_rows() for c in row)
