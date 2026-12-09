@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n l10n %}
 <div>
     {% include "generic/horilla_form.html" %}
 </div>
@@ -7,7 +7,7 @@
 
     (function () {
         var employeeFieldId = "{{ form.employee_id.id_for_label }}";
-        var defaultLeaveDays = parseInt({{ default_leave_days|default:0 }}, 10) || 0;
+        var defaultLeaveDays = parseFloat("{{ default_leave_days|default:0|unlocalize }}") || 0;
         var leaveDaysValues = {};
 
         function getAvatar(id) {
@@ -43,7 +43,7 @@
                     '</div>' +
                     '</td>' +
                     '<td class="text-sm text-left px-1.5 py-1.5 text-[#666]">' +
-                    '<input type="number" step="1" min="0" inputmode="numeric" pattern="[0-9]*" ' +
+                    '<input type="number" step="any" min="0" inputmode="decimal" ' +
                     'class="oh-input leave-days-input" ' +
                     'data-employee-id="' + id + '" name="leave_days_' + id + '" value="' + value + '">' +
                     '</td>' +
@@ -75,12 +75,9 @@
         }
 
         $("#" + employeeFieldId).on("change", renderLeaveDaysTable);
-        $leaveDaysContainer.on("input", ".leave-days-input", function () {
-            var digitsOnly = $(this).val().replace(/[^0-9]/g, "");
-            $(this).val(digitsOnly);
-        });
+        // Days can be fractional (1.25 a month, half days), so the point stays; a sign or an exponent does not.
         $leaveDaysContainer.on("keydown", ".leave-days-input", function (e) {
-            if (e.key === "." || e.key === "-" || e.key === "e" || e.key === "+") {
+            if (e.key === "-" || e.key === "e" || e.key === "+") {
                 e.preventDefault();
             }
         });

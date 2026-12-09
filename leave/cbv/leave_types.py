@@ -3,6 +3,7 @@ This page handles the cbv methods for leave types page
 """
 
 import contextlib
+import math
 from typing import Any
 
 from django.contrib import messages
@@ -343,6 +344,21 @@ class LeaveTypeCardView(HorillaCardView):
     ]
 
 
+def parse_leave_days(raw, default):
+    """
+    Days typed for one employee in the Assign Leave window.
+
+    Decimals are kept (1.25 stays 1.25). A blank, invalid, negative or non-finite entry falls back to ``default``.
+    """
+    try:
+        days = float(raw)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(days) or days < 0:
+        return default
+    return days
+
+
 @method_decorator(login_required, name="dispatch")
 @method_decorator(permission_required(perm="leave.view_leavetype"), name="dispatch")
 class LeaveTypeAssignForm(EmployeeScopeMixin, HorillaFormView):
@@ -412,10 +428,9 @@ class LeaveTypeAssignForm(EmployeeScopeMixin, HorillaFormView):
                             leave_days = self.request.POST.get(
                                 f"leave_days_{employee_id}"
                             )
-                            try:
-                                leave_days = int(leave_days)
-                            except (TypeError, ValueError):
-                                leave_days = int(leave_type.total_days)
+                            leave_days = parse_leave_days(
+                                leave_days, leave_type.total_days
+                            )
                             AvailableLeave(
                                 leave_type_id=leave_type,
                                 employee_id=employee,
