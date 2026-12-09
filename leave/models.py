@@ -2429,9 +2429,9 @@ class LeaveRequest(HorillaModel):
             return self._multiple_approvals_cache
 
         approvals = list(
-            LeaveRequestConditionApproval.objects.filter(
-                leave_request_id=self
-            ).select_related("manager_id")
+            LeaveRequestConditionApproval.objects.filter(leave_request_id=self)
+            .select_related("manager_id")
+            .order_by("sequence")
         )
         if not approvals:
             self._multiple_approvals_cache = False

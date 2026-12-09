@@ -472,9 +472,12 @@ def get_employee_leave_types(request):
 
 
 def multiple_approvals_check(id):
-    approvals = LeaveRequestConditionApproval.objects.filter(
-        leave_request_id=id
-    ).select_related("manager_id")
+    # In approval order: the last manager in this list is the one whose approval completes the request.
+    approvals = (
+        LeaveRequestConditionApproval.objects.filter(leave_request_id=id)
+        .select_related("manager_id")
+        .order_by("sequence")
+    )
     requested_query = approvals.filter(is_approved=False).order_by("sequence")
     approved_query = approvals.filter(is_approved=True).order_by("sequence")
     managers = []
@@ -786,6 +789,8 @@ def create_leave_report(request):
     Returns:
         HttpResponse: A response containing the PDF content.
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     employee_data = {}
     company_id = request.session.get("selected_company")
     if company_id == "all" or not company_id:
@@ -2334,13 +2339,15 @@ def leave_assign_bulk_delete(request):
 
 @login_required
 @manager_can_enter("leave.add_availableleave")
-def assign_leave_type_excel(_request):
+def assign_leave_type_excel(request):
     """
     Generate an empty Excel template for asisgn leave type to employee with predefined columns.
 
     Returns:
         HttpResponse: An HTTP response containing an empty Excel template with predefined columns.
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     try:
         data_frame = import_template_frame("assign_leave")
         response = HttpResponse(content_type="application/ms-excel")
@@ -2565,10 +2572,12 @@ def assign_leave_type_import(request):
 
 @login_required
 @manager_can_enter("leave.add_leaverequest")
-def leave_request_excel(_request):
+def leave_request_excel(request):
     """
     Generate an example Excel template for importing leave requests.
     """
+    if request.META.get("HTTP_SEC_FETCH_MODE") == "navigate":
+        return render(request, "405.html", status=405)
     try:
         data_frame = import_template_frame("leave_request")
         response = HttpResponse(content_type="application/ms-excel")
@@ -7008,6 +7017,9 @@ def _ledger_context(instance):
     next_reset = instance.forecast_next_reset()
     return {
         "instance": instance,
+        # Added here, not with the template's ``add`` filter, which cuts both numbers to whole days first.
+        "current_balance": (instance.available_days or 0)
+        + (instance.carryforward_days or 0),
         "ledger": instance.build_ledger(),
         "forecast": next_reset,
         "days_to_reset": (
