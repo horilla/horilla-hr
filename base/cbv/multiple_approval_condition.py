@@ -262,7 +262,11 @@ class EditApprovalConditionFormView(MultipleApprovalConditionFormView):
     def approval_managers_edit(self, form, managers):
         for i, manager in enumerate(managers):
             if i == 0:
-                form.initial["multi_approval_manager"] = managers[0].employee_id
+                # A "Reporting Manager" step has no employee, only the
+                # reporting_manager key the select offers as its value.
+                form.initial["multi_approval_manager"] = (
+                    managers[0].employee_id or managers[0].reporting_manager
+                )
             else:
                 field_name = f"multi_approval_manager_{i}"
                 form.fields[field_name] = forms.ModelChoiceField(
