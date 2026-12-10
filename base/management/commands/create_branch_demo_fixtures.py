@@ -1662,6 +1662,14 @@ class ExtrasMixin:
         # Holidays widgets are never empty whatever month the data is loaded in.
         for name, days_ahead in UPCOMING_HOLIDAYS[company.company]:
             day = today + datetime.timedelta(days=days_ahead)
+            # (start_date, end_date, company) is unique. When "today + N days"
+            # lands on a day the company already has off (e.g. 25 Dec, with
+            # today + 16 days on 9 Dec), skip it: the day is already a holiday,
+            # and a duplicate insert aborts the whole fixture load.
+            if Holidays.objects.filter(
+                start_date=day, end_date=day, company_id=company
+            ).exists():
+                continue
             Holidays.objects.create(
                 name=name,
                 start_date=day,
