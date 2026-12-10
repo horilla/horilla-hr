@@ -103,7 +103,9 @@ class HorillaMultiSelectWidget(forms.Widget):
         selected_ids = [
             int(getattr(item, "pk", item))
             for item in initial_values
-            if str(getattr(item, "pk", item)).isdigit()
+            if str(getattr(item, "pk", item)).isascii()
+            and str(getattr(item, "pk", item)).isdecimal()
+            and len(str(getattr(item, "pk", item))) <= 9
         ]
         context["selected_options"] = [
             {
