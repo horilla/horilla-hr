@@ -210,6 +210,21 @@ class CompanyGroupAssignment(HorillaModel):
             user.groups.remove(group)
 
 
+def _posted_company_ids(request):
+    """
+    Company ids posted with a form, keeping only plain whole numbers that fit
+    the database integer column. The model clean() methods run even when the
+    form's own field validation failed, so a raw value such as "abc" must not
+    reach the ORM (it would raise ValueError / OverflowError, HTTP 500); the
+    form already reports the bad value on the company field.
+    """
+    return [
+        value
+        for value in request.POST.getlist("company_id")
+        if value.isascii() and value.isdecimal() and len(value) <= 9
+    ]
+
+
 class Department(HorillaModel):
     """
     Department model
@@ -234,7 +249,7 @@ class Department(HorillaModel):
         super().clean(*args, **kwargs)
         request = getattr(_thread_locals, "request", None)
         if request and request.POST:
-            company = request.POST.getlist("company_id", None)
+            company = _posted_company_ids(request)
             department = request.POST.get("department", None)
             if (
                 Department.objects.filter(
@@ -457,7 +472,7 @@ class WorkType(HorillaModel):
         super().clean(*args, **kwargs)
         request = getattr(_thread_locals, "request", None)
         if request and request.POST:
-            company = request.POST.getlist("company_id", None)
+            company = _posted_company_ids(request)
             work_type = request.POST.get("work_type", None)
             if (
                 WorkType.objects.filter(company_id__id__in=company, work_type=work_type)
@@ -831,7 +846,7 @@ class EmployeeType(HorillaModel):
         super().clean(*args, **kwargs)
         request = getattr(_thread_locals, "request", None)
         if request and request.POST:
-            company = request.POST.getlist("company_id", None)
+            company = _posted_company_ids(request)
             employee_type = request.POST.get("employee_type", None)
             if (
                 EmployeeType.objects.filter(
@@ -946,7 +961,7 @@ class EmployeeShift(HorillaModel):
         super().clean(*args, **kwargs)
         request = getattr(_thread_locals, "request", None)
         if request and request.POST:
-            company = request.POST.getlist("company_id", None)
+            company = _posted_company_ids(request)
             employee_shift = request.POST.get("employee_shift", None)
             if (
                 EmployeeShift.objects.filter(
