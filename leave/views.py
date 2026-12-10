@@ -2151,81 +2151,89 @@ def leave_assign(request):
     page_reload = AvailableLeave.objects.count() == 0
 
     if request.method == "POST":
-        leave_type_ids = request.POST.getlist("leave_type_id")
-        employee_ids = request.POST.getlist("employee_id")
-        # manager_can_enter admits any manager of anybody; the employees named
-        # here must be the caller's own reports unless they hold the permission.
-        if not employees_in_scope(request, employee_ids, "leave.add_availableleave"):
-            return handle_no_permission(request)
+        form = AssignLeaveForm(request.POST)
+        if form.is_valid():
+            leave_type_ids = request.POST.getlist("leave_type_id")
+            employee_ids = request.POST.getlist("employee_id")
+            # manager_can_enter admits any manager of anybody; the employees named
+            # here must be the caller's own reports unless they hold the permission.
+            if not employees_in_scope(
+                request, employee_ids, "leave.add_availableleave"
+            ):
+                return handle_no_permission(request)
 
-        if leave_type_ids and employee_ids:
-            leave_types = LeaveType.objects.filter(id__in=leave_type_ids)
-            employees = Employee.objects.filter(id__in=employee_ids)
+            if leave_type_ids and employee_ids:
+                leave_types = LeaveType.objects.filter(id__in=leave_type_ids)
+                employees = Employee.objects.filter(id__in=employee_ids)
 
-            existing_assignments = set(
-                AvailableLeave.objects.filter(
-                    leave_type_id__in=leave_type_ids, employee_id__in=employee_ids
-                ).values_list("leave_type_id", "employee_id")
-            )
-
-            new_assignments = []
-            success_messages = set()
-            info_messages = set()
-
-            for employee in employees:
-                for leave_type in leave_types:
-                    assignment_key = (leave_type.id, employee.id)
-                    if assignment_key not in existing_assignments:
-                        # Evaluate conditions before creating the assignment
-                        is_eligible, error_msg = evaluate_leave_type_conditions(
-                            leave_type, employee
-                        )
-                        if not is_eligible:
-                            messages.warning(
-                                request,
-                                _("{employee} — {leave_type}: {reason}").format(
-                                    employee=employee.get_full_name(),
-                                    leave_type=leave_type.name,
-                                    reason=error_msg,
-                                ),
-                            )
-                            continue
-                        new_assignment = AvailableLeave(
-                            leave_type_id=leave_type,
-                            employee_id=employee,
-                            available_days=leave_type.total_days,
-                        )
-                        new_assignments.append(new_assignment)
-                        new_assignment.pre_save_processing()
-                        success_messages.add(employee.employee_user_id)
-                    else:
-                        info_messages.add(employee.employee_user_id)
-
-            # Bulk create new assignments
-            if new_assignments:
-                with transaction.atomic():
-                    AvailableLeave.objects.bulk_create(new_assignments)
-                    for user_id in success_messages:
-                        with contextlib.suppress(Exception):
-                            notify.send(
-                                request.user.employee_get,
-                                recipient=user_id,
-                                verb=gettext_noop("New leave type is assigned to you"),
-                                icon="people-circle",
-                                redirect=reverse("user-request-view"),
-                            )
-                    messages.success(request, _("Leave types assigned successfully."))
-
-            if info_messages:
-                messages.info(
-                    request,
-                    _("Some leave types were already assigned to {} employees.").format(
-                        len(info_messages)
-                    ),
+                existing_assignments = set(
+                    AvailableLeave.objects.filter(
+                        leave_type_id__in=leave_type_ids, employee_id__in=employee_ids
+                    ).values_list("leave_type_id", "employee_id")
                 )
 
-        if page_reload:
-            return HorillaRedirect(request)
+                new_assignments = []
+                success_messages = set()
+                info_messages = set()
+
+                for employee in employees:
+                    for leave_type in leave_types:
+                        assignment_key = (leave_type.id, employee.id)
+                        if assignment_key not in existing_assignments:
+                            # Evaluate conditions before creating the assignment
+                            is_eligible, error_msg = evaluate_leave_type_conditions(
+                                leave_type, employee
+                            )
+                            if not is_eligible:
+                                messages.warning(
+                                    request,
+                                    _("{employee} — {leave_type}: {reason}").format(
+                                        employee=employee.get_full_name(),
+                                        leave_type=leave_type.name,
+                                        reason=error_msg,
+                                    ),
+                                )
+                                continue
+                            new_assignment = AvailableLeave(
+                                leave_type_id=leave_type,
+                                employee_id=employee,
+                                available_days=leave_type.total_days,
+                            )
+                            new_assignments.append(new_assignment)
+                            new_assignment.pre_save_processing()
+                            success_messages.add(employee.employee_user_id)
+                        else:
+                            info_messages.add(employee.employee_user_id)
+
+                # Bulk create new assignments
+                if new_assignments:
+                    with transaction.atomic():
+                        AvailableLeave.objects.bulk_create(new_assignments)
+                        for user_id in success_messages:
+                            with contextlib.suppress(Exception):
+                                notify.send(
+                                    request.user.employee_get,
+                                    recipient=user_id,
+                                    verb=gettext_noop(
+                                        "New leave type is assigned to you"
+                                    ),
+                                    icon="people-circle",
+                                    redirect=reverse("user-request-view"),
+                                )
+                        messages.success(
+                            request, _("Leave types assigned successfully.")
+                        )
+
+                if info_messages:
+                    messages.info(
+                        request,
+                        _(
+                            "Some leave types were already assigned to {} employees."
+                        ).format(len(info_messages)),
+                    )
+
+            if page_reload:
+                return HorillaRedirect(request)
 
     return render(
         request, "leave/leave_assign/leave_assign_form.html", {"assign_form": form}

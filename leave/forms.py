@@ -30,7 +30,10 @@ from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla_views.generic.cbv.views import HorillaFormView
 from horilla_widgets.forms import HorillaForm, HorillaModelForm
-from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
+from horilla_widgets.widgets.horilla_multi_select_field import (
+    HorillaMultiSelectField,
+    SafeModelMultipleChoiceField,
+)
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 from leave.methods import exclude_disabled_compensatory_leave, get_leave_day_attendance
 from leave.models import (
@@ -1137,12 +1140,11 @@ class AssignLeaveForm(HorillaForm):
     Form for Payslip
     """
 
-    leave_type_id = forms.ModelChoiceField(
+    leave_type_id = SafeModelMultipleChoiceField(
         queryset=LeaveType.objects.all(),
         widget=forms.SelectMultiple(
             attrs={"class": "oh-select oh-select-2 mb-2", "required": True}
         ),
-        empty_label=None,
         label="Leave Type",
         required=False,
     )
