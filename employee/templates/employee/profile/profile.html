@@ -58,19 +58,19 @@
 		function activeEmpTab() {
 			var activeTab = localStorage.getItem("activeEmpTab")
 
-			if (!["#personal", "#work", "#bank"].includes(activeTab)) {
+			// This page only has the Personal and Bank tabs; "#work" can be left
+			// over in localStorage from the employee form.
+			if (!["#personal", "#bank"].includes(activeTab)) {
 				activeTab = "#personal";
 			}
 
-			if (activeTab != null) {
-				$(".oh-general__tab-link--active").removeClass("oh-general__tab-link--active");
-				$(`[data-target='${activeTab}']`).addClass("oh-general__tab-link--active");
-				$(".oh-general__tab-target").addClass("d-none");
-				$(activeTab).removeClass("d-none");
-				if ($(`[data-target="${activeTab}"]`).length > 0) {
-					$(`[data-target="${activeTab}"]`)[0].click();
-				}
-			}
+			// Apply the tab state directly. Clicking the tab link from here
+			// re-enters this function through the click handler below and
+			// reloads the page in a loop.
+			$(".oh-general__tab-link--active").removeClass("oh-general__tab-link--active");
+			$(`[data-target='${activeTab}']`).addClass("oh-general__tab-link--active");
+			$(".oh-general__tab-target").addClass("d-none");
+			$(activeTab).removeClass("d-none");
 		}
 		activeEmpTab()
 		$("[data-action=general-tab]").on("click", function (e) {

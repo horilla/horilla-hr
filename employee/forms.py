@@ -29,7 +29,6 @@ from typing import Any
 
 from django import forms
 from django.apps import apps
-from django.db.models import Q
 from django.forms import DateInput, TextInput
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
@@ -51,8 +50,8 @@ from employee.models import (
     PolicyMultipleFile,
 )
 from horilla import horilla_middlewares
-from horilla_audit.models import AccountBlockUnblock
 from horilla_auth.models import HorillaUser
+from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 
@@ -91,7 +90,7 @@ class ModelForm(forms.ModelForm):
         select_class = "oh-select"
         checkbox_class = "oh-switch__checkbox"
 
-        for field_name, field in self.fields.items():
+        for field in self.fields.values():
             widget = field.widget
             label = _(field.label) if field.label else ""
 
@@ -316,9 +315,7 @@ class EmployeeForm(ModelForm):
 
             if company_id:
                 error_message = _(
-                    "An Employee with this Email already exists in company {}".format(
-                        company_id
-                    )
+                    f"An Employee with this Email already exists in company {company_id}"
                 )
             else:
                 error_message = _("An Employee with this Email already exists")
@@ -368,7 +365,7 @@ class EmployeeForm(ModelForm):
                         item = int(item) + 1
                         incremented = True
                     if isinstance(item, int):
-                        item = "{:0{}d}".format(item, total_letters)
+                        item = f"{item:0{total_letters}d}"
                     prefix.insert(0, str(item))
                 prefix = "".join(prefix)
         except Exception as e:
@@ -468,7 +465,10 @@ class EmployeeWorkInformationForm(ModelForm):
                             widget=forms.Select(
                                 attrs={
                                     "class": "oh-select",
-                                    "onchange": f'onDynamicCreate(this.value,"{urls.get(field.label)}");',
+                                    "onchange": (
+                                        "onDynamicCreate(this.value,"
+                                        f'"{urls.get(field.label)}");'
+                                    ),
                                 }
                             ),
                         )
@@ -669,6 +669,8 @@ fields_to_remove = [
 
 
 class EmployeeExportExcelForm(forms.Form):
+    """Form to choose the fields to export to Excel."""
+
     selected_fields = forms.MultipleChoiceField(
         choices=excel_columns,
         widget=forms.CheckboxSelectMultiple,
@@ -708,6 +710,8 @@ class EmployeeExportExcelForm(forms.Form):
 
 
 class BulkUpdateFieldForm(forms.Form):
+    """Form to choose the field to update in bulk."""
+
     update_fields = forms.MultipleChoiceField(
         choices=excel_columns, label=_("Select Fields to Update")
     )
@@ -778,10 +782,14 @@ class EmployeeNoteForm(ModelForm):
 
 
 class MultipleFileInput(forms.ClearableFileInput):
+    """File input that accepts several files."""
+
     allow_multiple_selected = True
 
 
 class MultipleFileField(forms.FileField):
+    """File field that cleans each of several uploaded files."""
+
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("widget", MultipleFileInput())
         super().__init__(*args, **kwargs)
@@ -830,6 +838,8 @@ class PolicyForm(ModelForm):
     }
 
     class Meta:
+        """Meta options for the policy form."""
+
         model = Policy
         fields = "__all__"
         exclude = ["attachments", "is_active", "filtered_employees"]
@@ -893,7 +903,11 @@ class PolicyForm(ModelForm):
 
 
 class BonusPointAddForm(ModelForm):
+    """Form to add bonus points."""
+
     class Meta:
+        """Meta options for the bonus point add form."""
+
         model = BonusPoint
         fields = ["points", "reason"]
         widgets = {
@@ -906,7 +920,11 @@ class BonusPointAddForm(ModelForm):
 
 
 class BonusPointRedeemForm(ModelForm):
+    """Form to redeem bonus points."""
+
     class Meta:
+        """Meta options for the bonus point redeem form."""
+
         model = BonusPoint
         fields = ["points"]
 
@@ -924,7 +942,11 @@ class BonusPointRedeemForm(ModelForm):
 
 
 class DisciplinaryActionForm(ModelForm):
+    """Form to create a disciplinary action."""
+
     class Meta:
+        """Meta options for the disciplinary action form."""
+
         model = DisciplinaryAction
         fields = "__all__"
         exclude = ["objects", "is_active"]
@@ -969,7 +991,11 @@ class DisciplinaryActionForm(ModelForm):
         if isinstance(self.fields["employee_id"], HorillaMultiSelectField):
             self.errors.pop("employee_id", None)
             employee_data = self.fields["employee_id"].queryset.filter(
-                id__in=self.data.getlist("employee_id")
+                id__in=_clean_multi_select_ids(
+                    self.data.getlist("employee_id"),
+                    "employee_id",
+                    self.fields["employee_id"].label,
+                )
             )
             if not employee_data.exists():
                 self.add_error("employee_id", _("This field is required."))
@@ -992,10 +1018,13 @@ class DisciplinaryActionForm(ModelForm):
 
 
 class ActiontypeForm(ModelForm):
+    """Form to create an action type."""
 
     cols = {"title": 12, "action_type": 12}
 
     class Meta:
+        """Meta options for the action type form."""
+
         model = Actiontype
         fields = "__all__"
         exclude = ["is_active"]
@@ -1018,8 +1047,10 @@ class EmployeeTagForm(ModelForm):
 
 
 class EmployeeGeneralSettingPrefixForm(forms.ModelForm):
+    """Form for the employee badge id prefix setting."""
 
     class Meta:
+        """Meta options for the badge id prefix setting form."""
 
         model = EmployeeGeneralSetting
         fields = ["badge_id_prefix"]
