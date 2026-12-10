@@ -1,3 +1,5 @@
+"""Forms for employee documents and document requests."""
+
 from django import forms
 from django.template.loader import render_to_string
 
@@ -6,6 +8,7 @@ from base.methods import reload_queryset
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla_documents.models import Document, DocumentRequest
+from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 
@@ -14,6 +17,8 @@ class DocumentRequestForm(ModelForm):
     """form to create a new Document Request"""
 
     class Meta:
+        """Meta options for the document request form."""
+
         model = DocumentRequest
         fields = "__all__"
         exclude = ["is_active"]
@@ -26,7 +31,11 @@ class DocumentRequestForm(ModelForm):
                 raise forms.ValidationError({"employee_id": "This field is required"})
 
             employee_data = self.fields["employee_id"].queryset.filter(
-                id__in=self.data.getlist("employee_id")
+                id__in=_clean_multi_select_ids(
+                    self.data.getlist("employee_id"),
+                    "employee_id",
+                    self.fields["employee_id"].label,
+                )
             )
             cleaned_data["employee_id"] = employee_data
 
@@ -53,6 +62,8 @@ class DocumentForm(ModelForm):
     """form to create a new Document"""
 
     class Meta:
+        """Meta options for the document form."""
+
         model = Document
         fields = "__all__"
         exclude = ["document_request_id", "status", "reject_reason", "is_active"]
@@ -94,6 +105,8 @@ class DocumentUpdateForm(ModelForm):
     verbose_name = "Document"
 
     class Meta:
+        """Meta options for the document form."""
+
         model = Document
         fields = "__all__"
         exclude = ["is_active"]
@@ -113,6 +126,8 @@ class DocumentRejectCbvForm(ModelForm):
     cols = {"reject_reason": 12}
 
     class Meta:
+        """Meta options for the reject form."""
+
         model = Document
         fields = ["reject_reason"]
 
@@ -122,8 +137,12 @@ class DocumentRejectCbvForm(ModelForm):
 
 
 class DocumentRejectForm(ModelForm):
+    """Form to reject a document with a reason."""
+
     verbose_name = Document()._meta.get_field("reject_reason").verbose_name
 
     class Meta:
+        """Meta options for the reject form."""
+
         model = Document
         fields = ["reject_reason"]
