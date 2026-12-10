@@ -1892,6 +1892,7 @@ def delete_resignation_comment(request, comment_id):
 
 
 @login_required
+@hx_request_required
 def delete_resignation_comment_file(request):
     """
     Delete an attachment of a resignation letter comment. Returns an empty 200 so

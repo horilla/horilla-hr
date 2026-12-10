@@ -65,11 +65,20 @@ def google_auth_callback(request):
 
     state = request.session.pop("oauth_state", None)
     if not state or state != request.GET.get("state"):
-        return HttpResponse("Invalid state", status=400)
+        messages.error(
+            request, _("Invalid or expired Google sign-in. Please try again.")
+        )
+        return redirect("gmeet-view")
+    if request.GET.get("error") or not request.GET.get("code"):
+        messages.error(request, _("Google authentication was not completed."))
+        return redirect("gmeet-view")
 
     cred = GoogleCloudCredential.objects.filter(
         company_id=request.user.employee_get.get_company()
     ).first()
+    if not cred:
+        messages.error(request, _("Google Cloud Credential not found."))
+        return redirect("gmeet-view")
 
     redirect_uri = request.build_absolute_uri("/meet/auth-callback/")
     flow = Flow.from_client_config(

@@ -12,7 +12,7 @@ from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
-from horilla.decorators import login_required, permission_required
+from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla_views.generic.cbv.views import (
     HorillaCardView,
     HorillaDetailedView,
@@ -350,6 +350,7 @@ class SurveyFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(hx_request_required, name="dispatch")
 class SurveyQuestionFormView(HorillaFormView):
     """Add or edit one question of a survey (survey pk in ?survey=)."""
 
@@ -542,6 +543,7 @@ class QuestionnaireFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(hx_request_required, name="dispatch")
 class SaveToLibraryView(HorillaFormView):
     """Keep a survey's questions in the library (survey pk in the URL)."""
 

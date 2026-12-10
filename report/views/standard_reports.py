@@ -4,15 +4,16 @@ from __future__ import annotations
 
 import json
 
+from django.contrib import messages
 from django.http import HttpResponseForbidden, JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
 from employee.models import Employee
-from horilla.decorators import login_required
+from horilla.decorators import hx_request_required, login_required
 from horilla.methods import handle_no_permission
 from report.access import (
     company_id_from_request,
@@ -250,6 +251,7 @@ def standard_report_catalog(request):
 
 @login_required
 @require_http_methods(["GET"])
+@hx_request_required
 def standard_report_favorites_chips(request):
     """HTMX fragment: re-fetched each time the Favorites dropdown opens, so
     it reflects favorites toggled elsewhere on the page without a reload."""
@@ -267,6 +269,7 @@ def standard_report_favorites_chips(request):
 
 @login_required
 @require_http_methods(["GET"])
+@hx_request_required
 def standard_report_recent_chips(request):
     """HTMX fragment: re-fetched each time the Recent dropdown opens, so a
     report run earlier in the same session shows up without a reload."""
@@ -281,6 +284,7 @@ def standard_report_recent_chips(request):
 
 @login_required
 @require_http_methods(["GET"])
+@hx_request_required
 def standard_report_print_filters(request, slug):
     """
     HTMX partial: catalog quick-print modal with period, filters, PDF/Excel.
@@ -324,6 +328,7 @@ def standard_report_print_filters(request, slug):
 
 @login_required
 @require_http_methods(["GET"])
+@hx_request_required
 def standard_report_preview(request, slug):
     """HTMX partial: filtered preview of a standard report for the print
     modal. Uses the same filters/query as export, so the download matches."""
@@ -381,9 +386,10 @@ def standard_report_detail(request, slug):
     if not definition or not user_can_view_report(
         request.user, definition, company_id=company_id
     ):
-        return HttpResponseForbidden(
-            _("You do not have permission to view this report.")
-        )
+        # A full page: a bare text 403 would show unstyled, so go to the
+        # dashboard and say why there.
+        messages.error(request, _("You do not have permission to view this report."))
+        return redirect("dashboard")
 
     explorer_url = None
     if definition.explorer_url_name:

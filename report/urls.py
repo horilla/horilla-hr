@@ -1,6 +1,7 @@
 from django.apps import apps
 from django.urls import path
 
+from horilla.decorators import hx_request_required
 from report.cbv import audit as audit_cbv
 from report.cbv import subscriptions as subscriptions_cbv
 from report.views import (
@@ -57,8 +58,10 @@ urlpatterns = [
     ),
     path(
         "subscriptions/panel/",
-        subscriptions_cbv.ReportSubscriptionsView.as_view(
-            template_name="cbv/subscriptions/subscriptions_panel.html"
+        hx_request_required(
+            subscriptions_cbv.ReportSubscriptionsView.as_view(
+                template_name="cbv/subscriptions/subscriptions_panel.html"
+            )
         ),
         name="report-subscriptions-panel",
     ),
@@ -69,7 +72,11 @@ urlpatterns = [
     ),
     path(
         "audit/panel/",
-        audit_cbv.ReportAuditView.as_view(template_name="cbv/audit/audit_panel.html"),
+        hx_request_required(
+            audit_cbv.ReportAuditView.as_view(
+                template_name="cbv/audit/audit_panel.html"
+            )
+        ),
         name="report-audit-panel",
     ),
     path(
