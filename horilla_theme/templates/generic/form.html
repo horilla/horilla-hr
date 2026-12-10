@@ -66,6 +66,7 @@
             {% endif %}
                 <div class="col-12 js-non-field-errors" style="padding-right: 0">
                     {{ form.non_field_errors }}
+                    {% for field in form.hidden_fields %}{{ field.errors }}{% endfor %}
                 </div>
                 {% for field in form.visible_fields %}
                     <div
