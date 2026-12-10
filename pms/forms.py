@@ -4,21 +4,15 @@ forms.py
 This module is used to register the forms for pms models
 """
 
-import datetime
 import uuid
-from typing import Any
 
 from django import forms
 from django.core.exceptions import ValidationError
-from django.core.files.base import File
-from django.db.models.base import Model
 from django.forms import ModelForm
-from django.forms.utils import ErrorList
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
 from base.forms import ModelForm as BaseForm
-from base.forms import ModelForm as HorillaModelForm
 from base.methods import (
     check_manager,
     filtersubordinatesemployeemodel,
@@ -28,6 +22,7 @@ from base.methods import (
 from base.models import Company
 from employee.filters import EmployeeFilter
 from horilla import horilla_middlewares
+from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 from pms.models import (
@@ -65,6 +60,9 @@ def set_date_field_initial(instance):
     if instance.end_date is not None:
         initial["end_date"] = instance.end_date.strftime("%Y-%m-%d")
     return initial
+
+
+HorillaModelForm = BaseForm
 
 
 class ObjectiveForm(BaseForm):
@@ -112,12 +110,11 @@ class ObjectiveForm(BaseForm):
 
     def __init__(self, *args, **kwargs):
         """
-        Constructor for ObjectiveForm. If an instance is provided, set initial values for date fields
+        Constructor for ObjectiveForm. If an instance is provided, set initial
+        values for date fields
         """
 
-        employee = kwargs.pop(
-            "employee", None
-        )  # access the logged-in user's information
+        kwargs.pop("employee", None)  # the logged-in user's employee is not needed here
         super().__init__(*args, **kwargs)
         self.fields["assignees"] = HorillaMultiSelectField(
             queryset=Employee.objects.all(),
@@ -178,7 +175,7 @@ class ObjectiveForm(BaseForm):
         assignees = cleaned_data.get("assignees")
         start_date = cleaned_data.get("start_date")
         managers = cleaned_data.get("managers")
-        if not managers or managers == None:
+        if not managers:
             raise forms.ValidationError(_("Managers is a required field"))
         if add_assignees:
             if not assignees.exists() or start_date is None:
@@ -519,7 +516,10 @@ class KRForm(HorillaModelForm):
         if progress_type == "%" and target_value > 100:
             raise ValidationError(
                 {
-                    "target_value": 'Target value cannot be greater than hundred for progress type "percentage"'
+                    "target_value": (
+                        "Target value cannot be greater than hundred "
+                        'for progress type "percentage"'
+                    )
                 }
             )
 
@@ -621,7 +621,7 @@ class KeyResultForm(ModelForm):
                 # manager level access
                 self.fields["employee_id"].queryset = employees
 
-            # Set unique IDs for employee_id fields to prevent conflicts with other forms on the same page
+            # Unique ids for employee_id fields, so forms on one page do not clash
             self.fields["employee_id"].widget.attrs.update({"id": str(uuid.uuid4())})
 
     def clean_value(self, value_type):
@@ -641,7 +641,7 @@ class KeyResultForm(ModelForm):
             raise forms.ValidationError(
                 _("Current value cannot be greater than target value")
             )
-        elif (
+        if (
             value is not None
             and other_value is not None
             and value_type == "target_value"
@@ -696,6 +696,8 @@ class FeedbackForm(HorillaModelForm):
     )
 
     class Meta:
+        """Meta options for the feedback form."""
+
         model = Feedback
         fields = [
             "review_cycle",
@@ -861,7 +863,6 @@ class FeedbackForm(HorillaModelForm):
         if "employee_key_results_id" in self.errors:
             del self.errors["employee_key_results_id"]
 
-        self.instance
         validate_date(start_date, end_date)
         return cleaned_data
 
@@ -1031,7 +1032,8 @@ class QuestionModalForm(QuestionForm):
 class ObjectiveCommentForm(ModelForm):
     """
     A form used to add a comment to an employee's objective.
-    Excludes fields for the employee and employee objective and uses a textarea widget for the comment field.
+    Excludes fields for the employee and employee objective and uses a textarea
+    widget for the comment field.
     """
 
     class Meta:
@@ -1113,6 +1115,8 @@ class PeriodForm(ModelForm):
 
 
 class AnonymousFeedbackForm(BaseForm):
+    """Form to send anonymous feedback."""
+
     cols = {
         "feedback_subject": 12,
         "based_on": 12,
@@ -1123,12 +1127,15 @@ class AnonymousFeedbackForm(BaseForm):
     }
 
     class Meta:
+        """Meta options for the anonymous feedback form."""
+
         model = AnonymousFeedback
         fields = "__all__"
         exclude = ["status", "archive"]
 
 
 class MeetingsForm(BaseForm):
+    """Form to create and update meetings."""
 
     cols = {
         "employee_id": 12,
@@ -1143,6 +1150,8 @@ class MeetingsForm(BaseForm):
     )
 
     class Meta:
+        """Meta options for the meetings form."""
+
         model = Meetings
         fields = "__all__"
         exclude = ["response", "is_active"]
@@ -1155,14 +1164,29 @@ class MeetingsForm(BaseForm):
         table_html = render_to_string("horilla_form.html", context)
         return table_html
 
+    def _posted_ids(self, field_name):
+        """
+        The ids posted for a multi select field, checked to be whole numbers.
+        A bad id is reported once, on the field, instead of reaching the ORM.
+        """
+        try:
+            return _clean_multi_select_ids(
+                self.data.getlist(field_name, []),
+                field_name,
+                self.fields[field_name].label,
+            )
+        except ValidationError:
+            self.errors.pop(field_name, None)
+            raise
+
     def clean(self):
         cleaned_data = super().clean()
 
-        answerable_employees = self.data.getlist("answer_employees", [])
+        answerable_employees = self._posted_ids("answer_employees")
         employees = Employee.objects.filter(id__in=answerable_employees)
         cleaned_data["answer_employees"] = employees
 
-        employee_id = self.data.getlist("employee_id", [])
+        employee_id = self._posted_ids("employee_id")
         employees = Employee.objects.filter(id__in=employee_id)
         cleaned_data["employee_id"] = employees
 
@@ -1199,10 +1223,12 @@ class MeetingsForm(BaseForm):
         try:
             if self.data.getlist("employee_id"):
                 employees = Employee.objects.filter(
-                    id__in=self.data.getlist("employee_id")
+                    id__in=_clean_multi_select_ids(
+                        self.data.getlist("employee_id"), "employee_id"
+                    )
                 )
                 self.fields["answer_employees"].queryset = employees
-        except:
+        except Exception:  # pylint: disable=broad-exception-caught
             pass
 
 
@@ -1214,6 +1240,8 @@ class MeetingResponseForm(ModelForm):
     cols = {"response": 12}
 
     class Meta:
+        """Meta options for the meeting response form."""
+
         model = Meetings
         fields = ["response"]
         widgets = {
@@ -1236,6 +1264,8 @@ class BonusPointSettingForm(HorillaModelForm):
     )
 
     class Meta:
+        """Meta options for the bonus point setting form."""
+
         model = BonusPointSetting
         fields = "__all__"
 
@@ -1282,6 +1312,8 @@ class EmployeeBonusPointForm(HorillaModelForm):
     """
 
     class Meta:
+        """Meta options for the employee bonus point form."""
+
         model = EmployeeBonusPoint
         fields = "__all__"
         exclude = ["bonus_point_id", "instance", "is_active"]
@@ -1298,6 +1330,11 @@ class EmployeeBonusPointForm(HorillaModelForm):
     def clean(self):
         cleaned_data = super().clean()
         bonus_point = cleaned_data.get("bonus_point")
+        if not isinstance(bonus_point, int):
+            self.errors.pop("bonus_point", None)
+            raise forms.ValidationError(
+                {"bonus_point": _("Point should be a whole number.")}
+            )
         if bonus_point <= 0:
             raise forms.ValidationError(
                 {"bonus_point": _("Point should be greater than zero.")}
@@ -1327,10 +1364,13 @@ class EmployeeBonusPointForm(HorillaModelForm):
 
 
 class EmployeeFeedbackForm(HorillaModelForm):
+    """Form to answer feedback as an employee."""
 
     cols = {"others_id": 12}
 
     class Meta:
+        """Meta options for the employee feedback form."""
+
         model = Feedback
         fields = ["others_id"]
 
@@ -1404,6 +1444,8 @@ class BulkFeedbackForm(HorillaModelForm):
     )
 
     class Meta:
+        """Meta options for the feedback form."""
+
         model = Feedback
         fields = [
             "title",
