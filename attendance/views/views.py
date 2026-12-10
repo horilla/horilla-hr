@@ -77,7 +77,7 @@ from attendance.forms import (
     NewRequestForm,
 )
 from attendance.methods.utils import (
-    Request,
+    Request as Request,
     attendance_day_checking,
     format_time,
     is_reportingmanger,
@@ -1025,7 +1025,7 @@ def attendance_activity_bulk_delete(request):
 
 
 def process_activity_dicts(activity_dicts):
-    from attendance.views.clock_in_out import clock_in, clock_out
+    from attendance.views.clock_in_out import import_attendance_activity
 
     if not activity_dicts:
         return []
@@ -1035,65 +1035,56 @@ def process_activity_dicts(activity_dicts):
 
     for activity in sorted_activity_dicts:
         badge_id = activity.get("Badge ID")
-        if not badge_id:
+        if not badge_id or pd.isna(badge_id):
             activity["Error 1"] = "Please add the Badge ID column in the Excel sheet."
             error_dicts.append(activity)
             continue
 
-        employee = Employee.objects.filter(badge_id=badge_id).first()
-        if not employee:
+        try:
+            employee = Employee.objects.select_related("employee_user_id").get(
+                badge_id=badge_id
+            )
+        except Employee.DoesNotExist:
             activity["Error 2"] = "Invalid Badge ID"
             error_dicts.append(activity)
             continue
-
-        check_in_date = parse_date(activity["In Date"], "Error 4", activity)
-        check_out_date = parse_date(activity["Out Date"], "Error 5", activity)
-        check_in_time = (
-            parse_time(activity["Check In"])
-            if not pd.isna(activity["Check In"])
-            else None
-        )
-        check_out_time = (
-            parse_time(activity["Check Out"])
-            if not pd.isna(activity["Check Out"])
-            else None
-        )
-
-        if any(key.startswith("Error") for key in activity.keys()):
+        user = employee.employee_user_id
+        if not employee.is_active or user is None or not user.is_active:
+            activity["Error 2"] = "This employee does not have an active account."
             error_dicts.append(activity)
             continue
 
-        if check_in_time:
-            try:
-                clock_in(
-                    Request(
-                        user=employee.employee_user_id,
-                        date=check_in_date,
-                        time=check_in_time,
-                        datetime=django_timezone.make_aware(
-                            datetime.combine(check_in_date, check_in_time)
-                        ),
-                    )
-                )
-            except Exception as e:
-                activity["Error 6"] = f"Got an error in import clock in {e}"
-                error_dicts.append(activity)
+        check_in_time = parse_time(activity.get("Check In"))
+        check_in_date = parse_date(activity.get("In Date"), "Error 4", activity)
+        if check_in_time is None or check_in_date is None:
+            activity["Error 4"] = "A valid check-in date and time are required."
+            error_dicts.append(activity)
+            continue
 
-        if check_out_time and check_out_date:
-            try:
-                clock_out(
-                    Request(
-                        user=employee.employee_user_id,
-                        date=check_out_date,
-                        time=check_out_time,
-                        datetime=django_timezone.make_aware(
-                            datetime.combine(check_out_date, check_out_time)
-                        ),
-                    )
-                )
-            except Exception as e:
-                activity["Error 7"] = f"Got an error in import clock out {e}"
+        check_in = datetime.combine(check_in_date, check_in_time)
+        check_out = None
+        if not pd.isna(activity.get("Check Out")):
+            check_out_time = parse_time(activity["Check Out"])
+            check_out_date = parse_date(activity.get("Out Date"), "Error 5", activity)
+            if check_out_time is None or check_out_date is None:
+                activity["Error 5"] = "A valid checkout date and time are required."
                 error_dicts.append(activity)
+                continue
+            check_out = datetime.combine(check_out_date, check_out_time)
+            if check_out < check_in:
+                activity["Error 5"] = "Checkout cannot be before check-in."
+                error_dicts.append(activity)
+                continue
+
+        try:
+            import_attendance_activity(employee, check_in, check_out)
+        except ValidationError as error:
+            activity["Error 6"] = ", ".join(error.messages)
+            error_dicts.append(activity)
+        except Exception:
+            logger.exception("Attendance activity import failed")
+            activity["Error 6"] = "Could not import the attendance activity."
+            error_dicts.append(activity)
 
     return error_dicts
 
