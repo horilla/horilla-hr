@@ -864,6 +864,7 @@ _EXPORT_SENSITIVE_PARTS = {
     "wage": "payroll.view_contract",
     "monthly_ctc": "payroll.view_contract",
     "hourly_wage": "payroll.view_contract",
+    "pay_rate": "payroll.view_contract",
     # work-info salary
     "basic_salary": "employee.view_employeeworkinformation",
     "salary_hour": "employee.view_employeeworkinformation",
@@ -925,6 +926,20 @@ def _plain_xlsx(file_name, headers, rows):
     return response
 
 
+def _company_logo_path(company):
+    """
+    The company logo as a local file path, or None. Storages that keep files off the local disk
+    (S3 and similar) have no path: they raise NotImplementedError, and an export must not fail
+    because of the logo. The export is then written without it.
+    """
+    if not company or not company.icon:
+        return None
+    try:
+        return company.icon.path
+    except NotImplementedError:
+        return None
+
+
 def render_export_file(
     request, export_format, file_name, headers, final_rows, date_range=None, titled=True
 ):
@@ -948,8 +963,7 @@ def render_export_file(
     company = getattr(request, "selected_company_instance", None)
     if company:
         company_name = company.company or company_name
-        if company.icon:
-            logo_path = company.icon.path
+        logo_path = _company_logo_path(company)
 
     # =====================================================
     # XLSX EXPORT (FIXED WIDTH – PERFORMANCE SAFE)

@@ -74,6 +74,7 @@ class ExportSalaryFieldScopeTests(TestCase):
             "wage",
             "monthly_ctc",
             "hourly_wage",
+            "pay_rate",
             "basic_salary",
             "salary_hour",
             "loan_amount",
