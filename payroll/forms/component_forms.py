@@ -1458,21 +1458,20 @@ class GeneratePayslipForm(HorillaForm):
         start_date = cleaned_data.get("start_date")
         end_date = cleaned_data.get("end_date")
 
-        today = datetime.date.today()
-        if end_date < start_date:
-            raise forms.ValidationError(
-                {
-                    "end_date": "The end date must be greater than or equal to the start date."
-                }
-            )
-        if start_date > today:
-            raise forms.ValidationError(
-                {"end_date": "The start date cannot be in the future."}
-            )
+        # A missing date already has a field error (invalid/empty input);
+        # skip the comparisons so they don't raise a TypeError on None.
+        if not (start_date and end_date):
+            return cleaned_data
 
-        if end_date > today:
-            raise forms.ValidationError(
-                {"end_date": "The end date cannot be in the future."}
+        today = datetime.date.today()
+        if start_date > today:
+            self.add_error("start_date", _("The start date cannot be in the future."))
+        elif end_date > today:
+            self.add_error("end_date", _("The end date cannot be in the future."))
+        elif end_date < start_date:
+            self.add_error(
+                "end_date",
+                _("The end date must be greater than or equal to the start date."),
             )
         return cleaned_data
 
@@ -1543,6 +1542,8 @@ excel_columns = [
 
 
 class PayslipExportColumnForm(forms.Form):
+    """Form to choose the columns included in the payslip export."""
+
     selected_fields = forms.MultipleChoiceField(
         choices=excel_columns,
         widget=forms.CheckboxSelectMultiple,
@@ -1564,6 +1565,8 @@ exclude_fields = ["id", "contract_document", "is_active", "note", "note", "creat
 
 
 class ContractExportFieldForm(forms.Form):
+    """Form to choose the contract fields included in the export."""
+
     model_fields = Contract._meta.get_fields()
     field_choices = [
         (field.name, export_field_label(field.verbose_name))
@@ -1621,6 +1624,7 @@ class BonusForm(Form):
     )
 
     def save(self, commit=True):
+        """Create the bonus and attach it to the selected employees."""
         title = self.cleaned_data["title"]
         date = self.cleaned_data["date"]
         employee_id = self.cleaned_data["employee_id"]
@@ -1653,6 +1657,8 @@ class BonusForm(Form):
 
 
 class PayslipAllowanceForm(BonusForm):
+    """Form to add an allowance to a payslip."""
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["date"].widget = forms.HiddenInput()
@@ -1666,6 +1672,8 @@ class PayslipDeductionForm(ModelForm):
     verbose_name = _("Deduction")
 
     class Meta:
+        """Meta options for the deduction form."""
+
         model = Deduction
         fields = [
             "title",
@@ -1707,6 +1715,8 @@ class LoanAccountForm(ModelForm):
     }
 
     class Meta:
+        """Meta options for the loan account form."""
+
         model = LoanAccount
         fields = "__all__"
         exclude = ["is_active", "settled_date"]
@@ -1804,6 +1814,8 @@ class LoanAccountForm(ModelForm):
 
 
 class AssetFineForm(LoanAccountForm):
+    """Form to record an asset fine as a loan account."""
+
     verbose_name = _("Asset Fine")
 
     def __init__(self, *args, **kwargs):
@@ -1835,10 +1847,14 @@ class AssetFineForm(LoanAccountForm):
 
 
 class MultipleFileInput(forms.ClearableFileInput):
+    """File input widget that accepts multiple files."""
+
     allow_multiple_selected = True
 
 
 class MultipleFileField(forms.FileField):
+    """File field that accepts and validates multiple files."""
+
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("widget", MultipleFileInput())
         super().__init__(*args, **kwargs)
@@ -1862,6 +1878,8 @@ class ReimbursementForm(ModelForm):
     verbose_name = "Reimbursement / Encashment"
 
     class Meta:
+        """Meta options for the reimbursement form."""
+
         model = Reimbursement
         fields = "__all__"
         exclude = ["is_active", "status"]
@@ -1911,6 +1929,7 @@ class ReimbursementForm(ModelForm):
         return employee_qs.first()
 
     def get_encashable_leaves(self, employee):
+        """Return the leave types the employee can encash."""
         LeaveType = get_horilla_model_class(app_label="leave", model="leavetype")
         return LeaveType.objects.filter(
             employee_available_leave__employee_id=employee,
@@ -1919,6 +1938,7 @@ class ReimbursementForm(ModelForm):
         )
 
     def configure_fields(self):
+        """Configure the visible fields and widgets of the form."""
         exclude_fields = []
 
         if self.request and not self.request.user.has_perm("payroll.add_reimbursement"):
@@ -2125,6 +2145,8 @@ class ConditionForm(ModelForm):
     """
 
     class Meta:
+        """Meta options for the allowance form."""
+
         model = Allowance
         fields = [
             "field",
@@ -2135,7 +2157,11 @@ class ConditionForm(ModelForm):
 
 # ===========================Auto payslip generate================================
 class PayslipAutoGenerateForm(ModelForm):
+    """Form to configure automatic payslip generation."""
+
     class Meta:
+        """Meta options for the auto generate form."""
+
         model = PayslipAutoGenerate
         fields = ["generate_day", "company_id", "auto_generate"]
 
@@ -2187,6 +2213,8 @@ class PayAdjustmentForm(ModelForm):
     ]
 
     class Meta:
+        """Meta options for the pay adjustment form."""
+
         model = payroll.models.models.PayAdjustment
         fields = [
             "employee_id",
@@ -2285,6 +2313,7 @@ class PayAdjustmentForm(ModelForm):
         return json.dumps(defaults)
 
     def clean_status(self):
+        """Default the status to the current one (or draft) when not submitted."""
         current = self.instance.status if self.instance.pk else "draft"
         return self.cleaned_data.get("status") or current
 
