@@ -189,6 +189,91 @@ def manager_can_enter(function, perm):
     return _function
 
 
+def resolve_target_employee(obj, employee_path="employee_id"):
+    """Follow ``employee_path`` (dunder style) from ``obj`` to an Employee.
+
+    Returns None when the path cannot be followed, so callers fail closed.
+    """
+    from employee.models import Employee
+
+    if isinstance(obj, Employee):
+        return obj
+    current = obj
+    for part in employee_path.split("__"):
+        current = getattr(current, part, None)
+        if current is None:
+            return None
+    return current if isinstance(current, Employee) else None
+
+
+def can_act_on_employee(user, target, perm, allow_self=False, extra=None):
+    """May ``user`` perform ``perm`` on a record that belongs to ``target``?
+
+    Allowed when the user holds ``perm`` (company scoping comes from the
+    object's manager), or is the target's own reporting manager. A manager
+    never acts on their own record through the manager route unless
+    ``allow_self`` is set. ``extra(user, target)`` can grant more (for example
+    leave approvers).
+    """
+    if target is None:
+        return False
+    employee = getattr(user, "employee_get", None)
+    if user.has_perm(perm):
+        return True
+    if employee is None:
+        return False
+    if employee == target:
+        return bool(allow_self)
+    if check_manager(employee, target):
+        return True
+    return bool(extra and extra(user, target))
+
+
+@decorator_with_arguments
+def scoped_manager_can_enter(
+    function,
+    perm,
+    model,
+    lookup="pk",
+    employee_path="employee_id",
+    allow_self=False,
+    extra=None,
+):
+    """Record-level replacement for ``manager_can_enter``.
+
+    ``manager_can_enter`` only asks "does this caller manage anybody?", so a
+    manager of one person could act on every record. This loads the object
+    named by ``kwargs[lookup]``, finds the employee it belongs to and allows
+    the request only if the caller may act on that employee.
+    ``model`` may be a model class or an ``"app.Model"`` string.
+    """
+
+    @wraps(function)
+    def _function(request, *args, **kwargs):
+        model_cls = apps.get_model(model) if isinstance(model, str) else model
+        try:
+            obj = model_cls.objects.get(pk=kwargs.get(lookup))
+        except (model_cls.DoesNotExist, ValueError, TypeError):
+            return handle_no_permission(request)
+        target = resolve_target_employee(obj, employee_path)
+        if not can_act_on_employee(request.user, target, perm, allow_self, extra):
+            return handle_no_permission(request)
+        return function(request, *args, **kwargs)
+
+    return _function
+
+
+def scoped_ids(user, model, ids, perm, employee_path="employee_id", allow_self=False):
+    """Keep only the ids in ``ids`` the user may act on (bulk actions)."""
+    model_cls = apps.get_model(model) if isinstance(model, str) else model
+    allowed = []
+    for obj in model_cls.objects.filter(pk__in=ids):
+        target = resolve_target_employee(obj, employee_path)
+        if can_act_on_employee(user, target, perm, allow_self):
+            allowed.append(obj.pk)
+    return allowed
+
+
 @decorator_with_arguments
 def is_recruitment_manager(function, perm):
     from recruitment.models import Recruitment

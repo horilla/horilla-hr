@@ -84,6 +84,8 @@ class SecurityProofCase(TestCase):
         EmployeeWorkInformation.objects.filter(employee_id=cls.report).update(
             reporting_manager_id=cls.manager
         )
+        # The factory cached the work-info row before the update above.
+        cls.report = type(cls.report).objects.get(pk=cls.report.pk)
 
         grant_app_permissions(cls.hr_user, HR_APPS)
         grant_app_permissions(cls.payroll_user, PAYROLL_APPS)
