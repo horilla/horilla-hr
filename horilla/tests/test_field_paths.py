@@ -144,6 +144,35 @@ class ValidatorTests(SimpleTestCase):
             with self.subTest(label=label):
                 apps.get_model(label)
 
+    def test_every_model_with_a_secret_field_is_classified(self):
+        # A new credential store must be added to DENIED_MODELS (or, if it is
+        # ordinary data, to SECRET_FIELD_ALLOWED) before this test passes.
+        from django.apps import apps
+
+        from horilla.field_paths import DENIED_MODELS, SECRET_FIELD_ALLOWED, SECRET_PART
+
+        unclassified = [
+            model._meta.label_lower
+            for model in apps.get_models()
+            if any(SECRET_PART.search(f.name) for f in model._meta.concrete_fields)
+            and model._meta.label_lower not in DENIED_MODELS
+            and model._meta.label_lower not in SECRET_FIELD_ALLOWED
+            # history tables mirror their source model
+            and not model._meta.label_lower.split(".")[1].startswith("historical")
+        ]
+        self.assertEqual(unclassified, [])
+
+    def test_a_department_cannot_list_its_employees(self):
+        from base.models import Department
+
+        for path in ("employeeworkinformation__mobile",):
+            with self.subTest(path=path):
+                self.assertFalse(is_valid_field_path(Department, path))
+        # ending on the relation only shows names: tickets are grouped by assignee
+        from helpdesk.models import Ticket
+
+        self.assertTrue(is_valid_field_path(Ticket, "assigned_to"))
+
     def test_only_one_error_type_for_bad_input(self):
         with self.assertRaises(FieldPathError):
             validate_field_path(Attendance, f"employee_id__{USER}__password")

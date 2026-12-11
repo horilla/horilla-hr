@@ -66,9 +66,44 @@ DENIED_MODELS = frozenset(
         "employee.employeebankdetails",
         "base.dynamicemailconfiguration",
         "base.horillamailtemplate",
+        "base.horillatelemetrysettings",
+        "biometric.biometricdevices",
+        "horilla_backup.googledrivebackup",
+        "horilla_ldap.ldapsettings",
         "horilla_meet.googlecredential",
         "horilla_meet.googlecloudcredential",
+        "horilla_sso.googlessosettings",
+        "horilla_sso.microsoftssosettings",
+        "horilla_sso.ssologinsettings",
+        "onboarding.onboardingportal",
+        "recruitment.linkedinaccount",
+        "surveys.surveyinvitation",
+        "whatsapp.whatsappcredientials",
     }
+)
+
+# Models that hold a secret-named field yet are ordinary data models: a path may
+# enter them, because the field-name rule already blocks the secret itself.
+# Every other model with a secret-named field must be in DENIED_MODELS; a test
+# enforces that, so a new credential store cannot slip in unclassified.
+SECRET_FIELD_ALLOWED = frozenset(
+    {
+        "horilla_auth.horillauser",
+        "horilla_auth.legacyuser",
+        "onboarding.onboardingcandidate",
+        "recruitment.candidate",
+        "axes.accesslog",
+        "sessions.session",
+        "token_blacklist.blacklistedtoken",
+        "token_blacklist.outstandingtoken",
+    }
+)
+
+# The people tables. A path may end on a to-many relation to them (tickets by
+# assignee shows names) but may not go on through one (a department's employees'
+# fields lists other people).
+PEOPLE_MODELS = frozenset(
+    {"employee.employee", "employee.employeeworkinformation"}
 )
 PROTECTED_APPS = frozenset({"payroll"})
 
@@ -120,6 +155,12 @@ def validate_field_path(model, path, *, max_depth=MAX_DEPTH):
         related = field.related_model
         if related is None or isinstance(related, str):
             raise FieldPathError("A field path crosses an unresolved relation.")
+        if (
+            (field.one_to_many or field.many_to_many)
+            and index < len(parts) - 1
+            and (_label(related) in PEOPLE_MODELS or related is user_model)
+        ):
+            raise FieldPathError("A field path may not list people through a to-many relation.")
         if _label(related) in DENIED_MODELS:
             raise FieldPathError("A field path enters a protected model.")
         if (
