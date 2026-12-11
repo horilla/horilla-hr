@@ -113,7 +113,7 @@ def google_auth_callback(request):
 
 
 @login_required
-@permission_required("horilla_meet.delete_googlecloudcredentials")
+@permission_required("horilla_meet.delete_googlecloudcredential")
 def delete_google_credentials(request, obj_id):
     try:
         GoogleCloudCredential.objects.get(id=obj_id).delete()
@@ -174,15 +174,37 @@ if apps.is_installed("recruitment"):
     from recruitment.models import InterviewSchedule
 
     @login_required
-    @permission_required("horilla_meet.add_googlemeeting")
     @check_integration_enabled(app_name="horilla_meet")
     def create_inteview_google_meeting(request):
+        """
+        Create or update the Google meeting linked to an interview. Only an
+        interviewer or a user with the change interview schedule permission may
+        do so.
+
+        Parameters:
+            request (HttpRequest): GET request carrying the interview ``id``.
+
+        Returns:
+            JsonResponse: success payload, or an error payload with a 400, 403,
+            404 or 500 status.
+        """
         id = request.GET.get("id")
-        try:
-            interview = get_object_or_404(InterviewSchedule, id=id)
-        except Exception as e:
-            logger.error(f"Error fetching interview: {e}")
-            return JsonResponse({"error": str(e)}, status=500)
+        if not id or not str(id).isdigit():
+            return JsonResponse({"error": _("Invalid interview id.")}, status=400)
+
+        interview = InterviewSchedule.objects.filter(id=id).first()
+        if interview is None:
+            return JsonResponse({"error": _("Interview not found.")}, status=404)
+
+        user = request.user
+        if not (
+            user.has_perm("recruitment.change_interviewschedule")
+            or user.employee_get in interview.employee_id.all()
+        ):
+            return JsonResponse(
+                {"error": _("You don't have permission to schedule this meeting.")},
+                status=403,
+            )
 
         title = f"Interview for {interview.candidate_id}"
         description = interview.description or f"Interview for {interview.candidate_id}"
@@ -230,25 +252,47 @@ if apps.is_installed("recruitment"):
 
         except Exception as e:
             logger.error(f"Error creating/updating Google Meeting: {e}")
-            messages.error(
-                _("Error creating/updating Google Meeting: %(error)s") % {"error": e}
+            messages.error(request, _("Error creating/updating Google Meeting."))
+            return JsonResponse(
+                {"error": _("Error creating/updating Google Meeting.")}, status=500
             )
-            return JsonResponse({"error": str(e)}, status=500)
 
 
 if apps.is_installed("pms"):
     from pms.models import Meetings
 
     @login_required
-    @permission_required("horilla_meet.add_googlemeeting")
     @check_integration_enabled(app_name="horilla_meet")
     def create_pms_google_meeting(request):
+        """
+        Create or update the Google meeting linked to a PMS meeting. Only a
+        manager of the meeting or a user with the change meetings permission may
+        do so.
+
+        Parameters:
+            request (HttpRequest): GET request carrying the PMS meeting ``id``.
+
+        Returns:
+            JsonResponse: success payload, or an error payload with a 400, 403,
+            404 or 500 status.
+        """
         id = request.GET.get("id")
-        try:
-            meeting = get_object_or_404(Meetings, id=id)
-        except Exception as e:
-            logger.error(f"Error fetching interview: {e}")
-            return JsonResponse({"error": str(e)}, status=500)
+        if not id or not str(id).isdigit():
+            return JsonResponse({"error": _("Invalid meeting id.")}, status=400)
+
+        meeting = Meetings.objects.filter(id=id).first()
+        if meeting is None:
+            return JsonResponse({"error": _("Meeting not found.")}, status=404)
+
+        user = request.user
+        if not (
+            user.has_perm("pms.change_meetings")
+            or user.employee_get in meeting.manager.all()
+        ):
+            return JsonResponse(
+                {"error": _("You don't have permission to schedule this meeting.")},
+                status=403,
+            )
 
         title = meeting.title
         start_time = meeting.date
@@ -289,7 +333,7 @@ if apps.is_installed("pms"):
 
         except Exception as e:
             logger.error(f"Error creating/updating Google Meeting: {e}")
-            messages.error(
-                _("Error creating/updating Google Meeting: %(error)s") % {"error": e}
+            messages.error(request, _("Error creating/updating Google Meeting."))
+            return JsonResponse(
+                {"error": _("Error creating/updating Google Meeting.")}, status=500
             )
-            return JsonResponse({"error": str(e)}, status=500)

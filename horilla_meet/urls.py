@@ -82,11 +82,6 @@ urlpatterns = [
         name="gmeet-detail-view",
     ),
     path(
-        "delete-gmeet/<int:obj_id>/",
-        views.delete_google_credentials,
-        name="delete-gmeet",
-    ),
-    path(
         "authenticate-gmeet/",
         views.google_authenticate,
         name="authenticate-gmeet",
