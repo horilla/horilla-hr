@@ -48,7 +48,7 @@ class RosterDayCheckTests(TestCase):
         make_row(self.employee, MON, is_off=True)
         attendance = self.attendance(MON)
         attendance.adjust_minimum_hour()
-        self.assertEqual(attendance.minimum_hour, "00:00")
+        self.assertEqual(attendance.minimum_hour, "08:00")
         self.assertTrue(attendance.is_holiday)
 
     def test_a_draft_roster_off_day_is_ignored(self):
@@ -61,7 +61,7 @@ class RosterDayCheckTests(TestCase):
     def test_a_weekday_the_default_shift_has_no_schedule_is_a_week_off(self):
         attendance = self.attendance(SAT)
         attendance.adjust_minimum_hour()
-        self.assertEqual(attendance.minimum_hour, "00:00")
+        self.assertEqual(attendance.minimum_hour, "08:00")
         self.assertTrue(attendance.is_holiday)
 
     def test_a_manual_working_row_on_a_holiday_is_a_normal_day(self):
@@ -76,7 +76,7 @@ class RosterDayCheckTests(TestCase):
         Holidays.objects.create(name="Check Holiday", start_date=MON, end_date=MON)
         attendance = self.attendance(MON)
         attendance.adjust_minimum_hour()
-        self.assertEqual(attendance.minimum_hour, "00:00")
+        self.assertEqual(attendance.minimum_hour, "08:00")
         self.assertTrue(attendance.is_holiday)
 
     def test_night_shift_follows_the_roster_row(self):
@@ -91,7 +91,7 @@ class RosterDayCheckTests(TestCase):
         )
         make_row(self.employee, MON, is_off=True)
         self.assertEqual(
-            attendance_day_checking(str(MON), "08:00", self.employee), "00:00"
+            attendance_day_checking(str(MON), "08:00", self.employee), "08:00"
         )
 
     def test_day_checking_without_an_employee_ignores_the_roster(self):

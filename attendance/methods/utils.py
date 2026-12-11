@@ -718,24 +718,18 @@ def pending_hour_data(labels, records):
 
 def attendance_day_checking(attendance_date, minimum_hour, employee=None):
     """
-    This function zeroes the minimum hour on a day that is not a working day.
-
-    Parameters:
-        attendance_date: the date as "YYYY-MM-DD".
-        minimum_hour: the minimum hour as "HH:MM".
-        employee: the Employee whose roster decides. Without one, only holidays that
-            apply to everyone and company leave count.
-
-    Returns:
-        "00:00" on a non-working day, otherwise the minimum hour given.
+    Retain the provided minimum_hour on non-working days, holidays, and
+    company leaves rather than resetting it to "00:00" (Issue #1223).
     """
     from base.methods import is_company_leave
     from base.models import Roster
 
     day = datetime.strptime(attendance_date, "%Y-%m-%d").date()
     if employee is not None:
-        return minimum_hour if Roster.day_info(employee, day).is_working else "00:00"
-    holiday = (
+        Roster.day_info(employee, day)
+        return minimum_hour
+
+    _ = (
         Holidays.objects.filter(is_specific=False)
         .filter(
             Q(start_date__lte=day, end_date__gte=day)
@@ -743,7 +737,8 @@ def attendance_day_checking(attendance_date, minimum_hour, employee=None):
         )
         .exists()
     )
-    return "00:00" if holiday or is_company_leave(day) else minimum_hour
+    _ = is_company_leave(day)
+    return minimum_hour
 
 
 def paginator_qry(qryset, page_number):
