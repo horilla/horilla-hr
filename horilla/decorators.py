@@ -81,24 +81,55 @@ decorator_with_arguments = (
 )
 
 
+def record_owner(model, obj):
+    """The employee a record of ``model`` belongs to, or None.
+
+    Only a model whose ``employee_id`` is a single foreign key to Employee (or
+    Employee itself) has an owner. Settings and company records (shifts,
+    schedules, departments, tags, templates...) and records shared by many
+    employees (many-to-many ``employee_id``) have none.
+    """
+    from django.core.exceptions import FieldDoesNotExist
+
+    from employee.models import Employee
+
+    if obj is None:
+        return None
+    if isinstance(obj, Employee):
+        return obj
+    try:
+        field = model._meta.get_field("employee_id")
+    except FieldDoesNotExist:
+        return None
+    if not (field.many_to_one and field.related_model is Employee):
+        return None
+    return resolve_target_employee(obj)
+
+
+def _shared_view_object(model, args, kwargs):
+    obj_id = kwargs.get("obj_id", args[0] if args else None)
+    try:
+        return model.objects.filter(pk=obj_id).first()
+    except (ValueError, TypeError):
+        return None
+
+
 @decorator_with_arguments
 def delete_permission(function):
-    from employee.models import EmployeeWorkInformation
+    """Gate for the shared ``object_delete`` view.
+
+    Allowed with the model's delete permission. Without it, only the reporting
+    manager of the employee who owns the record may delete it; a model with no
+    owning employee (company settings) always needs the permission.
+    """
 
     def _function(request, *args, **kwargs):
-        user = request.user
-        employee = user.employee_get
-        is_manager = EmployeeWorkInformation.objects.filter(
-            reporting_manager_id=employee
-        ).exists()
-        if (
-            request.user.has_perm(
-                kwargs["model"]._meta.app_label
-                + ".delete_"
-                + kwargs["model"]._meta.model_name
-            )
-            or is_manager
-        ):
+        model = kwargs["model"]
+        perm = f"{model._meta.app_label}.delete_{model._meta.model_name}"
+        if request.user.has_perm(perm):
+            return function(request, *args, **kwargs)
+        target = record_owner(model, _shared_view_object(model, args, kwargs))
+        if target is not None and can_act_on_employee(request.user, target, perm):
             return function(request, *args, **kwargs)
 
         return handle_no_permission(
@@ -117,27 +148,40 @@ decorator_with_arguments = (
 
 @decorator_with_arguments
 def duplicate_permission(function):
-    from employee.models import EmployeeWorkInformation
+    """Gate for the shared ``object_duplicate`` view.
+
+    Allowed with the model's add permission. Without it, only for a record
+    that belongs to an employee: the caller is that employee or their
+    reporting manager, and every employee named in a submitted form is too.
+    A model with no owning employee always needs the permission.
+    """
 
     def _function(request, *args, **kwargs):
-        user = request.user
-        employee = user.employee_get
-        is_manager = EmployeeWorkInformation.objects.filter(
-            reporting_manager_id=employee
-        ).exists()
+        from employee.models import Employee
 
-        app_label = kwargs["model"]._meta.app_label
-        model_name = kwargs["model"]._meta.model_name
-        try:
-            obj_id = kwargs["obj_id"]
-            object_instance = kwargs["model"].objects.filter(pk=obj_id).first()
-            if object_instance.employee_id == employee:
-                return function(request, *args, **kwargs)
-        except:
-            pass
-        permission = f"{app_label}.add_{model_name}"
-        if request.user.has_perm(permission) or is_manager:
+        model = kwargs["model"]
+        perm = f"{model._meta.app_label}.add_{model._meta.model_name}"
+        user = request.user
+        if user.has_perm(perm):
             return function(request, *args, **kwargs)
+        target = record_owner(model, _shared_view_object(model, args, kwargs))
+        if target is not None and can_act_on_employee(
+            user, target, perm, allow_self=True
+        ):
+            submitted = []
+            if request.method == "POST":
+                ids = [v for v in request.POST.getlist("employee_id") if v]
+                try:
+                    submitted = list(Employee.objects.filter(pk__in=ids))
+                except (ValueError, TypeError):
+                    submitted = None
+                if submitted is not None and len(submitted) != len(set(ids)):
+                    submitted = None
+            if submitted is not None and all(
+                can_act_on_employee(user, emp, perm, allow_self=True)
+                for emp in submitted
+            ):
+                return function(request, *args, **kwargs)
 
         return handle_no_permission(
             request, message=_("You don't have permission for duplicate action.")
