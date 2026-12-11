@@ -3,6 +3,7 @@ from collections import defaultdict
 from django.core.paginator import Paginator
 from django.db.models.fields.related_descriptors import ForwardManyToOneDescriptor
 
+from horilla.field_paths import validate_field_path
 from horilla.horilla_middlewares import _thread_locals
 
 
@@ -147,6 +148,8 @@ def group_by_queryset(
     """
     This method is used to make group-by and split groups by nested pagination
     """
+    validate_field_path(queryset.model, group_field)
+
     from base.methods import get_pagination
 
     if not records_per_page:

@@ -46,6 +46,7 @@ from base.models import (
 )
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.export_safety import safe_cell
+from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
 
 CHART_CONFIG = {
@@ -707,6 +708,10 @@ def sortby(request, queryset, key):
         orderingList.append(ordering)
     sortby = request.GET.get(key)
     sort_count = request.GET.getlist(key).count(sortby)
+    if sortby and not is_valid_field_path(queryset.model, sortby):
+        # Ordering by a field the caller may not read would leak it through the
+        # order of the rows, so an unacceptable key is ignored.
+        sortby = None
     order = None
     if sortby is not None and sortby != "":
         field_parts = sortby.split("__")

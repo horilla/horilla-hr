@@ -7,6 +7,7 @@ from django.db.models.fields.related_descriptors import ForwardManyToOneDescript
 from django.db.models.functions import RowNumber
 from django.utils.translation import gettext as _
 
+from horilla.field_paths import validate_field_path
 from horilla.group_by import _page_from_list, _page_of_groupers, _resolve_fk_groupers
 from horilla.horilla_middlewares import _thread_locals
 
@@ -123,15 +124,17 @@ def nested_group_by_queryset(
     group, only the rows of the page it is showing — query cost and row
     loading stay flat regardless of table size or group count.
     """
-    from base.methods import get_pagination
-
-    if not records_per_page:
-        records_per_page = get_pagination(default=10)
-
     if len(group_fields) < 1:
         raise ValueError("nested_group_by_queryset requires at least 1 group_field")
 
     model = queryset.model
+    for group_field in group_fields:
+        validate_field_path(model, group_field)
+
+    from base.methods import get_pagination
+
+    if not records_per_page:
+        records_per_page = get_pagination(default=10)
     request = getattr(_thread_locals, "request", None)
 
     # One SQL GROUP BY query for every combination that actually occurs.

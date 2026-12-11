@@ -49,6 +49,7 @@ from openpyxl.utils import get_column_letter
 
 from horilla.config import logger
 from horilla.export_safety import safe_cell
+from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import handle_no_permission
 from horilla.week import (  # noqa: F401 (first_day_of_week, week_start re-exported)
@@ -753,13 +754,24 @@ def weekday_sort_key(model, sort_key: str):
 
 
 def sortby(
-    query_dict, queryset, key: str, page: str = "page", is_first_sort: bool = False
+    query_dict,
+    queryset,
+    key: str,
+    page: str = "page",
+    is_first_sort: bool = False,
+    declared=(),
 ):
     """
     New simplified method to sort the queryset/lists
+
+    ``declared`` lists the column attributes the view itself defines (they may be
+    methods or properties). Any other sort key comes from the request, so it must
+    be a plain, permitted field path or the queryset is returned unsorted.
     """
     request = getattr(_thread_locals, "request", None)
     sort_key = query_dict[key]
+    if sort_key not in declared and not is_valid_field_path(queryset.model, sort_key):
+        return queryset
     if not CACHE.get(request.session.session_key + "cbvsortby"):
         CACHE.set(request.session.session_key + "cbvsortby", Reverse())
         CACHE.get(request.session.session_key + "cbvsortby").page = (

@@ -624,7 +624,15 @@ class HorillaListView(ListView):
 
         if query_dict.get(self.sortby_key):
             queryset = sortby(
-                query_dict, queryset, self.sortby_key, is_first_sort=is_first_sort
+                query_dict,
+                queryset,
+                self.sortby_key,
+                is_first_sort=is_first_sort,
+                declared={
+                    column[1]
+                    for column in self.columns
+                    if isinstance(column, (list, tuple)) and len(column) > 1
+                },
             )
 
         nested_fields = list(

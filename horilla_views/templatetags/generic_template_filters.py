@@ -121,9 +121,16 @@ def getattribute(value, attr: str):
             queryset = value.all()
             for record in queryset:
                 result.append(getattribute(record, attr))
+        elif str(attr).startswith("_"):
+            return ""
         elif hasattr(value, str(attr)):
             result = getattr(value, attr)
             if isinstance(result, (types.MethodType, functools.partial)):
+                # Methods such as delete() and save() are flagged alters_data;
+                # a template, and so a request-supplied column name, must never
+                # run one.
+                if getattr(result, "alters_data", False):
+                    return ""
                 result = result()
             value = result
         else:

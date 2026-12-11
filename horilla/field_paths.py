@@ -1,0 +1,132 @@
+"""Check field paths that come from a request before they reach the ORM.
+
+Group-by, sorting and similar features accept a field path such as
+``employee_id__department`` from the query string. Left unchecked, a path can
+walk through relations to a field the signed-in user was never meant to see
+(``...__employee_user_id__password``): the value then appears as a group heading
+or leaks through the order of the rows. ``validate_field_path`` is the one place
+that decides whether such a path is acceptable.
+
+A path is accepted only when every part names a real field of the model reached
+so far (never a method, property or private name), it is at most ``MAX_DEPTH``
+parts long, and it breaks none of these rules:
+
+* no part looks like a secret (password, token, key, ...) or is a known salary
+  or bank-account field;
+* the user model is never read into: a path may end on a relation *to* a user
+  (it shows the user's name) but may not go on to a user's own fields;
+* bank-detail and e-mail-configuration models are never entered;
+* payroll models are not entered from another app;
+* a model the path has already visited may be the last stop (a manager is an
+  employee) but the path may not continue into it, because that reaches other
+  people's records.
+
+This is a safety net that sits at the bottom of every engine. It does not replace
+choosing, per view, which columns a user may group or sort by.
+"""
+
+import re
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import FieldDoesNotExist
+
+MAX_DEPTH = 3
+MAX_LENGTH = 200
+
+SECRET_PART = re.compile(
+    r"(pass(word|wd)?|secret|token|api_?key|private_?key|credential|otp|salt|"
+    r"hash|session|signature)",
+    re.IGNORECASE,
+)
+
+# Pay and bank fields that must never be read through a relation.
+SENSITIVE_PARTS = frozenset(
+    {
+        "basic_salary",
+        "salary_hour",
+        "wage",
+        "contract_wage",
+        "account_number",
+        "bank_name",
+        "bank_code_1",
+        "bank_code_2",
+        "ifsc",
+        "iban",
+        "tax_id",
+    }
+)
+
+# Models whose rows are never entered from a request-supplied path.
+DENIED_MODELS = frozenset(
+    {
+        "employee.employeebankdetails",
+        "base.emailconfiguration",
+        "base.horillamailtemplate",
+    }
+)
+PROTECTED_APPS = frozenset({"payroll"})
+
+
+class FieldPathError(ValueError):
+    """A request-supplied field path is not allowed."""
+
+
+def _label(model):
+    return model._meta.label_lower
+
+
+def validate_field_path(model, path, *, max_depth=MAX_DEPTH):
+    """Return ``path`` if it is acceptable for ``model``; raise FieldPathError.
+
+    Never raises anything else for bad input, so callers can catch one type.
+    """
+    if not isinstance(path, str) or not path or len(path) > MAX_LENGTH:
+        raise FieldPathError("A field path must be a short, non-empty string.")
+    parts = path.split("__")
+    if len(parts) > max_depth:
+        raise FieldPathError("A field path is too deep.")
+
+    user_model = get_user_model()
+    origin_app = model._meta.app_label
+    visited = [model]
+    current = model
+    for index, part in enumerate(parts):
+        if not part or part.startswith("_"):
+            raise FieldPathError("A field path part is not allowed.")
+        if SECRET_PART.search(part) or (index > 0 and part in SENSITIVE_PARTS):
+            raise FieldPathError("A field path names a protected field.")
+        if index > 0 and current is user_model:
+            raise FieldPathError("A path may not read into the user model.")
+        if index > 0 and current in visited[:-1]:
+            raise FieldPathError("A path may not continue through a repeated model.")
+        if part in ("pk", "id") and index == len(parts) - 1:
+            return path
+        try:
+            field = current._meta.get_field(part)
+        except FieldDoesNotExist as error:
+            raise FieldPathError("A field path names no field.") from error
+        if not field.is_relation:
+            if index != len(parts) - 1:
+                raise FieldPathError("A field path continues past a plain field.")
+            return path
+        related = field.related_model
+        if related is None or isinstance(related, str):
+            raise FieldPathError("A field path crosses an unresolved relation.")
+        if _label(related) in DENIED_MODELS:
+            raise FieldPathError("A field path enters a protected model.")
+        if (
+            related._meta.app_label in PROTECTED_APPS
+            and origin_app not in PROTECTED_APPS
+        ):
+            raise FieldPathError("A field path enters a protected app.")
+        visited.append(related)
+        current = related
+    return path
+
+
+def is_valid_field_path(model, path, **kwargs):
+    try:
+        validate_field_path(model, path, **kwargs)
+    except FieldPathError:
+        return False
+    return True

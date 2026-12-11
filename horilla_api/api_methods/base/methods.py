@@ -2,9 +2,11 @@ from collections import Counter
 
 from django.db.models import Q
 from django.http import QueryDict
+from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 
 from employee.models import EmployeeWorkInformation
+from horilla.field_paths import FieldPathError, validate_field_path
 
 
 def get_filter_url(current_url, request):
@@ -16,6 +18,10 @@ def get_filter_url(current_url, request):
 
 
 def groupby_queryset(request, url, field_name, queryset):
+    try:
+        validate_field_path(queryset.model, field_name)
+    except FieldPathError as error:
+        raise ValidationError({"groupby_field": "This field cannot be grouped by."}) from error
     queryset_with_counts = queryset.values(field_name)
 
     counts = Counter(item[field_name] for item in queryset_with_counts)
