@@ -231,6 +231,8 @@ class GoogleMeeting(HorillaModel):
     )
     attendees = models.JSONField(default=list, blank=True, null=True)
 
+    objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+
     disable_employee_profile_link = True
 
     class Meta:
@@ -386,8 +388,9 @@ class GoogleMeeting(HorillaModel):
         Raises:
             ValidationError: If a meeting with the same `event_id` already exists.
         """
-        request = getattr(_thread_locals, "request")
-        self.employee_id = request.user.employee_get
+        if not self.pk:
+            request = getattr(_thread_locals, "request")
+            self.employee_id = request.user.employee_get
 
         if (
             not self.pk
