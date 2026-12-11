@@ -195,6 +195,8 @@ from horilla.decorators import (
     login_required,
     manager_can_enter,
     permission_required,
+    scoped_ids,
+    scoped_manager_can_enter,
     superuser_required,
 )
 from horilla.group_by import group_by_queryset
@@ -3158,7 +3160,9 @@ def rotating_work_type_assign_redirect(request, obj_id=None, employee_id=None):
 
 @login_required
 @hx_request_required
-@manager_can_enter("base.change_rotatingworktypeassign")
+@scoped_manager_can_enter(
+    "base.change_rotatingworktypeassign", RotatingWorkTypeAssign, lookup="obj_id"
+)
 def rotating_work_type_assign_archive(request, obj_id):
     """
     Archive or un-archive rotating work type assigns
@@ -3200,6 +3204,19 @@ def rotating_work_type_assign_bulk_archive(request):
         is_active = False
         message = _("archived")
     done = failed = 0
+    # Only records of employees the caller may act on (their own reports,
+    # or anyone with the permission); the rest count as failed.
+    allowed = {
+        str(pk)
+        for pk in scoped_ids(
+            request.user,
+            RotatingWorkTypeAssign,
+            ids,
+            "base.change_rotatingworktypeassign",
+        )
+    }
+    failed += len([i for i in ids if str(i) not in allowed])
+    ids = [i for i in ids if str(i) in allowed]
 
     for id in ids:
         rwork_type_assign = RotatingWorkTypeAssign.objects.filter(id=id).first()
@@ -4037,7 +4054,9 @@ def rotating_shift_assign_redirect(request, obj_id, employee_id):
 
 @login_required
 @hx_request_required
-@manager_can_enter("base.change_rotatingshiftassign")
+@scoped_manager_can_enter(
+    "base.change_rotatingshiftassign", RotatingShiftAssign, lookup="obj_id"
+)
 def rotating_shift_assign_archive(request, obj_id):
     """
     This method is used to archive and unarchive rotating shift assign records
@@ -4076,6 +4095,15 @@ def rotating_shift_assign_bulk_archive(request):
     ids = json.loads(ids)
     is_active = request.GET.get("is_active") != "False"
     done = failed = 0
+    # Only records of employees the caller may act on; the rest count as failed.
+    allowed = {
+        str(pk)
+        for pk in scoped_ids(
+            request.user, RotatingShiftAssign, ids, "base.change_rotatingshiftassign"
+        )
+    }
+    failed += len([i for i in ids if str(i) not in allowed])
+    ids = [i for i in ids if str(i) in allowed]
     for id in ids:
         rshift_assign = RotatingShiftAssign.objects.filter(id=id).first()
         if rshift_assign is None:
@@ -4108,6 +4136,10 @@ def rotating_shift_assign_bulk_delete(request):
             request, message=_("No rotatingshift found matching the query.")
         )
     ids = json.loads(ids)
+    # Only records of employees the caller may act on.
+    ids = scoped_ids(
+        request.user, RotatingShiftAssign, ids, "base.delete_rotatingshiftassign"
+    )
     for id in ids:
         try:
             rshift_assign = RotatingShiftAssign.objects.get(id=id)
@@ -4132,7 +4164,9 @@ def rotating_shift_assign_bulk_delete(request):
 
 @login_required
 @hx_request_required
-@manager_can_enter("base.delete_rotatingshiftassign")
+@scoped_manager_can_enter(
+    "base.delete_rotatingshiftassign", RotatingShiftAssign, lookup="obj_id"
+)
 @require_http_methods(["POST"])
 def rotating_shift_assign_delete(request, obj_id):
     """

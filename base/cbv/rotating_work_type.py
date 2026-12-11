@@ -25,7 +25,11 @@ from base.methods import (
 from base.models import RotatingWorkTypeAssign
 from employee.models import Employee
 from horilla.http.response import HorillaRedirect
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.cbv_methods import (
+    EmployeeScopeMixin,
+    hx_request_required,
+    login_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -309,10 +313,13 @@ class RotatingWorkExport(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("base.add_rotatingworktypeassign"), name="dispatch")
-class RotatingWorkTypeFormView(HorillaFormView):
+class RotatingWorkTypeFormView(EmployeeScopeMixin, HorillaFormView):
     """
     form view
     """
+
+    scope_perm = "base.add_rotatingworktypeassign"
+    scope_include_self = False
 
     model = RotatingWorkTypeAssign
     form_class = RotatingWorkTypeAssignForm
@@ -386,10 +393,17 @@ class RotatingWorkTypeFormView(HorillaFormView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("base.add_rotatingworktypeassign"), name="dispatch")
-class RotatingWorkTypeDuplicateForm(HorillaFormView):
+class RotatingWorkTypeDuplicateForm(EmployeeScopeMixin, HorillaFormView):
     """
     duplicate from view
     """
+
+    scope_perm = "base.add_rotatingworktypeassign"
+    scope_include_self = False
+
+    def get_scope_perm(self):
+        # Always creates a new record, although the route carries a pk.
+        return self.scope_perm
 
     model = RotatingWorkTypeAssign
     form_class = RotatingWorkTypeAssignForm
