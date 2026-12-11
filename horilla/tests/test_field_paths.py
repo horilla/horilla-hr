@@ -141,6 +141,9 @@ class ValidatorTests(SimpleTestCase):
         from horilla.field_paths import DENIED_MODELS
 
         for label in DENIED_MODELS:
+            app_label = label.split(".")[0]
+            if not apps.is_installed(app_label):
+                continue  # optional app, not enabled here
             with self.subTest(label=label):
                 apps.get_model(label)
 
@@ -165,6 +168,8 @@ class ValidatorTests(SimpleTestCase):
     def test_a_department_cannot_list_its_employees(self):
         from base.models import Department
 
+        from recruitment.models import Candidate as CandidateModel
+
         for path in ("employeeworkinformation__mobile",):
             with self.subTest(path=path):
                 self.assertFalse(is_valid_field_path(Department, path))
@@ -172,6 +177,17 @@ class ValidatorTests(SimpleTestCase):
         from helpdesk.models import Ticket
 
         self.assertTrue(is_valid_field_path(Ticket, "assigned_to"))
+        # no to-many hop may go on into personal records, listed or not
+        from onboarding.models import OnboardingCandidate
+
+        for model, path in [
+            (Department, "employeeworkinformation__employee_id__phone"),
+            (Ticket, "assigned_to__phone"),
+            (Ticket, "assigned_to__employee_work_info__mobile"),
+        ]:
+            with self.subTest(path=path):
+                self.assertFalse(is_valid_field_path(model, path))
+        self.assertIsNotNone(CandidateModel, OnboardingCandidate)
 
     def test_only_one_error_type_for_bad_input(self):
         with self.assertRaises(FieldPathError):

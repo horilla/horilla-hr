@@ -17,10 +17,11 @@ parts long, and it breaks none of these rules:
   (it shows the user's name) but may not go on to a user's own fields;
 * bank-detail and e-mail-configuration models are never entered;
 * payroll models are not entered from another app;
-* a to-many relation (a department's employees, a reject reason's candidates) may
-  only be followed by one last part: going further through it reaches other
-  people's rows. A to-one hop, including the reverse side of a one-to-one such as
-  ``employee_work_info``, is fine anywhere;
+* a to-many relation (a department's employees, a ticket's assignees) may only
+  end a path: going on through it reaches other people's rows. The few models in
+  ``TO_MANY_CONTINUE_ALLOWED`` may be followed by one last part. A to-one hop,
+  including the reverse side of a one-to-one such as ``employee_work_info``, is
+  fine anywhere;
 * a model the path has already visited may be the last stop (a manager is an
   employee) but the path may not continue into it, because that reaches other
   people's records.
@@ -76,6 +77,10 @@ DENIED_MODELS = frozenset(
         "horilla_sso.microsoftssosettings",
         "horilla_sso.ssologinsettings",
         "onboarding.onboardingportal",
+        # optional apps: only checked when installed
+        "outlook_auth.azureapi",
+        "horilla_firma.firmasettings",
+        "horilla_firma.firmasignaturerequest",
         "recruitment.linkedinaccount",
         "surveys.surveyinvitation",
         "whatsapp.whatsappcredientials",
@@ -99,12 +104,14 @@ SECRET_FIELD_ALLOWED = frozenset(
     }
 )
 
-# The people tables. A path may end on a to-many relation to them (tickets by
-# assignee shows names) but may not go on through one (a department's employees'
-# fields lists other people).
-PEOPLE_MODELS = frozenset(
-    {"employee.employee", "employee.employeeworkinformation"}
+# After a to-many hop a path may only end (tickets by assignee shows names). It
+# may go on through the hop only into a model listed here: going on reaches other
+# people's rows, and there are too many personal tables (employees, candidates,
+# onboarding candidates, legacy users, ...) to list them all as forbidden.
+TO_MANY_CONTINUE_ALLOWED = frozenset(
+    {"recruitment.rejectedcandidate", "recruitment.skillzonecandidate"}
 )
+
 PROTECTED_APPS = frozenset({"payroll"})
 
 
@@ -150,17 +157,14 @@ def validate_field_path(model, path, *, max_depth=MAX_DEPTH):
             if index != len(parts) - 1:
                 raise FieldPathError("A field path continues past a plain field.")
             return path
-        if (field.one_to_many or field.many_to_many) and index < len(parts) - 2:
-            raise FieldPathError("A field path may not go on through a to-many relation.")
         related = field.related_model
         if related is None or isinstance(related, str):
             raise FieldPathError("A field path crosses an unresolved relation.")
-        if (
-            (field.one_to_many or field.many_to_many)
-            and index < len(parts) - 1
-            and (_label(related) in PEOPLE_MODELS or related is user_model)
-        ):
-            raise FieldPathError("A field path may not list people through a to-many relation.")
+        if (field.one_to_many or field.many_to_many) and index < len(parts) - 1:
+            if _label(related) not in TO_MANY_CONTINUE_ALLOWED or index < len(parts) - 2:
+                raise FieldPathError(
+                    "A field path may not go on through a to-many relation."
+                )
         if _label(related) in DENIED_MODELS:
             raise FieldPathError("A field path enters a protected model.")
         if (
