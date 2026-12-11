@@ -813,6 +813,17 @@ class AttendanceOverTimeView(APIView):
                 {"error": _("You do not have permission to perform this action.")},
                 status=status.HTTP_403_FORBIDDEN,
             )
+        # A payload that names a different employee would re-point the record:
+        # the new owner needs the same check.
+        if "employee_id" in request.data and not can_act_on_employee(
+            request.user,
+            _payload_employee(request.data),
+            "attendance.change_attendanceovertime",
+        ):
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = AttendanceOverTimeSerializer(
             instance=attendance_ot, data=request.data
         )

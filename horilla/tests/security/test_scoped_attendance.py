@@ -150,3 +150,33 @@ class ScopedAttendanceLegitimateUse(SecurityProofCase):
         rows = self._api_create(self.hr_user, self.colleague)
         self.assertTrue(rows.exists())
         self.assertTrue(rows.first().attendance_validated)
+
+
+class HoursBalanceRepointTest(SecurityProofCase):
+    """A manager cannot re-point a report's hours balance to a non-report."""
+
+    def test_manager_cannot_repoint_balance_to_non_report(self):
+        from attendance.models import AttendanceOverTime
+
+        row = AttendanceOverTime.objects.create(
+            employee_id=self.report,
+            month="january",
+            year="2026",
+            worked_hours="08:00",
+            overtime="00:00",
+        )
+        api = APIClient()
+        api.force_authenticate(user=self.manager_user)
+        api.put(
+            f"/api/attendance/attendance-hour-account/{row.pk}/",
+            data={
+                "employee_id": self.colleague.pk,
+                "month": "january",
+                "year": "2026",
+                "worked_hours": "08:00",
+                "overtime": "00:00",
+            },
+            format="json",
+        )
+        row.refresh_from_db()
+        self.assertEqual(row.employee_id, self.report)
