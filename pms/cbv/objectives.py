@@ -8,6 +8,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from employee.models import EmployeeWorkInformation
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
@@ -29,6 +30,21 @@ from pms.forms import (
     ObjectiveForm,
 )
 from pms.models import EmployeeKeyResult, EmployeeObjective, Objective
+
+
+def _is_objective_manager(user, objective):
+    """Whether the user is one of the objective's managers."""
+    employee = getattr(user, "employee_get", None)
+    return bool(
+        employee
+        and objective is not None
+        and objective.managers.filter(pk=employee.pk).exists()
+    )
+
+
+def _deny(request):
+    messages.info(request, _("You don't have permission to perform this action"))
+    return HorillaRedirect(request)
 
 
 @method_decorator(login_required, name="dispatch")
@@ -418,6 +434,28 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
         if not pk:
             self.dynamic_create_fields = [("key_result_id", DynamicKeyResultCreateForm)]
 
+    def dispatch(self, request, *args, **kwargs):
+        user = request.user
+        pk = kwargs.get("pk")
+        if pk:
+            employee_objective = EmployeeObjective.objects.filter(pk=pk).first()
+            allowed = employee_objective is not None and (
+                user.has_perm("pms.change_employeeobjective")
+                or user.has_perm("pms.change_objective")
+                or _is_objective_manager(user, employee_objective.objective_id)
+            )
+        else:
+            # as the "create" button is offered: the permission, or a reporting
+            # manager (who may then pick only their own reports, see form_valid)
+            allowed = user.has_perm("pms.add_employeeobjective") or (
+                EmployeeWorkInformation.objects.filter(
+                    reporting_manager_id__employee_user_id=user
+                ).exists()
+            )
+        if not allowed:
+            return _deny(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if self.form.instance.pk:
@@ -426,6 +464,17 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
 
     def form_valid(self, form: EmployeeObjectiveCreateForm) -> HttpResponse:
         if form.is_valid():
+            if not self.request.user.has_perm(
+                "pms.add_employeeobjective"
+            ) and not self.request.user.has_perm("pms.change_employeeobjective"):
+                # a reporting manager may set objectives for their own reports only
+                target = form.cleaned_data.get("employee_id")
+                own_reports = EmployeeWorkInformation.objects.filter(
+                    reporting_manager_id__employee_user_id=self.request.user,
+                    employee_id=target,
+                ).exists()
+                if not own_reports:
+                    return _deny(self.request)
             if form.instance.pk:
                 message = _("Employee objective Updated successfully")
                 form.save()
@@ -474,6 +523,23 @@ class CreateObjectiveFormView(HorillaFormView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.view_id = "objectiveForm"
+
+    def dispatch(self, request, *args, **kwargs):
+        # as the "create" button is offered: changing an objective needs the
+        # change permission or being one of its managers; creating one needs the
+        # add permission.
+        pk = kwargs.get("pk")
+        if pk:
+            objective = Objective.objects.filter(pk=pk).first()
+            allowed = objective is not None and (
+                request.user.has_perm("pms.change_objective")
+                or _is_objective_manager(request.user, objective)
+            )
+        else:
+            allowed = request.user.has_perm("pms.add_objective")
+        if not allowed:
+            return _deny(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -627,6 +693,12 @@ class AddAssigneesFormView(HorillaFormView):
 
         if not self.object:
             return HorillaRedirect(request, message=_("Invalid Objective"))
+
+        if not (
+            request.user.has_perm("pms.change_objective")
+            or _is_objective_manager(request.user, self.object)
+        ):
+            return _deny(request)
 
         return super().dispatch(request, *args, **kwargs)
 

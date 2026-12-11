@@ -328,6 +328,24 @@ class MyLeaveRequestForm(HorillaFormView):
 
     new_display_title = _("Create Request")
 
+    def dispatch(self, request, *args, **kwargs):
+        # This is the employee's own screen. Updating a request is for its owner
+        # and only until it is approved; the owner and status come from the
+        # database, never from what the form posts.
+        pk = kwargs.get("pk")
+        if pk and request.user.is_authenticated:
+            own_open_request = (
+                LeaveRequest.objects.filter(
+                    pk=pk, employee_id=request.user.employee_get
+                )
+                .exclude(status="approved")
+                .exists()
+            )
+            if not own_open_request:
+                messages.info(request, _("You don't have permission"))
+                return HorillaRedirect(request)
+        return super().dispatch(request, *args, **kwargs)
+
     # def get_initial(self) -> dict:
     #     initial = super().get_initial()
     #     emp = self.request.user.employee_get

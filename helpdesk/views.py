@@ -935,6 +935,22 @@ def can_view_ticket(request, ticket):
     )
 
 
+def is_ticket_allocated_to(employee, ticket):
+    """Whether the ticket was raised on this employee's department, job position
+    or the employee personally: the people the ticket list offers it to."""
+    work_info = getattr(employee, "employee_work_info", None)
+    target = str(ticket.raised_on)
+    if ticket.assigning_type == "individual":
+        return target == str(employee.pk)
+    if not work_info:
+        return False
+    if ticket.assigning_type == "department":
+        return target == str(work_info.department_id_id)
+    if ticket.assigning_type == "job_position":
+        return target == str(work_info.job_position_id_id)
+    return False
+
+
 @login_required
 def ticket_detail(request, ticket_id, **kwargs):
     ticket = Ticket.find(ticket_id)
@@ -1464,6 +1480,15 @@ def claim_ticket(request, id):
         return HorillaRedirect(
             request, message=_("No Ticket found matching the query.")
         )
+
+    # Being assigned gives full access to a ticket, so only the people it was
+    # raised on (department, job position or the person) or those who may already
+    # open it can claim it.
+    if not (
+        is_ticket_allocated_to(request.user.employee_get, ticket)
+        or can_view_ticket(request, ticket)
+    ):
+        return handle_no_permission(request)
 
     employee = request.user.employee_get
     if employee not in ticket.assigned_to.all():

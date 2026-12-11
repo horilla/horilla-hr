@@ -525,6 +525,7 @@ def update_payslip_status(request, payslip_id):
 
 @login_required
 @hx_request_required
+@permission_required("payroll.change_payslip")
 def update_payslip_status_no_id(request):
     """
     This method is used to update the payslip confirmation status

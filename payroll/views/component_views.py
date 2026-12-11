@@ -1561,6 +1561,11 @@ def create_loan(request):
     """
     instance_id = eval_validate(str(request.GET.get("instance_id")))
     instance = LoanAccount.objects.filter(id=instance_id).first()
+    # A loan is money paid out through payroll, so creating or editing one is an
+    # HR action; a login and an htmx header are not enough.
+    permission = "payroll.change_loanaccount" if instance else "payroll.add_loanaccount"
+    if not request.user.has_perm(permission):
+        return handle_no_permission(request)
     form = forms.LoanAccountForm(instance=instance)
     if request.method == "POST":
         form = forms.LoanAccountForm(request.POST, instance=instance)
