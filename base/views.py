@@ -136,6 +136,7 @@ from base.methods import (
     get_session_company,
     is_reportingmanager,
     paginator_qry,
+    parse_id_list,
     sortby,
 )
 from base.models import (
@@ -1720,7 +1721,10 @@ def update_group_permission(
     This method is used to remove user permission.
     """
     group_id = request.POST.get("id")
-    instance = Group.objects.filter(id=group_id).first()
+    try:
+        instance = Group.objects.filter(id=int(group_id)).first()
+    except (TypeError, ValueError):
+        instance = None
     if not instance:
         messages.error(request, _("Group not found"))
         return JsonResponse({"message": "Group not found", "type": "danger"})
@@ -3193,7 +3197,7 @@ def rotating_work_type_assign_bulk_archive(request):
         return HorillaRedirect(
             request, message=_("No rotatingworktype found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     is_active = True
     message = _("un-archived")
     if request.GET.get("is_active") == "False":
@@ -3233,7 +3237,7 @@ def rotating_work_type_assign_bulk_delete(request):
         return HorillaRedirect(
             request, message=_("No rotatingworktype found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     for id in ids:
         try:
             rwork_type_assign = RotatingWorkTypeAssign.objects.get(id=id)
@@ -4073,7 +4077,7 @@ def rotating_shift_assign_bulk_archive(request):
         return HorillaRedirect(
             request, message=_("No rotatingshift found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     is_active = request.GET.get("is_active") != "False"
     done = failed = 0
     for id in ids:
@@ -4107,7 +4111,7 @@ def rotating_shift_assign_bulk_delete(request):
         return HorillaRedirect(
             request, message=_("No rotatingshift found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     for id in ids:
         try:
             rshift_assign = RotatingShiftAssign.objects.get(id=id)
@@ -4707,7 +4711,7 @@ def work_type_request_bulk_cancel(request):
         return HorillaRedirect(
             request, message=_("No worktype request found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     done = failed = 0
     for id in ids:
         work_type_request = WorkTypeRequest.objects.filter(id=id).first()
@@ -4801,7 +4805,7 @@ def work_type_request_bulk_approve(request):
         return HorillaRedirect(
             request, message=_("No worktype request found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     done = failed = 0
     for id in ids:
         work_type_request = WorkTypeRequest.objects.filter(id=id).first()
@@ -4977,8 +4981,7 @@ def work_type_request_bulk_delete(request):
         id : work type request instance id
 
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     del_ids = []
     for id in ids:
         try:
@@ -5590,8 +5593,7 @@ def shift_request_bulk_cancel(request):
     """
     This method is used to cancel a bunch of shift request.
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     done = failed = 0
     for id in ids:
         shift_request = ShiftRequest.objects.filter(id=id).first()
@@ -5731,8 +5733,7 @@ def shift_request_bulk_approve(request):
     Rejected (canceled) and already approved requests are skipped, not
     approved: a rejection is a decision, bulk approve must not undo it.
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     done = failed = 0
     for id in ids:
         shift_request = ShiftRequest.objects.filter(id=id).first()
@@ -5836,8 +5837,7 @@ def shift_request_bulk_delete(request):
         id : shift request instance id
 
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     del_ids = []
     result = False
     for id in ids:
