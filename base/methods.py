@@ -1,6 +1,7 @@
 import ast
 import calendar
 import contextlib
+import functools
 import json
 import logging
 import os
@@ -46,7 +47,13 @@ from base.models import (
 )
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.export_safety import safe_cell
-from horilla.field_paths import is_valid_field_path
+from horilla.field_paths import (
+    DENIED_MODELS,
+    PROTECTED_APPS,
+    SECRET_PART,
+    SENSITIVE_PARTS,
+    is_valid_field_path,
+)
 from horilla.horilla_middlewares import _thread_locals
 
 CHART_CONFIG = {
@@ -229,6 +236,44 @@ _TEMPLATE_IDENTIFIER_RE = re.compile(r"[^\w]+")
 _QUOTED_LITERAL_RE = re.compile(r"'[^']*'|\"[^\"]*\"")
 
 
+@functools.lru_cache(maxsize=1)
+def _sensitive_template_words():
+    """
+    Attribute names that lead to credentials, bank details or payroll data.
+
+    Built from the models themselves rather than typed by hand: every relation
+    that points at a protected model (see ``horilla.field_paths``) from outside its
+    own app, plus the known pay and bank field names. A hand-written list of a
+    dozen words missed ``employee_bank_details`` and every integration secret.
+    """
+    from django.apps import apps
+
+    words = set(SENSITIVE_PARTS)
+    for model in apps.get_models():
+        for field in model._meta.get_fields():
+            related = getattr(field, "related_model", None)
+            if related is None or isinstance(related, str):
+                continue
+            protected = related._meta.label_lower in DENIED_MODELS or (
+                related._meta.app_label in PROTECTED_APPS
+                and model._meta.app_label not in PROTECTED_APPS
+            )
+            if protected:
+                words.add(field.name)
+                accessor = getattr(field, "get_accessor_name", None)
+                if accessor:
+                    words.add(accessor())
+    return frozenset(words)
+
+
+def _is_forbidden_word(word):
+    return (
+        word in _FORBIDDEN_TEMPLATE_ATTRS
+        or bool(SECRET_PART.search(word))
+        or word in _sensitive_template_words()
+    )
+
+
 def _references_forbidden_attr(contents):
     """
     True if any unquoted part of a `{{ }}` / `{% %}` construct names a
@@ -241,9 +286,34 @@ def _references_forbidden_attr(contents):
     """
     unquoted = _QUOTED_LITERAL_RE.sub(" ", contents)
     return any(
-        word in _FORBIDDEN_TEMPLATE_ATTRS
-        for word in _TEMPLATE_IDENTIFIER_RE.split(unquoted)
+        _is_forbidden_word(word) for word in _TEMPLATE_IDENTIFIER_RE.split(unquoted)
     )
+
+
+def _only_kept_constructs(body):
+    """
+    True if every construct in ``body`` is one ``sanitize_mail_template_body``
+    would keep, judged by lexing ``body`` itself.
+
+    The sanitizer builds its result by dropping pieces and joining the rest, and
+    the renderer then lexes that result afresh. Text on either side of a dropped
+    piece can fuse into a construct neither was: ``{`` + a dropped comment +
+    ``% firstof x.password %}`` becomes a working tag the per-piece check never
+    saw. Judging the final string with the renderer's own lexer closes every such
+    case at once, whatever the fragments are.
+    """
+    for token in Lexer(body).tokenize():
+        if token.token_type == TokenType.TEXT:
+            continue
+        if token.token_type == TokenType.COMMENT:
+            return False  # comments are always dropped, so one here was fused
+        if _references_forbidden_attr(token.contents):
+            return False
+        if token.token_type == TokenType.BLOCK:
+            tag_name = token.contents.split(None, 1)[0] if token.contents else ""
+            if tag_name not in _ALLOWED_TEMPLATE_TAGS:
+                return False
+    return True
 
 
 def _strip_all_template_syntax(body):
@@ -304,6 +374,12 @@ def sanitize_mail_template_body(body):
     except Exception:
         sanitized = _strip_all_template_syntax(body)
 
+    # Dropping pieces can fuse the text around them into a new construct (see
+    # _only_kept_constructs). If the result is not exactly what was meant to be
+    # kept, refuse it: inert text is better than a guess.
+    if not _only_kept_constructs(sanitized):
+        sanitized = _strip_all_template_syntax(body)
+
     return sanitized
 
 
@@ -342,6 +418,18 @@ def sanitize_mail_template_placeholders(body, allowed_template_words):
     )
     # Drop all `{% ... %}` blocks in previews (debug/if/for/load/etc.).
     body = re.sub(r"\{%(.*?)%\}", "", body, flags=re.DOTALL)
+
+    # The two substitutions above can fuse the text around what they removed into
+    # a construct that was never checked. Keep the result only if it holds
+    # nothing but text and allowed placeholders, judged by the renderer's lexer.
+    for token in Lexer(body).tokenize():
+        if token.token_type == TokenType.TEXT:
+            continue
+        if token.token_type == TokenType.VAR and (
+            re.sub(r"\s+", "", token.contents) in allowed_words
+        ):
+            continue
+        return _strip_all_template_syntax(body)
     return body
 
 

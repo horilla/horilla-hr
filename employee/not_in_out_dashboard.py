@@ -200,9 +200,13 @@ def get_template(request, emp_id):
 
 
 @login_required
+@manager_can_enter(perm="employee.change_employee")
 def get_mail_preview(request):
     """
     Returns the mail template preview as HTML.
+
+    Gated like sending mail: the preview renders any employee's details into the
+    template, so anyone who may not send the mail may not preview it either.
     """
     body = request.POST.get("body")
     if not body:
