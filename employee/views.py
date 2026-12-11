@@ -59,6 +59,7 @@ from base.methods import (
     get_pagination,
     get_session_company,
     has_export_access,
+    parse_id_list,
     sortby,
 )
 from base.models import (
@@ -2432,7 +2433,7 @@ def employee_bulk_delete(request):
 
     The logged-in user's own employee is never deleted (counted as failed).
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     selected = list(
         Employee.objects.filter(id__in=ids).select_related("employee_user_id")
     )
@@ -2478,8 +2479,7 @@ def employee_bulk_archive(request):
     """
     This method is used to archive bulk of Employee instances
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     is_active = False
     if request.GET.get("is_active") == "True":
         is_active = True
@@ -2554,7 +2554,7 @@ def employee_bulk_reset_password_admin(request):
     Generates a new random password for each selected employee and shows
     them once -- same one-time-reveal contract as the individual action.
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     employees = Employee.objects.filter(id__in=ids).select_related("employee_user_id")
     results = []
     skipped_self = False
@@ -2623,7 +2623,7 @@ def employee_bulk_send_invitation(request):
     Emails each selected employee an invitation link, sent asynchronously
     so the request returns immediately regardless of selection size.
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     employees = list(
         Employee.objects.filter(id__in=ids).select_related("employee_user_id")
     )

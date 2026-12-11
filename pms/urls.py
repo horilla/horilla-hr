@@ -459,6 +459,16 @@ urlpatterns = [
         name="objective-bulk-delete",
     ),
     path(
+        "objectives-bulk-archive/",
+        views.objectives_bulk_archive,
+        name="objectives-bulk-archive",
+    ),
+    path(
+        "objectives-bulk-delete/",
+        views.objectives_bulk_delete,
+        name="objectives-bulk-delete",
+    ),
+    path(
         "feedback-bulk-archive/",
         views.feedback_bulk_archive,
         name="feedback-bulk-archive",

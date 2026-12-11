@@ -312,8 +312,39 @@ class _ObjectivesTabNavBase(HorillaNavView):
         super().__init__(**kwargs)
         # The Create button opens "Create Objective" (define a new
         # objective/OKR, optionally assigning it to employees right away
-        # via its own "Add assignees" toggle) -- that's the single entry
-        # point for this page now, so there's no separate Actions dropdown.
+        # via its own "Add assignees" toggle). The Actions dropdown is only
+        # for acting on the rows ticked in the list (bulk archive / delete),
+        # the same permission the row buttons use.
+        if self.request.user.has_perm("pms.delete_objective"):
+            self.actions = [
+                {
+                    "action": _("Archive"),
+                    "attrs": """
+                        href="#"
+                        role="button"
+                        class="oh-dropdown__link"
+                        onclick="objectivesBulkAction(event, 'archive')"
+                    """,
+                },
+                {
+                    "action": _("Unarchive"),
+                    "attrs": """
+                        href="#"
+                        role="button"
+                        class="oh-dropdown__link"
+                        onclick="objectivesBulkAction(event, 'unarchive')"
+                    """,
+                },
+                {
+                    "action": _("Delete"),
+                    "attrs": """
+                        href="#"
+                        role="button"
+                        class="oh-dropdown__link oh-dropdown__link--danger"
+                        onclick="objectivesBulkAction(event, 'delete')"
+                    """,
+                },
+            ]
         self.create_attrs = f"""
                         hx-get='{reverse_lazy('objective-creation')}'"
                         data-toggle="oh-modal-toggle"
@@ -385,6 +416,8 @@ class ObjectiveTemplateNav(_ObjectivesTabNavBase):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("list-objective-templates-view")
+        # The templates page has no bulk-action script, so no Actions dropdown.
+        self.actions = []
         if self.request.user.has_perm("pms.add_objective"):
             self.create_attrs = f"""
                             hx-get='{reverse_lazy('objective-template-creation')}'"

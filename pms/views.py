@@ -34,6 +34,7 @@ from base.methods import (
     get_pagination,
     is_reportingmanager,
     paginator_qry,
+    parse_id_list,
     sortby,
 )
 from base.models import Company
@@ -3115,8 +3116,7 @@ def objective_bulk_archive(request):
     """
     This method is used to archive/un-archive bulk objectivs
     """
-    ids = request.POST.get("ids", "[]")
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     is_active = False
     message = _("un-archived")
     if request.GET.get("is_active") == "False":
@@ -3140,8 +3140,7 @@ def objective_bulk_delete(request):
     """
     This method is used to bulk delete objective
     """
-    ids = request.POST.get("ids", "[]")
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     for objective_id in ids:
         try:
             objective = EmployeeObjective.objects.get(id=objective_id)
@@ -3168,15 +3167,72 @@ def objective_bulk_delete(request):
 
 
 @login_required
+@permission_required("pms.delete_objective")
+def objectives_bulk_archive(request):
+    """
+    Archive / un-archive the selected Objectives (the rows of the Objectives
+    lists). ``?is_active=False`` archives, ``?is_active=True`` un-archives, the
+    same convention as the other bulk archive endpoints.
+
+    ``objective_bulk_archive`` above works on EmployeeObjective ids, which are
+    not what these lists select, so it cannot be reused here.
+    """
+    if request.method != "POST":
+        return render(request, "405.html", status=405)
+    ids = parse_id_list(request.POST.get("ids"))
+    archive = request.GET.get("is_active") == "False"
+    objectives = list(Objective.objects.filter(id__in=ids))
+    done = 0
+    failed = len(set(ids)) - len(objectives)  # ids that no longer exist
+    for objective in objectives:
+        if bool(objective.archive) == archive:
+            failed += 1  # already in the requested state
+            continue
+        objective.archive = archive
+        objective.save()
+        done += 1
+    return with_bulk_result(JsonResponse({"message": "Success"}), done, failed)
+
+
+@login_required
+@permission_required("pms.delete_objective")
+def objectives_bulk_delete(request):
+    """
+    Delete the selected Objectives, under the same rules as ``objective_delete``:
+    the user needs the delete permission or must manage the objective, and an
+    objective that already has assignees cannot be deleted.
+    """
+    if request.method != "POST":
+        return render(request, "405.html", status=405)
+    ids = parse_id_list(request.POST.get("ids"))
+    employee = request.user.employee_get
+    can_delete_all = request.user.has_perm("pms.delete_employeeobjective")
+    for objective in Objective.objects.filter(id__in=ids):
+        if not (can_delete_all or employee in objective.managers.all()):
+            messages.info(request, _("You don't have permission."))
+            continue
+        if objective.employee_objective.exists():
+            messages.warning(
+                request,
+                _("You can't delete objective %(objective)s,related entries exists")
+                % {"objective": objective},
+            )
+            continue
+        objective.delete()
+        messages.success(
+            request, _("Objective %(objective)s deleted") % {"objective": objective}
+        )
+    return JsonResponse({"message": "Success"})
+
+
+@login_required
 def feedback_bulk_archive(request):
     """
     This method is used to archive/un-archive bulk feedbacks
     """
 
-    ids = request.POST.get("ids", "[]")
-    announy_ids = request.POST.get("announy_ids", "[]")
-    ids = json.loads(ids)
-    announy_ids = json.loads(announy_ids)
+    ids = parse_id_list(request.POST.get("ids"))
+    announy_ids = parse_id_list(request.POST.get("announy_ids"))
     is_active = False
     message = _("un-archived")
     if request.GET.get("is_active") == "False":
@@ -3209,10 +3265,8 @@ def feedback_bulk_delete(request):
     """
     This method is used to bulk delete feedbacks
     """
-    ids = request.POST.get("ids", "[]")
-    announy_ids = request.POST.get("announy_ids", "[]")
-    ids = json.loads(ids)
-    announy_ids = json.loads(announy_ids)
+    ids = parse_id_list(request.POST.get("ids"))
+    announy_ids = parse_id_list(request.POST.get("announy_ids"))
     for feedback_id in ids:
         try:
             feedback = Feedback.objects.get(id=feedback_id)

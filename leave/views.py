@@ -48,6 +48,7 @@ from base.methods import (
     get_key_instances,
     get_pagination,
     is_holiday,
+    parse_id_list,
     sortby,
 )
 from base.models import Holidays, PenaltyAccounts
@@ -2329,8 +2330,7 @@ def leave_assign_bulk_delete(request):
     """
     This method is used to delete bulk of assigned leaves
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     count = 0
     for assigned_leave_id in ids:
         try:
@@ -4919,8 +4919,7 @@ def leave_request_bulk_delete(request):
     """
     This method is used to delete a bulk of leave requests.
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     count = 0  # To track the number of successfully deleted requests
     for leave_request_id in ids:
         try:
@@ -5004,8 +5003,7 @@ def user_request_bulk_delete(request):
     """
     This method is used to delete bulk of leaves requests
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     for leave_request_id in ids:
         try:
             leave_request = LeaveRequest.objects.get(id=leave_request_id)

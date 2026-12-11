@@ -25,6 +25,7 @@ from base.methods import (
     get_key_instances,
     is_reportingmanager,
     paginator_qry,
+    parse_id_list,
     sortby,
 )
 from base.models import Department, JobPosition, Tags
@@ -1652,8 +1653,7 @@ def tickets_bulk_archive(request):
     """
     This is a ajax method used to archive bulk of Ticket instances
     """
-    ids = request.POST.get("ids", "[]")
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     is_active = False
     if request.GET.get("is_active") == "True":
         is_active = True
@@ -1677,11 +1677,12 @@ def tickets_bulk_delete(request):
     """
     This is a ajax method used to delete bulk of Ticket instances
     """
-    ids = request.POST.get("ids", "[]")
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     for ticket_id in ids:
+        ticket = Ticket.objects.filter(id=ticket_id).first()
+        if ticket is None:
+            continue
         try:
-            ticket = Ticket.objects.get(id=ticket_id)
             mail_thread = TicketSendThread(
                 request,
                 ticket,

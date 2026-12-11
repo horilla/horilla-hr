@@ -185,25 +185,37 @@ class Ticket(HorillaModel):
         verbose_name = _("Ticket")
         verbose_name_plural = _("Tickets")
 
+    # The department / job position / employee a ticket is forwarded to. These
+    # use ``_base_manager`` on purpose: ``Model.objects`` is filtered to the
+    # company selected in the header, but a ticket's target belongs to the
+    # ticket, not to whichever company the viewer has picked. Going through
+    # ``objects`` made a ticket forwarded to another company's department raise
+    # DoesNotExist, which failed the whole ticket list (and the page's loader
+    # then never settled).
+    def _raised_on_model(self):
+        return {
+            "department": Department,
+            "job_position": JobPosition,
+            "individual": Employee,
+        }.get(self.assigning_type)
+
     def get_raised_on(self):
-        obj_id = self.raised_on
+        """Display name of who the ticket is forwarded to ("" if it is gone)."""
+        model = self._raised_on_model()
+        obj = model._base_manager.filter(id=self.raised_on).first() if model else None
+        if obj is None:
+            return ""
         if self.assigning_type == "department":
-            raised_on = Department.objects.get(id=obj_id).department
-        elif self.assigning_type == "job_position":
-            raised_on = JobPosition.objects.get(id=obj_id).job_position
-        elif self.assigning_type == "individual":
-            raised_on = Employee.objects.get(id=obj_id).get_full_name()
-        return raised_on
+            return obj.department
+        if self.assigning_type == "job_position":
+            return obj.job_position
+        return obj.get_full_name()
 
     def get_raised_on_object(self):
-        obj_id = self.raised_on
-        if self.assigning_type == "department":
-            raised_on = Department.objects.get(id=obj_id)
-        elif self.assigning_type == "job_position":
-            raised_on = JobPosition.objects.get(id=obj_id)
-        elif self.assigning_type == "individual":
-            raised_on = Employee.objects.get(id=obj_id)
-        return raised_on
+        model = self._raised_on_model()
+        if model is None:
+            return None
+        return model._base_manager.get(id=self.raised_on)
 
     def get_ticket_id_col(self):
         """

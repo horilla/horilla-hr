@@ -27,6 +27,7 @@ from base.methods import (
     get_pagination,
     get_session_company,
     has_export_access,
+    parse_id_list,
 )
 from base.views import generate_error_report
 from horilla.decorators import hx_request_required, login_required, permission_required
@@ -484,8 +485,7 @@ def project_bulk_export(request):
     # No selection means "export everything", same convention as every other
     # list view's export flow - this used to hard-block instead of falling
     # back, so selecting nothing was the only way to get a "no rows" error.
-    ids = request.POST.get("ids")
-    ids = json.loads(ids) if ids else None
+    ids = parse_id_list(request.POST.get("ids"))
     projects = Project.objects.filter(pk__in=ids) if ids else Project.objects.all()
     data_list = []
     # Add headers to the worksheet
@@ -1275,11 +1275,10 @@ def task_all_bulk_archive(request):
     """
     This method is used to archive bulk of Task instances
     """
-    ids = request.POST.get("ids")
+    ids = parse_id_list(request.POST.get("ids"))
     if not ids:
         messages.error(request, _("Missing required parameter: ids"))
         return JsonResponse({"error": "Missing required parameter: ids"}, status=400)
-    ids = json.loads(ids)
     is_active = False
     if request.GET.get("is_active") == "True":
         is_active = True
@@ -1301,11 +1300,10 @@ def task_all_bulk_delete(request):
     """
     This method is used to delete set of Task instances
     """
-    ids = request.POST.get("ids")
+    ids = parse_id_list(request.POST.get("ids"))
     if not ids:
         messages.error(request, _("Missing required parameter: ids"))
         return JsonResponse({"error": "Missing required parameter: ids"}, status=400)
-    ids = json.loads(ids)
     del_ids = []
     for task_id in ids:
         task = Task.find(task_id)
@@ -2049,15 +2047,13 @@ def time_sheet_bulk_delete(request):
     """
     This method is used to delete set of Task instances
     """
-    ids = request.POST.get("ids")
+    ids = parse_id_list(request.POST.get("ids"))
 
     if not ids:
         messages.error(request, _("No ids provided."))
         return JsonResponse({"error": "No ids provided"}, status=400)
-    ids = json.loads(ids)
 
-    for timesheet_id in ids:
-        timesheet = TimeSheet.objects.get(id=timesheet_id)
+    for timesheet in TimeSheet.objects.filter(id__in=ids):
         try:
             timesheet.delete()
             messages.success(

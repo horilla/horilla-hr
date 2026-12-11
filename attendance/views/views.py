@@ -115,6 +115,7 @@ from base.methods import (
     get_key_instances,
     get_pagination,
     get_session_company,
+    parse_id_list,
 )
 from base.models import (
     AttendanceAllowedIP,
@@ -799,7 +800,7 @@ def attendance_account_bulk_delete(request):
     """
     This method is used to bulk delete for Payslip
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     for id in ids:
         try:
             hour_account = AttendanceOverTime.objects.get(id=id)
@@ -1314,8 +1315,7 @@ def late_come_early_out_bulk_delete(request):
     """
     This method is used to delete bulk of attendances
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     del_ids = []
     for attendance_id in ids:
         try:
@@ -1401,7 +1401,7 @@ def validate_bulk_attendance(request):
     """
     This method is used to validate a bulk of attendances.
     """
-    ids = json.loads(request.POST["ids"])
+    ids = parse_id_list(request.POST.get("ids"))
     validate_req_count = 0
     success_messages = []
     error_messages = []
@@ -1643,7 +1643,7 @@ def approve_bulk_overtime(request):
     """
     This method is used to approve bulk of attendance
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     valid_ids = []
     for raw_id in ids:
         try:

@@ -1837,6 +1837,54 @@ def eval_validate(value):
     return value
 
 
+def parse_id_list(value):
+    """
+    Turn whatever a client sent as "the selected ids" into a clean list of ints.
+
+    Accepts a JSON or Python list as text ('[1, 2]'), a comma separated string
+    ('1,2'), or an actual list/tuple/set. Anything that is missing, malformed or
+    not a list gives ``[]`` instead of raising, and items that are not whole
+    numbers are dropped, so a view can just check ``if not ids``.
+    """
+    if value is None or isinstance(value, bool):
+        return []
+    if isinstance(value, (list, tuple, set)):
+        items = list(value)
+    elif isinstance(value, int):
+        items = [value]
+    elif isinstance(value, (str, bytes)):
+        text = value.decode() if isinstance(value, bytes) else value
+        text = text.strip()
+        if not text:
+            return []
+        try:
+            parsed = json.loads(text)
+        except ValueError:
+            try:
+                parsed = ast.literal_eval(text)
+            except (ValueError, SyntaxError):
+                parsed = text.strip("[]()").split(",")
+        if isinstance(parsed, (list, tuple, set)):
+            items = list(parsed)
+        elif isinstance(parsed, int) and not isinstance(parsed, bool):
+            items = [parsed]
+        else:
+            return []
+    else:
+        return []
+    ids = []
+    for item in items:
+        if isinstance(item, bool):
+            continue
+        try:
+            number = int(str(item).strip())
+        except (TypeError, ValueError):
+            continue
+        if number not in ids:
+            ids.append(number)
+    return ids
+
+
 def check_chart_permission(request, charts):
     """
     Check which dashboard charts the user has permission to view.
