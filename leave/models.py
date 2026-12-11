@@ -768,12 +768,14 @@ class LeaveType(HorillaModel):
 
     def payment_type_display(self):
         """
-        Human-readable payment description including percentage.
+        Human-readable payment description; the percentage is shown only
+        for Custom, so Paid and Unpaid read the same as legacy leave types.
         """
         if self.payment_type:
             label = dict(PAYMENT_TYPE).get(self.payment_type, self.payment_type)
-            pct = self.get_payment_percentage()
-            return f"{label} ({pct:.0f}%)"
+            if self.payment_type == "custom":
+                return f"{label} ({self.get_payment_percentage():.0f}%)"
+            return label
         return dict(PAYMENT).get(self.payment, self.payment)
 
     def conditions_display(self):
