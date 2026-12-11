@@ -53,12 +53,13 @@ from base.methods import (
 from base.models import Holidays, PenaltyAccounts
 from employee.models import Employee
 from horilla.decorators import (
+    can_act_on_employee,
     hx_request_required,
     logger,
     login_required,
     manager_can_enter,
-    owner_can_enter,
     permission_required,
+    scoped_manager_can_enter,
 )
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
@@ -1003,7 +1004,11 @@ def leave_request_update(request, id):
     """
     function used to update leave request.
     """
-    leave_request = LeaveRequest.objects.get(id=id)
+    leave_request = LeaveRequest.objects.filter(id=id).first()
+    if leave_request is None or not _may_act_on_leave_request(
+        request, leave_request, "leave.change_leaverequest"
+    ):
+        return handle_no_permission(request)
     if request.method == "POST":
         form = LeaveRequestUpdationForm(
             request.POST, request.FILES, instance=leave_request
@@ -1854,6 +1859,10 @@ def one_request_view(request, id):
     leave_request = LeaveRequest.objects.filter(id=id).first()
     if not leave_request:
         return HttpResponse()
+    if not _may_act_on_leave_request(
+        request, leave_request, "leave.view_leaverequest", owner_allowed=True
+    ):
+        return handle_no_permission(request)
     context = {
         "leave_request": leave_request,
         "current_date": date.today(),
@@ -2242,7 +2251,7 @@ def leave_assign(request):
 
 @login_required
 @hx_request_required
-@manager_can_enter("leave.change_availableleave")
+@scoped_manager_can_enter("leave.change_availableleave", AvailableLeave, lookup="id")
 def available_leave_update(request, id):
     """
     function used to update available leave of an assigned leave type of an employee.
@@ -2283,7 +2292,9 @@ def available_leave_update(request, id):
 
 @login_required
 @hx_request_required
-@manager_can_enter("leave.delete_availableleave")
+@scoped_manager_can_enter(
+    "leave.delete_availableleave", AvailableLeave, lookup="obj_id"
+)
 def leave_assign_delete(request, obj_id):
     """
     Function to delete an assigned leave type of an employee.
@@ -4926,6 +4937,12 @@ def leave_request_bulk_delete(request):
         try:
             leave_request = LeaveRequest.objects.get(id=leave_request_id)
             employee = leave_request.employee_id
+            # Same rule as the single delete: the decorator only asks whether
+            # the caller manages anybody, so check each request.
+            if not _may_act_on_leave_request(
+                request, leave_request, "leave.delete_leaverequest", owner_allowed=True
+            ):
+                continue
             if leave_request.status == "requested":
                 leave_request.delete()
                 count += 1
@@ -5384,7 +5401,9 @@ def employee_available_leave_count(request):
 
 @login_required
 @hx_request_required
-@manager_can_enter("base.add_penaltyaccounts")
+@scoped_manager_can_enter(
+    "base.add_penaltyaccounts", LeaveRequest, lookup="instance_id"
+)
 def cut_available_leave(request, instance_id):
     """
     This method is used to create the penalties
@@ -6348,7 +6367,14 @@ if apps.is_installed("attendance"):
         template = "leave/compensatory_leave/comp_leave_form.html"
         instance = None
         if comp_id != None:
-            instance = CompensatoryLeaveRequest.objects.get(id=comp_id)
+            instance = CompensatoryLeaveRequest.objects.filter(id=comp_id).first()
+            if instance is None or not can_act_on_employee(
+                request.user,
+                instance.employee_id,
+                "leave.change_compensatoryleaverequest",
+                allow_self=True,
+            ):
+                return handle_no_permission(request)
         form = CompensatoryLeaveForm(instance=instance)
         if request.method == "POST":
             form = CompensatoryLeaveForm(request.POST, instance=instance)
@@ -6373,10 +6399,11 @@ if apps.is_installed("attendance"):
     @login_required
     @is_compensatory_leave_enabled()
     @hx_request_required
-    @owner_can_enter(
-        perm="leave.delete_compensatoryleaverequest",
-        model=CompensatoryLeaveRequest,
-        manager_access=True,
+    @scoped_manager_can_enter(
+        "leave.delete_compensatoryleaverequest",
+        CompensatoryLeaveRequest,
+        lookup="comp_id",
+        allow_self=True,
     )
     def delete_compensatory_leave(request, comp_id):
         """
@@ -6404,7 +6431,11 @@ if apps.is_installed("attendance"):
     @login_required
     @is_compensatory_leave_enabled()
     @hx_request_required
-    @manager_can_enter(perm="leave.change_compensatoryleaverequest")
+    @scoped_manager_can_enter(
+        "leave.change_compensatoryleaverequest",
+        CompensatoryLeaveRequest,
+        lookup="comp_id",
+    )
     def approve_compensatory_leave(request, comp_id):
         """
         function used to approve compensatory leave request,
@@ -6443,7 +6474,11 @@ if apps.is_installed("attendance"):
     @login_required
     @is_compensatory_leave_enabled()
     @hx_request_required
-    @manager_can_enter(perm="leave.delete_compensatoryleaverequest")
+    @scoped_manager_can_enter(
+        "leave.delete_compensatoryleaverequest",
+        CompensatoryLeaveRequest,
+        lookup="comp_id",
+    )
     def reject_compensatory_leave(request, comp_id):
         """
         function used to Reject compensatoey leave request.
@@ -6513,6 +6548,13 @@ if apps.is_installed("attendance"):
         ).first()
         if not comp_leave_req:
             return HttpResponse()
+        if not can_act_on_employee(
+            request.user,
+            comp_leave_req.employee_id,
+            "leave.view_compensatoryleaverequest",
+            allow_self=True,
+        ):
+            return handle_no_permission(request)
         context = {
             "comp_leave_req": comp_leave_req,
             "my_request": eval_validate(request.GET.get("my_request")),
