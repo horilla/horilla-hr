@@ -36,6 +36,7 @@ from base.methods import generate_pdf, sanitize_mail_template_body
 from base.models import HorillaMailTemplate
 from base.views import is_reportingmanger
 from employee.filters import EmployeeFilter
+from horilla.decorators import can_act_on_employee
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 
 from ...api_decorators.base.decorators import (
@@ -148,6 +149,17 @@ def geofence_denial(request, clock_out=False):
         },
         status=status.HTTP_400_BAD_REQUEST,
     )
+
+
+def _payload_employee(data):
+    """The Employee named by ``employee_id`` in a request payload, or None."""
+    from employee.models import Employee
+
+    employee_id = data.get("employee_id") if hasattr(data, "get") else None
+    try:
+        return Employee.objects.filter(pk=int(employee_id)).first()
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def query_dict(data):
@@ -330,7 +342,24 @@ class AttendanceView(APIView):
 
     @manager_permission_required("attendance.add_attendance")
     def post(self, request):
-        serializer = AttendanceSerializer(data=request.data)
+        # manager_permission_required only asks whether the caller manages
+        # anybody; the employee named in the payload must be one the caller
+        # may act on (holds the permission, or is that employee's reporting
+        # manager; never themselves through the manager route).
+        target = _payload_employee(request.data)
+        if not can_act_on_employee(request.user, target, "attendance.add_attendance"):
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        data = request.data.copy()
+        # Validation and overtime approval are separate, audited actions. A
+        # caller without the change permission creates the record unvalidated
+        # and uses the validate / approve routes for those steps.
+        if not request.user.has_perm("attendance.change_attendance"):
+            data["attendance_validated"] = False
+            data["attendance_overtime_approve"] = False
+        serializer = AttendanceSerializer(data=data)
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=200)
@@ -753,6 +782,14 @@ class AttendanceOverTimeView(APIView):
 
     @manager_permission_required("attendance.add_attendanceovertime")
     def post(self, request):
+        target = _payload_employee(request.data)
+        if not can_act_on_employee(
+            request.user, target, "attendance.add_attendanceovertime"
+        ):
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = AttendanceOverTimeSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -764,6 +801,18 @@ class AttendanceOverTimeView(APIView):
     )
     def put(self, request, pk):
         attendance_ot = get_object_or_404(AttendanceOverTime, pk=pk)
+        # The decorator admits the record's owner, which suits reading but not
+        # rewriting one's own hours balance: that needs the permission or the
+        # owner's reporting manager.
+        if not can_act_on_employee(
+            request.user,
+            attendance_ot.employee_id,
+            "attendance.change_attendanceovertime",
+        ):
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = AttendanceOverTimeSerializer(
             instance=attendance_ot, data=request.data
         )

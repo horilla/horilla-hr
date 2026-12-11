@@ -31,6 +31,7 @@ from employee.cbv.employee_profile import EmployeeProfileView
 from employee.cbv.employees import EmployeeCard, EmployeeNav, EmployeesList
 from employee.filters import EmployeeFilter
 from employee.models import Employee
+from horilla.decorators import scoped_manager_can_enter
 from horilla.filters import HorillaFilterSet
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
@@ -643,6 +644,14 @@ class GenericAttendancesDetailView(HorillaDetailedView):
 
     model = Attendance
 
+    def get_queryset(self):
+        # manager_can_enter only asks whether the caller manages anybody, so
+        # limit the record to the caller's reports (and their own) unless they
+        # hold the view permission.
+        return filtersubordinates(
+            self.request, super().get_queryset(), "attendance.view_attendance"
+        )
+
     title = _("Details")
     header = {
         "title": "employee_id__get_full_name",
@@ -737,11 +746,21 @@ class AttendancesFormView(EmployeeScopeMixin, HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("attendance.change_attendance"), name="dispatch")
-class AttendanceUpdateFormView(HorillaFormView):
+@method_decorator(
+    scoped_manager_can_enter("attendance.change_attendance", Attendance),
+    name="dispatch",
+)
+class AttendanceUpdateFormView(EmployeeScopeMixin, HorillaFormView):
     """
     form for update
     """
+
+    # The decorator checks the record being edited; the mixin also checks the
+    # employee submitted in the form, so a record cannot be moved to someone
+    # outside the caller's scope.
+    scope_perm = "attendance.change_attendance"
+    scope_change_perm = "attendance.change_attendance"
+    scope_include_self = False
 
     model = Attendance
     form_class = AttendanceUpdateForm
@@ -908,7 +927,9 @@ class ValidateAttendancesIndividualDetailView(GenericAttendancesDetailView):
     def get_queryset(self):
         queryset = super().get_queryset()
         pk = self.kwargs.get("pk")
-        obj = queryset.get(pk=pk)
+        obj = queryset.filter(pk=pk).first()
+        if obj is None:
+            return queryset.none()
         employee_id = obj.employee_id
         if is_reportingmanager(self.request):
             queryset = filtersubordinates(
