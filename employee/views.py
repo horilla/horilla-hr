@@ -2768,6 +2768,19 @@ def replace_employee(request, emp_id):
         )
 
     title = request.GET.get("title")
+    if title != "Change the Designations":
+        # Everything but the designation change ends with archiving the employee,
+        # which also ends their login: the same write as employee_archive, so it
+        # takes the same permission and the same account rule.
+        if not request.user.has_perm("employee.delete_employee"):
+            return handle_no_permission(request)
+        if not can_modify_account(request.user, employee.employee_user_id):
+            return handle_no_permission(
+                request,
+                message=_(
+                    "You can't archive an account with more privileges than your own."
+                ),
+            )
     related_models = (
         employee.get_archive_condition().get("related_models", "") if employee else None
     )

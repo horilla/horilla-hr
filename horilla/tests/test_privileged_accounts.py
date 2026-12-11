@@ -553,6 +553,54 @@ class SiblingArchivePathTests(Base):
         # the control: an ordinary leaver in the same move is archived
         self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)
 
+    def _block_archive(self, target):
+        """Make ``target`` the reporting manager of someone, which is what sends an
+        archive through replace_employee (it must hand that person to a successor)."""
+        report = make_employee(
+            company=self.company,
+            email=f"report_of_{target.pk}@test.horilla",
+            user=make_user(f"report_of_{target.pk}"),
+        )
+        info = report.employee_work_info
+        info.reporting_manager_id = target
+        info.save()
+        drop_contracts(target)
+        return report
+
+    def _replace(self, user, target):
+        return self.as_user(user).post(
+            reverse("replace-employee", kwargs={"emp_id": target.pk}),
+            {"reporting_manager_id": self.hr.pk},
+            **HX,
+        )
+
+    def test_replace_and_archive_does_not_archive_a_superuser(self):
+        self._block_archive(self.owner)
+        self._replace(self.hr_user, self.owner)
+        self.assertTrue(Employee.objects.get(pk=self.owner.pk).is_active)
+        self.assertTrue(HorillaUser.objects.get(pk=self.owner_user.pk).is_active)
+
+    def test_replace_and_archive_still_archives_an_ordinary_employee(self):
+        report = self._block_archive(self.plain)
+        self._replace(self.hr_user, self.plain)
+        self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)
+        self.assertFalse(HorillaUser.objects.get(pk=self.plain_user.pk).is_active)
+        # and the person they managed was handed to the successor
+        self.assertEqual(
+            Employee.objects.get(pk=report.pk).employee_work_info.reporting_manager_id_id,
+            self.hr.pk,
+        )
+
+    def test_replace_and_archive_needs_the_delete_permission_too(self):
+        changer_user = make_user("pv_changer")
+        make_employee(
+            company=self.company, email="pv_changer@test.horilla", user=changer_user
+        )
+        grant(changer_user, "employee.change_employee")  # change, but not delete
+        self._block_archive(self.plain)
+        self._replace(changer_user, self.plain)
+        self.assertTrue(Employee.objects.get(pk=self.plain.pk).is_active)
+
     def _api_post(self, user, path):
         login = self.client.post(
             "/api/v1/auth/login/",
