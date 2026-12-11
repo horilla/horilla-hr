@@ -11,7 +11,7 @@ from django.utils.translation import gettext_lazy as _
 from base.templatetags.horillafilters import is_asset_fine_enabled
 from employee.models import Employee
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_horilla_model_class
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaFormView
 from payroll.forms.component_forms import AssetFineForm, LoanAccountForm
@@ -31,6 +31,10 @@ class AssetFineFormView(HorillaFormView):
     def dispatch(self, request, *args, **kwargs):
         if not is_asset_fine_enabled(request):
             return HorillaRedirect(request, message=_("Asset fine is not enabled."))
+        # a fine becomes deductions on someone's payslips, so it is an HR action,
+        # as the button that opens this form already assumes
+        if not request.user.has_perm("payroll.add_loanaccount"):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form: AssetFineForm) -> HttpResponse:

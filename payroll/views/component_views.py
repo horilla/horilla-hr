@@ -55,6 +55,7 @@ from horilla.decorators import (
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
+from payroll.methods.access import can_edit_reimbursement
 
 # from leave.models import AvailableLeave
 from notifications.signals import notify
@@ -1847,6 +1848,8 @@ def create_reimbursement(request):
 
     if instance_id:
         instance = Reimbursement.objects.filter(id=instance_id).first()
+        if not can_edit_reimbursement(request.user, instance):
+            return handle_no_permission(request)
 
     if request.method == "POST":
         form = forms.ReimbursementForm(request.POST, request.FILES, instance=instance)

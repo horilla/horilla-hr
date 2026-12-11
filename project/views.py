@@ -35,6 +35,9 @@ from horilla.http.response import with_bulk_result
 from horilla.methods import handle_no_permission
 from notifications.signals import notify
 from project.methods import (
+    can_change_task,
+    can_manage_project_content,
+    can_delete_task,
     generate_colors,
     paginator_qry,
     strtime_seconds,
@@ -774,7 +777,15 @@ def quick_create_task(request, stage_id):
         if request.method == "POST":
             form = QuickTaskForm(request.POST)
             if form.is_valid():
-                form.save()
+                task = form.save(commit=False)
+                # The check above is on the stage in the URL, but the save follows
+                # what was posted: refuse a task aimed at another project or stage.
+                if task.project_id != project_stage.project_id or (
+                    task.stage_id != project_stage.id
+                ):
+                    return handle_no_permission(request)
+                task.save()
+                form.save_m2m()
                 messages.success(request, _("The task has been created successfully!"))
                 return HttpResponse(
                     f"<span hx-get='/project/task-filter/{project_stage.project.id}/?view=card' hx-trigger='load' hx-target='#viewContainer'></span>"
@@ -847,7 +858,12 @@ def create_task_in_project(request, project_id):
         if request.method == "POST":
             form = TaskFormCreate(request.POST, request.FILES)
             if form.is_valid():
-                form.save()
+                task = form.save(commit=False)
+                if task.project_id != project.pk:
+                    # authorised for the project in the URL, not for another one
+                    return handle_no_permission(request)
+                task.save()
+                form.save_m2m()
                 messages.success(request, _("New task created"))
                 response = render(
                     request,
@@ -1286,7 +1302,7 @@ def task_all_bulk_archive(request):
     done = failed = 0
     for task_id in ids:
         task = Task.objects.filter(id=task_id).first()
-        if not task:
+        if not task or not can_change_task(request.user, task):
             failed += 1
             continue
         task.is_active = is_active
@@ -1307,16 +1323,26 @@ def task_all_bulk_delete(request):
         return JsonResponse({"error": "Missing required parameter: ids"}, status=400)
     ids = json.loads(ids)
     del_ids = []
+    refused = 0
     for task_id in ids:
         task = Task.find(task_id)
         if not task:
             continue  # Skip if task not found
+        if not can_delete_task(request.user, task):
+            refused += 1
+            continue
         try:
             task.delete()
             del_ids.append(task)
         except Exception as error:
             messages.error(request, error)
             messages.error(request, _("You cannot delete %(task)s.") % {"task": task})
+    if refused:
+        messages.warning(
+            request,
+            _("%(count)s task(s) were not deleted: you do not manage them.")
+            % {"count": refused},
+        )
     messages.success(request, _("{} tasks.".format(len(del_ids))))
     return JsonResponse({"message": "Success"})
 
@@ -1332,6 +1358,8 @@ def task_all_archive(request, task_id):
     task = Task.objects.filter(id=task_id).first()
     if not task:
         return HorillaRedirect(request, message=_("Task not found"))
+    if not can_change_task(request.user, task):
+        return handle_no_permission(request)
     task.is_active = not task.is_active
     task.save()
     message = _(f"{task} un-archived")
@@ -1482,6 +1510,10 @@ def create_stage_taskall(request):
     if request.method == "POST":
         form = ProjectStageForm(request.POST)
         if form.is_valid():
+            if not can_manage_project_content(
+                request.user, form.cleaned_data.get("project"), "project.add_projectstage"
+            ):
+                return handle_no_permission(request)
             instance = form.save()
             return JsonResponse({"id": instance.id, "name": instance.title})
         errors = form.errors.as_json()
@@ -1767,6 +1799,10 @@ def time_sheet_task_creation(request):
     if request.method == "POST":
         task_form = TaskTimeSheetForm(request.POST, request.FILES)
         if task_form.is_valid():
+            if not can_manage_project_content(
+                request.user, task_form.cleaned_data.get("project"), "project.add_task"
+            ):
+                return handle_no_permission(request)
             instance = task_form.save()
             return JsonResponse({"id": instance.id, "name": instance.title})
         errors = task_form.errors.as_json()

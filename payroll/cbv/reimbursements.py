@@ -18,6 +18,7 @@ from horilla_views.generic.cbv.views import (
     HorillaTabView,
     TemplateView,
 )
+from payroll.methods.access import can_edit_reimbursement
 from payroll.decorators import is_leave_encashment_enabled, leave_encashment_visible_to
 from payroll.filters import ReimbursementFilter
 from payroll.forms.component_forms import ReimbursementForm
@@ -507,6 +508,10 @@ class ReimbursementsFormView(HorillaFormView):
         # manager with add/view_reimbursement can still create one for
         # anyone regardless of that employee's own eligibility.
         instance = Reimbursement.objects.filter(pk=kwargs.get("pk")).first()
+        if kwargs.get("pk") and (
+            instance is None or not can_edit_reimbursement(request.user, instance)
+        ):
+            return handle_no_permission(request)
         record_type = request.GET.get("type") or (instance.type if instance else None)
         if record_type == "leave_encashment" and not leave_encashment_visible_to(
             request

@@ -303,6 +303,61 @@ class TaskCreateForm(HorillaFormView):
                 ("stage", StageDynamicCreateForm, ["project"]),
             ]
 
+    def _may_write(self, request, pk):
+        """The rule ``get`` applies to opening the form, applied to saving it.
+
+        The check used to be only in ``get``; the inherited ``post`` saved for
+        anyone, so any employee could rewrite a task and appoint themselves its
+        manager. What is saved follows the posted project, so that is the project
+        the user has to manage (not only the one in the URL).
+        """
+        user = request.user
+        if user.is_superuser:
+            return True
+        employee = user.employee_get
+        posted_project = Project.objects.filter(
+            pk=request.POST.get("project") or 0
+        ).first()
+        posted_stage = ProjectStage.objects.filter(
+            pk=request.POST.get("stage") or 0
+        ).first()
+        if posted_stage and posted_project and posted_stage.project_id != posted_project.pk:
+            return False  # a stage of some other project
+        if pk:
+            task = Task.objects.filter(pk=pk).first()
+            if task is None:
+                return False
+            if not (
+                user.has_perm("project.change_task")
+                or task.project.managers.filter(pk=employee.pk).exists()
+                or task.task_managers.filter(pk=employee.pk).exists()
+            ):
+                return False
+            if posted_project and posted_project.pk != task.project_id:
+                # moving a task into another project needs standing there
+                return bool(
+                    user.has_perm("project.add_task")
+                    or posted_project.managers.filter(pk=employee.pk).exists()
+                )
+            return True
+        project = posted_project
+        if project is None and self.kwargs.get("project_id"):
+            project = Project.objects.filter(pk=self.kwargs["project_id"]).first()
+        if project is None and self.kwargs.get("stage_id"):
+            stage = ProjectStage.objects.filter(pk=self.kwargs["stage_id"]).first()
+            project = stage.project if stage else None
+        if project is None:
+            return user.has_perm("project.add_task")
+        return bool(
+            user.has_perm("project.add_task")
+            or project.managers.filter(pk=employee.pk).exists()
+        )
+
+    def post(self, request, *args, pk=None, **kwargs):
+        if not self._may_write(request, pk or self.kwargs.get("pk")):
+            return handle_no_permission(request)
+        return super().post(request, *args, pk=pk, **kwargs)
+
     def get(self, request, *args, pk=None, **kwargs):
         project_id = self.kwargs.get("project_id")
         stage_id = self.kwargs.get("stage_id")

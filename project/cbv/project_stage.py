@@ -17,6 +17,7 @@ from horilla_views.generic.cbv.views import HorillaFormView
 
 # from project.decorator import project_delete_permission
 from project.forms import ProjectStageForm
+from project.methods import can_manage_project_content
 from project.models import Project, ProjectStage
 
 logger = logging.getLogger(__name__)
@@ -32,6 +33,30 @@ class ProjectStageCreateForm(HorillaFormView):
     form_class = ProjectStageForm
     model = ProjectStage
     new_display_title = _("Create Project Stage")
+
+    def post(self, request, *args, pk=None, **kwargs):
+        # The check below used to guard only opening the form: any employee could
+        # create stages in, rename or move the stages of any project. Saving needs
+        # standing in the project the stage is in now AND the one it is posted to.
+        pk = pk or self.kwargs.get("pk")
+        projects = []
+        if pk:
+            stage = ProjectStage.objects.filter(pk=pk).first()
+            if stage is None:
+                return handle_no_permission(request)
+            projects.append(stage.project)
+        posted = Project.objects.filter(pk=request.POST.get("project") or 0).first()
+        if posted is None and self.kwargs.get("project_id"):
+            posted = Project.objects.filter(pk=self.kwargs["project_id"]).first()
+        if posted is not None:
+            projects.append(posted)
+        perm = "project.change_projectstage" if pk else "project.add_projectstage"
+        if not projects or not all(
+            can_manage_project_content(request.user, project, perm)
+            for project in projects
+        ):
+            return handle_no_permission(request)
+        return super().post(request, *args, pk=pk, **kwargs)
 
     def get(self, request, *args, pk=None, **kwargs):
         if request.GET.get("project_id"):

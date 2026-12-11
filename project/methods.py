@@ -235,6 +235,50 @@ def is_project_manager_or_super_user(request, project):
     )
 
 
+def _is_task_or_project_manager(user, task):
+    employee = getattr(user, "employee_get", None)
+    return bool(
+        employee
+        and (
+            task.project.managers.filter(pk=employee.pk).exists()
+            or task.task_managers.filter(pk=employee.pk).exists()
+        )
+    )
+
+
+def can_manage_project_content(user, project, perm):
+    """Whether the user may add or change what lives inside a project (tasks,
+    stages): a superuser, a holder of ``perm``, or one of the project's managers."""
+    if project is None:
+        return bool(user.is_superuser or user.has_perm(perm))
+    employee = getattr(user, "employee_get", None)
+    return bool(
+        user.is_superuser
+        or user.has_perm(perm)
+        or (employee and project.managers.filter(pk=employee.pk).exists())
+    )
+
+
+def can_change_task(user, task):
+    """Who may edit or archive a task: a superuser, a holder of the change
+    permission, a manager of its project or one of its task managers."""
+    return bool(
+        user.is_superuser
+        or user.has_perm("project.change_task")
+        or _is_task_or_project_manager(user, task)
+    )
+
+
+def can_delete_task(user, task):
+    """Who may delete a task: the same people, with the delete permission (the
+    rule ``task_delete_permission`` applies to the by-id route)."""
+    return bool(
+        user.is_superuser
+        or user.has_perm("project.delete_task")
+        or _is_task_or_project_manager(user, task)
+    )
+
+
 PROJECT_IMPORT_REQUIRED_HEADERS = ["Title", "Status", "Start Date", "Description"]
 
 PROJECT_IMPORT_ERROR_COLUMNS = [

@@ -16,6 +16,7 @@ from django.views.generic import ListView
 from base.methods import has_export_access
 from base.models import Company
 from employee.models import Employee
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
     HorillaCardView,
@@ -27,7 +28,7 @@ from horilla_views.generic.cbv.views import (
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
 from project.filters import ProjectFilter
 from project.forms import ProjectForm
-from project.methods import any_project_manager
+from project.methods import any_project_manager, is_project_manager_or_super_user
 from project.models import Project
 
 
@@ -333,6 +334,25 @@ class ProjectFormView(HorillaFormView):
 
         if not user.is_superuser and not user.has_perm("project.add_project"):
             self.template_name = "decorator_404.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        # Swapping the template above only hides the form: the POST still saved.
+        # Creating needs the add permission; changing a project needs the change
+        # permission or being one of its managers.
+        user = request.user
+        pk = kwargs.get("pk")
+        if pk:
+            project = Project.objects.filter(pk=pk).first()
+            allowed = project is not None and (
+                user.is_superuser
+                or user.has_perm("project.change_project")
+                or is_project_manager_or_super_user(request, project)
+            )
+        else:
+            allowed = user.is_superuser or user.has_perm("project.add_project")
+        if not allowed:
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
