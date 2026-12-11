@@ -30,6 +30,7 @@ from employee.models import (
 from employee.views import can_access_document, work_info_export, work_info_import
 from horilla.decorators import check_manager
 from horilla.methods import get_accessibility_cache_key
+from horilla.privilege import can_modify_account
 from horilla_api.api_decorators.base.decorators import permission_required
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_methods.employee.methods import get_next_badge_id
@@ -1073,6 +1074,14 @@ class EmployeeBulkArchiveView(APIView):
         error = []
         for employee_id in ids:
             employee = Employee.objects.get(id=employee_id)
+            if not can_modify_account(request.user, employee.employee_user_id):
+                error.append(
+                    {
+                        "employee": str(employee),
+                        "error": _("Account has more privileges than yours."),
+                    }
+                )
+                continue
             employee.is_active = is_active
             if employee.get_archive_condition() is False:
                 employee.save()
@@ -1092,6 +1101,10 @@ class EmployeeArchiveView(APIView):
     @method_decorator(permission_required("employee.delete_employee"))
     def post(self, request, id, is_active):
         employee = Employee.objects.get(id=id)
+        if not can_modify_account(request.user, employee.employee_user_id):
+            return Response(
+                {"error": _("Account has more privileges than yours.")}, status=403
+            )
         employee.is_active = is_active
         response = None
         if employee.get_archive_condition() is False:

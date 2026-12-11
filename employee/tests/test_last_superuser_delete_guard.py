@@ -117,7 +117,10 @@ class LastSuperuserDeleteGuardTests(TestCase):
         self.assertTrue(Employee.objects.filter(pk=admin.pk).exists())
         self.assertTrue(User.objects.filter(pk=admin.employee_user_id.pk).exists())
 
-    def test_bulk_delete_allows_one_superuser_to_survive(self):
+    def test_bulk_delete_by_a_non_superuser_removes_no_superuser(self):
+        # Was: a delete-permission holder could remove all but one superuser.
+        # The account-privilege rule (horilla/privilege.py) now stops them
+        # removing any, which is the stronger form of the same protection.
         admin_a = self._superuser_employee("bulk-admin-a")
         admin_b = self._superuser_employee("bulk-admin-b")
         # A separate, non-superuser requester with just the one permission --
@@ -150,12 +153,11 @@ class LastSuperuserDeleteGuardTests(TestCase):
             {"ids": f"[{admin_a.pk}, {admin_b.pk}]"},
         )
 
-        # Whichever order the queryset iterates in, exactly one must remain.
         remaining = Employee.objects.filter(pk__in=[admin_a.pk, admin_b.pk])
         self.assertEqual(
             remaining.count(),
-            1,
-            "bulk delete must stop short of removing every superuser",
+            2,
+            "a requester who is not a superuser must not remove any superuser",
         )
 
     def test_bulk_delete_skips_own_employee_but_deletes_others(self):

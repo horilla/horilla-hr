@@ -105,9 +105,10 @@ class TenantScopedJWTAuthentication(JWTAuthentication):
 
         user, validated_token = result
         employee = getattr(user, "employee_get", None)
-        if employee is None or not employee.is_active:
+        if employee is not None and not employee.is_active:
             # Tokens issued before an employee was archived must stop working at
-            # once, not at expiry.
+            # once, not at expiry. (A user with no employee profile at all is not
+            # this case; the company check below refuses it as before.)
             raise AuthenticationFailed(_("Account is not active."))
         company_id = resolve_company_id(user)
         if company_id is not None:

@@ -505,3 +505,75 @@ class ImportUpdateTests(Base):
         self.assertNotEqual(
             HorillaUser.objects.get(pk=self.owner_user.pk).username, "evil@attacker.test"
         )
+
+
+class SiblingArchivePathTests(Base):
+    """The same archive reached by other routes: the 'blocked by related records'
+    page, the offboarding stage move, and the REST API."""
+
+    def test_the_related_records_page_does_not_archive_a_superuser(self):
+        drop_contracts(self.owner)
+        self.as_user(self.hr_user).get(
+            reverse("get-manager-in") + f"?employee_id={self.owner.pk}", **HX
+        )
+        self.assertTrue(Employee.objects.get(pk=self.owner.pk).is_active)
+        self.assertTrue(HorillaUser.objects.get(pk=self.owner_user.pk).is_active)
+
+    def test_the_same_page_still_archives_an_ordinary_employee(self):
+        drop_contracts(self.plain)
+        self.as_user(self.hr_user).get(
+            reverse("get-manager-in") + f"?employee_id={self.plain.pk}", **HX
+        )
+        self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)
+
+    def _offboard(self, *employees):
+        from offboarding.models import Offboarding, OffboardingEmployee, OffboardingStage
+
+        offboarding = Offboarding.objects.create(title="Exit", description="x")
+        stage = OffboardingStage.objects.create(
+            title="Archived", type="archived", offboarding_id=offboarding
+        )
+        members = [
+            OffboardingEmployee.objects.create(employee_id=e, stage_id=stage)
+            for e in employees
+        ]
+        return stage, members
+
+    def test_an_offboarding_manager_cannot_archive_a_superuser_by_moving_them(self):
+        grant(self.hr_user, "offboarding.change_offboarding")
+        drop_contracts(self.owner, self.plain)
+        stage, members = self._offboard(self.owner, self.plain)
+        self.as_user(self.hr_user).get(
+            reverse("change-offboarding-stage"),
+            {"employee_ids": [m.pk for m in members], "stage_id": stage.pk},
+            **HX,
+        )
+        self.assertTrue(Employee.objects.get(pk=self.owner.pk).is_active)
+        self.assertTrue(HorillaUser.objects.get(pk=self.owner_user.pk).is_active)
+        # the control: an ordinary leaver in the same move is archived
+        self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)
+
+    def _api_post(self, user, path):
+        login = self.client.post(
+            "/api/v1/auth/login/",
+            data=json.dumps({"username": user.username, "password": "pass"}),
+            content_type="application/json",
+        )
+        token = login.json()["access"]
+        return self.client.post(path, HTTP_AUTHORIZATION=f"Bearer {token}")
+
+    def test_the_api_will_not_archive_a_superuser(self):
+        drop_contracts(self.owner)
+        response = self._api_post(
+            self.hr_user, f"/api/v1/employee/employee-archive/{self.owner.pk}/False/"
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertTrue(Employee.objects.get(pk=self.owner.pk).is_active)
+
+    def test_the_api_still_archives_an_ordinary_employee(self):
+        drop_contracts(self.plain)
+        response = self._api_post(
+            self.hr_user, f"/api/v1/employee/employee-archive/{self.plain.pk}/False/"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)

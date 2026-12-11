@@ -35,6 +35,7 @@ from employee.models import models as django_models
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.privilege import can_modify_account
 from horilla_views.cbv_methods import (
     allocation_manager_can_enter,
     hx_request_required,
@@ -1537,9 +1538,7 @@ class ToggleDashboardAccess(View):
         # this action for ordinary accounts. It never reaches a superuser's
         # account (unless the caller is one), and nobody switches off their own
         # sign-in from here.
-        if account == request.user or (
-            account.is_superuser and not request.user.is_superuser
-        ):
+        if account == request.user or not can_modify_account(request.user, account):
             return handle_no_permission(
                 request,
                 message=_("This account's login access can't be changed from here."),

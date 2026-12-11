@@ -33,6 +33,7 @@ from horilla.decorators import (
 from horilla.group_by import group_by_queryset as group_by
 from horilla.http.response import HorillaRedirect
 from horilla.methods import get_horilla_model_class
+from horilla.privilege import can_modify_account
 from horilla_auth.models import HorillaUser
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -492,6 +493,26 @@ def _swal_error_script(message):
     )
 
 
+def _movable_to_stage(request, employees, stage):
+    """Moving someone into an archived stage archives their employee record and
+    ends their login, so it is held to the same rule as archiving them directly:
+    a leaver whose account has more privileges than the person moving them stays
+    where they are."""
+    if stage.type != "archived":
+        return employees
+    allowed = [
+        leaver.pk
+        for leaver in employees.select_related("employee_id__employee_user_id")
+        if can_modify_account(request.user, leaver.employee_id.employee_user_id)
+    ]
+    if len(allowed) != employees.count():
+        messages.warning(
+            request,
+            _("Accounts with more privileges than yours were not archived."),
+        )
+    return employees.filter(pk__in=allowed)
+
+
 @login_required
 @hx_request_required
 @any_manager_can_enter("offboarding.change_offboarding")
@@ -507,6 +528,7 @@ def change_stage(request):
     stage = OffboardingStage.objects.filter(id=stage_id).first()
     if not stage:
         return HttpResponse()
+    employees = _movable_to_stage(request, employees, stage)
 
     blocked_message = _blocked_required_tasks_message(employees, stage)
     if blocked_message:
@@ -600,6 +622,7 @@ def change_offboarding_stage(request):
     stage = OffboardingStage.objects.filter(id=stage_id).first()
     if not stage:
         return HttpResponse()
+    employees = _movable_to_stage(request, employees, stage)
 
     blocked_message = _blocked_required_tasks_message(employees, stage)
     if blocked_message:

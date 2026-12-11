@@ -2892,6 +2892,12 @@ def get_manager_in(request):
         # archive / un-archive itself is the same write as employee_archive.
         if not request.user.has_perm("employee.delete_employee"):
             return handle_no_permission(request)
+        # the same account rule as employee_archive: the two are one write
+        if not can_modify_account(request.user, employee.employee_user_id):
+            return handle_no_permission(
+                request,
+                message=_("You can't archive an account with more privileges than your own."),
+            )
         employee.save()
         employee.sync_login_access()
         messages.success(request, message)
