@@ -244,6 +244,37 @@ class EngineTests(TestCase):
         self.assertEqual(len(response.data["results"]), 2)
 
 
+class ViewEndpointTests(TestCase):
+    """A tampered group-by path is refused with a 400, not a crash, on the older
+    view-based screens that call the group-by engine directly."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = make_company("Fbv Co")
+        cls.user = make_user("fbv_one")
+        cls.me = make_employee(company=cls.company, email="fbv@test.horilla", user=cls.user)
+        make_attendance(employee=cls.me, attendance_date=date(2026, 12, 1))
+
+    def test_a_password_path_on_a_view_based_screen_is_a_400(self):
+        self.client.force_login(self.user)
+        response = self.client.get(
+            "/attendance/filter-own-attendance/",
+            {"field": f"employee_id__{USER}__password"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn(self.user.password.encode(), response.content)
+
+    def test_a_normal_field_still_groups(self):
+        self.client.force_login(self.user)
+        response = self.client.get(
+            "/attendance/filter-own-attendance/",
+            {"field": "employee_id"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(response.status_code, 200)
+
+
 class SortTests(TestCase):
     @classmethod
     def setUpTestData(cls):

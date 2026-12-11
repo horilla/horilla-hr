@@ -33,7 +33,7 @@ choosing, per view, which columns a user may group or sort by.
 import re
 
 from django.contrib.auth import get_user_model
-from django.core.exceptions import FieldDoesNotExist
+from django.core.exceptions import FieldDoesNotExist, SuspiciousOperation
 
 MAX_DEPTH = 5
 MAX_LENGTH = 200
@@ -115,8 +115,12 @@ TO_MANY_CONTINUE_ALLOWED = frozenset(
 PROTECTED_APPS = frozenset({"payroll"})
 
 
-class FieldPathError(ValueError):
-    """A request-supplied field path is not allowed."""
+class FieldPathError(SuspiciousOperation, ValueError):
+    """A request-supplied field path is not allowed.
+
+    A SuspiciousOperation, so a view that does not catch it answers 400 Bad
+    Request (Django's response to tampered input) instead of crashing with 500.
+    """
 
 
 def _label(model):
