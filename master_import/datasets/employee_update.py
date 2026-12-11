@@ -6,6 +6,7 @@ row whose key finds nobody, or more than one person, is an error and not a guess
 
 import re
 
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 
 from base.models import (
@@ -23,6 +24,7 @@ from employee.methods.methods import (
     optimize_reporting_manager_lookup,
 )
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
+from horilla.privilege import can_modify_account
 from horilla_auth.models import HorillaUser
 from payroll.models.models import SalaryStructure
 
@@ -171,6 +173,17 @@ class EmployeeUpdater:
                 progress(5 + int(position / total * 80))
             errors = {}
             employee = self._match(row, match_keys, index, errors)
+            if employee is not None and not can_modify_account(
+                ctx.user, employee.employee_user_id
+            ):
+                # An update can rewrite the sign-in name, e-mail and pay of the
+                # matched employee, so it may not reach an account that has more
+                # privileges than the person importing.
+                errors["Badge ID Error"] = (
+                    "This employee's account has more privileges than yours, "
+                    "so an import cannot change it."
+                )
+                employee = None
             if employee is not None:
                 if employee.pk in seen_people:
                     errors["Badge ID Error"] = (
@@ -560,6 +573,12 @@ class EmployeeUpdater:
                     .select_related("employee_work_info")
                     .get(pk=row["__pk"])
                 )
+                if not can_modify_account(ctx.user, emp.employee_user_id):
+                    # check() refuses these rows; refuse again here so a row that
+                    # was changed or replayed after checking still cannot get through
+                    raise PermissionDenied(
+                        "An import cannot change an account with more privileges than yours."
+                    )
                 info = getattr(emp, "employee_work_info", None)
                 company = getattr(info, "company_id", None)
                 if apply["person"]:

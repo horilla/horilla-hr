@@ -36,7 +36,7 @@ from __future__ import annotations
 import logging
 
 from django.utils.translation import gettext_lazy as _
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
 
 from horilla.horilla_middlewares import set_selected_company
@@ -104,6 +104,11 @@ class TenantScopedJWTAuthentication(JWTAuthentication):
             return None
 
         user, validated_token = result
+        employee = getattr(user, "employee_get", None)
+        if employee is None or not employee.is_active:
+            # Tokens issued before an employee was archived must stop working at
+            # once, not at expiry.
+            raise AuthenticationFailed(_("Account is not active."))
         company_id = resolve_company_id(user)
         if company_id is not None:
             set_selected_company(company_id)

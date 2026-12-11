@@ -25,7 +25,11 @@ from base.forms import AddToUserGroupForm, ModelForm, forms
 from base.methods import paginator_qry
 from base.templatetags.horillafilters import app_installed
 from base.views import get_models_in_app
-from employee.cbv.accessibility import allocation_accessibility
+from employee.cbv.accessibility import (
+    allocation_accessibility,
+    allocation_edit_accessibility,
+    can_edit_login_email,
+)
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
 from employee.models import models as django_models
 from horilla.horilla_middlewares import _thread_locals
@@ -59,6 +63,31 @@ if app_installed("payroll"):
     from payroll.cbv.deduction import Deduction, DeductionListView
 
 logger = logging.getLogger(__name__)
+
+
+def _may_edit_every_target(request, allow_manager=False):
+    """Whether the user may edit every employee named by ``instance_id``.
+
+    The forms read the target from the query string in some places and from the
+    posted body in others, so a check on only one of them can pass for an employee
+    the user may reach while the save lands on another. Every value supplied, in
+    either place, has to pass (the view decorator does the same for viewing).
+    """
+    supplied = [
+        value
+        for value in request.GET.getlist("instance_id")
+        + request.POST.getlist("instance_id")
+        if value
+    ]
+    if not supplied:
+        return False
+    for value in supplied:
+        employee = Employee.objects.filter(pk=value).first() if value.isdigit() else None
+        if not allocation_edit_accessibility(
+            request, employee, allow_manager=allow_manager
+        ):
+            return False
+    return True
 
 
 class _KeepInstanceIdMixin:
@@ -319,9 +348,13 @@ class PersonalFormView(HorillaFormView):
 
         if instance:
             instance = Employee.objects.entire().filter(pk=instance).first()
-        return self.form_class(
+        form = self.form_class(
             data, files, instance=instance, initial=self.get_initial()
         )
+        if instance is not None and not can_edit_login_email(self.request, instance):
+            # a disabled field ignores whatever is posted for it
+            form.fields["email"].disabled = True
+        return form
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -330,8 +363,8 @@ class PersonalFormView(HorillaFormView):
 
     def post(self, request, *args, pk=None, **kwargs):
         self.instance = request.POST.get("instance_id")
-        target = Employee.objects.filter(pk=self.instance).first()
-        if not allocation_accessibility(request, target):
+        # changing the record needs more than being allowed to see the page
+        if not _may_edit_every_target(request, allow_manager=True):
             return handle_no_permission(request)
         return super().post(request, *args, pk=pk, **kwargs)
 
@@ -395,6 +428,10 @@ class WorkFormView(HorillaFormView):
 
     def post(self, request, *args, pk=None, **kwargs):
         self.instance = request.POST.get("instance_id")
+        # work information carries pay and the reporting line: a reporting
+        # manager may see it here but not change it
+        if not _may_edit_every_target(request):
+            return handle_no_permission(request)
         return super().post(request, *args, pk=pk, **kwargs)
 
     def get(self, request, *args, pk=None, **kwargs):
@@ -460,6 +497,9 @@ class BankFormView(HorillaFormView):
 
     def post(self, request, *args, pk=None, **kwargs):
         self.instance = request.POST.get("instance_id")
+        # bank details decide where the salary is paid
+        if not _may_edit_every_target(request):
+            return handle_no_permission(request)
         return super().post(request, *args, pk=pk, **kwargs)
 
     def get(self, request, *args, pk=None, **kwargs):

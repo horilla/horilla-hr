@@ -272,6 +272,12 @@ def allocation_accessibility(
     else:
         return False
 
+    return _is_candidate_staff(employee, candidate)
+
+
+def _is_candidate_staff(employee, candidate):
+    """Whether the employee is a recruitment manager, or an onboarding stage or
+    task manager, of this candidate."""
     if not candidate:
         return False
 
@@ -379,3 +385,48 @@ def delete_accessibility(
     To delete the employee
     """
     return request.user.has_perm("employee.delete_employee")
+
+
+def allocation_edit_accessibility(request, instance=None, *, allow_manager=False):
+    """
+    Who may CHANGE an employee through the allocation forms.
+
+    ``allocation_accessibility`` answers "may this user see the page", and that
+    includes holders of the read-only ``recruitment.view_recruitment`` permission
+    and every reporting manager. Seeing is not editing: this requires
+
+    * a login account the user may change (never a superuser, staff or more
+      privileged account), and
+    * the ``employee.change_employee`` permission, or being recruitment or
+      onboarding staff for the candidate behind this employee, or, only when
+      ``allow_manager`` is set, the employee's reporting manager.
+    """
+    from horilla.privilege import can_modify_account
+
+    if not instance or not request.user.is_authenticated:
+        return False
+    if not allocation_accessibility(request, instance):
+        return False
+    if isinstance(instance, Employee) and not can_modify_account(
+        request.user, instance.employee_user_id
+    ):
+        return False
+    if request.user.has_perm("employee.change_employee"):
+        return True
+    employee = getattr(request.user, "employee_get", None)
+    if not employee or not isinstance(instance, Employee):
+        return False
+    candidate = (
+        instance.candidate_get.first()
+        if apps.is_installed("recruitment")
+        else None
+    )
+    if _is_candidate_staff(employee, candidate):
+        return True
+    return bool(allow_manager and check_manager(employee, instance))
+
+
+def can_edit_login_email(request, instance):
+    """The e-mail on the Employee record can be used to reset the account's
+    password, so only HR and onboarding staff may change it, not a manager."""
+    return allocation_edit_accessibility(request, instance, allow_manager=False)

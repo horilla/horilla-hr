@@ -86,8 +86,12 @@ class LoginAPIView(APIView):
             # and axes raises rather than silently allowing it.
             user = authenticate(request, username=username, password=password)
             if user:
-                refresh = RefreshToken.for_user(user)
                 employee = user.employee_get
+                if employee is None or not employee.is_active:
+                    # An archived employee has left; the web login refuses them and
+                    # the API must too, or an offboarded manager keeps mobile access.
+                    return Response({"error": _("Invalid credentials")}, status=401)
+                refresh = RefreshToken.for_user(user)
                 face_detection = False
                 face_detection_image = None
                 geo_fencing = False

@@ -131,6 +131,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_permission
 from horilla.posted_ids import parse_posted_id_list
+from horilla.privilege import can_modify_account
 from horilla.week import week_start
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
 from horilla_auth.methods import generate_random_password
@@ -1641,7 +1642,12 @@ def employee_account_block_unblock(request, emp_id):
     if not user:
         messages.info(request, _("Employee not found"))
         return redirect(f"{reverse('employee-view')}?view=list")
-    if not user.is_superuser:
+    if not user.is_superuser and not can_modify_account(request.user, user):
+        messages.info(
+            request,
+            _("You can't block or unblock an account with more privileges than your own."),
+        )
+    elif not user.is_superuser:
         user.is_active = not user.is_active
         action_message = _("blocked") if not user.is_active else _("unblocked")
         user.save()
@@ -2341,6 +2347,12 @@ def employee_delete(request, obj_id):
         view = request.POST.get("view")
         employee = Employee.objects.get(id=obj_id)
         user = employee.employee_user_id
+        if not can_modify_account(request.user, user):
+            messages.error(
+                request,
+                _("You can't delete an account with more privileges than your own."),
+            )
+            return HorillaRedirect(request, fallback_url=f"/view={view}")
         if (
             user is not None
             and user.is_superuser
@@ -2449,6 +2461,9 @@ def employee_bulk_delete(request):
     for employee in employees:
         user = employee.employee_user_id
         is_superuser = user is not None and user.is_superuser
+        if not can_modify_account(request.user, user):
+            failed += 1
+            continue
         if employee.pk in blocked_ids or (is_superuser and active_superuser_count <= 1):
             failed += 1
             continue
@@ -2490,6 +2505,9 @@ def employee_bulk_archive(request):
             failed += 1
             continue
         user = employee.employee_user_id
+        if not can_modify_account(request.user, user):
+            failed += 1
+            continue
         if not is_active and user is not None and user.pk == request.user.pk:
             # Never archive the account making the request; the rest of the
             # selection is still processed.
@@ -2516,6 +2534,7 @@ def employee_bulk_archive(request):
 
 @login_required
 @permission_required("employee.change_employee")
+@require_http_methods(["POST"])
 def employee_reset_password_admin(request, emp_id):
     """
     Generates a new random password for one employee and shows it once so
@@ -2535,6 +2554,13 @@ def employee_reset_password_admin(request, emp_id):
             request,
             _(
                 "You can't reset your own password here — use Change Password from your profile menu instead."
+            ),
+        )
+    elif user and not can_modify_account(request.user, user):
+        messages.warning(
+            request,
+            _(
+                "You can't reset the password of an account with more privileges than your own."
             ),
         )
     elif user:
@@ -2558,9 +2584,13 @@ def employee_bulk_reset_password_admin(request):
     employees = Employee.objects.filter(id__in=ids).select_related("employee_user_id")
     results = []
     skipped_self = False
+    skipped_privileged = 0
     for employee in employees:
         user = employee.employee_user_id
         if not user:
+            continue
+        if not can_modify_account(request.user, user):
+            skipped_privileged += 1
             continue
         if user == request.user:
             # Same reasoning as the individual action: changing the
@@ -2580,6 +2610,12 @@ def employee_bulk_reset_password_admin(request):
                 "Your own account was skipped — use Change Password from your profile menu instead."
             ),
         )
+    if skipped_privileged:
+        messages.warning(
+            request,
+            _("%(count)s account(s) with more privileges than yours were skipped.")
+            % {"count": skipped_privileged},
+        )
     return render(request, "employee/reset_password_result.html", {"results": results})
 
 
@@ -2594,6 +2630,12 @@ def employee_send_invitation(request, emp_id):
     employee = get_object_or_404(Employee, id=emp_id)
     if not employee.employee_user_id:
         messages.error(request, _("This employee has no linked login account."))
+        return HorillaRedirect(request)
+    if not can_modify_account(request.user, employee.employee_user_id):
+        messages.error(
+            request,
+            _("You can't manage an account with more privileges than your own."),
+        )
         return HorillaRedirect(request)
     if not employee.get_mail():
         messages.error(request, _("This employee has no email address."))
@@ -2636,7 +2678,18 @@ def employee_bulk_send_invitation(request):
         messages.error(request, _("Primary mail server is not configured"))
         return JsonResponse({"message": "Success"})
 
-    thread = InvitationMailSendThread(request, employees)
+    allowed = [
+        e for e in employees if can_modify_account(request.user, e.employee_user_id)
+    ]
+    if len(allowed) != len(employees):
+        messages.warning(
+            request,
+            _("%(count)s account(s) with more privileges than yours were skipped.")
+            % {"count": len(employees) - len(allowed)},
+        )
+    if not allowed:
+        return JsonResponse({"message": "Success"})
+    thread = InvitationMailSendThread(request, allowed)
     thread.start()
     messages.info(request, _("Invitations are being sent in the background."))
     return JsonResponse({"message": "Success"})
@@ -2654,6 +2707,12 @@ def employee_archive(request, obj_id):
     employee = Employee.objects.filter(id=obj_id).first()
     if not employee:
         messages.error(request, _("Employee not found."))
+        return HorillaRedirect(request)
+    if not can_modify_account(request.user, employee.employee_user_id):
+        messages.error(
+            request,
+            _("You can't archive an account with more privileges than your own."),
+        )
         return HorillaRedirect(request)
     employee.is_active = not employee.is_active
     save = True
@@ -2794,6 +2853,9 @@ def replace_employee(request, emp_id):
     if related_models is False and title != "Change the Designations":
         employee.is_active = False
         employee.save()
+        # archiving must also end the login: the web and API sign-in read the
+        # account flag, not the employee flag
+        employee.sync_login_access()
         messages.success(request, _("{} archived successfully").format(employee))
     return redirect(f"{reverse('employee-view')}?view=list")
 
