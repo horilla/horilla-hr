@@ -859,8 +859,11 @@ def create_task_in_project(request, project_id):
             form = TaskFormCreate(request.POST, request.FILES)
             if form.is_valid():
                 task = form.save(commit=False)
-                if task.project_id != project.pk:
-                    # authorised for the project in the URL, not for another one
+                if task.project_id != project.pk or (
+                    task.stage_id and task.stage.project_id != project.pk
+                ):
+                    # authorised for the project in the URL, not for another one,
+                    # and a stage belongs to exactly one project
                     return handle_no_permission(request)
                 task.save()
                 form.save_m2m()
@@ -1799,8 +1802,12 @@ def time_sheet_task_creation(request):
     if request.method == "POST":
         task_form = TaskTimeSheetForm(request.POST, request.FILES)
         if task_form.is_valid():
-            if not can_manage_project_content(
-                request.user, task_form.cleaned_data.get("project"), "project.add_task"
+            target = task_form.cleaned_data.get("project")
+            stage = task_form.cleaned_data.get("stage")
+            if (
+                stage is not None and target is not None and stage.project_id != target.pk
+            ) or not can_manage_project_content(
+                request.user, target, "project.add_task"
             ):
                 return handle_no_permission(request)
             instance = task_form.save()

@@ -182,6 +182,52 @@ class TaskFormTests(ProjectBase):
         self.assertTrue(Task.objects.filter(title="Quick honest", project=mine).exists())
 
 
+class StageBelongsToProjectTests(ProjectBase):
+    """A task may only sit in a stage of its own project, on every route."""
+
+    def test_create_task_in_project_refuses_a_stage_of_another_project(self):
+        from project.models import Task
+
+        mine, _ms, _mt = self.make_project("Mine", managers=[self.manager])
+        _theirs, their_stage, _t = self.make_project("Theirs", managers=[self.hr])
+        self.client_as("manager_of_one").post(
+            reverse("create-task-in-project", kwargs={"project_id": mine.pk}),
+            {
+                "title": "Wrong stage",
+                "project": mine.pk,
+                "stage": their_stage.pk,
+                "description": "d",
+                "status": "to_do",
+                "task_managers": [self.manager.pk],
+                "allocated_hours": "00:00",
+                "sequence": 0,
+            },
+            **self.HTMX,
+        )
+        self.assertFalse(Task.objects.filter(title="Wrong stage").exists())
+
+    def test_the_timesheet_route_refuses_it_too(self):
+        from project.models import Task
+
+        mine, _ms, _mt = self.make_project("Mine", managers=[self.manager])
+        _theirs, their_stage, _t = self.make_project("Theirs", managers=[self.hr])
+        self.client_as("manager_of_one").post(
+            reverse("create-task-time-sheet"),
+            {
+                "title": "Wrong stage ts",
+                "project": mine.pk,
+                "stage": their_stage.pk,
+                "description": "d",
+                "status": "to_do",
+                "task_managers": [self.manager.pk],
+                "allocated_hours": "00:00",
+                "sequence": 0,
+            },
+            **self.HTMX,
+        )
+        self.assertFalse(Task.objects.filter(title="Wrong stage ts").exists())
+
+
 class TaskBulkRouteTests(ProjectBase):
     def test_a_project_manager_can_still_delete_and_archive_their_tasks(self):
         from project.models import Task
