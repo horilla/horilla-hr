@@ -131,6 +131,7 @@ from horilla.decorators import (
     login_required,
     manager_can_enter,
     permission_required,
+    scoped_manager_can_enter,
 )
 from notifications.signals import notify
 
@@ -180,7 +181,7 @@ def profile_attendance_tab(request):
 
 @login_required
 @hx_request_required
-@manager_can_enter("employee.view_employee")
+@scoped_manager_can_enter("employee.view_employee", Employee, allow_self=True)
 def attendance_tab(request, pk):
     """
     This function is used to view attendance tab of an employee in individual view.

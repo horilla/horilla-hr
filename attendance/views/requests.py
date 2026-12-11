@@ -40,15 +40,18 @@ from base.methods import (
     eval_validate,
     filtersubordinates,
     get_key_instances,
-    is_reportingmanager,
 )
 from base.models import EmployeeShift, EmployeeShiftDay
 from employee.models import Employee
 from horilla.decorators import (
+    can_act_on_employee,
+    handle_no_permission,
     hx_request_required,
     login_required,
     manager_can_enter,
     permission_required,
+    scoped_ids,
+    scoped_manager_can_enter,
 )
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from notifications.signals import notify
@@ -317,6 +320,13 @@ def attendance_request_changes(request, attendance_id):
         return HorillaRedirect(
             request, message=_("No Attendance found matching the query.")
         )
+    if not can_act_on_employee(
+        request.user,
+        attendance.employee_id,
+        "attendance.change_attendance",
+        allow_self=True,
+    ):
+        return handle_no_permission(request)
 
     if request.GET.get("previous_url"):
         form = AttendanceRequestForm(initial=request.GET.dict())
@@ -410,6 +420,13 @@ def validate_attendance_request(request, attendance_id):
         return HorillaRedirect(
             request, message=_("No Attendance found matching the query.")
         )
+    if not can_act_on_employee(
+        request.user,
+        attendance.employee_id,
+        "attendance.view_attendance",
+        allow_self=True,
+    ):
+        return handle_no_permission(request)
 
     first_dict = attendance.serialize()
     empty_data = {
@@ -455,8 +472,10 @@ def validate_attendance_request(request, attendance_id):
 
 
 @login_required
-@manager_can_enter("attendance.change_attendance")
 @require_http_methods(["POST"])
+@scoped_manager_can_enter(
+    "attendance.change_attendance", Attendance, lookup="attendance_id"
+)
 def approve_validate_attendance_request(request, attendance_id):
     """
     This method is used to validate the attendance requests
@@ -465,6 +484,14 @@ def approve_validate_attendance_request(request, attendance_id):
     if not attendance:
         return HorillaRedirect(
             request, message=_("No Attendance found matching the query.")
+        )
+    # Approval needs a second person, even for a permission holder.
+    if (
+        not request.user.is_superuser
+        and attendance.employee_id == request.user.employee_get
+    ):
+        return handle_no_permission(
+            request, message=_("You cannot approve your own attendance request.")
         )
 
     prev_attendance_date = attendance.attendance_date
@@ -590,10 +617,13 @@ def cancel_attendance_request(request, attendance_id):
     """
     try:
         attendance = Attendance.objects.get(id=attendance_id)
-        if (
-            attendance.employee_id.employee_user_id == request.user
-            or is_reportingmanager(request)
-            or request.user.has_perm("attendance.change_attendance")
+        # The owner withdraws their own request; otherwise the caller needs
+        # the permission or must be this employee's reporting manager.
+        if can_act_on_employee(
+            request.user,
+            attendance.employee_id,
+            "attendance.change_attendance",
+            allow_self=True,
         ):
             attendance.is_validate_request_approved = False
             attendance.is_validate_request = False
@@ -692,12 +722,32 @@ def bulk_approve_attendance_request(request):
         messages.error(request, _("No attendance request selected"))
         return redirect(reverse("request-attendance-view"))
     done = 0
-    for attendance_id in ids:
-        attendance = Attendance.objects.filter(id=attendance_id).first()
-        if attendance and attendance.employee_id != request.user.employee_get:
-            filtered_ids.append(attendance_id)
-    if request.user.is_superuser:
-        filtered_ids = ids
+    valid_ids = []
+    for raw_id in ids:
+        try:
+            valid_ids.append(int(raw_id))
+        except (TypeError, ValueError, OverflowError):
+            continue
+    # Only records whose employee the caller may act on: the permission, or
+    # that employee's reporting manager. Never the caller's own request,
+    # except for a superuser.
+    allowed = set(
+        scoped_ids(request.user, Attendance, valid_ids, "attendance.change_attendance")
+    )
+    for attendance in Attendance.objects.filter(id__in=allowed):
+        if (
+            request.user.is_superuser
+            or attendance.employee_id != request.user.employee_get
+        ):
+            filtered_ids.append(attendance.id)
+    refused = Attendance.objects.filter(id__in=valid_ids).count() - len(filtered_ids)
+    if refused > 0:
+        messages.error(
+            request,
+            _("{} attendance request(s) were not approved: no permission.").format(
+                refused
+            ),
+        )
     for attendance_id in filtered_ids:
         attendance = Attendance.objects.filter(id=attendance_id).first()
         if attendance is None or not attendance.is_validate_request:
@@ -822,10 +872,11 @@ def bulk_reject_attendance_request(request):
             attendance = Attendance.objects.get(id=attendance_id)
             if not attendance.is_validate_request:
                 continue  # already approved / rejected
-            if (
-                attendance.employee_id.employee_user_id == request.user
-                or is_reportingmanager(request)
-                or request.user.has_perm("attendance.change_attendance")
+            if can_act_on_employee(
+                request.user,
+                attendance.employee_id,
+                "attendance.change_attendance",
+                allow_self=True,
             ):
                 attendance.is_validate_request_approved = False
                 attendance.is_validate_request = False
@@ -853,14 +904,21 @@ def bulk_reject_attendance_request(request):
                     redirect=reverse("request-attendance-view")
                     + f"?id={attendance.id}",
                 )
-        except (Attendance.DoesNotExist, OverflowError):
+            else:
+                messages.error(
+                    request,
+                    _("You don't have permission to reject this attendance request."),
+                )
+        except (Attendance.DoesNotExist, OverflowError, ValueError):
             messages.error(request, _("Attendance request not found"))
     failed = max(len(set(map(str, ids))) - done, 0)
     return with_bulk_result(HttpResponse("success"), done, failed)
 
 
 @login_required
-@manager_can_enter("attendance.change_attendance")
+@scoped_manager_can_enter(
+    "attendance.change_attendance", Attendance, lookup="attendance_id"
+)
 def edit_validate_attendance(request, attendance_id):
     """
     This method is used to edit and update the validate request attendance

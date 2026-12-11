@@ -26,6 +26,7 @@ from base.methods import (
     is_reportingmanager,
 )
 from employee.models import Employee
+from horilla.decorators import scoped_manager_can_enter
 from horilla_views.cbv_methods import EmployeeScopeMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
@@ -542,10 +543,15 @@ class NewAttendanceRequestFormView(EmployeeScopeMixin, HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-class BulkAttendanceRequestFormView(HorillaFormView):
+class BulkAttendanceRequestFormView(EmployeeScopeMixin, HorillaFormView):
     """
     form view for create bulk  attendance request
     """
+
+    # The submitted employee must be the caller, one of their reports, or
+    # anyone for a holder of the permission.
+    scope_perm = "attendance.change_attendance"
+    scope_include_self = True
 
     form_class = BulkAttendanceRequestForm
     model = Attendance
@@ -593,6 +599,12 @@ class BulkAttendanceRequestFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(
+    scoped_manager_can_enter(
+        "attendance.change_attendance", Attendance, allow_self=True
+    ),
+    name="dispatch",
+)
 class UpdateAttendanceRequestFormView(HorillaFormView):
     """
     form view for update attendance request
