@@ -162,7 +162,7 @@ class EmployeeWorkInformationList(HorillaListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
-    manager_can_enter("employee.change_employeeworkinformation"), name="dispatch"
+    permission_required("employee.change_employeeworkinformation"), name="dispatch"
 )
 class EmployeeWorkInformationFormView(HorillaFormView):
     """
