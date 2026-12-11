@@ -14,7 +14,7 @@ from django.http import QueryDict
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from rest_framework.exceptions import ValidationError
 
-from attendance.models import Attendance
+from attendance.models import Attendance, AttendanceLateComeEarlyOut
 from base.methods import sortby as fbv_sortby
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.field_paths import FieldPathError, is_valid_field_path, validate_field_path
@@ -41,6 +41,10 @@ class ValidatorTests(SimpleTestCase):
             (Employee, "employee_work_info__reporting_manager_id"),
             (Employee, "pk"),
             (Employee, "employee_first_name"),
+            (
+                AttendanceLateComeEarlyOut,
+                "attendance_id__employee_id__employee_work_info__department_id",
+            ),
         ]:
             with self.subTest(path=path):
                 self.assertEqual(validate_field_path(model, path), path)
@@ -94,7 +98,7 @@ class ValidatorTests(SimpleTestCase):
             is_valid_field_path(
                 Attendance,
                 "employee_id__employee_work_info__reporting_manager_id__"
-                "employee_work_info__department_id",
+                "employee_work_info__department_id__company_id__hq",
             )
         )
         self.assertFalse(is_valid_field_path(Attendance, "a" * 500))
@@ -113,6 +117,32 @@ class ValidatorTests(SimpleTestCase):
                 "employee_work_info__reporting_manager_id__employee_work_info",
             )
         )
+
+    def test_does_not_follow_to_many_relations_to_other_peoples_rows(self):
+        from base.models import Department
+
+        for path in (
+            "employeeworkinformation__employee_id__phone",
+            "employeeworkinformation__employee_id__employee_work_info__job_position_id",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(is_valid_field_path(Department, path))
+        # one last part after a to-many hop is what real screens use
+        from recruitment.models import Candidate
+
+        self.assertTrue(
+            is_valid_field_path(Candidate, "rejected_candidate__reject_reason_id")
+        )
+
+    def test_every_protected_model_name_exists(self):
+        # A misspelt label would silently protect nothing.
+        from django.apps import apps
+
+        from horilla.field_paths import DENIED_MODELS
+
+        for label in DENIED_MODELS:
+            with self.subTest(label=label):
+                apps.get_model(label)
 
     def test_only_one_error_type_for_bad_input(self):
         with self.assertRaises(FieldPathError):
