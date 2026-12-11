@@ -6,7 +6,7 @@ This module is used to define the method for the path in the urls
 
 import json
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from itertools import groupby
 from urllib.parse import parse_qs
 
@@ -15,11 +15,10 @@ import pdfkit
 from django.conf import settings as pay_settings
 from django.contrib import messages
 from django.db.models import ProtectedError, Q
-from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
@@ -30,9 +29,9 @@ from base.methods import (
     export_data,
     filter_own_and_subordinate_recordes,
     generate_colors,
-    generate_pdf,
     get_key_instances,
     get_session_company,
+    parse_id_list,
     sortby,
 )
 from base.models import Company
@@ -53,7 +52,7 @@ from payroll.forms.component_forms import (
     PayrollSettingsForm,
     PayslipAutoGenerateForm,
 )
-from payroll.methods.methods import get_total_calendar_days, paginator_qry, save_payslip
+from payroll.methods.methods import get_total_calendar_days, paginator_qry
 from payroll.models.models import (
     Contract,
     FilingStatus,
@@ -167,6 +166,7 @@ def contract_update(request, contract_id, **kwargs):
 @hx_request_required
 @permission_required("payroll.change_contract")
 def contract_status_update(request, contract_id):
+    """Update the status of a single contract from the contract list."""
     from payroll.forms.forms import ContractForm
 
     previous_data = request.GET.urlencode()
@@ -221,9 +221,12 @@ def contract_status_update(request, contract_id):
 @login_required
 @permission_required("payroll.change_contract")
 def bulk_contract_status_update(request):
+    """Update the status of the selected contracts in bulk."""
     status = request.POST.get("status")
-    ids = request.POST.get("ids")
-    ids = eval_validate(ids) if ids else []
+    try:
+        ids = [int(pk) for pk in eval_validate(request.POST.get("ids", "[]"))]
+    except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+        ids = []
     all_contracts = Contract.objects.all()
     contracts = all_contracts.filter(id__in=ids)
     if not contracts.exists():
@@ -261,6 +264,7 @@ def bulk_contract_status_update(request):
 @permission_required("payroll.change_contract")
 @require_http_methods(["POST"])
 def update_contract_filing_status(request, contract_id):
+    """Update the filing status of a contract."""
     if request.method == "POST":
         contract = get_object_or_404(Contract, id=contract_id)
         filing_status_id = request.POST.get("filing_status")
@@ -531,8 +535,7 @@ def update_payslip_status_no_id(request):
     """
     message = {"type": "success", "message": "Payslip status updated."}
     if request.method == "POST":
-        ids_json = request.POST["ids"]
-        ids = json.loads(ids_json)
+        ids = parse_id_list(request.POST.get("ids"))
         status = request.POST["status"]
         slips = Payslip.objects.filter(id__in=ids)
         # Payslips in an approved or paid batch are moved by the batch, not one by one.
@@ -558,6 +561,7 @@ def update_payslip_status_no_id(request):
 
 @login_required
 def view_payslip_pdf(request, payslip_id):
+    """Render a payslip as a PDF for its employee or a payslip viewer."""
 
     from .component_views import filter_payslip
 
@@ -1370,12 +1374,11 @@ def payslip_bulk_delete(request):
     """
     This method is used to bulk delete for Payslip
     """
-    ids = request.POST.get("ids")
+    ids = parse_id_list(request.POST.get("ids"))
     if not ids:
         messages.error(request, _("Missing required parameters."))
         return JsonResponse({"message": "Missing required parameters."}, status=400)
 
-    ids = json.loads(ids)
     for id in ids:
         try:
             payslip = Payslip.objects.get(id=id)
@@ -1428,6 +1431,7 @@ def slip_group_name_update(request):
 @login_required
 @permission_required("payroll.add_contract")
 def contract_export(request):
+    """Show the contract export form (HTMX) or return the exported contract file."""
     hx_request = request.META.get("HTTP_HX_REQUEST")
     if hx_request:
         export_filter = ContractFilter()
@@ -1456,11 +1460,10 @@ def contract_bulk_delete(request):
     """
     This method is used to bulk delete Contract
     """
-    ids = request.POST.get("ids")
+    ids = parse_id_list(request.POST.get("ids"))
     if not ids:
         messages.error(request, _("No IDs provided for deletion."))
         return JsonResponse({"message": "error."}, status=400)
-    ids = json.loads(ids)
     for id in ids:
         try:
             contract = Contract.objects.get(id=id)
@@ -1693,6 +1696,7 @@ def payslip_pdf(request, id):
 @hx_request_required
 @permission_required("payroll.view_contract")
 def contract_select(request):
+    """Return the ids of all contracts, used for the select-all option in the list."""
     page_number = request.GET.get("page")
     contracts = Contract.objects.none()
 
@@ -1710,6 +1714,7 @@ def contract_select(request):
 @login_required
 @hx_request_required
 def contract_select_filter(request):
+    """Return the ids of all contracts matching the filter, used for select-all."""
     page_number = request.GET.get("page")
     filtered = request.GET.get("filter")
     filters = json.loads(filtered) if filtered else {}
@@ -1732,6 +1737,7 @@ def contract_select_filter(request):
 @login_required
 @hx_request_required
 def payslip_select(request):
+    """Return the ids of all payslips the user can see, used for select-all."""
     page_number = request.GET.get("page")
     payslip = Payslip.objects.none()
 
@@ -1752,6 +1758,7 @@ def payslip_select(request):
 @login_required
 @hx_request_required
 def payslip_select_filter(request):
+    """Return the ids of all payslips matching the filter, used for select-all."""
     page_number = request.GET.get("page")
     filtered = request.GET.get("filter")
     filters = json.loads(filtered) if filtered else {}
@@ -2000,6 +2007,7 @@ def initial_notice_period(request):
 @login_required
 @permission_required("payroll.view_payslipautogenerate")
 def auto_payslip_settings_view(request):
+    """Show the auto payslip generation settings."""
     payslip_auto_generate = PayslipAutoGenerate.objects.all()
 
     context = {"payslip_auto_generate": payslip_auto_generate}
@@ -2009,6 +2017,7 @@ def auto_payslip_settings_view(request):
 @login_required
 @permission_required("payroll.change_payslipautogenerate")
 def create_or_update_auto_payslip(request, auto_id=None):
+    """Create or update an auto payslip generation setting (modal form fragment)."""
     # This endpoint returns only the modal form fragment; a genuine
     # top-level browser navigation/reload should land on the real Payroll
     # Settings page instead of showing the raw, unstyled fragment.
@@ -2108,7 +2117,7 @@ def delete_auto_payslip(request, auto_id):
             )
         else:
             delete_error = True
-            messages.info(request, _(f"Active 'Payslip auto generate' cannot delete."))
+            messages.info(request, _("Active 'Payslip auto generate' cannot delete."))
     except PayslipAutoGenerate.DoesNotExist:
         delete_error = True
         messages.error(request, _("Payslip auto generate not found."))
