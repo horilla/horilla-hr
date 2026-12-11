@@ -3,25 +3,21 @@ asset.py
 
 This module is used to"""
 
-import csv
 import json
-import os
 import uuid
-from datetime import date, datetime
+from datetime import date
 from urllib.parse import parse_qs
 
 import pandas as pd
 from django.contrib import messages
-from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, redirect, render
+from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
@@ -78,7 +74,6 @@ from horilla import settings
 from horilla.decorators import (
     hx_request_required,
     login_required,
-    manager_can_enter,
     owner_can_enter,
     permission_required,
 )
@@ -1586,107 +1581,66 @@ def asset_export_excel(request):
             request, message=_("You don't have access to export this data")
         )
 
-    asset_export_filter = AssetExportFilter(request.GET, queryset=Asset.objects.all())
     if request.method == "POST":
-        queryset_all = Asset.objects.all()
-        if not queryset_all:
-            messages.warning(request, _("There are no assets to export."))
-            return redirect("asset-category-view")  # or some other URL
+        try:
+            selected_ids = [
+                int(pk) for pk in eval_validate(request.POST.get("ids", "[]"))
+            ]
+        except (ValueError, TypeError, SyntaxError, MemoryError, RecursionError):
+            messages.error(request, _("Select valid asset records from the list"))
+            return redirect("asset-category-view")
 
-        selected_ids = eval_validate(request.POST.get("ids", "[]"))
+        queryset_all = Asset.objects.select_related(
+            "asset_category_id", "asset_lot_number_id"
+        )
         if selected_ids:
             queryset = queryset_all.filter(id__in=selected_ids)
         else:
             queryset = AssetExportFilter(request.POST, queryset=queryset_all).qs
 
-        if not queryset.exists():
+        # Only the requested columns are built (all of them when none chosen).
+        columns_map = dict(ASSET_EXPORT_COLUMNS)
+        fields = [
+            field
+            for field in request.POST.getlist("selected_fields")
+            if field in columns_map
+        ] or [field for field, _heading in ASSET_EXPORT_COLUMNS]
+
+        # The company date format is the same for every cell: resolve it once.
+        info = EmployeeWorkInformation.objects.filter(
+            employee_id=request.user.employee_get
+        ).select_related("company_id")
+        work_info = info.last()
+        emp_company = (
+            Company.objects.filter(company=work_info.company_id).first()
+            if work_info
+            else None
+        )
+        date_format = emp_company.date_format if emp_company else "MMM. D, YYYY"
+        strftime_format = settings.HORILLA_DATE_FORMATS.get(date_format)
+
+        rows = []
+        for asset in queryset:
+            row = []
+            for field in fields:
+                value = getattr(asset, field)
+                if strftime_format and isinstance(value, date):
+                    value = value.strftime(strftime_format)
+                row.append(value)
+            rows.append(row)
+
+        if not rows:
             messages.warning(request, _("There are no assets to export."))
             return redirect("asset-category-view")
 
-        # Convert the queryset to a Pandas DataFrame
-        data = {
-            "asset_name": [],
-            "asset_description": [],
-            "asset_tracking_id": [],
-            "asset_purchase_date": [],
-            "asset_purchase_cost": [],
-            "asset_category_id": [],
-            "asset_status": [],
-            "asset_lot_number_id": [],
-        }
-
-        fields_to_check = [
-            "asset_name",
-            "asset_description",
-            "asset_tracking_id",
-            "asset_purchase_date",
-            "asset_purchase_cost",
-            "asset_category_id",
-            "asset_status",
-            "asset_lot_number_id",
-        ]
-
-        for asset in queryset:
-            for field in fields_to_check:
-                # Get the value of the field for the current asset
-                value = getattr(asset, field)
-
-                if isinstance(value, date):
-                    user = request.user
-                    emp = user.employee_get
-
-                    # Taking the company_name of the user
-                    info = EmployeeWorkInformation.objects.filter(employee_id=emp)
-                    if info.exists():
-                        for i in info:
-                            employee_company = i.company_id
-                        company_name = Company.objects.filter(company=employee_company)
-                        emp_company = company_name.first()
-
-                        # Access the date_format attribute directly
-                        date_format = (
-                            emp_company.date_format if emp_company else "MMM. D, YYYY"
-                        )
-                    else:
-                        date_format = "MMM. D, YYYY"
-
-                    # Convert the string to a datetime.date object
-                    start_date = datetime.strptime(str(value), "%Y-%m-%d").date()
-
-                    # The formatted date for each format
-                    for (
-                        format_name,
-                        format_string,
-                    ) in settings.HORILLA_DATE_FORMATS.items():
-                        if format_name == date_format:
-                            value = start_date.strftime(format_string)
-
-                # Append the value if it exists, or append None if it's None
-                data[field].append(value if value is not None else None)
-
-        # Fill any missing values with None
-        for key in data:
-            data[key] = data[key] + [None] * (len(queryset) - len(data[key]))
-
-        # Convert the data dictionary to a Pandas DataFrame
-        dataframe = pd.DataFrame(data)
-
-        # Convert any date fields to the desired format
-        # Rename the columns as needed
-        dataframe = dataframe.rename(columns=dict(ASSET_EXPORT_COLUMNS))
-
-        chosen = request.POST.getlist("selected_fields")
-        columns_map = dict(ASSET_EXPORT_COLUMNS)
-        headings = [columns_map[field] for field in chosen if field in columns_map] or [
-            heading for _field, heading in ASSET_EXPORT_COLUMNS
-        ]
-        dataframe = dataframe[headings]
+        dataframe = pd.DataFrame(rows, columns=[columns_map[f] for f in fields])
 
         # Write the DataFrame to an Excel file
         response = HttpResponse(content_type="application/vnd.ms-excel")
         response["Content-Disposition"] = 'attachment; filename="assets.xlsx"'
         dataframe.to_excel(response, index=False)
         return response
+    asset_export_filter = AssetExportFilter(request.GET, queryset=Asset.objects.all())
     context = {
         "asset_export_filter": asset_export_filter,
         "export_columns": ASSET_EXPORT_COLUMNS,
