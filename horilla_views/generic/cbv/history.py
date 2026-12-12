@@ -13,6 +13,12 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import hx_request_required, login_required
 from horilla_views.generic.cbv.views import HorillaFormView
+from horilla_views.history_access import (
+    FULL,
+    NO_SALARY,
+    history_scope,
+    without_salary,
+)
 from horilla_views.history_methods import get_diff
 
 
@@ -38,11 +44,16 @@ class HorillaHistoryView(DetailView):
         log_entries = None
         if self.history_related_name:
             tracking = get_diff(instance, self.history_related_name)
+        salary_hidden = getattr(self, "history_scope", FULL) == NO_SALARY
+        if salary_hidden:
+            tracking = without_salary(tracking)
         # Prefer simple-history when it produced entries; otherwise use auditlog.
+        # Audit-log rows can't be trimmed field by field, so a reporting
+        # manager (salary hidden) doesn't get them.
         if tracking:
             context["tracking"] = tracking
             context["log_entries"] = None
-        elif hasattr(instance, "horilla_history"):
+        elif hasattr(instance, "horilla_history") and not salary_hidden:
             context["tracking"] = None
             context["log_entries"] = instance.horilla_history.all().order_by(
                 "-timestamp"
@@ -88,21 +99,15 @@ class HorillaHistoryView(DetailView):
     def can_view_history(self, instance):
         """
         This view serves any model from ?model=, so it can't rely on a
-        per-model decorator: the model's view permission, or the record being
-        the user's own or someone's they manage. Only logging in was checked
-        before, so any employee could read (and revert) any record's history.
+        per-model decorator. See horilla_views.history_access: the model's
+        view permission, the user's own record, or a record of someone they
+        manage that is not a bank or payroll record (work information without
+        salary changes).
         """
-        from base.methods import check_manager
-
-        user = self.request.user
-        opts = instance._meta
-        if user.has_perm(f"{opts.app_label}.view_{opts.model_name}"):
-            return True
-        employee = getattr(user, "employee_get", None)
-        owner = self.history_owner(instance)
-        return bool(
-            employee and owner and (owner == employee or check_manager(employee, owner))
+        self.history_scope = history_scope(
+            self.request.user, self.history_owner(instance), type(instance)
         )
+        return self.history_scope is not None
 
     def _resolve_model(self, request):
         """The model named by ?model=app.Model, or None if it isn't one."""

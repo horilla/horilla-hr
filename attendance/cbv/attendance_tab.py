@@ -18,7 +18,7 @@ from base.cbv.work_shift_tab import ProfileTabShellView
 from base.methods import filtersubordinates
 from base.request_and_approve import paginator_qry
 from employee.models import Employee
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import login_required, record_rule_required
 from horilla_views.generic.cbv.views import (
     HorillaListView,
     HorillaNavView,
@@ -90,6 +90,11 @@ class AttendanceTabView(HorillaTabView):
         return context
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.attendance_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class RequestedAttendanceIndividualView(AttendanceRequestListTab):
     """
@@ -116,6 +121,11 @@ class RequestedAttendanceIndividualView(AttendanceRequestListTab):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.attendance_accessibility"),
+    name="dispatch",
+)
 class RequestedAttendanceIndividualTabShell(ProfileTabShellView):
     """
     Shell for the Requested Attendances profile tab.
@@ -125,6 +135,11 @@ class RequestedAttendanceIndividualTabShell(ProfileTabShellView):
     nav_url_name = "attendance-request-individual-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.attendance_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class RequestedAttendanceIndividualNav(HorillaNavView):
     """
@@ -155,6 +170,11 @@ class RequestedAttendanceIndividualNav(HorillaNavView):
     nav_title = _("Requested Attendances")
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.attendance_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class HourAccountIndividualTabView(HourAccountList):
     """
@@ -178,6 +198,11 @@ class HourAccountIndividualTabView(HourAccountList):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.attendance_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class AllAttendancesList(MyAttendancesListView):
 

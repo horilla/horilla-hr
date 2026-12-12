@@ -297,11 +297,12 @@ def filter_and_sort_entries(entries, date_from=None, date_to=None, sort="-date")
 
 
 def get_employee_model_history(
-    employee, model_key, date_from=None, date_to=None, sort="-date"
+    employee, model_key, date_from=None, date_to=None, sort="-date", hide_salary=False
 ):
     """
     Merged, per-record-tagged history feed for every row of ``model_key``
-    belonging to ``employee``.
+    belonging to ``employee``. ``hide_salary`` leaves salary changes out (for
+    a reporting manager, see horilla_views.history_access).
 
     Returns ``(entries, tracking_status)`` where ``tracking_status`` is one
     of "simple_history", "auditlog", or "none".
@@ -324,15 +325,30 @@ def get_employee_model_history(
     entries, tracking_status = build_model_history(
         model, model_key, _model_label(model), rows
     )
+    if hide_salary:
+        from horilla_views.history_access import without_salary
+
+        entries = without_salary(entries)
     return (
         filter_and_sort_entries(entries, date_from, date_to, sort),
         tracking_status,
     )
 
 
-def get_employee_entries_by_keys(employee, keys, sort="-date"):
-    """Entries picked by ``entry_key`` across models, merged into one feed."""
-    allowed = {m["key"] for m in get_employee_history_models()}
+def _hides_salary(option):
+    from horilla_views.history_access import NO_SALARY
+
+    return option.get("scope") == NO_SALARY
+
+
+def get_employee_entries_by_keys(employee, keys, sort="-date", model_options=None):
+    """
+    Entries picked by ``entry_key`` across models, merged into one feed.
+    Only models in ``model_options`` (default: every curated model) are read.
+    """
+    if model_options is None:
+        model_options = get_employee_history_models()
+    allowed = {m["key"]: m for m in model_options}
     wanted = {}
     for key in keys:
         model_key = key.split("|", 1)[0]
@@ -342,7 +358,10 @@ def get_employee_entries_by_keys(employee, keys, sort="-date"):
     selected = []
     for model_key, model_keys in wanted.items():
         model_entries, _status = get_employee_model_history(
-            employee, model_key, sort=sort
+            employee,
+            model_key,
+            sort=sort,
+            hide_salary=_hides_salary(allowed[model_key]),
         )
         selected.extend(e for e in model_entries if e.get("entry_key") in model_keys)
 
@@ -379,7 +398,12 @@ def get_employee_history_search(
     matched = []
     for option in model_options:
         model_entries, tracking_status = get_employee_model_history(
-            employee, option["key"], date_from=date_from, date_to=date_to, sort=sort
+            employee,
+            option["key"],
+            date_from=date_from,
+            date_to=date_to,
+            sort=sort,
+            hide_salary=_hides_salary(option),
         )
         if tracking_status == "none":
             continue
@@ -391,3 +415,18 @@ def get_employee_history_search(
         key=lambda e: e["history_date"] or timezone.now(), reverse=sort != "date"
     )
     return matched
+
+
+def get_visible_employee_history_models(user, employee):
+    """
+    The curated history models whose records of ``employee`` the ``user``
+    may see (horilla_views.history_access), each with its "scope".
+    """
+    from horilla_views.history_access import history_scope
+
+    visible = []
+    for option in get_employee_history_models():
+        scope = history_scope(user, employee, option["model"])
+        if scope:
+            visible.append({**option, "scope": scope})
+    return visible

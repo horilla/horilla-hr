@@ -19,7 +19,7 @@ from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
 from horilla.http.response import HorillaRedirect
 from horilla_auth.models import HorillaUser
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import login_required, record_rule_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -656,6 +656,11 @@ class AddAnonymousFeedbackForm(HorillaFormView):
         return super().form_valid(form)
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("pms.cbv.accessibility.performance_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class PerformanceTab(SelfFeedbacktab):
     """

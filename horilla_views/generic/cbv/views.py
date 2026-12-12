@@ -2779,6 +2779,8 @@ class HorillaProfileView(DetailView):
 
     # Shared across all subclasses; keys are "{subclass-name-lower}-{tab title}", consumed by the static "hzp-tab/..." route (see dispatch_profile_tab below).
     _tab_view_registry: dict = {}
+    # Same keys: (profile view class, tab dict), so the route can check the tab's accessibility rule.
+    _tab_meta_registry: dict = {}
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
@@ -2792,6 +2794,7 @@ class HorillaProfileView(DetailView):
             if not tab.get("url"):
                 key = f"{prefix}-{tab['title']}"
                 HorillaProfileView._tab_view_registry[key] = tab["view"]
+                HorillaProfileView._tab_meta_registry[key] = (cls, tab)
                 tab["url"] = f"/hzp-tab/{key}/" + "{pk}/"
 
     def __init__(self, **kwargs: Any) -> None:
@@ -2961,12 +2964,74 @@ class HorillaProfileView(DetailView):
         CACHE.set(f"{self.request.session.session_key}search_in_instance_ids", cache)
         return context
 
+    @classmethod
+    def get_tab_instance(cls, request, pk):
+        """The record a tab request is for, from the company-scoped manager."""
+        if cls.model is None:
+            return None
+        return cls.model._default_manager.get_queryset().filter(pk=pk).first()
+
+    @classmethod
+    def default_tab_accessibility(cls, request, instance) -> bool:
+        """
+        Rule for a tab registered without an "accessibility" path: a
+        superuser, the profile model's view permission, or, on an employee
+        profile, the employee themselves or their reporting manager.
+        """
+        from base.methods import check_manager
+        from employee.models import Employee
+
+        user = request.user
+        opts = instance._meta
+        if user.is_superuser or user.has_perm(
+            f"{opts.app_label}.view_{opts.model_name}"
+        ):
+            return True
+        if not isinstance(instance, Employee):
+            return False
+        employee = getattr(user, "employee_get", None)
+        if employee is None:
+            return False
+        if employee.pk == instance.pk:
+            return True
+        try:
+            return bool(check_manager(employee, instance))
+        except Exception:
+            return False
+
+    @classmethod
+    def tab_accessible(cls, request, tab: dict, instance) -> bool:
+        """
+        Whether the user may open ``tab`` of ``instance``: the same rule that
+        decides whether the tab is shown. A rule that fails counts as a no.
+        """
+        from horilla_views.cbv_methods import record_rule_allows
+
+        rule = tab.get("accessibility")
+        if not rule:
+            return cls.default_tab_accessibility(request, instance)
+        return record_rule_allows(request, rule, instance)
+
 
 def dispatch_profile_tab(request, tab_key: str, pk: int, *args, **kwargs):
-    """Resolve any HorillaProfileView tab through one static route, looking the view up in _tab_view_registry (avoids racy per-tab URL registration across worker processes)."""
+    """
+    Resolve any HorillaProfileView tab through one static route, looking the view up in _tab_view_registry (avoids racy per-tab URL registration across worker processes).
+
+    The tab's "accessibility" rule hides the tab in the page; it is enforced
+    here too, for the record named by <pk>, so the tab can't be opened by URL.
+    """
+    from horilla.methods import handle_no_permission
+
     if not request.user.is_authenticated:
         return unauthenticated_response(request)
     view_func = HorillaProfileView._tab_view_registry.get(tab_key)
-    if view_func is None:
+    meta = HorillaProfileView._tab_meta_registry.get(tab_key)
+    if view_func is None or meta is None:
         raise Http404(f"No profile tab registered for '{tab_key}'")
+    profile_class, tab = meta
+    instance = profile_class.get_tab_instance(request, pk)
+    if instance is None:
+        raise Http404
+    if not profile_class.tab_accessible(request, tab, instance):
+        return handle_no_permission(request)
     return view_func(request, *args, pk=pk, **kwargs)

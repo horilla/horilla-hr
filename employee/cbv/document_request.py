@@ -39,6 +39,7 @@ from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
     hx_request_required,
     login_required,
+    record_rule_required,
     saved_filter_path_query,
 )
 from horilla_views.generic.cbv.pipeline import Pipeline
@@ -595,6 +596,11 @@ class DocumentListView(HorillaListView):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.document_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class DocumentIndividualTabList(DocumentListView):
     """
@@ -644,6 +650,11 @@ class DocumentIndividualTabList(DocumentListView):
         return HorillaListView.get_queryset(self, queryset, filtered, *args, **kwargs)
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.document_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
 class DocumentIndividualTabShell(ProfileTabShellView):
@@ -656,6 +667,11 @@ class DocumentIndividualTabShell(ProfileTabShellView):
     nav_url_name = "employee-document-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.document_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class DocumentIndividualNav(HorillaNavView):
     """

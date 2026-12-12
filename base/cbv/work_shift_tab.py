@@ -25,7 +25,11 @@ from base.models import (
     WorkTypeRequest,
 )
 from employee.models import Employee
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.cbv_methods import (
+    hx_request_required,
+    login_required,
+    record_rule_required,
+)
 from horilla_views.generic.cbv.views import HorillaNavView, HorillaTabView
 
 
@@ -118,6 +122,11 @@ class WorkAndShiftTabView(HorillaTabView):
         return context
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class WorkTypeIndividualTabList(WorkRequestListView):
     """
     List view for work type tab
@@ -141,6 +150,11 @@ class WorkTypeIndividualTabList(WorkRequestListView):
     columns = [col for col in WorkRequestListView.columns if col[1] != "comment_note"]
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
 class WorkTypeIndividualTabShell(ProfileTabShellView):
@@ -152,6 +166,11 @@ class WorkTypeIndividualTabShell(ProfileTabShellView):
     nav_url_name = "employee-worktype-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class WorkTypeIndividualNav(HorillaNavView):
     """
@@ -175,6 +194,11 @@ class WorkTypeIndividualNav(HorillaNavView):
     nav_title = _("Work Type Request")
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class ShiftRequestIndividualTabView(ShiftRequestList):
     """
     List view for shift request tab
@@ -201,6 +225,11 @@ class ShiftRequestIndividualTabView(ShiftRequestList):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class ShiftRequestIndividualTabShell(ProfileTabShellView):
     """
     Shell for the Shift request profile tab.
@@ -210,6 +239,11 @@ class ShiftRequestIndividualTabShell(ProfileTabShellView):
     nav_url_name = "shift-request-individual-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class ShiftRequestIndividualNav(HorillaNavView):
     """
@@ -235,6 +269,11 @@ class ShiftRequestIndividualNav(HorillaNavView):
     nav_title = _("Shift Request")
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class ShiftAllocationIndividualTabView(AllocatedShift):
     """
@@ -262,6 +301,11 @@ class ShiftAllocationIndividualTabView(AllocatedShift):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class ShiftAllocationIndividualTabShell(ProfileTabShellView):
     """
     Shell for the Shift Allocation profile tab.
@@ -271,6 +315,11 @@ class ShiftAllocationIndividualTabShell(ProfileTabShellView):
     nav_url_name = "shift-allocation-individual-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class ShiftAllocationIndividualNav(HorillaNavView):
     """
@@ -296,6 +345,11 @@ class ShiftAllocationIndividualNav(HorillaNavView):
     nav_title = _("Shift Allocation")
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class RotatingShiftAssignIndividualView(RotatingShiftListParent):
     """
     List view for Rotating shift request tab
@@ -329,6 +383,11 @@ class RotatingShiftAssignIndividualView(RotatingShiftListParent):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class RotatingShiftIndividualTabShell(ProfileTabShellView):
     """
     Shell for the Rotating Shift profile tab.
@@ -338,6 +397,11 @@ class RotatingShiftIndividualTabShell(ProfileTabShellView):
     nav_url_name = "rotating-shift-individual-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class RotatingShiftIndividualNav(HorillaNavView):
     """
@@ -363,6 +427,11 @@ class RotatingShiftIndividualNav(HorillaNavView):
     nav_title = _("Rotating Shift")
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 class RotatingWorkIndividualTab(GeneralParent):
     """
     List view for rotating work type tab
@@ -394,6 +463,11 @@ class RotatingWorkIndividualTab(GeneralParent):
                 """
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
 class RotatingWorkIndividualTabShell(ProfileTabShellView):
@@ -405,6 +479,11 @@ class RotatingWorkIndividualTabShell(ProfileTabShellView):
     nav_url_name = "employee-rotating-work-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("employee.cbv.accessibility.workshift_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class RotatingWorkIndividualNav(HorillaNavView):
     """
