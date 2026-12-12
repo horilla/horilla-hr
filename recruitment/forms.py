@@ -1115,6 +1115,7 @@ exclude_fields = [
     "is_active",
     "last_updated",
     "horilla_history",
+    "portal_password",
 ]
 
 

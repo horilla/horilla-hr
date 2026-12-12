@@ -22,6 +22,7 @@ from django.views.decorators.http import require_POST
 
 from base.backends import ConfiguredEmailBackend
 from horilla.decorators import login_required, permission_required
+from horilla.export_safety import safe_cell
 from horilla.http.response import HorillaRedirect
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -370,7 +371,11 @@ def export_results(request, pk):
     header = ["#", _("Submitted at")]
     if not survey.is_anonymous:
         header += [_("Employee"), _("Department")]
-    writer.writerow(header + [q.question for q in questions])
+    # Answers are free text typed by respondents: guard every cell so none
+    # runs as a formula when the file is opened.
+    writer.writerow(
+        [safe_cell(cell) for cell in header + [q.question for q in questions]]
+    )
     rows = (
         SurveyResponse.objects.filter(survey=survey, is_draft=False)
         .select_related("invitation__employee__employee_work_info__department_id")
@@ -393,7 +398,11 @@ def export_results(request, pk):
                 str(employee.get_department() or "") if employee else "",
             ]
         writer.writerow(
-            line + [answer_rules.label(q, values.get(q.pk)) for q in questions]
+            [
+                safe_cell(cell)
+                for cell in line
+                + [answer_rules.label(q, values.get(q.pk)) for q in questions]
+            ]
         )
     return response
 
