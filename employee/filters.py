@@ -481,6 +481,36 @@ class EmployeeFilter(HorillaFilterSet):
         # request instead of it being a class-level constant.
         super().__init__(*args, **kwargs)
         self._apply_ajax_selects()
+        self._drop_salary_filters_without_access()
+
+    # A salary range filter is a salary oracle: a handful of requests with a narrowing
+    # range reveal anyone's exact salary through the ids that come back, even where the
+    # figure itself is never shown. The profile shows a salary only to the employee and
+    # to holders of employee.view_employee, so the filter works on the same terms.
+    SALARY_FILTERS = (
+        "employee_work_info__basic_salary__gte",
+        "employee_work_info__basic_salary__lt",
+    )
+
+    def _drop_salary_filters_without_access(self):
+        request = getattr(_thread_locals, "request", None)
+        user = getattr(request, "user", None)
+        if (
+            user is not None
+            and user.is_authenticated
+            and user.has_perm("employee.view_employee")
+        ):
+            return
+        # Anyone else, including no request at all, gets filters that do nothing:
+        # failing closed costs nothing, as only a person's request carries these
+        # parameters.
+        # Not removed: the form is already built from these filters and django-filter
+        # looks each cleaned value's filter up by name, so a missing one is a crash.
+        # They stay, and for this viewer they leave the queryset as it is.
+        for name in self.SALARY_FILTERS:
+            salary_filter = self.filters.get(name)
+            if salary_filter is not None:
+                salary_filter.filter = lambda queryset, value: queryset
 
     # The built-in entries are fixed, but the additional fields are an admin's to add and remove, so
     # they are read from the database each time the list is asked for. This class is also built once

@@ -108,6 +108,45 @@ class RuleTests(Base):
         self.assertTrue(can_modify_account(self.hr_user, self.plain_user))
         self.assertFalse(can_modify_account(self.plain_user, self.hr_user))
 
+    def test_the_self_service_permissions_every_employee_gets_do_not_count(self):
+        # a narrow administrator who only holds delete_employee must still be able
+        # to manage ordinary employees, who all carry the self-service pair
+        from horilla.privilege import BASELINE_PERMISSIONS
+
+        narrow_user = make_user("pv_narrow")
+        make_employee(
+            company=self.company, email="pv_narrow@test.horilla", user=narrow_user
+        )
+        narrow_user.user_permissions.clear()
+        narrow_user.user_permissions.add(
+            Permission.objects.get(codename="delete_employee")
+        )
+        narrow_user = HorillaUser.objects.get(pk=narrow_user.pk)
+        # an employee whose login the system created, as it does for every hire
+        ordinary = make_employee(company=self.company, email="pv_auto@test.horilla")
+        ordinary_user = HorillaUser.objects.get(pk=ordinary.employee_user_id.pk)
+        self.assertTrue(
+            BASELINE_PERMISSIONS <= ordinary_user.get_all_permissions(),
+            "a hire's account should carry the baseline pair",
+        )
+        self.assertFalse(
+            BASELINE_PERMISSIONS <= narrow_user.get_all_permissions()
+        )
+        self.assertTrue(can_modify_account(narrow_user, ordinary_user))
+
+    def test_a_real_extra_permission_still_protects_the_account(self):
+        narrow_user = make_user("pv_narrow2")
+        make_employee(
+            company=self.company, email="pv_narrow2@test.horilla", user=narrow_user
+        )
+        narrow_user.user_permissions.clear()
+        narrow_user.user_permissions.add(
+            Permission.objects.get(codename="delete_employee")
+        )
+        narrow_user = HorillaUser.objects.get(pk=narrow_user.pk)
+        # hr holds permissions the narrow administrator does not
+        self.assertFalse(can_modify_account(narrow_user, self.hr_user))
+
     def test_own_account_and_no_account(self):
         self.assertTrue(can_modify_account(self.hr_user, self.hr_user))
         self.assertTrue(can_modify_account(self.hr_user, None))

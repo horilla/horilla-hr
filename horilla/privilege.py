@@ -9,6 +9,16 @@ place that answers the question.
 """
 
 
+# Every employee is given these two when their account is created
+# (employee/models.py), so they say nothing about privilege. Counting them would
+# refuse a narrowly-permissioned administrator (say, one who only holds
+# delete_employee) for every ordinary employee, because the administrator's own
+# role does not happen to include the self-service pair.
+BASELINE_PERMISSIONS = frozenset(
+    {"employee.view_ownprofile", "employee.change_ownprofile"}
+)
+
+
 def can_modify_account(actor, target_user):
     """True if ``actor`` may change the credentials, status or existence of the
     login account ``target_user``.
@@ -30,7 +40,9 @@ def can_modify_account(actor, target_user):
         return True
     if target_user.is_superuser or target_user.is_staff:
         return False
-    return target_user.get_all_permissions() <= actor.get_all_permissions()
+    return (
+        target_user.get_all_permissions() - BASELINE_PERMISSIONS
+    ) <= actor.get_all_permissions()
 
 
 def can_modify_employee_account(actor, employee):
