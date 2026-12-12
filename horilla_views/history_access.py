@@ -22,8 +22,9 @@ CONFIDENTIAL_MODELS = {
     "pms.anonymousfeedback",
     "offboarding.offboardingnote",
 }
-# Records that are about the employee but kept from the employee.
-HIDDEN_FROM_OWNER_MODELS = {"offboarding.offboardingnote"}
+# Records that are about the employee but kept from the employee. Anonymous
+# feedback history names the author, so the recipient must not get it.
+HIDDEN_FROM_OWNER_MODELS = {"offboarding.offboardingnote", "pms.anonymousfeedback"}
 # Work-information fields a reporting manager does not see the history of.
 SALARY_MODELS = {"employee.employeeworkinformation"}
 SALARY_FIELDS = {"basic_salary", "salary_hour"}

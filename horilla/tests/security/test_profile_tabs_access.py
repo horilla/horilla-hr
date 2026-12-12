@@ -295,3 +295,15 @@ class ProfileTabAccessTests(SecurityProofCase):
                     self.client_as("other_team_manager").get(url, **self.HTMX)
                 )
                 self.assertAllowed(self.client_as("report").get(url, **self.HTMX))
+
+
+class HistoryOwnerHiddenModels(SecurityProofCase):
+    """Anonymous feedback history names its author, so the recipient never sees it."""
+
+    def test_owner_gets_no_history_of_anonymous_feedback(self):
+        from horilla_views.history_access import history_scope
+        from pms.models import AnonymousFeedback
+
+        self.assertIsNone(
+            history_scope(self.employee_user, self.employee, AnonymousFeedback)
+        )
