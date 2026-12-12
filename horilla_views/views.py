@@ -35,7 +35,12 @@ from xhtml2pdf import pisa
 
 from base.methods import eval_validate, has_export_access
 from horilla.decorators import login_required as func_login_required
-from horilla.export_safety import safe_cell
+from horilla.export_safety import (
+    export_column_allowed,
+    export_model_denied,
+    export_value_allowed,
+    safe_cell,
+)
 from horilla.http.response import HorillaRedirect
 from horilla.signals import post_generic_delete, pre_generic_delete
 from horilla_views import models
@@ -48,7 +53,11 @@ from horilla_views.cbv_methods import (
     referrer_path,
 )
 from horilla_views.forms import SavedFilterForm
-from horilla_views.generic.cbv.views import HorillaFormView, HorillaListView
+from horilla_views.generic.cbv.views import (
+    HorillaFormView,
+    HorillaListView,
+    export_scope_queryset,
+)
 from horilla_views.templatetags.generic_template_filters import getattribute
 
 # Create your views here.
@@ -884,6 +893,30 @@ def _export_part_allowed(user, part):
     return True
 
 
+def _export_row_scope(request, model):
+    """
+    The rows of ``model`` the quick export may read for this user.
+
+    A list view's export link carries a signed scope naming the view; the rows are
+    then those the view lists for the user. Without it (an old page, or a request
+    built by hand) only holders of the model's view or export permission get any
+    rows. A user's "own records" are not a safe fallback: some models hold rows
+    about a person that the person may not read (HR notes, feedback).
+    """
+    scoped = export_scope_queryset(request, request.GET.get("scope"), model)
+    if scoped is not None:
+        return scoped
+    user = request.user
+    opts = model._meta
+    if (
+        user.is_superuser
+        or user.has_perm(f"{opts.app_label}.view_{opts.model_name}")
+        or user.has_perm(f"{opts.app_label}.export_{opts.model_name}")
+    ):
+        return model._base_manager.all()
+    return model._base_manager.none()
+
+
 _PLAIN_XLSX_MAX_WIDTH = 50
 
 
@@ -1068,14 +1101,16 @@ def render_export_file(
     response = HttpResponse(content_type="text/csv")
     response["Content-Disposition"] = f'attachment; filename="{file_name}.csv"'
 
+    # Spreadsheet programs evaluate CSV cells too, so every cell is guarded the
+    # same way as in the Excel branches.
     writer = csv.writer(response)
     if titled:
-        writer.writerow([company_name])
-        writer.writerow([file_name])
-        writer.writerow([date_range])
+        writer.writerow([safe_cell(company_name)])
+        writer.writerow([safe_cell(file_name)])
+        writer.writerow([safe_cell(date_range)])
         writer.writerow([])
-    writer.writerow(headers)
-    writer.writerows(final_rows)
+    writer.writerow([safe_cell(header) for header in headers])
+    writer.writerows([[safe_cell(cell) for cell in row] for row in final_rows])
 
     return response
 
@@ -1116,7 +1151,7 @@ def export_data(request, *args, **kwargs):
     # =====================================================
     # EXPORT ACCESS CONTROL
     # =====================================================
-    if not has_export_access(request, model):
+    if export_model_denied(model) or not has_export_access(request, model):
         messages.info(request, _("You don't have access to export this data"))
         return HorillaRedirect(request)
 
@@ -1136,12 +1171,14 @@ def export_data(request, *args, **kwargs):
             select_index += 1
             continue
 
-        parts = field.split("__")
+        parts = field.split("__") if isinstance(field, str) else [""]
 
         # Check every segment up front so plain model columns (which are
         # selected straight from SQL and never reach the traversal loop)
         # are covered by the same rules as related paths.
-        if not all(_export_part_allowed(request.user, p) for p in parts):
+        if not export_column_allowed(model, field) or not all(
+            _export_part_allowed(request.user, p) for p in parts
+        ):
             select_sql.append("''")
             select_index += 1
             continue
@@ -1171,14 +1208,19 @@ def export_data(request, *args, **kwargs):
     if not ids:
         return HttpResponse("No IDs provided")
 
-    # Re-derive the id list through the model's own manager instead of
-    # trusting the client-supplied `ids` as-is: `model.objects` applies
-    # this app's company/permission scoping (HorillaCompanyManager), the
-    # same scoping the originating list view relies on, while the raw SQL
-    # below has no access control of its own and would otherwise return
-    # rows for any id an authenticated user cares to submit, including
-    # records outside their company.
-    authorized_ids = list(model.objects.filter(id__in=ids).values_list("id", flat=True))
+    # The raw SQL below has no access control of its own, so the client's ids
+    # are cut down to the rows this user may export before it runs:
+    # `model.objects` applies the company scope, and _export_row_scope the
+    # rows the originating list view shows this user (or, without its signed
+    # scope, rows only for holders of the model's view or export permission).
+    try:
+        authorized_ids = list(
+            _export_row_scope(request, model)
+            .filter(id__in=model.objects.filter(id__in=ids).values("id"))
+            .values_list("id", flat=True)
+        )
+    except (TypeError, ValueError):
+        return HttpResponse("No IDs provided")
     if not authorized_ids:
         return HttpResponse("No IDs provided")
 
@@ -1210,7 +1252,9 @@ def export_data(request, *args, **kwargs):
                 # The path is client-supplied. Refuse private attributes and
                 # the handful of names that would turn a quick export into a
                 # credential dump (employee_user_id__password, tokens, OTPs).
-                if not _export_part_allowed(request.user, part):
+                if not _export_part_allowed(
+                    request.user, part
+                ) or not export_value_allowed(value, part):
                     value = None
                     break
                 value = getattr(value, part, None)

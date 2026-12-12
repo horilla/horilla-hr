@@ -55,6 +55,17 @@ class ExportSalaryFieldScopeTests(TestCase):
         )
 
     def _export_text(self, model_path, columns, pk):
+        # Without a list view's signed scope the quick export serves only
+        # holders of the model's view permission. For Employee that permission
+        # does not open the salary columns, so grant it and the row is exported
+        # with the column blanked. (view_contract / view_loanaccount open the
+        # wage columns by design, so those rows are refused outright here.)
+        if model_path == "employee.Employee":
+            from django.contrib.auth.models import Permission
+
+            self.user.user_permissions.add(
+                Permission.objects.get(codename="view_employee")
+            )
         client = Client()
         client.force_login(self.user)
         response = client.post(

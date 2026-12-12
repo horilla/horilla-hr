@@ -18,7 +18,7 @@ from django.core import signing
 from django.core.cache import cache as CACHE
 from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
-from django.db.models import Case, CharField, F, When
+from django.db.models import Case, CharField, F, QuerySet, When
 from django.db.models.functions import Cast
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse, QueryDict
 from django.shortcuts import redirect, render
@@ -179,6 +179,60 @@ def list_view_route(request, handler: str, token: str):
     return getattr(view, handler)(request)
 
 
+_EXPORT_SCOPE_SALT = "horilla_views.list-view-export"
+
+
+def export_scope_queryset(request, token, model):
+    """
+    The rows the list view that issued ``token`` shows ``request.user``, or None.
+
+    The quick export of a list view posts the ids of the selected rows. The page
+    carries a signed note of its list view class and the user it was drawn for, so
+    the export can rebuild that view under the caller's own request and keep only
+    the ids the view would list for them. None means the token is missing, not
+    this user's, for another model, or the view could not be rebuilt: the caller
+    must then fall back to its permission rules.
+    """
+    if not token or not request.user.is_authenticated:
+        return None
+    try:
+        state = signing.loads(token, salt=_EXPORT_SCOPE_SALT, serializer=_RouteJSON)
+        if state.get("u") != request.user.pk:
+            return None
+        view_class = find_list_view(state["view"])
+    except (signing.BadSignature, KeyError, TypeError, AttributeError):
+        return None
+    if view_class is None or getattr(view_class, "model", None) is not model:
+        return None
+    try:
+        view = view_class()
+        view.request = request
+        view.args = ()
+        view.kwargs = state.get("kwargs") or {}
+        # The list's own filter form and the session's selection only narrow
+        # what the user picked from; the scope needed here is the base queryset.
+        view.filter_class = None
+        queryset = view.get_queryset()
+    except Exception:  # a view that cannot be rebuilt outside its page
+        logger.warning(
+            "Export scope: could not rebuild %s", state.get("view"), exc_info=True
+        )
+        return None
+    if isinstance(queryset, QuerySet):
+        if queryset.model is not model:
+            return None
+        if queryset.query.is_sliced or queryset.query.combinator:
+            # cannot be used as a subquery: take its ids
+            pks = list(queryset.values_list("pk", flat=True))
+            return model._base_manager.filter(pk__in=pks)
+        return model._base_manager.filter(pk__in=queryset.values("pk"))
+    try:
+        pks = [obj.pk for obj in queryset if isinstance(obj, model)]
+    except TypeError:
+        return None
+    return model._base_manager.filter(pk__in=pks)
+
+
 # Quick Date menu of list and card views. "This Week" and "Last Week" are
 # calendar weeks (cbv_methods.week_start); the 7-day ranges include today.
 QUICK_DATE_RANGES = [
@@ -324,6 +378,27 @@ class HorillaListView(ListView):
         }
         return signing.dumps(
             state, salt=_LIST_ROUTE_SALT, serializer=_RouteJSON, compress=True
+        )
+
+    def export_token(self):
+        """
+        Signed note of this view class and the user the page was drawn for, carried
+        by the quick export link so the export keeps to the rows this view lists for
+        that user (see export_scope_queryset). None for a class that cannot be found
+        by name.
+        """
+        if LIST_VIEW_REGISTRY.get(list_view_key(type(self))) is not type(self):
+            return None
+        user = getattr(getattr(self, "request", None), "user", None)
+        if user is None or not user.is_authenticated:
+            return None
+        state = {
+            "view": list_view_key(type(self)),
+            "kwargs": dict(getattr(self, "kwargs", None) or {}),
+            "u": user.pk,
+        }
+        return signing.dumps(
+            state, salt=_EXPORT_SCOPE_SALT, serializer=_RouteJSON, compress=True
         )
 
     @classmethod
@@ -744,9 +819,14 @@ class HorillaListView(ListView):
             self.request.session[session_key] = ordered_ids
 
         # CACHE.get(self.request.session.session_key + "cbv")[HorillaListView] = context
+        export_query = {"model": f"{self.model.__module__}.{self.model.__name__}"}
+        export_token = self.export_token()
+        if export_token:
+            export_query["scope"] = export_token
         self.export_path = (
             reverse("export-list", kwargs={"short_id": self.view_id})
-            + f"?model={self.model.__module__}.{self.model.__name__}"
+            + "?"
+            + urlencode(export_query)
         )
         context["export_path"] = self.export_path
 

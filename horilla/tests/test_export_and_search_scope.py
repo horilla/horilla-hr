@@ -40,6 +40,10 @@ class ExportAndSearchScopeTests(TestCase):
         return type(self.user).objects.get(pk=self.user.pk)
 
     def _export_text(self, user):
+        # Without a list view's signed scope the quick export serves only
+        # holders of the model's view permission; these tests are about columns.
+        user.user_permissions.add(Permission.objects.get(codename="view_employee"))
+        user = type(user).objects.get(pk=user.pk)
         client = Client()
         client.force_login(user)
         response = client.post(
