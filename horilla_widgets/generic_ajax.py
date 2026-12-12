@@ -10,17 +10,16 @@ so every field's search endpoint stays a few lines of app-specific code
 re-implementing search/pagination/response-shape each time.
 """
 
-import base64
-import pickle
-
 from django.core import signing
 from django.core.paginator import Paginator
-from django.db.models import Q, QuerySet
+from django.db.models import Q
 from django.http import JsonResponse
 
 DEFAULT_PAGE_SIZE = 20
 QUERYSET_TOKEN_SALT = "horilla_widgets.picker.queryset"
 QUERYSET_TOKEN_MAX_AGE = 60 * 60 * 24
+# Above this many id runs a picker token is rebuilt as a plain id list.
+MAX_RANGE_CONDITIONS = 50
 
 # Populated only from FilterSet class bodies at import time (see
 # horilla.filters.HorillaFilterSet.ajax_fields / __init_subclass__), never
@@ -95,19 +94,79 @@ def build_ajax_choices_response(
     )
 
 
-def dump_queryset(queryset):
-    """Return a signed token that carries the query of ``queryset``."""
-    payload = base64.b64encode(pickle.dumps(queryset.query)).decode("ascii")
+def _id_runs(ids):
+    """Sorted integer ids as ``[first, last]`` runs, so a long id list stays small."""
+    runs = []
+    for value in sorted(set(ids)):
+        if runs and value == runs[-1][1] + 1:
+            runs[-1][1] = value
+        else:
+            runs.append([value, value])
+    return runs
+
+
+def _current_user_pk():
+    from horilla.horilla_middlewares import _thread_locals
+
+    request = getattr(_thread_locals, "request", None)
+    user = getattr(request, "user", None)
+    return user.pk if user is not None and user.is_authenticated else None
+
+
+def dump_queryset(queryset, user_pk=None):
+    """
+    Return a signed token naming the rows of ``queryset``.
+
+    The token is plain JSON (model label, the rows' ids as runs, and the user the
+    page was drawn for), never a serialized query object: loading it must not be
+    able to run code even for someone who can sign tokens.
+    """
+    model = queryset.model
+    pks = list(queryset.values_list("pk", flat=True))
+    if all(isinstance(pk, int) for pk in pks):
+        rows = {"r": _id_runs(pks)}
+    else:
+        rows = {"i": [str(pk) for pk in pks]}
+    payload = {
+        "v": 2,
+        "m": model._meta.label_lower,
+        "u": user_pk if user_pk is not None else _current_user_pk(),
+        **rows,
+    }
     return signing.dumps(payload, salt=QUERYSET_TOKEN_SALT, compress=True)
 
 
-def load_queryset(token):
-    """Rebuild the queryset from ``token``; raise ValueError when it is unusable."""
+def load_queryset(token, user=None):
+    """
+    Rebuild the queryset from ``token``; raise ValueError when it is unusable.
+
+    A token drawn for one user is refused for another. Tokens in the older
+    format are refused: the page only has to be reloaded.
+    """
+    from django.apps import apps
+
     try:
         payload = signing.loads(
             token, salt=QUERYSET_TOKEN_SALT, max_age=QUERYSET_TOKEN_MAX_AGE
         )
-        query = pickle.loads(base64.b64decode(payload))
-        return QuerySet(model=query.model, query=query)
+        if not isinstance(payload, dict) or payload.get("v") != 2:
+            raise ValueError("Unsupported token.")
+        owner = payload.get("u")
+        if owner is not None and (user is None or owner != user.pk):
+            raise ValueError("Token issued for another user.")
+        model = apps.get_model(payload["m"])
+        manager = model._default_manager
+        if "r" in payload:
+            runs = [(int(first), int(last)) for first, last in payload["r"]]
+            if len(runs) > MAX_RANGE_CONDITIONS:
+                # many scattered ids: a plain id list keeps the SQL shallow
+                return manager.filter(
+                    pk__in=[pk for first, last in runs for pk in range(first, last + 1)]
+                )
+            condition = Q(pk__in=[])
+            for first, last in runs:
+                condition |= Q(pk__gte=first, pk__lte=last)
+            return manager.filter(condition)
+        return manager.filter(pk__in=[str(pk) for pk in payload["i"]])
     except Exception as error:
         raise ValueError("Invalid or expired queryset token.") from error

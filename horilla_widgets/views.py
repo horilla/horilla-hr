@@ -51,7 +51,7 @@ def ajax_select_choices(request, field_key):
 def _filtered_picker_queryset(request):
     """Return ``(queryset, None)`` for the token and filters, or ``(None, error_response)``."""
     try:
-        queryset = load_queryset(request.POST.get("token", ""))
+        queryset = load_queryset(request.POST.get("token", ""), user=request.user)
     except ValueError as error:
         return None, JsonResponse({"errors": str(error)}, status=400)
     picker_filter = EmployeePickerFilter(
