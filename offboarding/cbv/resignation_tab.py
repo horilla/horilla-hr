@@ -9,12 +9,21 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from employee.cbv.employee_profile import EmployeeProfileView
-from horilla_views.cbv_methods import check_feature_enabled, login_required
+from horilla_views.cbv_methods import (
+    check_feature_enabled,
+    login_required,
+    record_rule_required,
+)
 from offboarding.cbv.resignation import ResignationLetterDetailView, ResignationListView
 from offboarding.models import OffboardingGeneralSetting
 
 
 # @method_decorator(check_feature_enabled("resignation_request", OffboardingGeneralSetting), name="dispatch")
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("offboarding.cbv.accessibility.resignation_accessibility"),
+    name="dispatch",
+)
 class ResignationTabView(ResignationListView):
     """
     List view of resignation Tab in profile

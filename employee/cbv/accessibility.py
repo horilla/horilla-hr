@@ -128,6 +128,24 @@ def permission_accessibility(
     return can_view_employee_permissions(request, instance)
 
 
+def about_accessibility(
+    request, instance: object = None, user_perms: PermWrapper = [], *args, **kwargs
+) -> bool:
+    """
+    About tab (personal, work, contract and bank details): the employee
+    themselves, their reporting manager, or users who can view employees.
+    The same rule as the about-tab route's owner_can_enter.
+    """
+    if not instance:
+        return False
+    if request.user.has_perm("employee.view_employee"):
+        return True
+    if instance.employee_user_id_id == request.user.pk:
+        return True
+    employee = getattr(request.user, "employee_get", None)
+    return bool(employee and check_manager(employee, instance))
+
+
 def note_accessibility(
     request, instance: object = None, user_perms: PermWrapper = [], *args, **kwargs
 ) -> bool:
@@ -194,13 +212,20 @@ def history_accessibility(
     request, instance: object = None, user_perms: PermWrapper = [], *args, **kwargs
 ) -> bool:
     """
-    accessibility for history tab
+    accessibility for history tab: the employee themselves, their reporting
+    manager, or HR. Which models each of them sees history of is decided per
+    model by horilla_views.history_access.
     """
+    if not instance:
+        return False
     if request.user.has_perm(
         "employee.view_historicalemployeeworkinformation"
-    ) or check_manager(request.user.employee_get, instance):
+    ) or request.user.has_perm("employee.view_employeeworkinformation"):
         return True
-    return False
+    if instance.employee_user_id_id == request.user.pk:
+        return True
+    employee = getattr(request.user, "employee_get", None)
+    return bool(employee and check_manager(employee, instance))
 
 
 def onboarding_accessibility(

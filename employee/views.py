@@ -3867,17 +3867,41 @@ def note_tab(request, pk):
     )
 
 
+def _work_info_history(request, pk):
+    """
+    The employee and the work-information history the user may see of them
+    (horilla_views.history_access), or a no-permission response.
+    """
+    from horilla.methods import handle_no_permission
+    from horilla_views.history_access import NO_SALARY, history_scope, without_salary
+
+    employee_obj = Employee.objects.filter(id=pk).first()
+    if not employee_obj:
+        messages.error(request, _("Employee not found."))
+        return None, None, HorillaRedirect(request)
+    scope = history_scope(request.user, employee_obj, EmployeeWorkInformation)
+    if scope is None:
+        return None, None, handle_no_permission(request)
+    work_info = getattr(employee_obj, "employee_work_info", None)
+    tracking = work_info.tracking() if work_info else []
+    if scope == NO_SALARY:
+        tracking = without_salary(tracking)
+    return employee_obj, tracking, None
+
+
 @login_required
 def history_tab(request, pk):
     """
     Activity-history tab for employee profile / individual view.
     Renders the shared activity-history feed from work-information tracking.
     """
-    employee_obj = Employee.objects.get(id=pk)
+    employee_obj, tracking, refused = _work_info_history(request, pk)
+    if refused:
+        return refused
     return render(
         request,
         "tabs/history.html",
-        {"employee": employee_obj},
+        {"employee": employee_obj, "history_tracking": tracking},
     )
 
 
@@ -3891,14 +3915,13 @@ def employee_history_sidebar(request, pk):
     same way HorillaModel-based lists open their auto-added History column
     (see generic/history_col.html / horilla_history_view.html).
     """
-    employee_obj = Employee.objects.filter(id=pk).first()
-    if not employee_obj:
-        messages.error(request, _("Employee not found."))
-        return HorillaRedirect(request)
+    employee_obj, tracking, refused = _work_info_history(request, pk)
+    if refused:
+        return refused
     return render(
         request,
         "employee/history_sidebar.html",
-        {"employee": employee_obj},
+        {"employee": employee_obj, "history_tracking": tracking},
     )
 
 

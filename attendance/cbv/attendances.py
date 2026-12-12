@@ -37,6 +37,7 @@ from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
     hx_request_required,
     login_required,
+    record_rule_required,
     render_template,
 )
 from horilla_views.generic.cbv.views import (
@@ -816,6 +817,11 @@ class AttendanceDetailActivityList(AttendanceActivityListView):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.penalty_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class PenaltyAccountListView(HorillaListView):
     """
@@ -871,6 +877,11 @@ class PenaltyAccountListView(HorillaListView):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("attendance.cbv.accessibility.attendance_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class ValidateAttendancesIndividualTabView(AttendancesListView):
     """

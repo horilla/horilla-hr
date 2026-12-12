@@ -5,7 +5,7 @@ This page handles the cbv methods of employee individual view
 from datetime import date
 
 from django.contrib import messages
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
@@ -23,15 +23,16 @@ from employee.cbv.document_request import DocumentIndividualTabShell
 from employee.filters import EmployeeFilter
 from employee.history import (
     get_employee_entries_by_keys,
-    get_employee_history_models,
     get_employee_history_search,
     get_employee_model_history,
+    get_visible_employee_history_models,
 )
 from employee.models import Employee
 from horilla import settings
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaProfileView
+from horilla_views.history_access import NO_SALARY
 
 Employee.cbv_employee_profile_edi_url = reverse_lazy("edit-profile")
 
@@ -303,14 +304,35 @@ class EmployeeHistoryTabView(TemplateView):
         except ValueError:
             return None
 
+    def get(self, request, *args, **kwargs):
+        """
+        Only the models whose history of this employee the user may see are
+        offered (horilla_views.history_access); asking for any other one by
+        ?model= is refused.
+        """
+        from horilla.methods import handle_no_permission
+
+        self.employee = Employee.objects.filter(id=kwargs.get("pk")).first()
+        if self.employee is None:
+            raise Http404
+        self.model_options = get_visible_employee_history_models(
+            request.user, self.employee
+        )
+        visible = {m["key"] for m in self.model_options}
+        requested = request.GET.get("model")
+        if not visible or (requested and requested not in visible):
+            return handle_no_permission(request)
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        employee = Employee.objects.get(id=self.kwargs.get("pk"))
-        model_options = get_employee_history_models()
+        employee = self.employee
+        model_options = self.model_options
+        options_by_key = {m["key"]: m for m in model_options}
 
         selected_model = self.request.GET.get("model") or self.default_model
-        if selected_model not in {m["key"] for m in model_options}:
-            selected_model = self.default_model
+        if selected_model not in options_by_key:
+            selected_model = model_options[0]["key"]
 
         date_from = self._parse_date(self.request.GET.get("date_from"))
         date_to = self._parse_date(self.request.GET.get("date_to"))
@@ -322,7 +344,10 @@ class EmployeeHistoryTabView(TemplateView):
         selected_view = self.request.GET.get("view") == "selected"
         if selected_view:
             entries = get_employee_entries_by_keys(
-                employee, self.request.GET.getlist("selected"), sort=sort
+                employee,
+                self.request.GET.getlist("selected"),
+                sort=sort,
+                model_options=model_options,
             )
             tracking_status = "simple_history"
         elif search:
@@ -342,6 +367,7 @@ class EmployeeHistoryTabView(TemplateView):
                 date_from=date_from,
                 date_to=date_to,
                 sort=sort,
+                hide_salary=options_by_key[selected_model]["scope"] == NO_SALARY,
             )
 
         context.update(
@@ -366,6 +392,7 @@ EmployeeProfileView.add_tab(
         {
             "title": _("About"),
             "view": views.about_tab,
+            "accessibility": "employee.cbv.accessibility.about_accessibility",
         },
         {
             "title": _("Work Type & Shift"),

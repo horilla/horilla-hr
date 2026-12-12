@@ -13,7 +13,11 @@ from asset.models import AssetAssignment, AssetRequest
 from base.cbv.work_shift_tab import ProfileTabShellView
 from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
-from horilla_views.cbv_methods import login_required, owner_can_enter
+from horilla_views.cbv_methods import (
+    login_required,
+    owner_can_enter,
+    record_rule_required,
+)
 from horilla_views.generic.cbv.views import HorillaNavView, HorillaTabView
 
 
@@ -22,6 +26,11 @@ from horilla_views.generic.cbv.views import HorillaNavView, HorillaTabView
 # / AssetRequest id picked some other record's owner, and the employee viewing
 # their own profile got "You don't have permission." (and a page refresh, in a
 # loop).
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("asset.cbv.accessibility.asset_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
     owner_can_enter("asset.view_assetassignment", Employee),
@@ -58,6 +67,11 @@ class AssetTabListView(AllocationList):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("asset.cbv.accessibility.asset_accessibility"),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
     owner_can_enter("asset.view_assetrequest", Employee),
@@ -87,6 +101,11 @@ class AssetRequestTab(AssetRequestList):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("asset.cbv.accessibility.asset_accessibility"),
+    name="dispatch",
+)
 class AssetRequestIndividualTabShell(ProfileTabShellView):
     """
     Shell for the Asset Request profile tab.
@@ -96,6 +115,11 @@ class AssetRequestIndividualTabShell(ProfileTabShellView):
     nav_url_name = "asset-request-tab-nav"
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("asset.cbv.accessibility.asset_accessibility"),
+    name="dispatch",
+)
 @method_decorator(
     owner_can_enter("asset.view_assetrequest", Employee),
     name="dispatch",

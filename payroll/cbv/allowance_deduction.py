@@ -15,7 +15,7 @@ from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
 from employee.views import return_none
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import login_required, record_rule_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaListView,
@@ -38,6 +38,13 @@ operator_mapping = {
 }
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required(
+        "payroll.cbv.accessibility.allowance_and_deduction_accessibility"
+    ),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class AllowanceDeductionTabView(HorillaTabView):
     """
@@ -109,6 +116,13 @@ class AllowanceDeductionTabView(HorillaTabView):
         return context
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required(
+        "payroll.cbv.accessibility.allowance_and_deduction_accessibility"
+    ),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class AllowanceTabList(AllowanceListView):
     """
@@ -238,6 +252,13 @@ class AllowanceTabList(AllowanceListView):
         return queryset
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required(
+        "payroll.cbv.accessibility.allowance_and_deduction_accessibility"
+    ),
+    name="dispatch",
+)
 @method_decorator(login_required, name="dispatch")
 class DeductionTab(DeductionListView):
     """

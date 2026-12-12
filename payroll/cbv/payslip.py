@@ -21,6 +21,7 @@ from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
     permission_required,
+    record_rule_required,
 )
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
@@ -523,6 +524,11 @@ class PayrollCreateFormView(HorillaFormView):
         return super().form_valid(form)
 
 
+# The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).
+@method_decorator(
+    record_rule_required("payroll.cbv.accessibility.payroll_accessibility"),
+    name="dispatch",
+)
 class PayrollTab(PayslipList):
     """
     class for rendering payroll tab in employee profile

@@ -312,6 +312,58 @@ def permission_required(function, perm):
     return _function
 
 
+def record_rule_allows(request, rule, instance) -> bool:
+    """
+    Whether an accessibility rule (a dotted path or a callable, called as
+    rule(request, instance, perms) like the profile-tab and action rules)
+    allows ``instance``. A rule that fails counts as a no.
+    """
+    from django.contrib.auth.context_processors import PermWrapper
+
+    from horilla.config import import_method
+
+    try:
+        method = import_method(rule) if isinstance(rule, str) else rule
+        return bool(method(request, instance, PermWrapper(request.user)))
+    except Exception:
+        logger.exception("Accessibility rule %s failed", rule)
+        return False
+
+
+def record_rule_required(rule, model="employee.Employee", pk_kwarg="pk"):
+    """
+    View decorator (wrap with method_decorator for a class): the record of
+    ``model`` named by the URL's ``pk_kwarg`` must exist in the
+    company-scoped queryset and ``rule`` must allow it, else the standard
+    no-permission response. For routes that serve a profile tab's data
+    outside the tab dispatcher (its search/pagination url).
+    """
+    from functools import wraps
+
+    from django.http import Http404
+
+    def decorator(view):
+        @wraps(view)
+        def wrapped(request, *args, **kwargs):
+            if not request.user.is_authenticated:
+                return unauthenticated_response(request)
+            record_model = apps.get_model(model)
+            instance = (
+                record_model._default_manager.get_queryset()
+                .filter(pk=kwargs.get(pk_kwarg))
+                .first()
+            )
+            if instance is None:
+                raise Http404
+            if not record_rule_allows(request, rule, instance):
+                return handle_no_permission(request)
+            return view(request, *args, **kwargs)
+
+        return wrapped
+
+    return decorator
+
+
 @decorator_with_arguments
 def owner_can_enter(
     function,
