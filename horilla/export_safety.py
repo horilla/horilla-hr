@@ -16,6 +16,7 @@ cells. Rather than let each grow its own copy, they share this.
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 # A leading tab or carriage return can shift the payload past a naive check
@@ -55,3 +56,118 @@ def safe_cell(value: Any) -> Any:
     if isinstance(value, str):
         return neutralize_formula(value)
     return neutralize_formula(str(value))
+
+
+# ---------------------------------------------------------------------------
+# Column paths
+# ---------------------------------------------------------------------------
+#
+# Export columns are field paths sent by the browser (``employee_id__badge_id``).
+# A path is walked as attributes, so it may also name a method or property: the
+# full field-path validator in horilla.field_paths is too strict to apply as-is.
+# These rules are the export's share of it: whatever route a path takes, it
+# never names a secret-like attribute, never enters a credential-bearing model
+# and never reads into a user account.
+
+EXPORT_MAX_DEPTH = 6
+EXPORT_MAX_LENGTH = 200
+
+# Models in horilla.field_paths.DENIED_MODELS that the export still serves,
+# because it gates them itself: bank details are read only by holders of
+# employee.view_employeebankdetails (see horilla_views.views._EXPORT_SENSITIVE_PARTS
+# and the row permission check).
+EXPORT_PERMISSION_GATED_MODELS = frozenset({"employee.employeebankdetails"})
+
+
+def _export_denied_label(label: str) -> bool:
+    from horilla.field_paths import DENIED_MODELS
+
+    return label in DENIED_MODELS and label not in EXPORT_PERMISSION_GATED_MODELS
+
+
+# The one attribute an export may read on a user account: the employee it
+# belongs to (``created_by__employee_get`` shows the creator's name).
+USER_EXPORT_PARTS = frozenset({"employee_get"})
+
+# horilla.field_paths.SECRET_PART plus the "refresh" of OAuth refresh tokens.
+EXPORT_SECRET_PART = re.compile(
+    r"(pass(word|wd)?|secret|token|refresh|api_?key|private_?key|credential|"
+    r"otp|salt|hash|session|signature)",
+    re.IGNORECASE,
+)
+
+
+def export_model_denied(model) -> bool:
+    """True when rows of ``model`` may never be exported generically."""
+    from django.contrib.auth import get_user_model
+
+    if model is None:
+        return False
+    return _export_denied_label(model._meta.label_lower) or model is get_user_model()
+
+
+def export_part_secret(part: str) -> bool:
+    """True when one path segment is private or looks like a secret."""
+    return not part or part.startswith("_") or bool(EXPORT_SECRET_PART.search(part))
+
+
+def export_column_allowed(model, path) -> bool:
+    """Whether the export column ``path`` may be read from rows of ``model``.
+
+    Refused when any segment is private or secret-like, the path is too long,
+    or a hop that can be resolved from the model's fields enters a credential
+    model or goes on into a user account (ending *on* a user, which shows the
+    user's name, is fine, and so is going on to the user's employee).
+    """
+    from django.contrib.auth import get_user_model
+    from django.core.exceptions import FieldDoesNotExist
+
+    if not isinstance(path, str) or not path or len(path) > EXPORT_MAX_LENGTH:
+        return False
+    parts = path.split("__")
+    if len(parts) > EXPORT_MAX_DEPTH:
+        return False
+    if any(export_part_secret(part) for part in parts):
+        return False
+    user_model = get_user_model()
+    current = model
+    for index, part in enumerate(parts):
+        if current is None:
+            # A method or a plain value: what it returns is checked as the
+            # export walks it (see export_value_allowed).
+            break
+        if index > 0 and current is user_model:
+            if part not in USER_EXPORT_PARTS:
+                return False
+        try:
+            field = current._meta.get_field(part)
+        except FieldDoesNotExist:
+            current = None
+            continue
+        if not field.is_relation:
+            current = None
+            continue
+        related = field.related_model
+        if related is None or isinstance(related, str):
+            current = None
+            continue
+        if _export_denied_label(related._meta.label_lower):
+            return False
+        current = related
+    return True
+
+
+def export_value_allowed(value, part) -> bool:
+    """Whether the export may read ``part`` of ``value`` while walking a path.
+
+    The runtime half of export_column_allowed: a method or property can hand back
+    a credential row or a user account that the field walk could not foresee.
+    """
+    from django.contrib.auth import get_user_model
+
+    meta = getattr(value, "_meta", None)
+    if meta is None or not hasattr(meta, "label_lower"):
+        return True
+    if isinstance(value, get_user_model()):
+        return part in USER_EXPORT_PARTS
+    return not export_model_denied(type(value))

@@ -46,7 +46,7 @@ from base.models import (
     Roster,
 )
 from employee.models import Employee, EmployeeWorkInformation
-from horilla.export_safety import safe_cell
+from horilla.export_safety import export_column_allowed, safe_cell
 from horilla.field_paths import (
     DENIED_MODELS,
     PROTECTED_APPS,
@@ -1326,7 +1326,9 @@ def export_data(request, model, form_class, filter_class, file_name, perm=None):
 
     choices_map = dict(form.fields["selected_fields"].choices)
     for value in selected_fields:
-        if value in choices_map:
+        # A form may offer every field of its model; a secret-like one
+        # (a portal password hash, a token) is never written to a file.
+        if value in choices_map and export_column_allowed(model, value):
             selected_columns.append((value, choices_map[value]))
 
     select_related_paths = set()

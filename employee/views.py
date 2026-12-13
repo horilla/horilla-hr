@@ -126,6 +126,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
@@ -1645,7 +1646,9 @@ def employee_account_block_unblock(request, emp_id):
     if not user.is_superuser and not can_modify_account(request.user, user):
         messages.info(
             request,
-            _("You can't block or unblock an account with more privileges than your own."),
+            _(
+                "You can't block or unblock an account with more privileges than your own."
+            ),
         )
     elif not user.is_superuser:
         user.is_active = not user.is_active
@@ -2909,7 +2912,9 @@ def get_manager_in(request):
         if not can_modify_account(request.user, employee.employee_user_id):
             return handle_no_permission(
                 request,
-                message=_("You can't archive an account with more privileges than your own."),
+                message=_(
+                    "You can't archive an account with more privileges than your own."
+                ),
             )
         employee.save()
         employee.sync_login_access()
@@ -3214,7 +3219,11 @@ def employee_export(request):
     field_names.remove("is_directly_converted")
     field_names.remove("is_active")
 
-    employees = Employee.objects.all()
+    # Every field of every employee: limited to the requester and their team
+    # unless they may view all employees.
+    employees = filtersubordinatesemployeemodel(
+        request, Employee.objects.all(), "employee.view_employee"
+    )
     instance_ids = request.GET.get("instance_ids")
     if instance_ids:
         with contextlib.suppress(ValueError, SyntaxError):
@@ -3222,9 +3231,13 @@ def employee_export(request):
             if instance_ids:
                 employees = employees.filter(pk__in=instance_ids)
 
-    # Get the existing employee data and convert it to a DataFrame
-    employee_data = employees.values_list(*field_names)
-    data_frame = pd.DataFrame(list(employee_data), columns=field_names)
+    # Get the existing employee data and convert it to a DataFrame. Text is
+    # guarded: employee-entered values can execute when the file is opened.
+    employee_data = [
+        [safe_cell(value) if isinstance(value, str) else value for value in row]
+        for row in employees.values_list(*field_names)
+    ]
+    data_frame = pd.DataFrame(employee_data, columns=field_names)
 
     # Export the DataFrame to an Excel file
 

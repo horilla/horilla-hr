@@ -31,6 +31,8 @@ _CREDENTIAL_SUBJECTS = (
     "reset your password",
     "set your password",
     "temporary password",
+    # the candidate portal invitation carries a generated password
+    "application tracking login",
 )
 
 # Belt and braces for bodies whose subject gave nothing away. Deliberately
