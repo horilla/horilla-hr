@@ -41,6 +41,12 @@ _INLINE_PATTERNS = (
     # Django's reset links: /reset/<uidb64>/<token>/
     re.compile(r"(/reset/)([^/\s]+/[^/\s]+)", re.IGNORECASE),
     re.compile(r"(token\s*(?:is|=|:)\s*)(\S+)", re.IGNORECASE),
+    # Onboarding portal links: the token in the path is the whole credential.
+    re.compile(
+        r"(/onboarding/(?:user-creation|profile-view|employee-creation|"
+        r"employee-bank-details)/)([^/\s\"'<>]+)",
+        re.IGNORECASE,
+    ),
 )
 
 
