@@ -65,6 +65,7 @@ from offboarding.methods import (
     decide_resignation_cancellation,
     request_resignation_cancellation,
 )
+from offboarding.scope import scope_stage_move
 from offboarding.models import (
     EmployeeTask,
     Offboarding,
@@ -528,6 +529,12 @@ def change_stage(request):
     stage = OffboardingStage.objects.filter(id=stage_id).first()
     if not stage:
         return HttpResponse()
+    employees, refused = scope_stage_move(request.user, employees, stage)
+    if refused:
+        messages.warning(
+            request,
+            _("Some employees were not moved: you do not manage that change."),
+        )
     employees = _movable_to_stage(request, employees, stage)
 
     blocked_message = _blocked_required_tasks_message(employees, stage)
@@ -622,6 +629,12 @@ def change_offboarding_stage(request):
     stage = OffboardingStage.objects.filter(id=stage_id).first()
     if not stage:
         return HttpResponse()
+    employees, refused = scope_stage_move(request.user, employees, stage)
+    if refused:
+        messages.warning(
+            request,
+            _("Some employees were not moved: you do not manage that change."),
+        )
     employees = _movable_to_stage(request, employees, stage)
 
     blocked_message = _blocked_required_tasks_message(employees, stage)

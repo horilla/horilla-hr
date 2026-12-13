@@ -38,6 +38,7 @@ from horilla_documents.models import Document, DocumentRequest
 from notifications.signals import notify
 
 from ...api_decorators.base.decorators import (
+    _moves_record_to_other_employee,
     approver_permission_required,
     manager_or_owner_permission_required,
     manager_permission_required,
@@ -1005,6 +1006,14 @@ class DocumentAPIView(APIView):
     # (wrong model), so removing them takes away misleading cover, not protection - get_object does the real check.
     def put(self, request, pk):
         document = self.get_object(pk, request, "horilla_documents.change_document")
+        if _moves_record_to_other_employee(request, document) and not (
+            request.user.has_perm("horilla_documents.change_document")
+        ):
+            # The owner may edit their document, not hand it to someone else.
+            return Response(
+                {"error": _("The employee of this record cannot be changed.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = DocumentSerializer(document, data=request.data)
         if serializer.is_valid():
             serializer.save()

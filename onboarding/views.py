@@ -868,10 +868,7 @@ def email_send(request):
         portal, _createdcreated = OnboardingPortal.objects.get_or_create(
             candidate_id=candidate
         )
-        portal.token = token
-        portal.used = False
-        portal.count = 0
-        portal.profile = None
+        portal.issue_token(token)
         portal.save()
 
         # Render email HTML
@@ -1159,8 +1156,8 @@ def user_creation(request, token):
     GET : return user creation form template
     POST : return user_save function
     """
-    onboarding_portal = OnboardingPortal.objects.filter(token=token).first()
-    if not onboarding_portal or onboarding_portal.used is True:
+    onboarding_portal = open_onboarding_portal(token)
+    if onboarding_portal is None:
         return render(request, "404.html")
     if onboarding_portal.count == 3:
         return redirect("employee-bank-details", token)
@@ -1218,7 +1215,7 @@ def profile_view(request, token):
     GET : return user profile template
     POST : update profile image of the user
     """
-    onboarding_portal = OnboardingPortal.objects.filter(token=token).first()
+    onboarding_portal = open_onboarding_portal(token)
     if onboarding_portal is None:
         return render(request, "404.html")
     candidate = onboarding_portal.candidate_id
@@ -1255,7 +1252,7 @@ def employee_creation(request, token):
     GET : return employee creation profile template.
     POST : return employee bank detail creation template.
     """
-    onboarding_portal = OnboardingPortal.objects.filter(token=token).first()
+    onboarding_portal = open_onboarding_portal(token)
     if onboarding_portal is None:
         return render(request, "404.html")
     candidate = onboarding_portal.candidate_id
@@ -1379,6 +1376,28 @@ def employee_creation(request, token):
     )
 
 
+def open_onboarding_portal(token):
+    """The portal for ``token`` if its link may still be used, else None."""
+    if not token:
+        return None
+    portal = OnboardingPortal.objects.filter(token=token).first()
+    if portal is None or not portal.is_open():
+        return None
+    return portal
+
+
+def _bank_details_form_for_display(bank_info):
+    """Bank form for GET: never echoes a stored account number back. The
+    holder of the link sees only its last four characters and re-enters it."""
+    form = BankDetailsCreationForm(instance=bank_info, initial={"account_number": ""})
+    stored = getattr(bank_info, "account_number", "") or ""
+    if len(stored) > 4:
+        form.fields["account_number"].widget.attrs["placeholder"] = (
+            "\u2022\u2022\u2022\u2022" + stored[-4:]
+        )
+    return form
+
+
 def employee_bank_details(request, token):
     """
     function used to create employee bank details creation.
@@ -1391,16 +1410,24 @@ def employee_bank_details(request, token):
     GET : return bank details creation template
     POST : return employee_bank_details_save function
     """
-    onboarding_portal = OnboardingPortal.objects.filter(token=token).first()
-    if not onboarding_portal:
-        return HorillaRedirect(request, message=_("Onboarding portal not found."))
+    onboarding_portal = open_onboarding_portal(token)
+    if onboarding_portal is None:
+        # Unknown, expired or already completed: the link no longer reads or
+        # writes anything. Bank details are edited from the profile after this.
+        return render(request, "404.html")
+    if onboarding_portal.count < 3:
+        return redirect("employee-creation", token)
 
     user = HorillaUser.objects.filter(
         username=onboarding_portal.candidate_id.email
     ).first()
     employee = Employee.objects.filter(employee_user_id=user).first()
-    bank_info = EmployeeBankDetails.objects.filter(employee_id=employee).first()
-    form = BankDetailsCreationForm(instance=bank_info)
+    bank_info = (
+        EmployeeBankDetails.objects.filter(employee_id=employee).first()
+        if employee is not None
+        else None
+    )
+    form = _bank_details_form_for_display(bank_info)
     if request.method == "POST":
         form = BankDetailsCreationForm(
             request.POST,

@@ -73,7 +73,7 @@ class OnboardingStageGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, recruitment_id=None):
         if pk:
-            stage = object_check(OnboardingStage, pk)
+            stage = self.get_queryset(request).filter(pk=pk).first()
             if stage is None:
                 return Response({"error": _("OnboardingStage not found")}, status=404)
             serializer = OnboardingStageSerializer(stage)
@@ -110,7 +110,9 @@ class OnboardingStageGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        stage = object_check(OnboardingStage, pk)
+        stage = (
+            OnboardingStageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if stage is None:
             return Response({"error": _("OnboardingStage not found")}, status=404)
         serializer = OnboardingStageSerializer(stage)
@@ -161,7 +163,7 @@ class OnboardingTaskGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, stage_id=None):
         if pk:
-            task = object_check(OnboardingTask, pk)
+            task = self.get_queryset(request).filter(pk=pk).first()
             if task is None:
                 return Response({"error": _("OnboardingTask not found")}, status=404)
             serializer = OnboardingTaskSerializer(task)
@@ -198,7 +200,9 @@ class OnboardingTaskGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        task = object_check(OnboardingTask, pk)
+        task = (
+            OnboardingTaskGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if task is None:
             return Response({"error": _("OnboardingTask not found")}, status=404)
         serializer = OnboardingTaskSerializer(task)
@@ -251,7 +255,7 @@ class CandidateStageGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None, stage_id=None):
         if pk:
-            candidate_stage = object_check(CandidateStage, pk)
+            candidate_stage = self.get_queryset(request).filter(pk=pk).first()
             if candidate_stage is None:
                 return Response({"error": _("CandidateStage not found")}, status=404)
             serializer = CandidateStageSerializer(candidate_stage)
@@ -290,7 +294,9 @@ class CandidateStageGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        candidate_stage = object_check(CandidateStage, pk)
+        candidate_stage = (
+            CandidateStageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if candidate_stage is None:
             return Response({"error": _("CandidateStage not found")}, status=404)
         serializer = CandidateStageSerializer(candidate_stage)
@@ -349,7 +355,7 @@ class CandidateTaskGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None, task_id=None, stage_id=None):
         if pk:
-            candidate_task = object_check(CandidateTask, pk)
+            candidate_task = self.get_queryset(request).filter(pk=pk).first()
             if candidate_task is None:
                 return Response({"error": _("CandidateTask not found")}, status=404)
             serializer = CandidateTaskSerializer(candidate_task)
@@ -390,7 +396,9 @@ class CandidateTaskGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        candidate_task = object_check(CandidateTask, pk)
+        candidate_task = (
+            CandidateTaskGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if candidate_task is None:
             return Response({"error": _("CandidateTask not found")}, status=404)
         serializer = CandidateTaskSerializer(candidate_task)
@@ -441,7 +449,7 @@ class OnboardingPortalGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None):
         if pk:
-            portal = object_check(OnboardingPortal, pk)
+            portal = self.get_queryset(request).filter(pk=pk).first()
             if portal is None:
                 return Response({"error": _("OnboardingPortal not found")}, status=404)
             serializer = OnboardingPortalSerializer(portal)
@@ -469,7 +477,9 @@ class OnboardingPortalGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        portal = object_check(OnboardingPortal, pk)
+        portal = (
+            OnboardingPortalGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if portal is None:
             return Response({"error": _("OnboardingPortal not found")}, status=404)
         serializer = OnboardingPortalSerializer(portal)

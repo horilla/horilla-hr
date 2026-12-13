@@ -63,6 +63,32 @@ def manager_permission_required(perm):
     return decorator
 
 
+def _payload_employee_ids(request):
+    """Every ``employee_id`` value the request body names, as text."""
+    data = getattr(request, "data", None)
+    if not hasattr(data, "get"):
+        return []
+    if hasattr(data, "getlist"):
+        values = data.getlist("employee_id")
+    else:
+        value = data.get("employee_id")
+        values = value if isinstance(value, (list, tuple)) else [value]
+    return [str(v) for v in values if v not in (None, "")]
+
+
+def _moves_record_to_other_employee(request, record):
+    """True when an update body names an employee other than the record's own.
+
+    Only meaningful for models that belong to one employee through an
+    ``employee_id`` foreign key; anything else is never "moved".
+    """
+    field_names = {f.name for f in record._meta.fields}
+    if "employee_id" not in field_names:
+        return False
+    current = getattr(record, "employee_id_id", None)
+    return any(value != str(current) for value in _payload_employee_ids(request))
+
+
 def manager_or_owner_permission_required(model_class, perm):
     """
     Allow the owner of the record, a user holding ``perm``, or the reporting
@@ -104,6 +130,16 @@ def manager_or_owner_permission_required(model_class, perm):
                                 "You do not have permission to perform this action."
                             )
                         },
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                if _moves_record_to_other_employee(
+                    request, target
+                ) and not request.user.has_perm(perm):
+                    # The owner or the manager may edit the record, but not hand
+                    # it to somebody else: the employee a record belongs to is
+                    # fixed once it exists, unless the caller holds ``perm``.
+                    return Response(
+                        {"error": _("The employee of this record cannot be changed.")},
                         status=status.HTTP_403_FORBIDDEN,
                     )
                 if target.employee_id == employee:

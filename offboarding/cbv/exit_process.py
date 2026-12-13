@@ -70,6 +70,7 @@ from offboarding.models import (
     OffboardingStage,
     OffboardingTask,
 )
+from offboarding.scope import can_add_to_offboarding, can_offboard_employee
 from offboarding.templatetags.offboarding_filter import (
     any_manager,
     is_offboarding_manager,
@@ -226,6 +227,31 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
             return HttpResponse()
         return super().dispatch(request, *args, **kwargs)
 
+    def _requested_stage(self):
+        return OffboardingStage.objects.filter(
+            pk=self.request.GET.get("stage_id") or None
+        ).first()
+
+    def _may_manage(self, stage):
+        """The caller may add to (or edit an entry in) ``stage``'s offboarding."""
+        return stage is not None and can_add_to_offboarding(
+            self.request.user, stage.offboarding_id
+        )
+
+    def get(self, request, *args, **kwargs):
+        stage = self._requested_stage()
+        existing = (
+            OffboardingEmployee.objects.filter(pk=kwargs.get("pk")).first()
+            if kwargs.get("pk")
+            else None
+        )
+        if (stage is not None and not self._may_manage(stage)) or (
+            existing is not None and not self._may_manage(existing.stage_id)
+        ):
+            messages.info(request, _("You don't have permission."))
+            return HttpResponse(status=403)
+        return super().get(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         default_notice_period = (
@@ -245,6 +271,28 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
         stage_id = self.request.GET["stage_id"]
         stage = OffboardingStage.objects.get(id=stage_id)
         if form.is_valid():
+            # Authorise what will be saved: the posted stage, the stage named
+            # in the URL and, for an edit, the stage the entry is in now.
+            stages = {stage, form.cleaned_data.get("stage_id")}
+            if form.instance.pk:
+                original = OffboardingEmployee.objects.filter(
+                    pk=form.instance.pk
+                ).first()
+                stages.add(original.stage_id if original else None)
+            stages.discard(None)
+            if not all(self._may_manage(s) for s in stages):
+                form.add_error(
+                    None, _("You do not manage this offboarding.")
+                )
+                return self.form_invalid(form)
+            if not can_offboard_employee(
+                self.request.user, form.cleaned_data.get("employee_id")
+            ):
+                form.add_error(
+                    "employee_id",
+                    _("You cannot offboard an account with more privileges than yours."),
+                )
+                return self.form_invalid(form)
             if form.instance.pk:
                 message = _("Updated Employee")
             else:

@@ -857,7 +857,24 @@ class AnonymousFeedbackSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = AnonymousFeedback
-        fields = "__all__"
+        # Explicit on purpose: ``anonymous_feedback_id`` holds the author's user
+        # id, and "__all__" handed it to the very person the feedback is about.
+        # See AnonymousFeedbackReviewerSerializer for permission holders.
+        fields = [
+            "id",
+            "feedback_subject",
+            "based_on",
+            "employee_id",
+            "employee_id_write",
+            "department_id",
+            "department_id_write",
+            "job_position_id",
+            "job_position_id_write",
+            "status",
+            "created_at",
+            "archive",
+            "feedback_description",
+        ]
 
     def get_employee_id(self, obj):
         if obj.employee_id:
@@ -884,3 +901,17 @@ class AnonymousFeedbackSerializer(serializers.ModelSerializer):
                 "job_position": obj.job_position_id.job_position,
             }
         return None
+
+
+class AnonymousFeedbackReviewerSerializer(AnonymousFeedbackSerializer):
+    """Adds the author reference, for holders of pms.view_anonymousfeedback only."""
+
+    class Meta(AnonymousFeedbackSerializer.Meta):
+        fields = AnonymousFeedbackSerializer.Meta.fields + ["anonymous_feedback_id"]
+
+
+def anonymous_feedback_serializer_for(user):
+    """The serializer class ``user`` may read anonymous feedback through."""
+    if user.has_perm("pms.view_anonymousfeedback"):
+        return AnonymousFeedbackReviewerSerializer
+    return AnonymousFeedbackSerializer

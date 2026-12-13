@@ -265,7 +265,9 @@ class CandidateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Candidate
-        fields = "__all__"
+        # portal_password is the hash of the candidate's tracking-page password:
+        # a credential, never output (it is set only by issue_portal_password).
+        exclude = ["portal_password"]
 
     def get_recruitment_id(self, obj):
         if obj.recruitment_id:

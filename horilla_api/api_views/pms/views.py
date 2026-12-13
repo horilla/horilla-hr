@@ -2,6 +2,7 @@
 horilla_api/api_views/pms/views.py
 """
 
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import status
@@ -13,6 +14,7 @@ from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from pms.access import visible_object
 from horilla_api.api_serializers.pms.serializers import (
     AnonymousFeedbackSerializer,
+    anonymous_feedback_serializer_for,
     AnswerSerializer,
     BonusPointSettingSerializer,
     CommentSerializer,
@@ -1389,6 +1391,29 @@ class BonusPointSettingGetUpdateDeleteAPIView(APIView):
 
 
 # AnonymousFeedback Views
+def visible_anonymous_feedback(user):
+    """Anonymous feedback ``user`` may read: everything with the view
+    permission, otherwise what they wrote plus what is addressed to them, their
+    department or their job position (the web list's rule)."""
+    if not user.is_authenticated:
+        return AnonymousFeedback.objects.none()
+    if user.has_perm("pms.view_anonymousfeedback"):
+        return AnonymousFeedback.objects.all()
+    employee = getattr(user, "employee_get", None)
+    visible = Q(anonymous_feedback_id=str(user.id))
+    if employee is not None:
+        visible |= Q(employee_id=employee)
+        # Skipped when unset: filtering on None would match every feedback
+        # that is not department- (or position-) based, colleagues' included.
+        department = employee.get_department()
+        if department is not None:
+            visible |= Q(department_id=department)
+        job_position = employee.get_job_position()
+        if job_position is not None:
+            visible |= Q(job_position_id=job_position)
+    return AnonymousFeedback.objects.filter(visible)
+
+
 class AnonymousFeedbackGetCreateAPIView(APIView):
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]
@@ -1398,18 +1423,15 @@ class AnonymousFeedbackGetCreateAPIView(APIView):
     def get_queryset(self, request=None):
         if getattr(self, "swagger_fake_view", False) or request is None:
             return AnonymousFeedback.objects.none()
-        queryset = AnonymousFeedback.objects.all()
-        user = request.user
-        perm = "pms.view_anonymousfeedback"
-        queryset = permission_based_queryset(user, perm, queryset, user_obj=True)
-        return queryset
+        return visible_anonymous_feedback(request.user)
 
     def get(self, request, pk=None):
+        serializer_class = anonymous_feedback_serializer_for(request.user)
         if pk:
-            feedback = visible_object(request.user, AnonymousFeedback, pk)
+            feedback = self.get_queryset(request).filter(pk=pk).first()
             if feedback is None:
                 return Response({"error": _("AnonymousFeedback not found")}, status=404)
-            serializer = AnonymousFeedbackSerializer(feedback)
+            serializer = serializer_class(feedback)
             return Response(serializer.data, status=200)
 
         feedbacks = self.get_queryset(request)
@@ -1417,14 +1439,16 @@ class AnonymousFeedbackGetCreateAPIView(APIView):
 
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(filterset.qs, request)
-        serializer = AnonymousFeedbackSerializer(page, many=True)
+        serializer = serializer_class(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_anonymousfeedback")
     def post(self, request, **kwargs):
         serializer = AnonymousFeedbackSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            # Recorded the way the web form records it, so the author can
+            # still be recognised for editing; never returned to readers.
+            serializer.save(anonymous_feedback_id=str(request.user.id))
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1433,10 +1457,10 @@ class AnonymousFeedbackGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        feedback = visible_object(request.user, AnonymousFeedback, pk)
+        feedback = visible_anonymous_feedback(request.user).filter(pk=pk).first()
         if feedback is None:
             return Response({"error": _("AnonymousFeedback not found")}, status=404)
-        serializer = AnonymousFeedbackSerializer(feedback)
+        serializer = anonymous_feedback_serializer_for(request.user)(feedback)
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_anonymousfeedback")

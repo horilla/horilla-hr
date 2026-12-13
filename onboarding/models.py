@@ -6,13 +6,15 @@ This module is used to register models for onboarding app
 """
 
 from ast import literal_eval
-from datetime import datetime
+from datetime import datetime, timedelta
 from urllib.parse import urlencode
 
+from django.conf import settings
 from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
@@ -374,5 +376,38 @@ class OnboardingPortal(HorillaModel):
     profile = models.ImageField(upload_to="employee/profile", null=True, blank=True)
     objects = HorillaCompanyManager("candidate_id__recruitment_id__company_id")
 
+    # How long a portal link works after it is (re)issued. The link needs no
+    # login, so it must not live forever. Override with the
+    # ONBOARDING_PORTAL_TOKEN_DAYS setting.
+    DEFAULT_TOKEN_DAYS = 14
+
     def __str__(self):
         return str(self.candidate_id)
+
+    @property
+    def expires_at(self):
+        """When the current token stops working. ``created_at`` is reset
+        each time the token is reissued (see ``issue_token``)."""
+        if self.created_at is None:
+            return None
+        days = getattr(
+            settings, "ONBOARDING_PORTAL_TOKEN_DAYS", self.DEFAULT_TOKEN_DAYS
+        )
+        return self.created_at + timedelta(days=days)
+
+    def is_open(self):
+        """True while the portal link may still be used: not completed, not
+        deactivated and not past its expiry. Unknown issue time counts as
+        expired."""
+        if self.used or not self.is_active:
+            return False
+        expires_at = self.expires_at
+        return expires_at is not None and timezone.now() < expires_at
+
+    def issue_token(self, token):
+        """Start a fresh portal run with ``token``; the expiry restarts now."""
+        self.token = token
+        self.used = False
+        self.count = 0
+        self.profile = None
+        self.created_at = timezone.now()
