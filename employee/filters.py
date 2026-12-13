@@ -687,6 +687,14 @@ class EmployeeFilter(HorillaFilterSet):
         )
         return queryset
 
+    # filter name -> permission needed for it to apply (see filter_queryset)
+    SENSITIVE_FILTER_PERMS = {
+        "employee_work_info__basic_salary__gte": "employee.view_employeeworkinformation",
+        "employee_work_info__basic_salary__lt": "employee.view_employeeworkinformation",
+        "employee_user_id__user_permissions": "employee.view_employee",
+        "employee_user_id__groups": "employee.view_employee",
+    }
+
     def filter_queryset(self, queryset):
         """
         Override the default filtering behavior to handle None option and filter queryset for reporting manager.
@@ -704,8 +712,17 @@ class EmployeeFilter(HorillaFilterSet):
                     request=request, queryset=queryset, perm="employee.view_employee"
                 )
 
-        # Handle 'not_set' values in the cleaned data
+        # Filters that reveal what the list itself does not show (salary,
+        # permissions, groups) are ignored for callers who may not read that
+        # data: otherwise any user who can reach a filter endpoint learns a
+        # colleague's salary by narrowing the range until the id drops out.
         data = self.form.cleaned_data
+        user = getattr(request, "user", None)
+        for key, perm in self.SENSITIVE_FILTER_PERMS.items():
+            if key in data and not (user is not None and user.has_perm(perm)):
+                data[key] = None
+
+        # Handle 'not_set' values in the cleaned data
         not_set_dict = {}
         for key, value in data.items():
             if isinstance(value, (list, django.db.models.query.QuerySet)):
