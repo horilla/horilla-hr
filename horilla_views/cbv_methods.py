@@ -270,6 +270,28 @@ class EmployeeScopeMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
+class RecordAccessMixin:
+    """Refuse a by-id route when the caller may not act on that record.
+
+    ``record_rule(user, obj)`` decides; the record is the ``record_model`` row
+    named by ``kwargs[record_kwarg]``. Put it first in the bases so it runs
+    inside ``login_required`` and before the view loads anything.
+    """
+
+    record_model = None
+    record_kwarg = "pk"
+    record_rule = None
+
+    def dispatch(self, request, *args, **kwargs):
+        pk = kwargs.get(self.record_kwarg)
+        if pk is not None:
+            model = self.record_model or self.model
+            obj = model.objects.filter(pk=pk).first()
+            if obj is not None and not type(self).record_rule(request.user, obj):
+                return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
+
 class AddOrChangePermissionMixin:
     """
     Require ``add_perm`` to create and ``change_perm`` to edit.

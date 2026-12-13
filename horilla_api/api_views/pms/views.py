@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
+from pms.access import visible_object
 from horilla_api.api_serializers.pms.serializers import (
     AnonymousFeedbackSerializer,
     AnswerSerializer,
@@ -96,7 +97,7 @@ class PeriodGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            period = object_check(Period, pk)
+            period = visible_object(request.user, Period, pk)
             if period is None:
                 return Response({"error": _("Period not found")}, status=404)
             serializer = PeriodSerializer(period)
@@ -123,7 +124,7 @@ class PeriodGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        period = object_check(Period, pk)
+        period = visible_object(request.user, Period, pk)
         if period is None:
             return Response({"error": _("Period not found")}, status=404)
         serializer = PeriodSerializer(period)
@@ -170,7 +171,7 @@ class KeyResultGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            key_result = object_check(KeyResult, pk)
+            key_result = visible_object(request.user, KeyResult, pk)
             if key_result is None:
                 return Response({"error": _("KeyResult not found")}, status=404)
             serializer = KeyResultSerializer(key_result)
@@ -197,7 +198,7 @@ class KeyResultGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        key_result = object_check(KeyResult, pk)
+        key_result = visible_object(request.user, KeyResult, pk)
         if key_result is None:
             return Response({"error": _("KeyResult not found")}, status=404)
         serializer = KeyResultSerializer(key_result)
@@ -244,7 +245,7 @@ class ObjectiveGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            objective = object_check(Objective, pk)
+            objective = visible_object(request.user, Objective, pk)
             if objective is None:
                 return Response({"error": _("Objective not found")}, status=404)
             serializer = ObjectiveSerializer(objective)
@@ -271,7 +272,7 @@ class ObjectiveGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        objective = object_check(Objective, pk)
+        objective = visible_object(request.user, Objective, pk)
         if objective is None:
             return Response({"error": _("Objective not found")}, status=404)
         serializer = ObjectiveSerializer(objective)
@@ -322,7 +323,7 @@ class EmployeeObjectiveGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_id=None, objective_id=None):
         if pk:
-            employee_objective = object_check(EmployeeObjective, pk)
+            employee_objective = visible_object(request.user, EmployeeObjective, pk)
             if employee_objective is None:
                 return Response({"error": _("EmployeeObjective not found")}, status=404)
             serializer = EmployeeObjectiveSerializer(employee_objective)
@@ -367,7 +368,7 @@ class EmployeeObjectiveGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        employee_objective = object_check(EmployeeObjective, pk)
+        employee_objective = visible_object(request.user, EmployeeObjective, pk)
         if employee_objective is None:
             return Response({"error": _("EmployeeObjective not found")}, status=404)
         serializer = EmployeeObjectiveSerializer(employee_objective)
@@ -422,7 +423,7 @@ class EmployeeKeyResultGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_objective_id=None, key_result_id=None):
         if pk:
-            employee_key_result = object_check(EmployeeKeyResult, pk)
+            employee_key_result = visible_object(request.user, EmployeeKeyResult, pk)
             if employee_key_result is None:
                 return Response({"error": _("EmployeeKeyResult not found")}, status=404)
             serializer = EmployeeKeyResultSerializer(employee_key_result)
@@ -464,7 +465,7 @@ class EmployeeKeyResultGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        employee_key_result = object_check(EmployeeKeyResult, pk)
+        employee_key_result = visible_object(request.user, EmployeeKeyResult, pk)
         if employee_key_result is None:
             return Response({"error": _("EmployeeKeyResult not found")}, status=404)
         serializer = EmployeeKeyResultSerializer(employee_key_result)
@@ -513,7 +514,7 @@ class CommentGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_objective_id=None):
         if pk:
-            comment = object_check(Comment, pk)
+            comment = visible_object(request.user, Comment, pk)
             if comment is None:
                 return Response({"error": _("Comment not found")}, status=404)
             serializer = CommentSerializer(comment)
@@ -545,7 +546,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        comment = object_check(Comment, pk)
+        comment = visible_object(request.user, Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
         serializer = CommentSerializer(comment)
@@ -592,7 +593,7 @@ class QuestionTemplateGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            template = object_check(QuestionTemplate, pk)
+            template = visible_object(request.user, QuestionTemplate, pk)
             if template is None:
                 return Response({"error": _("QuestionTemplate not found")}, status=404)
             serializer = QuestionTemplateSerializer(template)
@@ -619,7 +620,7 @@ class QuestionTemplateGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        template = object_check(QuestionTemplate, pk)
+        template = visible_object(request.user, QuestionTemplate, pk)
         if template is None:
             return Response({"error": _("QuestionTemplate not found")}, status=404)
         serializer = QuestionTemplateSerializer(template)
@@ -668,7 +669,7 @@ class QuestionGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, template_id=None):
         if pk:
-            question = object_check(Question, pk)
+            question = visible_object(request.user, Question, pk)
             if question is None:
                 return Response({"error": _("Question not found")}, status=404)
             serializer = QuestionSerializer(question)
@@ -700,7 +701,7 @@ class QuestionGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        question = object_check(Question, pk)
+        question = visible_object(request.user, Question, pk)
         if question is None:
             return Response({"error": _("Question not found")}, status=404)
         serializer = QuestionSerializer(question)
@@ -747,7 +748,7 @@ class QuestionOptionsGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, question_id=None):
         if pk:
-            options = object_check(QuestionOptions, pk)
+            options = visible_object(request.user, QuestionOptions, pk)
             if options is None:
                 return Response({"error": _("QuestionOptions not found")}, status=404)
             serializer = QuestionOptionsSerializer(options)
@@ -779,7 +780,7 @@ class QuestionOptionsGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        options = object_check(QuestionOptions, pk)
+        options = visible_object(request.user, QuestionOptions, pk)
         if options is None:
             return Response({"error": _("QuestionOptions not found")}, status=404)
         serializer = QuestionOptionsSerializer(options)
@@ -828,7 +829,7 @@ class FeedbackGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_id=None):
         if pk:
-            feedback = object_check(Feedback, pk)
+            feedback = visible_object(request.user, Feedback, pk)
             if feedback is None:
                 return Response({"error": _("Feedback not found")}, status=404)
             serializer = FeedbackSerializer(feedback)
@@ -862,7 +863,7 @@ class FeedbackGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        feedback = object_check(Feedback, pk)
+        feedback = visible_object(request.user, Feedback, pk)
         if feedback is None:
             return Response({"error": _("Feedback not found")}, status=404)
         serializer = FeedbackSerializer(feedback)
@@ -911,7 +912,7 @@ class AnswerGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, feedback_id=None, question_id=None):
         if pk:
-            answer = object_check(Answer, pk)
+            answer = visible_object(request.user, Answer, pk)
             if answer is None:
                 return Response({"error": _("Answer not found")}, status=404)
             serializer = AnswerSerializer(answer)
@@ -949,7 +950,7 @@ class AnswerGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        answer = object_check(Answer, pk)
+        answer = visible_object(request.user, Answer, pk)
         if answer is None:
             return Response({"error": _("Answer not found")}, status=404)
         serializer = AnswerSerializer(answer)
@@ -998,7 +999,7 @@ class KeyResultFeedbackGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, feedback_id=None, key_result_id=None):
         if pk:
-            kr_feedback = object_check(KeyResultFeedback, pk)
+            kr_feedback = visible_object(request.user, KeyResultFeedback, pk)
             if kr_feedback is None:
                 return Response({"error": _("KeyResultFeedback not found")}, status=404)
             serializer = KeyResultFeedbackSerializer(kr_feedback)
@@ -1036,7 +1037,7 @@ class KeyResultFeedbackGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        kr_feedback = object_check(KeyResultFeedback, pk)
+        kr_feedback = visible_object(request.user, KeyResultFeedback, pk)
         if kr_feedback is None:
             return Response({"error": _("KeyResultFeedback not found")}, status=404)
         serializer = KeyResultFeedbackSerializer(kr_feedback)
@@ -1085,7 +1086,7 @@ class MeetingsGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            meeting = object_check(Meetings, pk)
+            meeting = visible_object(request.user, Meetings, pk)
             if meeting is None:
                 return Response({"error": _("Meetings not found")}, status=404)
             serializer = MeetingsSerializer(meeting)
@@ -1112,7 +1113,7 @@ class MeetingsGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        meeting = object_check(Meetings, pk)
+        meeting = visible_object(request.user, Meetings, pk)
         if meeting is None:
             return Response({"error": _("Meetings not found")}, status=404)
         serializer = MeetingsSerializer(meeting)
@@ -1161,7 +1162,7 @@ class MeetingsAnswerGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, meeting_id=None, question_id=None):
         if pk:
-            answer = object_check(MeetingsAnswer, pk)
+            answer = visible_object(request.user, MeetingsAnswer, pk)
             if answer is None:
                 return Response({"error": _("MeetingsAnswer not found")}, status=404)
             serializer = MeetingsAnswerSerializer(answer)
@@ -1199,7 +1200,7 @@ class MeetingsAnswerGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        answer = object_check(MeetingsAnswer, pk)
+        answer = visible_object(request.user, MeetingsAnswer, pk)
         if answer is None:
             return Response({"error": _("MeetingsAnswer not found")}, status=404)
         serializer = MeetingsAnswerSerializer(answer)
@@ -1248,7 +1249,7 @@ class EmployeeBonusPointGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_id=None):
         if pk:
-            bonus_point = object_check(EmployeeBonusPoint, pk)
+            bonus_point = visible_object(request.user, EmployeeBonusPoint, pk)
             if bonus_point is None:
                 return Response(
                     {"error": _("EmployeeBonusPoint not found")}, status=404
@@ -1284,7 +1285,7 @@ class EmployeeBonusPointGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        bonus_point = object_check(EmployeeBonusPoint, pk)
+        bonus_point = visible_object(request.user, EmployeeBonusPoint, pk)
         if bonus_point is None:
             return Response({"error": _("EmployeeBonusPoint not found")}, status=404)
         serializer = EmployeeBonusPointSerializer(bonus_point)
@@ -1329,7 +1330,7 @@ class BonusPointSettingGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            setting = object_check(BonusPointSetting, pk)
+            setting = visible_object(request.user, BonusPointSetting, pk)
             if setting is None:
                 return Response({"error": _("BonusPointSetting not found")}, status=404)
             serializer = BonusPointSettingSerializer(setting)
@@ -1356,7 +1357,7 @@ class BonusPointSettingGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        setting = object_check(BonusPointSetting, pk)
+        setting = visible_object(request.user, BonusPointSetting, pk)
         if setting is None:
             return Response({"error": _("BonusPointSetting not found")}, status=404)
         serializer = BonusPointSettingSerializer(setting)
@@ -1405,7 +1406,7 @@ class AnonymousFeedbackGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            feedback = object_check(AnonymousFeedback, pk)
+            feedback = visible_object(request.user, AnonymousFeedback, pk)
             if feedback is None:
                 return Response({"error": _("AnonymousFeedback not found")}, status=404)
             serializer = AnonymousFeedbackSerializer(feedback)
@@ -1432,7 +1433,7 @@ class AnonymousFeedbackGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        feedback = object_check(AnonymousFeedback, pk)
+        feedback = visible_object(request.user, AnonymousFeedback, pk)
         if feedback is None:
             return Response({"error": _("AnonymousFeedback not found")}, status=404)
         serializer = AnonymousFeedbackSerializer(feedback)

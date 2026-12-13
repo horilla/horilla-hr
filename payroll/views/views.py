@@ -45,7 +45,9 @@ from horilla.decorators import (
 )
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from notifications.signals import notify
+from payroll.methods.access import can_view_reimbursement
 from payroll.context_processors import get_active_employees
 from payroll.filters import ContractFilter, ContractReGroup, PayslipFilter
 from payroll.forms.component_forms import (
@@ -1710,6 +1712,7 @@ def contract_select(request):
 
 @login_required
 @hx_request_required
+@permission_required("payroll.view_contract")
 def contract_select_filter(request):
     page_number = request.GET.get("page")
     filtered = request.GET.get("filter")
@@ -1752,6 +1755,7 @@ def payslip_select(request):
 
 @login_required
 @hx_request_required
+@permission_required("payroll.view_payslip")
 def payslip_select_filter(request):
     page_number = request.GET.get("page")
     filtered = request.GET.get("filter")
@@ -1781,6 +1785,8 @@ def create_payrollrequest_comment(request, payroll_id):
     from payroll.forms.forms import ReimbursementRequestCommentForm
 
     payroll = Reimbursement.objects.filter(id=payroll_id).first()
+    if not can_view_reimbursement(request.user, payroll):
+        return handle_no_permission(request)
     emp = request.user.employee_get
     form = ReimbursementRequestCommentForm(
         initial={"employee_id": emp.id, "request_id": payroll_id}
@@ -1889,14 +1895,21 @@ def view_payrollrequest_comment(request, payroll_id):
     req = Reimbursement.objects.filter(id=payroll_id).first()
     if not req:
         return HttpResponse()
+    if not can_view_reimbursement(request.user, req):
+        return handle_no_permission(request)
     no_comments = False
     if not comments.exists():
         no_comments = True
 
     if request.FILES:
         files = request.FILES.getlist("files")
-        comment_id = request.GET["comment_id"]
-        comment = ReimbursementrequestComment.objects.get(id=comment_id)
+        comment_id = request.GET.get("comment_id")
+        # files go only on the caller's own comment on this request
+        comment = ReimbursementrequestComment.objects.filter(
+            id=comment_id, request_id=req, employee_id=request.user.employee_get
+        ).first()
+        if comment is None:
+            return handle_no_permission(request)
         attachments = []
         for file in files:
             file_instance = ReimbursementFile()

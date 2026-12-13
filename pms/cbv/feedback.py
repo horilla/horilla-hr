@@ -19,7 +19,11 @@ from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
 from horilla.http.response import HorillaRedirect
 from horilla_auth.models import HorillaUser
-from horilla_views.cbv_methods import login_required, record_rule_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    login_required,
+    record_rule_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -32,6 +36,7 @@ from horilla_views.generic.cbv.views import (
 from notifications.signals import notify
 from pms.filters import AnonymousFilter, FeedbackFilter
 from pms.forms import AnonymousFeedbackForm, FeedbackForm
+from pms.access import can_archive_anonymous_feedback, can_view
 from pms.models import AnonymousFeedback, EmployeeKeyResult, Feedback
 from pms.views import send_feedback_notifications
 
@@ -603,10 +608,13 @@ class AnonymousFeedbackTabShell(HorillaTabContentShell):
 
 
 @method_decorator(login_required, name="dispatch")
-class AddAnonymousFeedbackForm(HorillaFormView):
+class AddAnonymousFeedbackForm(RecordAccessMixin, HorillaFormView):
     """
     form view
     """
+
+    # editing: its author, or a holder of the change permission
+    record_rule = staticmethod(can_archive_anonymous_feedback)
 
     form_class = AnonymousFeedbackForm
     model = AnonymousFeedback
@@ -635,7 +643,9 @@ class AddAnonymousFeedbackForm(HorillaFormView):
     def form_valid(self, form: AnonymousFeedbackForm) -> HttpResponse:
         anonymous_id = self.request.user.id
         feedback = form.save(commit=False)
-        feedback.anonymous_feedback_id = anonymous_id
+        if not feedback.anonymous_feedback_id:
+            # an edit keeps the original author
+            feedback.anonymous_feedback_id = anonymous_id
         form = self.form_class(self.request.POST, instance=feedback)
         if form.is_valid():
             if form.instance.pk:
@@ -801,7 +811,9 @@ class FeedbackUpdateFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-class AnounyFeedbackDetailView(HorillaDetailedView):
+class AnounyFeedbackDetailView(RecordAccessMixin, HorillaDetailedView):
+
+    record_rule = staticmethod(can_view)
 
     model = AnonymousFeedback
 

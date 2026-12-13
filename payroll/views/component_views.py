@@ -301,6 +301,7 @@ def view_allowance(request):
 
 @login_required
 @hx_request_required
+@permission_required("payroll.view_allowance")
 def view_single_allowance(request, allowance_id):
     """
     This method is used render template to view the selected allowance instances
@@ -553,6 +554,7 @@ def view_deduction(request):
 
 @login_required
 @hx_request_required
+@permission_required("payroll.view_deduction")
 def view_single_deduction(request, deduction_id):
     """
     Render template to view a single deduction instance with navigation.
@@ -885,6 +887,7 @@ def generate_payslip(request):
 
 @login_required
 @hx_request_required
+@permission_required("payroll.add_payslip")
 def check_contract_start_date(request):
     """
     Check if the employee's contract start date is after the provided payslip start date.
@@ -1962,6 +1965,16 @@ def get_assigned_leaves(request):
         return JsonResponse(
             {"error": "Missing required parameters: employeeId"}, status=400
         )
+    from horilla.decorators import can_act_on_employee
+
+    target = Employee.objects.filter(id=emp_id).first() if str(emp_id).isdigit() else None
+    if target is None or not (
+        request.user.has_perm("leave.view_availableleave")
+        or can_act_on_employee(
+            request.user, target, "payroll.add_reimbursement", allow_self=True
+        )
+    ):
+        return JsonResponse({"error": "Permission denied"}, status=403)
     if apps.is_installed("leave"):
         AvailableLeave = get_horilla_model_class(
             app_label="leave", model="availableleave"

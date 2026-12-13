@@ -18,8 +18,10 @@ from employee.models import Employee
 from horilla import horilla_middlewares
 from horilla.decorators import login_required, owner_can_enter, permission_required
 from horilla.methods import handle_no_permission
+from horilla_views.cbv_methods import RecordAccessMixin
 from horilla_views.generic.cbv import views
 from pms import models
+from pms.access import can_share_feedback
 from pms.filters import BonusPointSettingFilter, EmployeeBonusPointFilter
 from pms.forms import (
     BonusPointSettingForm,
@@ -366,10 +368,12 @@ class EmployeeBonusPointListView(views.HorillaListView):
 
 
 @method_decorator(login_required, name="dispatch")
-class FeedbackEmployeeFormView(views.HorillaFormView):
+class FeedbackEmployeeFormView(RecordAccessMixin, views.HorillaFormView):
     """
     Feedback other employee form View
     """
+
+    record_rule = staticmethod(can_share_feedback)
 
     form_class = EmployeeFeedbackForm
     model = models.Feedback

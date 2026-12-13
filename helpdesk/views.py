@@ -1650,7 +1650,9 @@ def tickets_select_filter(request):
         filters, queryset=Ticket.objects.filter(is_active=True)
     )
     if page_number == "all":
-        if table == "all":
+        # every ticket only for those who may see every ticket; others get
+        # the tickets allocated to them, as the list itself shows them
+        if table == "all" and request.user.has_perm("helpdesk.view_ticket"):
             tickets_filter = TicketFilter(filters, queryset=Ticket.objects.all())
         elif table == "my":
             tickets_filter = TicketFilter(

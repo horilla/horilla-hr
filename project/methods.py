@@ -279,6 +279,135 @@ def can_delete_task(user, task):
     )
 
 
+def _employee_of(user):
+    return getattr(user, "employee_get", None)
+
+
+def is_project_participant(user, project):
+    """A manager of the project, or a manager or member of one of its tasks."""
+    employee = _employee_of(user)
+    if employee is None or project is None:
+        return False
+    return bool(
+        project.managers.filter(pk=employee.pk).exists()
+        or project.task_set.filter(task_managers=employee).exists()
+        or project.task_set.filter(task_members=employee).exists()
+    )
+
+
+def can_view_project(user, project):
+    """Who may open a project by id: a superuser, a holder of the view
+    permission, or someone working on it."""
+    return bool(
+        user.is_superuser
+        or user.has_perm("project.view_project")
+        or is_project_participant(user, project)
+    )
+
+
+def _is_task_participant(user, task):
+    employee = _employee_of(user)
+    return bool(
+        employee
+        and (
+            _is_task_or_project_manager(user, task)
+            or task.task_members.filter(pk=employee.pk).exists()
+        )
+    )
+
+
+def can_view_task(user, task):
+    """Who may open a task by id: a superuser, a holder of the view permission,
+    a manager of its project, or one of its managers or members."""
+    return bool(
+        user.is_superuser
+        or user.has_perm("project.view_task")
+        or _is_task_participant(user, task)
+    )
+
+
+def can_update_task_progress(user, task):
+    """Who may move a task's status: the people ``task_update_permission``
+    allows, so members keep updating the tasks they work on."""
+    return bool(
+        user.is_superuser
+        or user.has_perm("project.change_task")
+        or _is_task_participant(user, task)
+    )
+
+
+def _manages_timesheet_task(user, timesheet):
+    task = getattr(timesheet, "task_id", None)
+    if task is not None:
+        return _is_task_or_project_manager(user, task)
+    employee = _employee_of(user)
+    project = getattr(timesheet, "project_id", None)
+    return bool(
+        employee and project and project.managers.filter(pk=employee.pk).exists()
+    )
+
+
+def _timesheet_rule(user, timesheet, perm):
+    if timesheet is None:
+        return False
+    if user.is_superuser or user.has_perm(perm):
+        return True
+    employee = _employee_of(user)
+    if employee is None:
+        return False
+    owner = timesheet.employee_id
+    if owner is not None and owner.pk == employee.pk:
+        return True
+    if owner is not None and getattr(
+        getattr(owner, "employee_work_info", None), "reporting_manager_id_id", None
+    ) == employee.pk:
+        return True
+    return _manages_timesheet_task(user, timesheet)
+
+
+def can_view_timesheet(user, timesheet):
+    """The owner, the owner's reporting manager, the task or project manager,
+    or a holder of the view permission."""
+    return _timesheet_rule(user, timesheet, "project.view_timesheet")
+
+
+def can_change_timesheet(user, timesheet):
+    return _timesheet_rule(user, timesheet, "project.change_timesheet")
+
+
+def can_delete_timesheet(user, timesheet):
+    return _timesheet_rule(user, timesheet, "project.delete_timesheet")
+
+
+def can_log_time(user, employee, task, perm):
+    """May ``user`` save a timesheet entry for ``employee`` on ``task``?
+
+    A holder of ``perm`` may log for anyone. Otherwise the task must be one
+    the user works on, and the entry must be the user's own unless the user
+    manages the task or its project (the people the form offers them).
+    """
+    if user.is_superuser or user.has_perm(perm):
+        return True
+    me = _employee_of(user)
+    if me is None or task is None or employee is None:
+        return False
+    if not _is_task_participant(user, task):
+        return False
+    if employee.pk == me.pk:
+        return True
+    return _is_task_or_project_manager(user, task)
+
+
+def can_view_employee_timesheets(user, employee):
+    """The timesheet chart of an employee: themselves, their reporting manager
+    or a holder of the view permission."""
+    from horilla.decorators import can_act_on_employee
+
+    return can_act_on_employee(
+        user, employee, "project.view_timesheet", allow_self=True
+    )
+
+
 PROJECT_IMPORT_REQUIRED_HEADERS = ["Title", "Status", "Start Date", "Description"]
 
 PROJECT_IMPORT_ERROR_COLUMNS = [

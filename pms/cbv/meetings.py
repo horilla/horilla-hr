@@ -14,7 +14,8 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from horilla_views.cbv_methods import login_required
+from horilla.methods import handle_no_permission
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -25,6 +26,7 @@ from horilla_views.generic.cbv.views import (
 from notifications.signals import notify
 from pms.filters import MeetingsFilter
 from pms.forms import MeetingResponseForm, MeetingsForm
+from pms.access import can_change_meeting, can_respond_to_meeting, can_view
 from pms.models import Meetings
 
 
@@ -156,10 +158,12 @@ class MeetingsNav(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-class MeetingsDetailedView(HorillaDetailedView):
+class MeetingsDetailedView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of page
     """
+
+    record_rule = staticmethod(can_view)
 
     cols = {
         "mom_detail_col": 12,
@@ -191,10 +195,19 @@ class MeetingsDetailedView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-class MeetingsFormView(HorillaFormView):
+class MeetingsFormView(RecordAccessMixin, HorillaFormView):
     """
     Form View
     """
+
+    record_rule = staticmethod(can_change_meeting)
+
+    def dispatch(self, request, *args, **kwargs):
+        # creating needs the add permission (the rule the create button uses);
+        # editing is checked by RecordAccessMixin
+        if not kwargs.get("pk") and not request.user.has_perm("pms.add_meetings"):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     model = Meetings
     form_class = MeetingsForm
@@ -279,10 +292,13 @@ class MeetingsFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-class MeetingResponseFormView(HorillaFormView):
+class MeetingResponseFormView(RecordAccessMixin, HorillaFormView):
     """
     Form View
     """
+
+    record_kwarg = "id"
+    record_rule = staticmethod(can_respond_to_meeting)
 
     model = Meetings
     form_class = MeetingResponseForm

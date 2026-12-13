@@ -19,7 +19,7 @@ from base.methods import get_subordinates
 from employee.models import Employee
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.kanban import HorillaKanbanView
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
@@ -33,7 +33,7 @@ from project.cbv.project_stage import StageDynamicCreateForm
 from project.cbv.projects import DynamicProjectCreationFormView
 from project.filters import TaskAllFilter
 from project.forms import TaskAllForm
-from project.methods import employees_for_project
+from project.methods import can_view_task, employees_for_project
 from project.models import Project, ProjectStage, Task
 from project.templatetags.taskfilters import task_crud_perm
 
@@ -529,10 +529,12 @@ class DynamicTaskCreateFormView(TaskCreateForm):
 
 
 @method_decorator(login_required, name="dispatch")
-class TaskDetailView(HorillaDetailedView):
+class TaskDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of the task page
     """
+
+    record_rule = staticmethod(can_view_task)
 
     model = Task
     title = _("Task Details")
