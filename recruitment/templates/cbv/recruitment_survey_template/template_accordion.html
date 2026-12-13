@@ -9,10 +9,10 @@
 <div id="{{ view_id }}">
     <button
         class="reload-record"
-        id="{{ view_id|safe }}Reload"
+        id="{{ view_id }}Reload"
         hidden
         hx-get="{{ request.path }}?{{ saved_filters.urlencode }}"
-        hx-target="#{{ view_id|safe }}"
+        hx-target="#{{ view_id }}"
         hx-swap="outerHTML"
     ></button>
     {% if show_filter_tags %}

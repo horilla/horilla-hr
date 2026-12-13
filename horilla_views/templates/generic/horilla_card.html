@@ -1,5 +1,5 @@
 {% load static i18n generic_template_filters %}
-<div id="{{view_id|safe}}" data-total-count="{{queryset.paginator.count|default:0}}">
+<div id="{{view_id}}" data-total-count="{{queryset.paginator.count|default:0}}">
     <script>
         if (!$(".HTV").length) {
             reloadMessage(null);
@@ -11,7 +11,7 @@
                 <div
                     class="oh-hover-btn-container"
                     hx-get="{{request.path}}?{{filter.urlencode}}"
-                    hx-target="#{{view_id|safe}}"
+                    hx-target="#{{view_id}}"
                     hx-swap="outerHTML"
                 >
                     <button
@@ -59,7 +59,7 @@
         class="reload-record"
         hidden
         hx-get="{{request.path}}?{{request.GET.urlencode}}"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
     >
     </button>
@@ -145,7 +145,7 @@
                             name="page"
                             hx-get="{{search_url}}?{{request.GET.urlencode}}&filter_applied=on"
                             hx-swap="outerHTML"
-                            hx-target="#{{view_id|safe}}"
+                            hx-target="#{{view_id}}"
                             hx-on-htmx-before-request="htmxLoadIndicator(this);"
                         >
                         <span class="oh-pagination__label">{% trans "of" %} {{ queryset.paginator.num_pages }}</span>
@@ -157,7 +157,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{request.GET.urlencode}}&page=1&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "First" %}</a>
@@ -166,7 +166,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{request.GET.urlencode}}&page={{ queryset.previous_page_number }}&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "Previous" %}</a>
@@ -177,7 +177,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{request.GET.urlencode}}&page={{ queryset.next_page_number }}&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "Next" %}</a>
@@ -186,7 +186,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{request.GET.urlencode}}&page={{ queryset.paginator.num_pages }}&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "Last" %}</a>

@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 {% if tracked_mails %}
     <div class="oh-sticky-table">
         <div class="oh-sticky-table__table oh-table--sortable">
@@ -57,7 +57,7 @@
                                 </button>
                             </div>
                             <div class="oh-modal__dialog-body">
-                                {{ log.body|safe }}
+                                {{ log.body|sanitize_html }}
                             </div>
                         </div>
                     </div>

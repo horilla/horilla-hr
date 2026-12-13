@@ -1,6 +1,6 @@
 {% load static i18n generic_template_filters horillafilters %}
 {% get_company as theme_obj %}
-<div class="oh-card mt-4 mb-5" id="{{view_id|safe}}">
+<div class="oh-card mt-4 mb-5" id="{{view_id}}">
     <style>
         .oh-general__tab-link--active {
             padding-bottom: 0.2rem;
@@ -14,7 +14,7 @@
         hidden
         hx-get="{{request.path}}"
         class="reload-profile-view"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
     >
     </button>
@@ -30,7 +30,7 @@
                                     {% if push_url %}
                                         hx-push-url="{{object.get_individual_url}}"
                                     {% endif %}
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-swap="outerHTML"
                                     class="d-block"
                                 >
@@ -56,7 +56,7 @@
                                         <input
                                             type="text"
                                             hx-get='{% url "search-in-instance-ids" %}?instance_ids={{instance_ids}}'
-                                            hx-target="#{{view_id|safe}} #profileSearch"
+                                            hx-target="#{{view_id}} #profileSearch"
                                             hx-trigger="keyup"
                                             class="oh-input oh-input__icon"
                                             aria-label="{% trans 'Search Input' %}"
@@ -72,7 +72,7 @@
                                                 {% if push_url %}
                                                     hx-push-url="{{object.get_individual_url}}"
                                                 {% endif %}
-                                                hx-target="#{{view_id|safe}}"
+                                                hx-target="#{{view_id}}"
                                                 hx-swap="outerHTML"
                                             ><img
                                                     {% if instance.pk == object.pk %}
@@ -186,7 +186,7 @@
                             {% if push_url %}
                                 hx-push-url="{{push_url_prev}}"
                             {% endif %}
-                            hx-target="#{{view_id|safe}}"
+                            hx-target="#{{view_id}}"
                             hx-swap="outerHTML"
                             style="color: hsl(8, 77%, 56%); cursor: pointer"
                             class="ms-1 fw-bold"
@@ -204,7 +204,7 @@
                             {% if push_url %}
                                 hx-push-url="{{push_url_next}}"
                             {% endif %}
-                            hx-target="#{{view_id|safe}}"
+                            hx-target="#{{view_id}}"
                             hx-swap="outerHTML"
                             style="color: hsl(8, 77%, 56%); cursor: pointer"
                             class="ms-1 fw-bold"
@@ -333,7 +333,7 @@
                             x-show="open"
                             @click.outside="
               open = false
-              $($el).closest('#{{view_id|safe}}').parent().find('.reload-profile-view').click();
+              $($el).closest('#{{view_id}}').parent().find('.reload-profile-view').click();
             "
                         >
                             {{ toggle_form.as_list }}
@@ -386,7 +386,7 @@
           });
         });
         {% if active_target %}
-        $("#{{view_id|safe}}").find(`{{active_target|safe}}`).click();
+        $("#{{view_id}}").find(`{{active_target|safe}}`).click();
         {% endif %}
     </script>
     <script>

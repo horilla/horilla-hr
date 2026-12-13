@@ -20,6 +20,7 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.templatetags.static import static
 from django.urls import reverse, reverse_lazy
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from PIL import Image
 
@@ -39,7 +40,12 @@ from employee.methods.duration_methods import format_time, strtime_seconds
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
-from horilla.models import HorillaModel, has_xss, upload_path
+from horilla.models import (
+    HorillaModel,
+    XssValidatedModelMixin,
+    has_xss,
+    upload_path,
+)
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_auth.methods import (
@@ -363,7 +369,10 @@ class Employee(models.Model):
         ):
             status = _("On a break")
         # return status
-        return f'<span class="oh-recruitment_tag" style="font-size: 0.5rem; color: red;">{status}</span>'
+        return format_html(
+            '<span class="oh-recruitment_tag" style="font-size: 0.5rem; color: red;">{}</span>',
+            status,
+        )
 
     def send_mail_button(self):
         """
@@ -932,7 +941,7 @@ class EmployeeTag(HorillaModel):
         return self.id
 
 
-class EmployeeWorkInformation(models.Model):
+class EmployeeWorkInformation(XssValidatedModelMixin, models.Model):
     """
     EmployeeWorkInformation model
     """

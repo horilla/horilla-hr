@@ -125,13 +125,13 @@ against the top of an 85vh dialog instead of shrinking to fit.
                         </span>
                         <div class="text-xs font-semibold flex gap-5 min-w-0">
                             : <span class="max-h-32 overflow-y-auto">
-                                {{ object|getattribute:col.1|selected_format:request.user.employee_get.employee_work_info.company_id|linkify:request.user|safe }}
+                                {{ object|getattribute:col.1|selected_format:request.user.employee_get.employee_work_info.company_id|linkify:request.user|render_cell }}
                             </span>
                         </div>
                     </div>
                 {% else %}
                     <div class="col-span-1 md:col-span-{{ cols|get_item:col.1|default:6 }}">
-                        {{ object|getattribute:col.1|safe }}
+                        {{ object|getattribute:col.1|render_cell }}
                     </div>
                 {% endif %}
             {% endfor %}
@@ -140,14 +140,14 @@ against the top of an 85vh dialog instead of shrinking to fit.
         {% comment %} {% for col in body %}
             {% if col.2 %}
                 <div>
-                    {{ object|getattribute:col.1|safe }}
+                    {{ object|getattribute:col.1|render_cell }}
                 </div>
             {% endif %}
         {% endfor %} {% endcomment %}
 
         {% if detail_note_method %}
             <div class="text-xs text-[#565E6C] bg-[#f8f8f8] rounded-md p-3 mb-3">
-                {{ object|getattribute:detail_note_method|safe }}
+                {{ object|getattribute:detail_note_method|render_cell }}
             </div>
         {% endif %}
 

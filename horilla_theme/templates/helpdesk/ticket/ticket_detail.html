@@ -29,7 +29,7 @@
     </style>
     <button
         class="reload-record"
-        id="{{view_id|safe}}Reload"
+        id="{{view_id}}Reload"
         hidden
         hx-get="{{request.path}}?{{saved_filters.urlencode}}"
         hx-target="#ticketCommentContainer"
@@ -526,15 +526,15 @@
                                     <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                                         <div class="flex flex-wrap items-center gap-1.5 text-sm min-w-0">
                                             <span><i>{{ item.history.updated_by }}</i> {% trans "updated" %} <strong
-                                                >{{ item.history.changes.0.field|safe }}</strong></span>
+                                                >{{ item.history.changes.0.field }}</strong></span>
                                             <span
                                                 class="inline-flex max-w-full items-center rounded-md px-2 py-0.5 text-xs bg-gray-100 text-gray-600 border border-gray-200"
                                                 style="text-decoration: line-through; text-decoration-color: #c4c4c4"
                                             >
                                                 {% if item.history.changes.0.is_fk %}
-                                                    {{ item.history.pair.1|fk_history:item.history.changes.0|safe }}
+                                                    {{ item.history.pair.1|fk_history:item.history.changes.0|sanitize_html }}
                                                 {% else %}
-                                                    {{ item.history.changes.0.old|safe }}
+                                                    {{ item.history.changes.0.old|sanitize_html }}
                                                 {% endif %}
                                             </span>
                                             <img
@@ -546,9 +546,9 @@
                                                 class="inline-flex max-w-full items-center rounded-md px-2 py-0.5 text-xs font-medium bg-green-50 text-green-700 border border-green-200"
                                             >
                                                 {% if item.history.changes.0.is_fk %}
-                                                    {{ item.history.pair.0|fk_history:item.history.changes.0|safe }}
+                                                    {{ item.history.pair.0|fk_history:item.history.changes.0|sanitize_html }}
                                                 {% else %}
-                                                    {{ item.history.changes.0.new|safe }}
+                                                    {{ item.history.changes.0.new|sanitize_html }}
                                                 {% endif %}
                                             </span>
                                         </div>

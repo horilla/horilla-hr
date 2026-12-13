@@ -1,4 +1,4 @@
-{% load static i18n %}
+{% load static i18n basefilters %}
 <div class="oh-modal__dialog oh-modal__dialog--navigation m-0 p-0">
     <button
         hx-get="{% url 'meeting-single-view' previous %}?requests_ids={{requests_ids}}"
@@ -100,7 +100,7 @@
         <div class="oh-timeoff-modal__stats w-100 mt-3">
             <div class="oh-timeoff-modal__stat">
                 <span class="oh-timeoff-modal__stat-count">{% trans "Minutes of Meeting" %}</span>
-                <div class="oh-timeoff-modal__stat-description">{{ meeting.response|default:""|safe }}</div>
+                <div class="oh-timeoff-modal__stat-description">{{ meeting.response|sanitize_html }}</div>
             </div>
         </div>
     </div>

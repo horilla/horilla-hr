@@ -1,13 +1,13 @@
 {% load static i18n generic_template_filters %}
-<div id="{{ view_id|safe }}" class="hlv-container" data-total-count="{{queryset.paginator.count}}">
+<div id="{{ view_id }}" class="hlv-container" data-total-count="{{queryset.paginator.count}}">
     <div
         class="oh-modal"
-        id="bulkUpdateModal{{view_id|safe}}"
+        id="bulkUpdateModal{{view_id}}"
         role="dialog"
-        aria-labelledby="bulkUpdateModal{{view_id|safe}}"
+        aria-labelledby="bulkUpdateModal{{view_id}}"
         aria-hidden="true"
     >
-        <div class="oh-modal__dialog" id="bulkUpdateModalBody{{view_id|safe}}"></div>
+        <div class="oh-modal__dialog" id="bulkUpdateModalBody{{view_id}}"></div>
     </div>
     {% include "generic/export_fields_modal.html" %}
     <script>
@@ -17,10 +17,10 @@
     </script>
     <button
         class="reload-record"
-        id="{{view_id|safe}}Reload"
+        id="{{view_id}}Reload"
         hidden
         hx-get="{{request.path}}?{{saved_filters.urlencode}}"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
         hx-on:click="htmxLoadIndicator(this);"
     >
@@ -71,8 +71,8 @@
                                             class="oh-input oh-input__checkbox bulk-list-table-row"
                                             onchange="$(this).closest('.fixed-table').find('.list-table-row').prop('checked',$(this).is(':checked')).change();
                   $(document).ready(function () {
-                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                    reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                    reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
                   })"
                                             title="{% trans 'Select All' %}"
                                         >
@@ -136,7 +136,7 @@
                                         >
                                             <input
                                                 type="checkbox"
-                                                data-view-id="{{view_id|safe}}"
+                                                data-view-id="{{view_id}}"
                                                 class="oh-input oh-input__checkbox list-table-row"
                                                 onchange="element = $(this)
                   highlightRow(element);
@@ -144,8 +144,8 @@
                     if (!element.is(':checked')) {
                       removeId(element)
                     }
-                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                    reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                    reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
                   })"
                                                 title='{% trans "Select Row" %}'
                                                 value="{{instance.pk}}"
@@ -157,7 +157,7 @@
                                     {% with attribute=cell.1 index=forloop.counter %}
                                         <td>
                                             {% if not cell.2 %}
-                                                {{ instance|getattribute:attribute|selected_format:request.user.employee_get.employee_work_info.company_id|safe }}
+                                                {{ instance|getattribute:attribute|selected_format:request.user.employee_get.employee_work_info.company_id|render_cell }}
                                             {% else %}
                                                 <div class="oh-profile oh-profile--md">
                                                     <div class="oh-profile__avatar mr-1">
@@ -167,7 +167,7 @@
                                                         >
                                                     </div>
                                                     <span class="oh-profile__name oh-text--dark">
-                                                        {{ instance|getattribute:attribute|safe }}
+                                                        {{ instance|getattribute:attribute|render_cell }}
                                                     </span>
                                                 </div>
                                             {% endif %}
@@ -242,7 +242,7 @@
                             name="page"
                             hx-get="{{search_url}}?{{saved_filters.urlencode}}&filter_applied=on"
                             hx-swap="outerHTML"
-                            hx-target="#{{view_id|safe}}"
+                            hx-target="#{{view_id}}"
                             hx-on-htmx-before-request="htmxLoadIndicator(this);"
                         >
                         <span class="oh-pagination__label">{% trans "of" %} {{ queryset.paginator.num_pages }}</span>
@@ -254,7 +254,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{saved_filters.urlencode}}&page=1&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "First" %}</a>
@@ -263,7 +263,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{saved_filters.urlencode}}&page={{ queryset.previous_page_number }}&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "Previous" %}</a>
@@ -274,7 +274,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{saved_filters.urlencode}}&page={{ queryset.next_page_number }}&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "Next" %}</a>
@@ -283,7 +283,7 @@
                                 <a
                                     hx-get="{{search_url}}?{{saved_filters.urlencode}}&page={{ queryset.paginator.num_pages }}&filter_applied=on"
                                     hx-swap="outerHTML"
-                                    hx-target="#{{view_id|safe}}"
+                                    hx-target="#{{view_id}}"
                                     hx-on:click="htmxLoadIndicator(this);"
                                     class="oh-pagination__link"
                                 >{% trans "Last" %}</a>
@@ -293,8 +293,8 @@
                 </nav>
             </div>
             <script>
-                reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+                reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
                 {% if records_count_in_tab %}
                 var tabId = $("#{{view_id}}").closest(".oh-tabs__content").attr("id");
                 var badge = $(`#badge-${tabId}`);
@@ -307,7 +307,7 @@
             </script>
             {% if bulk_select_option %}
                 <script>
-                    selectSelected("#{{view_id|safe}}",'{{selected_instances_key_id}}')
+                    selectSelected("#{{view_id}}",'{{selected_instances_key_id}}')
                 </script>
             {% endif %}
         {% endif %}

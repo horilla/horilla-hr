@@ -10,6 +10,7 @@ from django.db import models
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 from django.urls import reverse, reverse_lazy
+from django.utils.html import format_html
 from django.utils.timesince import timesince
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
@@ -433,10 +434,12 @@ class ResignationLetter(HorillaModel):
         }
         label = dict(self.statuses).get(self.status, self.status)
         color = badge_colors.get(self.status, "#808080")
-        return (
-            f'<span style="background-color:{color}; color:#fff; '
-            f'padding:3px 10px; border-radius:4px; font-size:0.8rem;">'
-            f"{label}</span>"
+        return format_html(
+            '<span style="background-color:{}; color:#fff; '
+            'padding:3px 10px; border-radius:4px; font-size:0.8rem;">'
+            "{}</span>",
+            color,
+            label,
         )
 
     def reject_reason_col(self):

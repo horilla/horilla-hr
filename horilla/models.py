@@ -42,8 +42,51 @@ def url(self: FieldFile):
 setattr(FieldFile, "url", url)
 
 
+# Characters a browser drops from inside a URL scheme ("java\tscript:"), and
+# C0 controls generally. Removed from a third copy of the value before it is
+# matched, so they cannot split a pattern.
+_URL_IGNORED_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+
+# Where an attribute name can begin inside a tag: after whitespace, a "/"
+# (`<b/_=...>`), a quote that closed the previous value (`<b title="x"_=...>`),
+# or the tag's own "<"/">" when the markup is fragmentary. Anchoring the
+# attribute patterns here keeps ordinary words ("max-x-width", "snake_case=")
+# from matching while every position a parser accepts is still covered.
+_ATTR_START = r"(?:^|(?<=[\s/\"'`<>]))"
+
+_XSS_PATTERNS = [
+    r"<\s*script\b",  # <script, closed or not
+    r"(?:java|vb)script\s*:",  # javascript: / vbscript: pseudo-protocols
+    r"data\s*:\s*text/html",  # an HTML document smuggled in a data: URL
+    r"on\w+\s*=",  # inline event handlers (onclick, onload, etc.)
+    r"<\s*(embed|object|iframe|svg|math|link|meta|base|form)\b",  # active content
+    r"on\w+\s*=\s*['\"]?\s*(eval|setTimeout|setInterval|new\s+Function|XMLHttpRequest|fetch|\$\s*\()[^>]*",  # JS API abuse
+    # file:// anywhere is a local-file read once the document reaches
+    # wkhtmltopdf, and has no legitimate use in user-authored content.
+    r"file\s*:\s*/\s*/",
+    # Attributes that run code through the libraries loaded on every page.
+    # hyperscript reads `_`, `script` and `data-script`
+    # (`<b _="on load call alert(1)">` needs no "on...=" handler at all).
+    _ATTR_START + r"(?:data-)?(?:_+|script)\s*=",
+    # htmx reads every hx-* attribute and its data-hx-* alias: hx-on::load,
+    # hx-on:click, hx-trigger="load" with hx-get/hx-post, hx-vals="js:...".
+    # No user-authored text has a reason to carry one.
+    _ATTR_START + r"(?:data-)?hx-[\w:.\-]+\s*=",
+    # Alpine / Vue style directives (x-data, x-on:click, v-html, @click).
+    _ATTR_START + r"(?:x|v)-[a-z]+(?:[:.@][\w:.\-]*)?\s*=",
+    _ATTR_START + r"@[a-z][\w:.\-]*\s*=",
+]
+_XSS_RE = re.compile("|".join(_XSS_PATTERNS), re.IGNORECASE | re.DOTALL)
+
+
 def has_xss(value: str) -> bool:
-    """Detect common XSS attempts (scripts, event handlers, js URLs, active content)."""
+    """Detect common XSS attempts (scripts, event handlers, js URLs, active
+    content, and the attributes htmx / hyperscript execute).
+
+    This is a write-time blocklist and defence in depth only: output that
+    reaches a page must still be escaped or sanitised (see
+    horilla_views.html_safety.safe_cell).
+    """
     if not isinstance(value, str):
         return False
 
@@ -51,6 +94,7 @@ def has_xss(value: str) -> bool:
     # are matched after the browser would have decoded them. Decode twice to
     # catch double-encoded variants (e.g. "&amp;#x61;").
     decoded = html.unescape(html.unescape(value))
+    compact = _URL_IGNORED_CHARS.sub("", decoded)
 
     # Every tag pattern matches the OPENING tag only. Requiring a closing tag,
     # or even a closing ">", is a bypass: `<script>fetch("file:///etc/passwd")`
@@ -62,19 +106,61 @@ def has_xss(value: str) -> bool:
     #
     # A word boundary after the tag name keeps `<scriptural>` and `<linked>`
     # from matching, so ordinary prose is unaffected.
-    xss_patterns = [
-        r"<\s*script\b",  # <script, closed or not
-        r"javascript\s*:",  # javascript: pseudo-protocol
-        r"on\w+\s*=",  # inline event handlers (onclick, onload, etc.)
-        r"<\s*(embed|object|iframe|svg|math|link|meta|base|form)\b",  # active content
-        r"on\w+\s*=\s*['\"]?\s*(eval|setTimeout|setInterval|new\s+Function|XMLHttpRequest|fetch|\$\s*\()[^>]*",  # JS API abuse
-        # file:// anywhere is a local-file read once the document reaches
-        # wkhtmltopdf, and has no legitimate use in user-authored content.
-        r"file\s*:\s*/\s*/",
-    ]
+    return any(_XSS_RE.search(candidate) for candidate in (value, decoded, compact))
 
-    combined = re.compile("|".join(xss_patterns), re.IGNORECASE | re.DOTALL)
-    return bool(combined.search(value) or combined.search(decoded))
+
+def xss_field_errors(instance, exclude=None) -> dict:
+    """
+    Run has_xss over every CharField and TextField of a model instance and
+    return {field_name: ValidationError} for the ones that fail. Fields listed
+    in `exclude` or in the model's `xss_exempt_fields` are skipped.
+    """
+    errors = {}
+    total_exclude = set(exclude or []).union(
+        getattr(instance, "xss_exempt_fields", [])
+    )
+    for field in instance._meta.get_fields():
+        if (
+            isinstance(field, (models.CharField, models.TextField))
+            and field.name not in total_exclude
+        ):
+            value = getattr(instance, field.name, None)
+            if value and has_xss(value):
+                errors[field.name] = ValidationError(
+                    _("Potential XSS content detected.")
+                )
+    return errors
+
+
+class XssValidatedModelMixin:
+    """
+    The XSS check HorillaModel applies, for models that do not inherit it.
+
+    Plain `models.Model` subclasses skipped has_xss entirely, so text from
+    anonymous or low-privilege users (anonymous feedback, OKR comments, key
+    result notes, work information) was stored as given. The check runs in
+    clean_fields() (so a ModelForm reports it against the field) and again in
+    save() (so a direct .save() or a serializer cannot skip it). Only the XSS
+    check runs at save time; Django's other field validation is left to the
+    callers that already ask for it, as in HorillaModel.save().
+
+    List it before models.Model in the bases.
+    """
+
+    def clean_fields(self, exclude=None):
+        errors = xss_field_errors(self, exclude)
+        try:
+            super().clean_fields(exclude=exclude)
+        except ValidationError as e:
+            errors = e.update_error_dict(errors)
+        if errors:
+            raise ValidationError(errors)
+
+    def save(self, *args, **kwargs):
+        errors = xss_field_errors(self)
+        if errors:
+            raise ValidationError(errors)
+        super().save(*args, **kwargs)
 
 
 def upload_path(instance, filename):
@@ -195,21 +281,10 @@ class HorillaModel(models.Model, metaclass=HorillaModelBase):
         super(HorillaModel, self).save(*args, **kwargs)
 
     def clean_fields(self, exclude=None):
-        errors = {}
+        errors = xss_field_errors(self, exclude)
 
         # Get the list of fields to exclude from validation
         total_exclude = set(exclude or []).union(getattr(self, "xss_exempt_fields", []))
-
-        for field in self._meta.get_fields():
-            if (
-                isinstance(field, (models.CharField, models.TextField))
-                and field.name not in total_exclude
-            ):
-                value = getattr(self, field.name, None)
-                if value and has_xss(value):
-                    errors[field.name] = ValidationError(
-                        _("Potential XSS content detected.")
-                    )
 
         # Run each field's own validators too (validators=[...]); skipping them
         # left every model-level validator inert.

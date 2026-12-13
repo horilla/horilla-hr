@@ -1,16 +1,16 @@
 {% load i18n horillafilters %}
 {% get_company as theme_obj %}
-<div id="{{view_id|safe}}">
+<div id="{{view_id}}">
     <div
         class="oh-modal"
-        id="exportFields{{view_id|safe}}"
+        id="exportFields{{view_id}}"
         role="dialog"
-        aria-labelledby="exportFields{{view_id|safe}}"
+        aria-labelledby="exportFields{{view_id}}"
         aria-hidden="true"
     >
-        <div class="oh-modal__dialog" id="exportFields{{view_id|safe}}">
+        <div class="oh-modal__dialog" id="exportFields{{view_id}}">
             <div class="oh-modal__dialog-header">
-                <h2 class="oh-modal__dialog-title" id="exportModalLable{{view_id|safe}}">
+                <h2 class="oh-modal__dialog-title" id="exportModalLable{{view_id}}">
                     {% trans "Export" %} {{ verbose_name }}
                 </h2>
                 <button
@@ -25,7 +25,7 @@
                 <form
                     method="post"
                     action="{{export_path}}"
-                    onsubmit="const selectedFields = $('#{{view_id|safe}} input[name=selected_fields]:checked').map(function() {
+                    onsubmit="const selectedFields = $('#{{view_id}} input[name=selected_fields]:checked').map(function() {
                 return [[$(this).attr('data-label'),this.value]];
             }).get();
             selectedIds = $('#{{selected_instances_key_id}}').attr('data-ids');
@@ -39,10 +39,10 @@
 
                     <div class="hlv-export-options" style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:0 0 16px">
                         <div>
-                            <label for="{{view_id|safe}}ExportName" style="display:block;margin-bottom:4px;font-size:13px;color:#6b7280;">{% trans "File name" %}</label>
+                            <label for="{{view_id}}ExportName" style="display:block;margin-bottom:4px;font-size:13px;color:#6b7280;">{% trans "File name" %}</label>
                             <input
                                 type="text"
-                                id="{{view_id|safe}}ExportName"
+                                id="{{view_id}}ExportName"
                                 name="export_file_name"
                                 value="{{view.export_file_name}}"
                                 maxlength="100"
@@ -52,9 +52,9 @@
                             >
                         </div>
                         <div>
-                            <label for="{{view_id|safe}}ExportFormat" style="display:block;margin-bottom:4px;font-size:13px;color:#6b7280;">{% trans "Format" %}</label>
+                            <label for="{{view_id}}ExportFormat" style="display:block;margin-bottom:4px;font-size:13px;color:#6b7280;">{% trans "Format" %}</label>
                             <select
-                                id="{{view_id|safe}}ExportFormat"
+                                id="{{view_id}}ExportFormat"
                                 name="format"
                                 style="width:100%;box-sizing:border-box;height:38px;border:1px solid #e5e7eb;border-radius:6px;padding:8px 10px;font-size:14px;background:#fff;color:#374151;outline:none;"
                             >

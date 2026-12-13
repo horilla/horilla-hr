@@ -2,7 +2,7 @@
 <div
     class="relative group oh-hover-btn__main flex flex-shrink-0 justify-between items-center transition duration-300 bg-white hover:bg-primary-100 hover:border-primary-600 rounded-md"
     hx-get="{{ request.path }}?{{ filter.urlencode }}"
-    hx-target="#{{ root_view_id|default:view_id|safe }}"
+    hx-target="#{{ root_view_id|default:view_id }}"
     hx-swap="outerHTML"
 >
     <!-- Filter Button -->
@@ -48,7 +48,7 @@
             hidden
             hx-get="{% url 'delete-saved-filter' filter.id %}"
             hx-swap="none"
-            hx-on::after-request="if(event.detail.successful){$('#{{ root_view_id|default:view_id|safe }} .reload-record').click();}"
+            hx-on::after-request="if(event.detail.successful){$('#{{ root_view_id|default:view_id }} .reload-record').click();}"
         ></button>
     </div>
 </div>

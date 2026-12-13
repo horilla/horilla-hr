@@ -1,16 +1,16 @@
 {% load i18n static generic_template_filters horillafilters %}
 
-<div id="{{ view_id|safe }}" class="hlv-container">
+<div id="{{ view_id }}" class="hlv-container">
     <div
         class="oh-modal"
-        id="bulkUpdateModal{{view_id|safe}}"
+        id="bulkUpdateModal{{view_id}}"
         role="dialog"
-        aria-labelledby="bulkUpdateModal{{view_id|safe}}"
+        aria-labelledby="bulkUpdateModal{{view_id}}"
         aria-hidden="true"
     >
         <div
             class="oh-modal__dialog"
-            id="bulkUpdateModalBody{{view_id|safe}}"
+            id="bulkUpdateModalBody{{view_id}}"
         ></div>
     </div>
     <script>
@@ -20,10 +20,10 @@
     </script>
     <button
         class="reload-record"
-        id="{{view_id|safe}}Reload"
+        id="{{view_id}}Reload"
         hidden
         hx-get="{{request.path}}?{{request.GET.urlencode}}"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
         hx-on:click="htmxLoadIndicator(this);"
     ></button>
@@ -185,8 +185,8 @@
 		// "click.dropdown" so re-registering it on the next afterSettle
 		// only replaces this instance's own handler, not every kanban
 		// board's.
-		var kanbanRoot = $("#{{ view_id|safe }}");
-		var closeNamespace = "click.dropdown-{{ view_id|safe }}";
+		var kanbanRoot = $("#{{ view_id }}");
+		var closeNamespace = "click.dropdown-{{ view_id }}";
 		var kanbanToggles = kanbanRoot.find(".dropdown-toggle");
 
 		kanbanToggles.off("click.dropdown");
@@ -243,7 +243,7 @@
 		try { localStorage.setItem(key, JSON.stringify(state)); } catch (_) {}
 	};
 	(function restoreKanbanFold() {
-		var root = $("#{{ view_id|safe }}");
+		var root = $("#{{ view_id }}");
 		var state = kanbanFoldRead(kanbanFoldKey(root));
 		root.find(".kanban-block").each(function () {
 			var id = $(this).attr("data-group-id");

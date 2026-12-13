@@ -17,12 +17,13 @@ from django.contrib.auth.context_processors import PermWrapper
 from django.db.models import Model, QuerySet
 from django.db.models.utils import AltersData
 from django.utils import timezone
-from django.utils.html import format_html, format_html_join
+from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 
 from horilla.config import import_method
 from horilla.horilla_middlewares import _thread_locals
+from horilla_views.html_safety import safe_cell
 from horilla_views.related_link_registry import resolve_detail_link
 
 register = template.Library()
@@ -143,6 +144,19 @@ def getattribute(value, attr: str):
     return result
 
 
+@register.filter(name="render_cell")
+def render_cell(value):
+    """
+    Print a list, card or detail cell value.
+
+    Replaces ``|safe`` on cell values: trusted markup (SafeString from
+    format_html / render_template) passes through, plain text is escaped and
+    a plain string of markup is cleaned to a display allow-list. See
+    horilla_views.html_safety.safe_cell.
+    """
+    return safe_cell(value)
+
+
 @register.filter(name="linkify")
 def linkify(value, user=None):
     """
@@ -250,11 +264,16 @@ def format(string: str, instance: object):
             if isinstance(value, types.MethodType):
                 value = value()
             instance = value
-            format_context[attr_name] = value
+            # The template string is written by developers, the values come
+            # from the record. The result is printed with |safe into element
+            # bodies and attribute values (row_attrs, card_attrs,
+            # row_status_class), so every substituted value is escaped unless
+            # it is already trusted markup.
+            format_context[attr_name] = conditional_escape(value)
         instance = flag
     formatted_string = string.format(**format_context)
 
-    return formatted_string
+    return mark_safe(formatted_string)
 
 
 @register.filter("accessibility")

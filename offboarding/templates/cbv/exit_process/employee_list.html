@@ -1,24 +1,24 @@
 {% load static i18n generic_template_filters %}
 
 <style>
-    #{{ view_id|safe }} .stickyleft-second {
+    #{{ view_id }} .stickyleft-second {
         left: 30px;
     }
-    #{{ view_id|safe }} table.fixed-table input[type="checkbox"] {
+    #{{ view_id }} table.fixed-table input[type="checkbox"] {
         margin-top: 0;
     }
 </style>
-<div id="{{ view_id|safe }}" class="hlv-container" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}" data-total-count="{{queryset.paginator.count}}">
+<div id="{{ view_id }}" class="hlv-container" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}" data-total-count="{{queryset.paginator.count}}">
         <div
             class="oh-modal"
-            id="bulkUpdateModal{{view_id|safe}}"
+            id="bulkUpdateModal{{view_id}}"
             role="dialog"
-            aria-labelledby="bulkUpdateModal{{view_id|safe}}"
+            aria-labelledby="bulkUpdateModal{{view_id}}"
             aria-hidden="true"
         >
             <div
                 class="oh-modal__dialog"
-                id="bulkUpdateModalBody{{view_id|safe}}"
+                id="bulkUpdateModalBody{{view_id}}"
             ></div>
         </div>
         {% include "generic/export_fields_modal.html" %}
@@ -29,10 +29,10 @@
         </script>
         <button
             class="reload-record"
-            id="{{view_id|safe}}Reload"
+            id="{{view_id}}Reload"
             hidden
             hx-get="{{request.path}}?{{saved_filters.urlencode}}"
-            hx-target="#{{view_id|safe}}"
+            hx-target="#{{view_id}}"
             hx-swap="outerHTML"
             hx-on:click="htmxLoadIndicator(this);"
         ></button>
@@ -59,8 +59,8 @@
                                                 onchange="
                                                     $(this).closest('.fixed-table').find('.list-table-row').prop('checked',$(this).is(':checked')).change();
                                                     $(document).ready(function () {
-                                                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                                                    reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+                                                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                                                    reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
                                                     });
                                                 "
                                             />
@@ -217,7 +217,7 @@
                                             <input
                                                 type="checkbox"
                                                 class="list-table-row custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer"
-                                                data-view-id="{{view_id|safe}}"
+                                                data-view-id="{{view_id}}"
                                                 title="{% trans 'Select Row' %}"
                                                 value = "{{instance.pk}}"
                                                 onclick="
@@ -231,8 +231,8 @@
                                                     } else {
                                                         removeId(element, '{{selected_instances_key_id}}');
                                                     }
-                                                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                                                    reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+                                                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                                                    reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
                                                 "
                                             />
                                         </div>
@@ -244,7 +244,7 @@
                                                 {% if not cell.2 %}
                                                     {% with cell_value=instance|getattribute:attribute|selected_format:request.user.employee_get.employee_work_info.company_id %}
                                                         <div class="truncate" title="{{ cell_value|cell_tooltip }}">
-                                                            {{ cell_value|safe }}
+                                                            {{ cell_value|render_cell }}
                                                         </div>
                                                     {% endwith %}
                                                 {% else %}
@@ -259,7 +259,7 @@
                                                                     width="22"
                                                                 />
                                                             </div>
-                                                            <span class="truncate flex-1 min-w-0" title="{{ cell_value|cell_tooltip }}">{{ cell_value|safe }}</span>
+                                                            <span class="truncate flex-1 min-w-0" title="{{ cell_value|cell_tooltip }}">{{ cell_value|render_cell }}</span>
                                                         </div>
                                                     {% endwith %}
                                                 {% endif %}
@@ -334,7 +334,7 @@
                                 window.__skipNextToggleReload = false;
                             } else {
                                 window.__hlvReopenDropdown = '{{ request.path|escapejs }}';
-                                $('#{{ view_id|safe }}').find('.reload-record').click();
+                                $('#{{ view_id }}').find('.reload-record').click();
                             }
                         "
                         @click.outside="open = false"
@@ -363,8 +363,8 @@
             {% endif %}
         {% endif %}
    <script>
-    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-    reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+    reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
     {% if records_count_in_tab %}
     var tabId = $("#{{view_id}}").closest(".oh-tabs__content").attr("id");
     var badge = $(`#badge-${tabId}`);
@@ -377,7 +377,7 @@
   </script>
   {% if bulk_select_option %}
   <script>
-    selectSelected("#{{view_id|safe}}",'{{selected_instances_key_id}}')
+    selectSelected("#{{view_id}}",'{{selected_instances_key_id}}')
   </script>
   {% endif %}
   <script>

@@ -1,10 +1,10 @@
 {% load static i18n generic_template_filters %}
 
 <style>
-    #{{ view_id|safe }} .stickyleft-second {
+    #{{ view_id }} .stickyleft-second {
         left: 30px;
     }
-    #{{ view_id|safe }} table.fixed-table input[type="checkbox"] {
+    #{{ view_id }} table.fixed-table input[type="checkbox"] {
         margin-top: 0;
     }
     /* Nested accordions must only reveal their OWN direct body when shown —
@@ -14,10 +14,10 @@
        too as soon as an ancestor opens. Scope a corrected, child-combinator
        rule to this nested container only — it must not affect the base
        rule used elsewhere (filter dropdowns, the single-field group-by view). */
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion-body {
         display: none;
     }
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion.oh-accordion--show > .oh-accordion-body {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion.oh-accordion--show > .oh-accordion-body {
         display: block;
     }
     /* .oh-accordion-header carries a global, unscoped default everywhere
@@ -39,28 +39,28 @@
        doesn't depend on noticing a subtle brightness difference. Data rows
        stay plain white so the table itself — the reason anyone opened this
        view — is the one thing that isn't tinted. */
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-header {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion-header {
         border-radius: 0 !important;
     }
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-header::after {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion-header::after {
         display: none !important;
     }
-    #{{ view_id|safe }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header {
+    #{{ view_id }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header {
         background: #FCEEEA !important;
     }
-    #{{ view_id|safe }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header:hover {
+    #{{ view_id }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header:hover {
         background: #FAE2DB !important;
     }
-    #{{ view_id|safe }} .oh-nested-accordion > .oh-accordion.oh-accordion--show > .oh-accordion-header {
+    #{{ view_id }} .oh-nested-accordion > .oh-accordion.oh-accordion--show > .oh-accordion-header {
         border-bottom: 2px solid #F0C9BC;
     }
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header {
         background: #F1EFEA !important;
     }
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header:hover {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header:hover {
         background: #E9E6DE !important;
     }
-    #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body .oh-accordion.oh-accordion--show > .oh-accordion-header {
+    #{{ view_id }} .oh-nested-accordion .oh-accordion-body .oh-accordion.oh-accordion--show > .oh-accordion-header {
         border-bottom: 1px solid #DEDBD4;
     }
     /* The data-row table itself needs to read as "the table", not a
@@ -68,7 +68,7 @@
        border (no margin/radius: those would shift it out of column
        alignment with the one shared header rendered at the very top of
        the view) marks a clear hand-off from chrome to data. */
-    #{{ view_id|safe }} .oh-nested-accordion .ngb-leaf-table {
+    #{{ view_id }} .oh-nested-accordion .ngb-leaf-table {
         background: #fff;
         border-top: 2px solid #EAE8E3;
     }
@@ -78,16 +78,16 @@
        as a wall of gray bars. Scoped to just this view's scroll
        containers: invisible at rest, a faint thumb on hover only, no
        visible track at all. */
-    #{{ view_id|safe }} .ngb-hscroll::-webkit-scrollbar {
+    #{{ view_id }} .ngb-hscroll::-webkit-scrollbar {
         height: 5px;
     }
-    #{{ view_id|safe }} .ngb-hscroll::-webkit-scrollbar-track {
+    #{{ view_id }} .ngb-hscroll::-webkit-scrollbar-track {
         background: transparent;
     }
-    #{{ view_id|safe }} .ngb-hscroll::-webkit-scrollbar-thumb {
+    #{{ view_id }} .ngb-hscroll::-webkit-scrollbar-thumb {
         background: transparent;
     }
-    #{{ view_id|safe }} .ngb-hscroll:hover::-webkit-scrollbar-thumb {
+    #{{ view_id }} .ngb-hscroll:hover::-webkit-scrollbar-thumb {
         background: rgba(0, 0, 0, 0.2);
     }
     /* The app has an .is-loading shimmer defined in style.min.css, but that
@@ -98,13 +98,13 @@
        self-contained rather than "layered on top of" anything: a frosted
        glass-tinted base fill (::before) plus a brighter blurred streak
        that sweeps across it (::after), scoped to this view's leaf tables. */
-    #{{ view_id|safe }} .ngb-leaf-table table.is-loading td,
-    #{{ view_id|safe }} .ngb-leaf-table table.is-loading th {
+    #{{ view_id }} .ngb-leaf-table table.is-loading td,
+    #{{ view_id }} .ngb-leaf-table table.is-loading th {
         position: relative;
         overflow: hidden;
     }
-    #{{ view_id|safe }} .ngb-leaf-table table.is-loading td::before,
-    #{{ view_id|safe }} .ngb-leaf-table table.is-loading th::before {
+    #{{ view_id }} .ngb-leaf-table table.is-loading td::before,
+    #{{ view_id }} .ngb-leaf-table table.is-loading th::before {
         content: "";
         position: absolute;
         inset: 3px;
@@ -120,8 +120,8 @@
         -webkit-backdrop-filter: blur(3px);
         border: 1px solid rgba(255, 255, 255, 0.5);
     }
-    #{{ view_id|safe }} .ngb-leaf-table table.is-loading td::after,
-    #{{ view_id|safe }} .ngb-leaf-table table.is-loading th::after {
+    #{{ view_id }} .ngb-leaf-table table.is-loading td::after,
+    #{{ view_id }} .ngb-leaf-table table.is-loading th::after {
         content: "";
         position: absolute;
         inset: 3px;
@@ -144,23 +144,23 @@
             transform: translateX(120%);
         }
     }
-    #{{ view_id|safe }} thead th {
+    #{{ view_id }} thead th {
         color: #45443E;
         font-weight: 600 !important;
         font-size: 11px !important;
         text-transform: uppercase;
         letter-spacing: 0.02em;
     }
-    #{{ view_id|safe }} thead th ion-icon {
+    #{{ view_id }} thead th ion-icon {
         font-size: 11px !important;
     }
     /* First level's row never needs a leading separator -- :first-child
        adapts automatically as rows get added/removed inline, so there's
        no JS bookkeeping needed to keep this right after a remove/add. */
-    #{{ view_id|safe }} .ngb-crumb-row:first-child .ngb-crumb-sep {
+    #{{ view_id }} .ngb-crumb-row:first-child .ngb-crumb-sep {
         display: none;
     }
-    #{{ view_id|safe }} .ngb-crumb-select-trigger {
+    #{{ view_id }} .ngb-crumb-select-trigger {
         /* Bare <button> used as the pill's field-picker trigger (replacing
            a native <select>, which always renders the OS's own unstyled
            dropdown list -- see .ngb-crumb-dropdown below for the styled
@@ -176,7 +176,7 @@
         padding: 0;
         margin: 0;
     }
-    #{{ view_id|safe }} .ngb-crumb-remove {
+    #{{ view_id }} .ngb-crumb-remove {
         /* Same intrinsic-sizing issue as the trigger above, but for a bare
            <button>: its own default padding/line-height made it 24px tall
            around a 12px icon, which alone accounted for the whole 8px gap
@@ -186,7 +186,7 @@
         display: inline-flex;
         align-items: center;
     }
-    #{{ view_id|safe }} .ngb-crumb-dropdown {
+    #{{ view_id }} .ngb-crumb-dropdown {
         /* Click-toggled (not the app's usual hover-based .dropdown-content)
            since these pills sit tightly packed in a row -- hover would
            make an adjacent pill's list pop open just from the cursor
@@ -202,20 +202,20 @@
         z-index: 30;
         min-width: 150px;
     }
-    #{{ view_id|safe }} .ngb-crumb-select-wrap.force-open .ngb-crumb-dropdown {
+    #{{ view_id }} .ngb-crumb-select-wrap.force-open .ngb-crumb-dropdown {
         display: block;
     }
-    #{{ view_id|safe }} .ngb-crumb-option:disabled {
+    #{{ view_id }} .ngb-crumb-option:disabled {
         /* Already used by a sibling pill -- shown but not pickable, same
            convention as the disabled <option> this replaces. */
         color: #C7C4BA;
         cursor: not-allowed;
     }
-    #{{ view_id|safe }} .ngb-crumb-option:not(:disabled):hover {
+    #{{ view_id }} .ngb-crumb-option:not(:disabled):hover {
         background: #F7F6F3;
         color: #DB6D62;
     }
-    #{{ view_id|safe }} #ngbToolbarPanel.ngb-dropdown-open {
+    #{{ view_id }} #ngbToolbarPanel.ngb-dropdown-open {
         /* This panel clips overflow so the table's rounded top corners
            don't bleed a square edge underneath -- but that same clipping
            would cut off the dropdown list opening below a pill, since the
@@ -228,78 +228,78 @@
     /* Dark mode. The rules above are scoped to the view id and some use
        !important, so the body.dark rules in dark.css don't reach them.
        Colors match the regular list view in dark mode. */
-    body.dark #{{ view_id|safe }} .oh-nested-accordion.bg-\[\#F7F6F3\] {
+    body.dark #{{ view_id }} .oh-nested-accordion.bg-\[\#F7F6F3\] {
         background-color: #1a1a1a;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion .ngb-leaf-table {
+    body.dark #{{ view_id }} .oh-nested-accordion .ngb-leaf-table {
         background: transparent;
         border-top-color: #444444;
     }
-    body.dark #{{ view_id|safe }} thead th {
+    body.dark #{{ view_id }} thead th {
         color: #ffffff;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header {
+    body.dark #{{ view_id }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header {
         background: #2b201d !important;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header:hover {
+    body.dark #{{ view_id }} .oh-nested-accordion > .oh-accordion > .oh-accordion-header:hover {
         background: #34261f !important;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion > .oh-accordion.oh-accordion--show > .oh-accordion-header {
+    body.dark #{{ view_id }} .oh-nested-accordion > .oh-accordion.oh-accordion--show > .oh-accordion-header {
         border-bottom-color: #5a3b31;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header {
+    body.dark #{{ view_id }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header {
         background: #1a1a1a !important;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header:hover {
+    body.dark #{{ view_id }} .oh-nested-accordion .oh-accordion-body .oh-accordion-header:hover {
         background: #222222 !important;
     }
-    body.dark #{{ view_id|safe }} .oh-nested-accordion .oh-accordion-body .oh-accordion.oh-accordion--show > .oh-accordion-header {
+    body.dark #{{ view_id }} .oh-nested-accordion .oh-accordion-body .oh-accordion.oh-accordion--show > .oh-accordion-header {
         border-bottom-color: #444444;
     }
-    body.dark #{{ view_id|safe }} .border-\[\#EAE8E3\],
-    body.dark #{{ view_id|safe }} .border-\[\#DEDBD4\] {
+    body.dark #{{ view_id }} .border-\[\#EAE8E3\],
+    body.dark #{{ view_id }} .border-\[\#DEDBD4\] {
         border-color: #444444;
     }
-    body.dark #{{ view_id|safe }} .border-black\/10 {
+    body.dark #{{ view_id }} .border-black\/10 {
         border-color: rgba(255, 255, 255, 0.12);
     }
-    body.dark #{{ view_id|safe }} .text-\[\#4B4A45\] {
+    body.dark #{{ view_id }} .text-\[\#4B4A45\] {
         color: #dddddd;
     }
-    body.dark #{{ view_id|safe }} .text-\[\#6F6D66\],
-    body.dark #{{ view_id|safe }} .text-gray-600 {
+    body.dark #{{ view_id }} .text-\[\#6F6D66\],
+    body.dark #{{ view_id }} .text-gray-600 {
         color: #bbbbbb;
     }
-    body.dark #{{ view_id|safe }} .text-\[\#C7C4BA\] {
+    body.dark #{{ view_id }} .text-\[\#C7C4BA\] {
         color: #777777;
     }
-    body.dark #{{ view_id|safe }} .bg-\[\#F6F5F1\] {
+    body.dark #{{ view_id }} .bg-\[\#F6F5F1\] {
         background-color: #2e2e2e;
     }
-    body.dark #{{ view_id|safe }} .bg-white\/70,
-    body.dark #{{ view_id|safe }} .hover\:bg-\[\#F7F6F3\]:hover,
-    body.dark #{{ view_id|safe }} .hover\:bg-\[\#F3F2EE\]:hover {
+    body.dark #{{ view_id }} .bg-white\/70,
+    body.dark #{{ view_id }} .hover\:bg-\[\#F7F6F3\]:hover,
+    body.dark #{{ view_id }} .hover\:bg-\[\#F3F2EE\]:hover {
         background-color: rgba(255, 255, 255, 0.08);
     }
-    body.dark #{{ view_id|safe }} .ngb-crumb-option:not(:disabled):hover {
+    body.dark #{{ view_id }} .ngb-crumb-option:not(:disabled):hover {
         background: #2e2e2e;
     }
-    body.dark #{{ view_id|safe }} .ngb-hscroll:hover::-webkit-scrollbar-thumb {
+    body.dark #{{ view_id }} .ngb-hscroll:hover::-webkit-scrollbar-thumb {
         background: rgba(255, 255, 255, 0.2);
     }
 </style>
 
-<div id="{{view_id|safe}}" class="hlv-container relative" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}" data-model="{{model_label}}"{% if show_toggle_form %} x-data="{ open: false }"{% endif %}>
+<div id="{{view_id}}" class="hlv-container relative" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}" data-model="{{model_label}}"{% if show_toggle_form %} x-data="{ open: false }"{% endif %}>
     <div
         class="oh-modal"
-        id="bulkUpdateModal{{view_id|safe}}"
+        id="bulkUpdateModal{{view_id}}"
         role="dialog"
-        aria-labelledby="bulkUpdateModal{{view_id|safe}}"
+        aria-labelledby="bulkUpdateModal{{view_id}}"
         aria-hidden="true"
     >
         <div
             class="oh-modal__dialog"
-            id="bulkUpdateModalBody{{view_id|safe}}"
+            id="bulkUpdateModalBody{{view_id}}"
         ></div>
     </div>
     {% include "generic/export_fields_modal.html" %}
@@ -311,10 +311,10 @@
 
     <button
         class="reload-record"
-        id="{{view_id|safe}}Reload"
+        id="{{view_id}}Reload"
         hidden
         hx-get="{{request.path}}?{{request.GET.urlencode}}"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
         hx-on:click="htmxLoadIndicator(this);"
     >
@@ -672,7 +672,7 @@
 
 <script>
     $(document).ready(function() {
-        selectSelected('#{{view_id|safe}}', '{{selected_instances_key_id}}');
+        selectSelected('#{{view_id}}', '{{selected_instances_key_id}}');
 
         // The shared header and every leaf group's table each scroll
         // independently (they're separate elements, not one <table>), so
@@ -681,12 +681,12 @@
         // bubble, so this has to bind directly to each element rather than
         // delegate from a stable ancestor -- re-bound on every render since
         // htmx replaces this whole container (outerHTML) on every swap.
-        $('#{{view_id|safe}} .ngb-hscroll').off('scroll.ngbSync').on('scroll.ngbSync', function () {
+        $('#{{view_id}} .ngb-hscroll').off('scroll.ngbSync').on('scroll.ngbSync', function () {
             var left = this.scrollLeft;
-            $('#{{view_id|safe}} .ngb-hscroll').not(this).scrollLeft(left);
+            $('#{{view_id}} .ngb-hscroll').not(this).scrollLeft(left);
         });
 
-        $('#{{view_id|safe}} table.fixed-table').each(function () {
+        $('#{{view_id}} table.fixed-table').each(function () {
             var $table = $(this);
             var $optCells = $table.find('td.option-col-cell');
             if ($optCells.length && !$optCells.find('a, button').length) {

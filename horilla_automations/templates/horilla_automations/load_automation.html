@@ -1,4 +1,4 @@
-{% load static i18n %}
+{% load static i18n basefilters %}
 <div class="oh-modal__dialog-header">
     <span class="oh-modal__dialog-title">{% trans "Load Automations" %}</span>
     <button class="oh-modal__close" aria-label="{% trans 'Close' %}">
@@ -30,7 +30,7 @@
                                 class="oh-kanban-card__subtitle truncated-text"
                                 style="height: 120px; white-space: wrap"
                             >
-                                {{ automation.template_body|safe }}
+                                {{ automation.template_body|sanitize_html }}
                             </div>
                             <ul class="oh-faq__tags m-0">
                                 {% if automation.fields.delivery_channel == 'email' %}
