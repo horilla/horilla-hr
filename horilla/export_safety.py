@@ -72,6 +72,19 @@ def safe_cell(value: Any) -> Any:
 EXPORT_MAX_DEPTH = 6
 EXPORT_MAX_LENGTH = 200
 
+# Models in horilla.field_paths.DENIED_MODELS that the export still serves,
+# because it gates them itself: bank details are read only by holders of
+# employee.view_employeebankdetails (see horilla_views.views._EXPORT_SENSITIVE_PARTS
+# and the row permission check).
+EXPORT_PERMISSION_GATED_MODELS = frozenset({"employee.employeebankdetails"})
+
+
+def _export_denied_label(label: str) -> bool:
+    from horilla.field_paths import DENIED_MODELS
+
+    return label in DENIED_MODELS and label not in EXPORT_PERMISSION_GATED_MODELS
+
+
 # The one attribute an export may read on a user account: the employee it
 # belongs to (``created_by__employee_get`` shows the creator's name).
 USER_EXPORT_PARTS = frozenset({"employee_get"})
@@ -88,11 +101,9 @@ def export_model_denied(model) -> bool:
     """True when rows of ``model`` may never be exported generically."""
     from django.contrib.auth import get_user_model
 
-    from horilla.field_paths import DENIED_MODELS
-
     if model is None:
         return False
-    return model._meta.label_lower in DENIED_MODELS or model is get_user_model()
+    return _export_denied_label(model._meta.label_lower) or model is get_user_model()
 
 
 def export_part_secret(part: str) -> bool:
@@ -110,8 +121,6 @@ def export_column_allowed(model, path) -> bool:
     """
     from django.contrib.auth import get_user_model
     from django.core.exceptions import FieldDoesNotExist
-
-    from horilla.field_paths import DENIED_MODELS
 
     if not isinstance(path, str) or not path or len(path) > EXPORT_MAX_LENGTH:
         return False
@@ -142,7 +151,7 @@ def export_column_allowed(model, path) -> bool:
         if related is None or isinstance(related, str):
             current = None
             continue
-        if related._meta.label_lower in DENIED_MODELS:
+        if _export_denied_label(related._meta.label_lower):
             return False
         current = related
     return True
