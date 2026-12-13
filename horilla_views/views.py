@@ -36,6 +36,7 @@ from xhtml2pdf import pisa
 from base.methods import eval_validate, has_export_access
 from horilla.decorators import login_required as func_login_required
 from horilla.export_safety import (
+    EXPORT_PERMISSION_GATED_MODELS,
     export_column_allowed,
     export_model_denied,
     export_value_allowed,
@@ -912,11 +913,18 @@ def _export_row_scope(request, model):
         return scoped
     user = request.user
     opts = model._meta
-    if (
-        user.is_superuser
-        or user.has_perm(f"{opts.app_label}.view_{opts.model_name}")
-        or user.has_perm(f"{opts.app_label}.export_{opts.model_name}")
-    ):
+    view_perm = f"{opts.app_label}.view_{opts.model_name}"
+    # Models whose columns are only partly gated (bank details) need the view
+    # permission itself, not just the export permission.
+    if opts.label_lower in EXPORT_PERMISSION_GATED_MODELS:
+        allowed = user.is_superuser or user.has_perm(view_perm)
+    else:
+        allowed = (
+            user.is_superuser
+            or user.has_perm(view_perm)
+            or user.has_perm(f"{opts.app_label}.export_{opts.model_name}")
+        )
+    if allowed:
         return model._base_manager.all()
     return model._base_manager.none()
 

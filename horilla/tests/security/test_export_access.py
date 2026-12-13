@@ -369,3 +369,26 @@ class PickerTokenTests(SecurityProofCase):
         payload = signing.loads(context["picker_token"], salt=QUERYSET_TOKEN_SALT)
         self.assertEqual(payload["u"], self.employee_user.pk)
         self.assertEqual(payload["r"], [[colleague_pk, colleague_pk]])
+
+
+class BankDetailsExportNeedsViewPermission(SecurityProofCase):
+    """The export permission alone is not enough for bank details rows."""
+
+    def test_export_permission_alone_gets_no_bank_rows(self):
+        from django.contrib.auth.models import Permission
+        from django.test import RequestFactory
+
+        from employee.models import EmployeeBankDetails
+        from horilla_views.views import _export_row_scope
+
+        EmployeeBankDetails.objects.create(
+            employee_id=self.colleague, bank_name="B", account_number="123456"
+        )
+        self.employee_user.user_permissions.add(
+            Permission.objects.get(codename="export_employeebankdetails")
+        ) if Permission.objects.filter(codename="export_employeebankdetails").exists() else None
+        req = RequestFactory().get("/x")
+        req.user = type(self.employee_user).objects.get(pk=self.employee_user.pk)
+        self.assertEqual(_export_row_scope(req, EmployeeBankDetails).count(), 0)
+        req.user = self.hr_user
+        self.assertEqual(_export_row_scope(req, EmployeeBankDetails).count(), 1)
