@@ -75,7 +75,7 @@ class OffboardingGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            offboarding = object_check(Offboarding, pk)
+            offboarding = self.get_queryset(request).filter(pk=pk).first()
             if offboarding is None:
                 return Response({"error": _("Offboarding not found")}, status=404)
             serializer = OffboardingSerializer(offboarding)
@@ -109,7 +109,9 @@ class OffboardingGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        offboarding = object_check(Offboarding, pk)
+        offboarding = (
+            OffboardingGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if offboarding is None:
             return Response({"error": _("Offboarding not found")}, status=404)
         serializer = OffboardingSerializer(offboarding)
@@ -160,7 +162,7 @@ class OffboardingStageGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, offboarding_id=None):
         if pk:
-            stage = object_check(OffboardingStage, pk)
+            stage = self.get_queryset(request).filter(pk=pk).first()
             if stage is None:
                 return Response({"error": _("OffboardingStage not found")}, status=404)
             serializer = OffboardingStageSerializer(stage)
@@ -201,7 +203,9 @@ class OffboardingStageGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        stage = object_check(OffboardingStage, pk)
+        stage = (
+            OffboardingStageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if stage is None:
             return Response({"error": _("OffboardingStage not found")}, status=404)
         serializer = OffboardingStageSerializer(stage)
@@ -254,7 +258,7 @@ class OffboardingEmployeeGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, stage_id=None, offboarding_id=None):
         if pk:
-            employee = object_check(OffboardingEmployee, pk)
+            employee = self.get_queryset(request).filter(pk=pk).first()
             if employee is None:
                 return Response(
                     {"error": _("OffboardingEmployee not found")}, status=404
@@ -293,7 +297,9 @@ class OffboardingEmployeeGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        employee = object_check(OffboardingEmployee, pk)
+        employee = (
+            OffboardingEmployeeGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if employee is None:
             return Response({"error": _("OffboardingEmployee not found")}, status=404)
         serializer = OffboardingEmployeeSerializer(employee)
@@ -346,7 +352,7 @@ class ResignationLetterGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_id=None):
         if pk:
-            letter = object_check(ResignationLetter, pk)
+            letter = self.get_queryset(request).filter(pk=pk).first()
             if letter is None:
                 return Response({"error": _("ResignationLetter not found")}, status=404)
             serializer = ResignationLetterSerializer(letter)
@@ -387,7 +393,9 @@ class ResignationLetterGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        letter = object_check(ResignationLetter, pk)
+        letter = (
+            ResignationLetterGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if letter is None:
             return Response({"error": _("ResignationLetter not found")}, status=404)
         serializer = ResignationLetterSerializer(letter)
@@ -438,7 +446,7 @@ class OffboardingTaskGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, stage_id=None):
         if pk:
-            task = object_check(OffboardingTask, pk)
+            task = self.get_queryset(request).filter(pk=pk).first()
             if task is None:
                 return Response({"error": _("OffboardingTask not found")}, status=404)
             serializer = OffboardingTaskSerializer(task)
@@ -466,7 +474,9 @@ class OffboardingTaskGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        task = object_check(OffboardingTask, pk)
+        task = (
+            OffboardingTaskGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if task is None:
             return Response({"error": _("OffboardingTask not found")}, status=404)
         serializer = OffboardingTaskSerializer(task)
@@ -517,7 +527,7 @@ class EmployeeTaskGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_id=None, task_id=None):
         if pk:
-            employee_task = object_check(EmployeeTask, pk)
+            employee_task = self.get_queryset(request).filter(pk=pk).first()
             if employee_task is None:
                 return Response({"error": _("EmployeeTask not found")}, status=404)
             serializer = EmployeeTaskSerializer(employee_task)
@@ -551,7 +561,9 @@ class EmployeeTaskGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        employee_task = object_check(EmployeeTask, pk)
+        employee_task = (
+            EmployeeTaskGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if employee_task is None:
             return Response({"error": _("EmployeeTask not found")}, status=404)
         serializer = EmployeeTaskSerializer(employee_task)
@@ -604,7 +616,7 @@ class OffboardingNoteGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, employee_id=None, stage_id=None):
         if pk:
-            note = object_check(OffboardingNote, pk)
+            note = self.get_queryset(request).filter(pk=pk).first()
             if note is None:
                 return Response({"error": _("OffboardingNote not found")}, status=404)
             serializer = OffboardingNoteSerializer(note)
@@ -638,7 +650,9 @@ class OffboardingNoteGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        note = object_check(OffboardingNote, pk)
+        note = (
+            OffboardingNoteGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if note is None:
             return Response({"error": _("OffboardingNote not found")}, status=404)
         serializer = OffboardingNoteSerializer(note)

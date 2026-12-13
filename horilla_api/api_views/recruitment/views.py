@@ -95,7 +95,7 @@ class RecruitmentGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            recruitment = object_check(Recruitment, pk)
+            recruitment = self.get_queryset(request).filter(pk=pk).first()
             if recruitment is None:
                 return Response({"error": _("Recruitment not found")}, status=404)
             serializer = RecruitmentSerializer(recruitment)
@@ -129,7 +129,9 @@ class RecruitmentGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        recruitment = object_check(Recruitment, pk)
+        recruitment = (
+            RecruitmentGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if recruitment is None:
             return Response({"error": _("Recruitment not found")}, status=404)
         serializer = RecruitmentSerializer(recruitment)
@@ -180,7 +182,7 @@ class StageGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, recruitment_id=None):
         if pk:
-            stage = object_check(Stage, pk)
+            stage = self.get_queryset(request).filter(pk=pk).first()
             if stage is None:
                 return Response({"error": _("Stage not found")}, status=404)
             serializer = StageSerializer(stage)
@@ -221,7 +223,9 @@ class StageGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        stage = object_check(Stage, pk)
+        stage = (
+            StageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if stage is None:
             return Response({"error": _("Stage not found")}, status=404)
         serializer = StageSerializer(stage)
@@ -274,7 +278,7 @@ class CandidateGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, recruitment_id=None, stage_id=None):
         if pk:
-            candidate = object_check(Candidate, pk)
+            candidate = self.get_queryset(request).filter(pk=pk).first()
             if candidate is None:
                 return Response({"error": _("Candidate not found")}, status=404)
             serializer = CandidateSerializer(candidate)
@@ -317,7 +321,9 @@ class CandidateGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        candidate = object_check(Candidate, pk)
+        candidate = (
+            CandidateGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if candidate is None:
             return Response({"error": _("Candidate not found")}, status=404)
         serializer = CandidateSerializer(candidate)
@@ -368,7 +374,7 @@ class InterviewScheduleGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None):
         if pk:
-            interview = object_check(InterviewSchedule, pk)
+            interview = self.get_queryset(request).filter(pk=pk).first()
             if interview is None:
                 return Response({"error": _("InterviewSchedule not found")}, status=404)
             serializer = InterviewScheduleSerializer(interview)
@@ -409,7 +415,9 @@ class InterviewScheduleGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        interview = object_check(InterviewSchedule, pk)
+        interview = (
+            InterviewScheduleGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if interview is None:
             return Response({"error": _("InterviewSchedule not found")}, status=404)
         serializer = InterviewScheduleSerializer(interview)
@@ -455,7 +463,7 @@ class SkillGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            skill = object_check(Skill, pk)
+            skill = self.get_queryset(request).filter(pk=pk).first()
             if skill is None:
                 return Response({"error": _("Skill not found")}, status=404)
             serializer = SkillSerializer(skill)
@@ -483,7 +491,9 @@ class SkillGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        skill = object_check(Skill, pk)
+        skill = (
+            SkillGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if skill is None:
             return Response({"error": _("Skill not found")}, status=404)
         serializer = SkillSerializer(skill)
@@ -532,7 +542,7 @@ class SurveyTemplateGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            template = object_check(SurveyTemplate, pk)
+            template = self.get_queryset(request).filter(pk=pk).first()
             if template is None:
                 return Response({"error": _("SurveyTemplate not found")}, status=404)
             serializer = SurveyTemplateSerializer(template)
@@ -560,7 +570,9 @@ class SurveyTemplateGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        template = object_check(SurveyTemplate, pk)
+        template = (
+            SurveyTemplateGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if template is None:
             return Response({"error": _("SurveyTemplate not found")}, status=404)
         serializer = SurveyTemplateSerializer(template)
@@ -609,7 +621,7 @@ class SkillZoneGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            skill_zone = object_check(SkillZone, pk)
+            skill_zone = self.get_queryset(request).filter(pk=pk).first()
             if skill_zone is None:
                 return Response({"error": _("SkillZone not found")}, status=404)
             serializer = SkillZoneSerializer(skill_zone)
@@ -637,7 +649,9 @@ class SkillZoneGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        skill_zone = object_check(SkillZone, pk)
+        skill_zone = (
+            SkillZoneGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if skill_zone is None:
             return Response({"error": _("SkillZone not found")}, status=404)
         serializer = SkillZoneSerializer(skill_zone)
@@ -690,7 +704,7 @@ class SkillZoneCandidateGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None, skill_zone_id=None):
         if pk:
-            skill_zone_candidate = object_check(SkillZoneCandidate, pk)
+            skill_zone_candidate = self.get_queryset(request).filter(pk=pk).first()
             if skill_zone_candidate is None:
                 return Response(
                     {"error": _("SkillZoneCandidate not found")}, status=404
@@ -739,7 +753,9 @@ class SkillZoneCandidateGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        skill_zone_candidate = object_check(SkillZoneCandidate, pk)
+        skill_zone_candidate = (
+            SkillZoneCandidateGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if skill_zone_candidate is None:
             return Response({"error": _("SkillZoneCandidate not found")}, status=404)
         serializer = SkillZoneCandidateSerializer(skill_zone_candidate)
@@ -790,7 +806,7 @@ class CandidateRatingGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None):
         if pk:
-            rating = object_check(CandidateRating, pk)
+            rating = self.get_queryset(request).filter(pk=pk).first()
             if rating is None:
                 return Response({"error": _("CandidateRating not found")}, status=404)
             serializer = CandidateRatingSerializer(rating)
@@ -822,7 +838,9 @@ class CandidateRatingGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        rating = object_check(CandidateRating, pk)
+        rating = (
+            CandidateRatingGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if rating is None:
             return Response({"error": _("CandidateRating not found")}, status=404)
         serializer = CandidateRatingSerializer(rating)
@@ -871,7 +889,7 @@ class RejectReasonGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            reason = object_check(RejectReason, pk)
+            reason = self.get_queryset(request).filter(pk=pk).first()
             if reason is None:
                 return Response({"error": _("RejectReason not found")}, status=404)
             serializer = RejectReasonSerializer(reason)
@@ -899,7 +917,9 @@ class RejectReasonGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        reason = object_check(RejectReason, pk)
+        reason = (
+            RejectReasonGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if reason is None:
             return Response({"error": _("RejectReason not found")}, status=404)
         serializer = RejectReasonSerializer(reason)
@@ -948,7 +968,7 @@ class RejectedCandidateGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None):
         if pk:
-            rejected = object_check(RejectedCandidate, pk)
+            rejected = self.get_queryset(request).filter(pk=pk).first()
             if rejected is None:
                 return Response({"error": _("RejectedCandidate not found")}, status=404)
             serializer = RejectedCandidateSerializer(rejected)
@@ -980,7 +1000,9 @@ class RejectedCandidateGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        rejected = object_check(RejectedCandidate, pk)
+        rejected = (
+            RejectedCandidateGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if rejected is None:
             return Response({"error": _("RejectedCandidate not found")}, status=404)
         serializer = RejectedCandidateSerializer(rejected)
@@ -1031,7 +1053,7 @@ class CandidateDocumentRequestGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None):
         if pk:
-            doc_request = object_check(CandidateDocumentRequest, pk)
+            doc_request = self.get_queryset(request).filter(pk=pk).first()
             if doc_request is None:
                 return Response(
                     {"error": _("CandidateDocumentRequest not found")}, status=404
@@ -1065,7 +1087,9 @@ class CandidateDocumentRequestGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        doc_request = object_check(CandidateDocumentRequest, pk)
+        doc_request = (
+            CandidateDocumentRequestGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if doc_request is None:
             return Response(
                 {"error": _("CandidateDocumentRequest not found")}, status=404
@@ -1124,7 +1148,7 @@ class CandidateDocumentGetCreateAPIView(APIView):
 
     def get(self, request, pk=None, candidate_id=None, document_request_id=None):
         if pk:
-            document = object_check(CandidateDocument, pk)
+            document = self.get_queryset(request).filter(pk=pk).first()
             if document is None:
                 return Response({"error": _("CandidateDocument not found")}, status=404)
             serializer = CandidateDocumentSerializer(document)
@@ -1162,7 +1186,9 @@ class CandidateDocumentGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        document = object_check(CandidateDocument, pk)
+        document = (
+            CandidateDocumentGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if document is None:
             return Response({"error": _("CandidateDocument not found")}, status=404)
         serializer = CandidateDocumentSerializer(document)
@@ -1213,7 +1239,7 @@ class LinkedInAccountGetCreateAPIView(APIView):
 
     def get(self, request, pk=None):
         if pk:
-            account = object_check(LinkedInAccount, pk)
+            account = self.get_queryset(request).filter(pk=pk).first()
             if account is None:
                 return Response({"error": _("LinkedInAccount not found")}, status=404)
             serializer = LinkedInAccountSerializer(account)
@@ -1241,7 +1267,9 @@ class LinkedInAccountGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        account = object_check(LinkedInAccount, pk)
+        account = (
+            LinkedInAccountGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+        )
         if account is None:
             return Response({"error": _("LinkedInAccount not found")}, status=404)
         serializer = LinkedInAccountSerializer(account)

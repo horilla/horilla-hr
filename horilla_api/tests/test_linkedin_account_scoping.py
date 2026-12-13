@@ -99,6 +99,16 @@ class LinkedInAccountScopingTests(TestCase):
         future route that legitimately serves this model cannot leak the
         token by accident.
         """
+        # Detail reads follow the list's scope, so the reader must hold the
+        # view permission for the row to be reachable at all.
+        from django.contrib.auth.models import Permission
+
+        self.user_a.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="recruitment",
+                codename="view_linkedinaccount",
+            )
+        )
         self._login()
         own = LinkedInAccount.objects.create(
             username="A App",
