@@ -17,7 +17,8 @@ from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
-from horilla_views.cbv_methods import login_required
+from horilla.methods import handle_no_permission
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaCardView,
     HorillaDetailedView,
@@ -29,6 +30,12 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
+from project.methods import (
+    can_change_timesheet,
+    can_log_time,
+    can_view_task,
+    can_view_timesheet,
+)
 from project.cbv.projects import DynamicProjectCreationFormView
 from project.cbv.tasks import DynamicTaskCreateFormView
 from project.filters import TimeSheetFilter
@@ -468,7 +475,11 @@ class MyTimeSheetList(HorillaListView):
 @method_decorator(
     is_projectmanager_or_member_or_perms("project.view_timesheet"), name="dispatch"
 )
-class TaskTimeSheet(TimeSheetList):
+class TaskTimeSheet(RecordAccessMixin, TimeSheetList):
+
+    record_model = Task
+    record_kwarg = "task_id"
+    record_rule = staticmethod(can_view_task)
 
     row_attrs = ""
     row_status_indications = False
@@ -539,7 +550,36 @@ class TimeSheetFormView(HorillaFormView):
         # Timesheet page instead of showing the raw, unstyled fragment.
         if request.headers.get("Sec-Fetch-Mode") == "navigate":
             return redirect(reverse("view-time-sheet"))
+        pk = kwargs.get("pk")
+        if pk:
+            timesheet = TimeSheet.objects.filter(pk=pk).first()
+            if timesheet is not None and not can_change_timesheet(
+                request.user, timesheet
+            ):
+                return handle_no_permission(request)
+        if request.method == "POST" and not self._may_log(request, pk):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
+
+    @staticmethod
+    def _may_log(request, pk):
+        """The employee and task on the submitted form must be ones the user
+        may log time for (the dropdowns are narrowed only when rendered)."""
+        employee = Employee.objects.filter(
+            pk=request.POST.get("employee_id") or 0
+        ).first()
+        task_value = request.POST.get("task_id")
+        task = None
+        if task_value and str(task_value).isdigit():
+            task = Task.objects.filter(pk=task_value).first()
+        if task is None or employee is None:
+            # let the form report the missing field; nothing is saved
+            return True
+        project_value = request.POST.get("project_id")
+        if project_value and str(project_value) != str(task.project_id):
+            return False
+        perm = "project.change_timesheet" if pk else "project.add_timesheet"
+        return can_log_time(request.user, employee, task, perm)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -768,10 +808,12 @@ class TimeSheetCardView(HorillaCardView):
 @method_decorator(
     is_projectmanager_or_member_or_perms("project.view_timesheet"), name="dispatch"
 )
-class TimeSheetDetailView(HorillaDetailedView):
+class TimeSheetDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of the page
     """
+
+    record_rule = staticmethod(can_view_timesheet)
 
     model = TimeSheet
     title = _("Details")

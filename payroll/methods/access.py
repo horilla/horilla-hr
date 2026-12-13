@@ -19,3 +19,15 @@ def can_edit_reimbursement(user, instance):
         and instance.employee_id_id == employee.pk
         and instance.status == "requested"
     )
+
+
+def can_view_reimbursement(user, instance):
+    """A claim and its comments are seen by its owner, the owner's reporting
+    manager and holders of the view permission."""
+    from horilla.decorators import can_act_on_employee
+
+    if instance is None:
+        return False
+    return can_act_on_employee(
+        user, instance.employee_id, "payroll.view_reimbursement", allow_self=True
+    )

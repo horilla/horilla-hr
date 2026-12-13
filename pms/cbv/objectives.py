@@ -10,7 +10,11 @@ from django.utils.translation import gettext_noop
 
 from employee.models import EmployeeWorkInformation
 from horilla.http.response import HorillaRedirect
-from horilla_views.cbv_methods import login_required, record_rule_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    login_required,
+    record_rule_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -29,6 +33,7 @@ from pms.forms import (
     EmployeeObjectiveCreateForm,
     ObjectiveForm,
 )
+from pms.access import can_view
 from pms.models import EmployeeKeyResult, EmployeeObjective, Objective
 
 
@@ -864,10 +869,12 @@ class CreateEmployeeKeyResultFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-class EmployeeObjectiveDetailView(HorillaDetailedView):
+class EmployeeObjectiveDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Generic Detail view of page
     """
+
+    record_rule = staticmethod(can_view)
 
     model = EmployeeObjective
 

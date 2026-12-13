@@ -36,12 +36,18 @@ from horilla.methods import handle_no_permission
 from notifications.signals import notify
 from project.methods import (
     can_change_task,
-    can_manage_project_content,
+    can_change_timesheet,
     can_delete_task,
+    can_delete_timesheet,
+    can_log_time,
+    can_manage_project_content,
+    can_update_task_progress,
+    can_view_employee_timesheets,
+    can_view_task,
+    can_view_timesheet,
     generate_colors,
     paginator_qry,
     strtime_seconds,
-    time_sheet_delete_permissions,
     time_sheet_update_permissions,
 )
 
@@ -955,6 +961,8 @@ def task_details(request, task_id):
     task = Task.objects.filter(id=task_id).first()
     if not task:
         return HorillaRedirect(request, message=_("Task not found"))
+    if not can_view_task(request.user, task):
+        return handle_no_permission(request)
     return render(request, "task/new/task_details.html", context={"task": task})
 
 
@@ -1100,10 +1108,21 @@ def update_timesheet_task(request, timesheet_id):
     timesheet = TimeSheet.objects.filter(id=timesheet_id).first()
     if not timesheet:
         return HorillaRedirect(request, message=_("Timesheet not found"))
+    if not can_change_timesheet(request.user, timesheet):
+        return handle_no_permission(request)
     form = TimesheetInTaskForm(instance=timesheet)
     if request.method == "POST":
         form = TimesheetInTaskForm(request.POST, instance=timesheet)
         if form.is_valid():
+            # the form carries the employee and task: the entry must stay one
+            # the user may log time for
+            if not can_log_time(
+                request.user,
+                form.instance.employee_id,
+                form.instance.task_id,
+                "project.change_timesheet",
+            ):
+                return handle_no_permission(request)
             form.save()
             messages.success(request, _("Timesheet updated"))
             response = render(
@@ -1226,6 +1245,11 @@ def update_project_task_status(request, task_id):
     task = Task.find(task_id)
     if not task:
         return HorillaRedirect(request, message=_("Task not found"))
+    if not can_update_task_progress(request.user, task):
+        return handle_no_permission(request)
+    if status not in dict(Task.TASK_STATUS):
+        messages.error(request, _("Invalid status."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
     if task.end_date and task.end_date < date.today():
         messages.warning(request, _("Cannot update status. Task has already expired."))
@@ -1759,6 +1783,9 @@ def time_sheet_project_creation(request):
         created project ID and name in case of successful creation,
         or the validation errors in case of an invalid form submission.
     """
+    # this creates a project, so it needs the same permission as the project form
+    if not (request.user.is_superuser or request.user.has_perm("project.add_project")):
+        return handle_no_permission(request)
     form = ProjectTimeSheetForm()
     if request.method == "POST":
         form = ProjectTimeSheetForm(request.POST, request.FILES)
@@ -1875,11 +1902,11 @@ def time_sheet_delete(request, time_sheet_id):
     Returns:
         HorillaRedirect: A redirect response to the timesheet view page.
     """
-    if time_sheet_delete_permissions(request, time_sheet_id):
-        timesheet = TimeSheet.objects.filter(id=time_sheet_id).first()
-        if not timesheet:
-            messages.error(request, _("Timesheet not found."))
-            return HorillaRedirect(request)
+    timesheet = TimeSheet.objects.filter(id=time_sheet_id).first()
+    if not timesheet:
+        messages.error(request, _("Timesheet not found."))
+        return HorillaRedirect(request)
+    if can_delete_timesheet(request.user, timesheet):
         timesheet.delete()
         messages.success(request, _("The timesheet has been deleted successfully."))
         view_type = "card"
@@ -1969,6 +1996,9 @@ def personal_time_sheet(request):
     if not emp_id or not selected or not year:
         messages.error(request, _("Missing required parameters"))
         return JsonResponse({"error": "Missing required parameters"}, status=400)
+    target = Employee.objects.filter(id=emp_id).first() if str(emp_id).isdigit() else None
+    if target is None or not can_view_employee_timesheets(request.user, target):
+        return JsonResponse({"error": "Permission denied"}, status=403)
 
     time_spent = []
     dataset = []
@@ -2057,6 +2087,8 @@ def personal_time_sheet_view(request, emp_id):
     if not emp:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
+    if not can_view_employee_timesheets(request.user, emp):
+        return handle_no_permission(request)
     context = {
         "emp_id": emp_id,
         "emp_name": emp.get_full_name(),
@@ -2082,6 +2114,8 @@ def time_sheet_single_view(request, time_sheet_id):
     if not timesheet:
         messages.error(request, _("Timesheet doesn't exist."))
         return HorillaRedirect(request)
+    if not can_view_timesheet(request.user, timesheet):
+        return handle_no_permission(request)
     context = {"time_sheet": timesheet}
     return render(request, "time_sheet/time_sheet_single_view.html", context)
 
@@ -2100,7 +2134,15 @@ def time_sheet_bulk_delete(request):
     ids = json.loads(ids)
 
     for timesheet_id in ids:
-        timesheet = TimeSheet.objects.get(id=timesheet_id)
+        timesheet = TimeSheet.objects.filter(id=timesheet_id).first()
+        if timesheet is None:
+            continue
+        if not can_delete_timesheet(request.user, timesheet):
+            messages.error(
+                request,
+                _("You cannot delete %(timesheet)s.") % {"timesheet": timesheet},
+            )
+            continue
         try:
             timesheet.delete()
             messages.success(

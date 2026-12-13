@@ -13,10 +13,11 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaListView
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
 from project.filters import ProjectFilter
+from project.methods import can_view_project
 from project.models import Project
 
 
@@ -64,10 +65,12 @@ class ProjectsDueInMonth(HorillaListView):
 
 
 @method_decorator(login_required, name="dispatch")
-class ProjectDetailView(HorillaDetailedView):
+class ProjectDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of the projects
     """
+
+    record_rule = staticmethod(can_view_project)
 
     model = Project
     title = _("Details")

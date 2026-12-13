@@ -39,6 +39,7 @@ from base.methods import (
 from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.decorators import (
+    can_act_on_employee,
     check_manager,
     hx_request_required,
     login_required,
@@ -54,6 +55,14 @@ from horilla_auth.models import HorillaUser
 from horilla_automations.methods.methods import generate_choices
 from horilla_automations.methods.serialize import serialize_form
 from horilla_views.models import ActiveTab
+from pms.access import (
+    can_archive_anonymous_feedback,
+    can_archive_employee_objective,
+    can_archive_feedback,
+    can_comment_on_objective,
+    can_view,
+    feedback_participants,
+)
 from notifications.signals import notify
 from pms.filters import (
     ActualKeyResultFilter,
@@ -885,9 +894,13 @@ def objective_detailed_view_comment(request, id):
     Returns:
         it will redirect to objective_detailed_view_activity.
     """
+    objective = EmployeeObjective.objects.filter(id=id).first()
+    if objective is None:
+        return HttpResponse()
+    if not can_comment_on_objective(request.user, objective):
+        return handle_no_permission(request)
     comment_form = ObjectiveCommentForm(request.POST)
     if comment_form.is_valid():
-        objective = EmployeeObjective.objects.get(id=id)
         form = comment_form.save(commit=False)
         form.employee_id = request.user.employee_get
         form.employee_objective_id = objective
@@ -908,6 +921,16 @@ def emp_objective_search(request, obj_id):
     objective = Objective.objects.filter(id=obj_id).first()
     if not objective:
         return HttpResponse()
+    # the rule objective_detailed_view applies to the page this list sits on
+    employee = request.user.employee_get
+    if not (
+        request.user.has_perm("pms.view_employeeobjective")
+        or objective.managers.filter(pk=getattr(employee, "pk", None)).exists()
+        or objective.employee_objective.filter(
+            employee_id=employee, archive=False
+        ).exists()
+    ):
+        return handle_no_permission(request)
     emp_objectives = objective.employee_objective.all()
     search_val = request.GET.get("search")
     if search_val is None:
@@ -2053,6 +2076,14 @@ def feedback_answer_post(request, id):
 
     user = request.user
     employee = Employee.objects.filter(employee_user_id=user).first()
+    # the checks feedback_answer_get makes before showing the form
+    if employee is None or employee not in feedback_participants(feedback):
+        messages.info(request, _("You are not allowed to answer"))
+        return redirect(reverse("feedback-view"))
+    today = datetime.date.today()
+    if feedback.start_date > today or (feedback.end_date and feedback.end_date < today):
+        messages.info(request, _("Feedback is not open for answers"))
+        return redirect(reverse("feedback-view"))
     question_template = feedback.question_template_id
     questions = question_template.question.all()
 
@@ -2411,9 +2442,13 @@ def get_collegues(request):
             else None
         )
         if request.GET.get("data") == "keyresults":
-            employees_queryset = EmployeeKeyResult.objects.filter(
-                employee_objective_id__employee_id=employee
-            )
+            # another employee's key results are theirs and their manager's
+            if employee and can_act_on_employee(
+                request.user, employee, "pms.view_employeekeyresult", allow_self=True
+            ):
+                employees_queryset = EmployeeKeyResult.objects.filter(
+                    employee_objective_id__employee_id=employee
+                )
         else:
             if employee and employee.employee_work_info:
                 if request.GET.get("data") == "colleagues":
@@ -2473,7 +2508,9 @@ def feedback_status(request):
         if request.method == "POST":
             employee_id = request.POST.get("employee_id")
             feedback_id = request.POST.get("feedback_id")
-            feedback = Feedback.objects.get(id=feedback_id)
+            feedback = Feedback.objects.filter(id=feedback_id).first()
+            if feedback is None or not can_view(request.user, feedback):
+                return JsonResponse({"status": "Invalid request"}, status=403)
             employee = Employee.objects.filter(id=employee_id).first()
             answer = Answer.objects.filter(employee_id=employee, feedback_id=feedback)
             status = _("Completed") if answer else _("Not-completed")
@@ -3075,6 +3112,7 @@ def filtersubordinates(request, queryset, perm=None, field=None):
 
 
 @login_required
+@manager_can_enter(perm="pms.add_period")
 def create_period(request):
     """
     This is an ajax method to return json response to create stage related
@@ -3125,7 +3163,9 @@ def objective_bulk_archive(request):
     done = failed = 0
     for objective_id in ids:
         objective_obj = EmployeeObjective.objects.filter(id=objective_id).first()
-        if objective_obj is None:
+        if objective_obj is None or not can_archive_employee_objective(
+            request.user, objective_obj
+        ):
             failed += 1
             continue
         objective_obj.archive = is_active
@@ -3185,7 +3225,7 @@ def feedback_bulk_archive(request):
     done = failed = 0
     for feedback_id in ids:
         feedback = Feedback.objects.filter(id=feedback_id).first()
-        if feedback is None:
+        if feedback is None or not can_archive_feedback(request.user, feedback):
             failed += 1
             continue
         feedback.archive = is_active
@@ -3194,7 +3234,9 @@ def feedback_bulk_archive(request):
 
     for feedback_id in announy_ids:
         feedback = AnonymousFeedback.objects.filter(id=feedback_id).first()
-        if feedback is None:
+        if feedback is None or not can_archive_anonymous_feedback(
+            request.user, feedback
+        ):
             failed += 1
             continue
         feedback.archive = is_active
@@ -4157,6 +4199,8 @@ def meeting_single_view(request, id):
         return HorillaRedirect(
             request, message=_("No Meetings found matching the query.")
         )
+    if not can_view(request.user, meeting):
+        return handle_no_permission(request)
 
     context = {"meeting": meeting}
     requests_ids_json = request.GET.get("requests_ids")
