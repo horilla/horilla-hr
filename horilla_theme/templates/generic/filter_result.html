@@ -76,7 +76,7 @@
                     style="cursor: pointer"
                     class="flex items-center gap-3"
                     hx-get="{{ object.get_profile_url }}"
-                    hx-target="#{{ view_id|safe }}"
+                    hx-target="#{{ view_id }}"
                     hx-swap="outerHTML"
                 >
                     <img style="border-radius: 30px; overflow: hidden" src="{{ object.get_avatar }}" alt="" width="35">

@@ -277,13 +277,17 @@ class Asset(HorillaModel):
 
         if self.quantity > 1:
             label = self.get_asset_status_display()
-            label = (
-                f"<span class='whitespace-nowrap'>{label}"
-                f"<span class='text-[0.8rem] text-gray-500 ms-1' "
-                f"title='{self.available_count} of {self.quantity} Available'>"
-                f"· {self.available_count}/{self.quantity}</span></span>"
+            return format_html(
+                "<span class='whitespace-nowrap'>{}"
+                "<span class='text-[0.8rem] text-gray-500 ms-1' "
+                "title='{} of {} Available'>"
+                "· {}/{}</span></span>",
+                label,
+                self.available_count,
+                self.quantity,
+                self.available_count,
+                self.quantity,
             )
-            return label
         return self.get_asset_status_display()
 
     def row_status_class(self):

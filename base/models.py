@@ -1058,7 +1058,10 @@ class EmployeeShiftSchedule(HorillaModel):
         Custom column for automatic checkout time
         """
         return (
-            f"<div class='oh-timeoff-modal__stat-title'>Automatic Check Out Time</div><div>{self.auto_punch_out_time}</div>"
+            format_html(
+                "<div class='oh-timeoff-modal__stat-title'>Automatic Check Out Time</div><div>{}</div>",
+                self.auto_punch_out_time,
+            )
             if self.is_auto_punch_out_enabled
             else ""
         )
@@ -2226,14 +2229,14 @@ class Tags(HorillaModel):
         """
         This method returns the style string with the tag's color
         """
-        color = (
-            f"<span style='height: 25px; "
-            f"width: 25px; "
-            f"background-color: {self.color}; "
-            f"border-radius: 50%; "
-            f"display: inline-block;'></span>"
+        return format_html(
+            "<span style='height: 25px; "
+            "width: 25px; "
+            "background-color: {}; "
+            "border-radius: 50%; "
+            "display: inline-block;'></span>",
+            self.color,
         )
-        return color
 
     def get_instance_id(self):
         """

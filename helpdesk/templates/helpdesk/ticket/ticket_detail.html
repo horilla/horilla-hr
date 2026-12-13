@@ -322,21 +322,21 @@
                                         <span class="text-xs">
                                             <strong>{{ item.history.updated_by }}</strong>
                                             {% trans "updated" %}
-                                            <strong>{{ item.history.changes.0.field|safe }}</strong>
+                                            <strong>{{ item.history.changes.0.field }}</strong>
                                         </span>
                                         <span class="inline-flex max-w-full items-center rounded-md px-2 py-0.5 text-xs bg-primary-50 text-dark-100 border border-dark-50" style="text-decoration:line-through;text-decoration-color:#c4c4c4;">
                                             {% if item.history.changes.0.is_fk %}
-                                                {{ item.history.pair.1|fk_history:item.history.changes.0|safe }}
+                                                {{ item.history.pair.1|fk_history:item.history.changes.0|sanitize_html }}
                                             {% else %}
-                                                {{ item.history.changes.0.old|safe }}
+                                                {{ item.history.changes.0.old|sanitize_html }}
                                             {% endif %}
                                         </span>
                                         <img src="{% static '/images/ui/arrow-right-line.svg' %}" alt="" class="w-3 h-3 opacity-60">
                                         <span class="inline-flex max-w-full items-center rounded-md px-2 py-0.5 text-xs font-medium bg-green-50 text-green-700 border border-green-200">
                                             {% if item.history.changes.0.is_fk %}
-                                                {{ item.history.pair.0|fk_history:item.history.changes.0|safe }}
+                                                {{ item.history.pair.0|fk_history:item.history.changes.0|sanitize_html }}
                                             {% else %}
-                                                {{ item.history.changes.0.new|safe }}
+                                                {{ item.history.changes.0.new|sanitize_html }}
                                             {% endif %}
                                         </span>
                                         <span class="text-xs text-dark-100">{{ item.history.pair.0.history_date }}</span>

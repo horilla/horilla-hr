@@ -18,6 +18,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.functional import cached_property
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
@@ -2121,7 +2122,9 @@ class Allowance(HorillaModel):
         method to return one time field
         """
         if self.one_time_date:
-            return f'On <span class="dateformat_changer">{self.one_time_date}</span>'
+            return format_html(
+                'On <span class="dateformat_changer">{}</span>', self.one_time_date
+            )
         else:
             return _("No")
 
@@ -2221,7 +2224,7 @@ class Allowance(HorillaModel):
         """
         Get all specific and exclude employees separated by commas for detail view.
         """
-        col = ""
+        col = mark_safe("")
         if self.specific_employees.exists():
             specific_employees = self.specific_employees.all()
             specific_employee_names = ", ".join(
@@ -2901,7 +2904,9 @@ class Deduction(HorillaModel):
         One time deduction column
         """
         if self.one_time_date:
-            return f"On <span class='dateformat_changer'> {self.one_time_date}</span> "
+            return format_html(
+                "On <span class='dateformat_changer'> {}</span> ", self.one_time_date
+            )
         else:
             return _("No")
 
@@ -2909,7 +2914,7 @@ class Deduction(HorillaModel):
         """
         Get all specific and exclude employees separated by commas for detail view.
         """
-        col = ""
+        col = mark_safe("")
         if self.specific_employees.exists():
             specific_employees = self.specific_employees.all()
             specific_employee_names = ", ".join(

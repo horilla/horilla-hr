@@ -16,7 +16,7 @@
                                 <input
                                     type="checkbox"
                                     class="list-table-row custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer"
-                                    data-view-id="{{view_id|safe}}"
+                                    data-view-id="{{view_id}}"
                                     title="{% trans 'Select Row' %}"
                                     value="{{instance.pk}}"
                                     onclick="event.stopPropagation()"
@@ -29,8 +29,8 @@
                                         removeId(element, '{{selected_instances_key_id}}');
                                     }
 
-                                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                                    reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}')"
+                                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                                    reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}')"
                                 >
                             </div>
                         </td>
@@ -42,7 +42,7 @@
                                 {% if not cell.2 %}
                                     {% with cell_value=instance|getattribute:attribute|selected_format:request.user.employee_get.employee_work_info.company_id %}
                                         <div class="truncate" title="{{ cell_value|cell_tooltip }}">
-                                            {{ cell_value|safe }}
+                                            {{ cell_value|render_cell }}
                                         </div>
                                     {% endwith %}
                                 {% else %}
@@ -63,7 +63,7 @@
                                                     ></span>
                                                 {% endif %}
                                             </div>
-                                            <span class="truncate flex-1 min-w-0" title="{{ cell_value|cell_tooltip }}">{{ cell_value|safe }}</span>
+                                            <span class="truncate flex-1 min-w-0" title="{{ cell_value|cell_tooltip }}">{{ cell_value|render_cell }}</span>
                                         </div>
                                     {% endwith %}
                                 {% endif %}
@@ -135,7 +135,7 @@
                 window.__skipNextToggleReload = false;
             } else {
                 window.__hlvReopenDropdown = { path: '{{ request.path|escapejs }}', gvid: '{{ gvid|escapejs }}' };
-                $('#{{ view_id|safe }}').find('.reload-record').click();
+                $('#{{ view_id }}').find('.reload-record').click();
             }
         "
         @click.outside="open = false"

@@ -651,8 +651,8 @@
             $(viewSel).find(".list-table-row").prop("checked", false).trigger("change");
             $(viewSel).find(".highlight-selected").removeClass("highlight-selected");
         }
-        reloadSelectedCount($("#count_{{view_id|safe}}"), storeKey);
-        reloadSelectedCount($(".count_{{view_id|safe}}"), storeKey);
+        reloadSelectedCount($("#count_{{view_id}}"), storeKey);
+        reloadSelectedCount($(".count_{{view_id}}"), storeKey);
         updateDocRequestGroupCounts();
     }
 
@@ -664,8 +664,8 @@
         if (cb.checked) {
             addToSelectedId($(cb).attr("data-select-ids"), storeKey);
             selectSelected(viewSel, storeKey);
-            reloadSelectedCount($("#count_{{view_id|safe}}"), storeKey);
-            reloadSelectedCount($(".count_{{view_id|safe}}"), storeKey);
+            reloadSelectedCount($("#count_{{view_id}}"), storeKey);
+            reloadSelectedCount($(".count_{{view_id}}"), storeKey);
         } else {
             hlvUnselectRecords(cb, viewSel, storeKey);
         }
@@ -731,8 +731,8 @@
             clearTimeout(docRequestCountDebounce);
             docRequestCountDebounce = setTimeout(function () {
                 updateDocRequestGroupCounts();
-                reloadSelectedCount($("#count_{{view_id|safe}}"), "selectedInstances");
-                reloadSelectedCount($(".count_{{view_id|safe}}"), "selectedInstances");
+                reloadSelectedCount($("#count_{{view_id}}"), "selectedInstances");
+                reloadSelectedCount($(".count_{{view_id}}"), "selectedInstances");
             }, 50);
         }
     );
@@ -742,8 +742,8 @@
     // groups that are not loaded), so it is never rebuilt from the rows on screen.
     function reconcileDocRequestSelection() {
         updateDocRequestGroupCounts();
-        reloadSelectedCount($("#count_{{view_id|safe}}"), "selectedInstances");
-        reloadSelectedCount($(".count_{{view_id|safe}}"), "selectedInstances");
+        reloadSelectedCount($("#count_{{view_id}}"), "selectedInstances");
+        reloadSelectedCount($(".count_{{view_id}}"), "selectedInstances");
     }
 
     $(document).off("click.docRequestReconcile").on(

@@ -23,14 +23,17 @@
     </form>
 </div>
 
+{{ stages|default:"[]"|json_script:"project-stages-data" }}
 <script>
     $(document).ready(function(){
-        var data = {{ stages|safe }};
+        // `stages` is a JSON string; json_script keeps "</script>" in a stage
+        // title from closing this block, and the options are built as text.
+        var data = JSON.parse(JSON.parse(document.getElementById("project-stages-data").textContent));
         $('#project_stage').html('<options>--------</options>')
 
          // Iterate through the data array and create options
         $.each(data, function(index, stage) {
-            $("#project_stage").append("<option value=" + stage.pk + ">" + stage.fields.title + "</option>");
+            $("#project_stage").append($("<option>").val(stage.pk).text(stage.fields.title));
         });
         $("#project_stage").append( "<option value='create_new_stage'>{% trans 'Create a new Stage'|escapejs %}</option>");
         $("#project_stage").append( "<option value='old_stage'>{% trans 'Old Stage'|escapejs %}</option>");

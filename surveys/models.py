@@ -27,6 +27,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
@@ -41,10 +42,12 @@ TOKEN_BYTES = 32  # 43 url-safe characters
 
 def _pill(text, colour):
     """A status as a pill, inline-styled like the other modules' badges."""
-    return (
-        f'<span style="background-color:{colour};color:#fff;padding:3px 10px;'
-        f'border-radius:999px;font-size:.8rem;font-weight:600;white-space:nowrap">'
-        f"{text}</span>"
+    return format_html(
+        '<span style="background-color:{};color:#fff;padding:3px 10px;'
+        'border-radius:999px;font-size:.8rem;font-weight:600;white-space:nowrap">'
+        "{}</span>",
+        colour,
+        text,
     )
 
 

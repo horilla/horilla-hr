@@ -66,7 +66,7 @@
                                         </span>
                                     </div>
                                 {% else %}
-                                    {{ object|getattribute:col.1|safe }}
+                                    {{ object|getattribute:col.1|render_cell }}
                                 {% endif %}
                             </div>
                         {% endfor %}

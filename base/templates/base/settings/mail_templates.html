@@ -1,5 +1,5 @@
 {% extends 'settings.html' %}
-{% load i18n static %}
+{% load i18n static basefilters %}
 
 {% block settings %}
     <div id="ohMessages"></div>
@@ -48,7 +48,7 @@
                             </div>
 
                             <div class="h-80 overflow-hidden mb-3">
-                                <p class="text-sm text-[#565E6C] mb-3">{{ template.body|safe }}</p>
+                                <p class="text-sm text-[#565E6C] mb-3">{{ template.body|sanitize_html }}</p>
                             </div>
 
                             <button

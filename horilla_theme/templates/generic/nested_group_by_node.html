@@ -23,7 +23,7 @@
                         data-select-ids="{{ node|node_ids_json }}"
                         data-store-key="{{ selected_instances_key_id|default:'selectedInstances' }}"
                         title="{% trans 'Select all in this group' %}"
-                        onchange="hlvToggleGroupSelect(this, '#{{ view_id|safe }}', '{{ selected_instances_key_id|default:'selectedInstances' }}')"
+                        onchange="hlvToggleGroupSelect(this, '#{{ view_id }}', '{{ selected_instances_key_id|default:'selectedInstances' }}')"
                     >
                 </span>
             {% endif %}

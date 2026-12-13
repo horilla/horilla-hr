@@ -1,5 +1,7 @@
 """HR's side: creating, building, opening, reminding, results and export."""
 
+import html
+
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -104,8 +106,12 @@ class HrSurveyTests(TestCase):
             self.assertContains(view, survey.get_detail_url(), msg_prefix=name)
             # Edit and Delete need perms, so the actions are rendered with them
             self.assertContains(view, survey.get_update_url(), msg_prefix=name)
-            self.assertContains(
-                view, f"model=surveys.Survey&pk={survey.pk}", msg_prefix=name
+            # Attribute values are HTML-escaped ("&" -> "&amp;"); the browser
+            # decodes them, so compare the decoded page.
+            self.assertIn(
+                f"model=surveys.Survey&pk={survey.pk}",
+                html.unescape(view.content.decode()),
+                name,
             )
 
     def test_the_tabs_of_a_survey(self):

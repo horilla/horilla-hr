@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 <div class="oh-modal__dialog-header">
     <span class="text-md font-semibold">{% trans "Load Automations" %}</span>
     <button class="oh-modal__close">
@@ -30,7 +30,7 @@
                                             >
                                         </div>
                                         <div class="text-sm text-[#565E6C]">
-                                            {{ automation.template_body|safe }}
+                                            {{ automation.template_body|sanitize_html }}
                                         </div>
                                     </div>
 

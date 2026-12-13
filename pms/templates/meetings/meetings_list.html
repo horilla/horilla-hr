@@ -1,4 +1,4 @@
-{% load i18n static %}
+{% load i18n static basefilters %}
 {% include 'filter_tags.html' %}
 {% if meetings %}
     <div class="oh-card p-4">
@@ -181,7 +181,7 @@
                                         {{ meeting.date }}
                                     </div>
                                     <div data-cell-index="4" class="oh-sticky-table__td">
-                                        {{ meeting.response|default:"-"|safe|truncatechars_html:30 }}
+                                        {{ meeting.response|sanitize_html|truncatechars_html:30|default:"-" }}
                                     </div>
                                     <div class="oh-sticky-table__td oh-sticky-table__right">
                                         <div class="oh-btn-group" onclick="event.stopPropagation()">

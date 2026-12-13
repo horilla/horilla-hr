@@ -1,13 +1,13 @@
 {% load static i18n generic_template_filters %}
-<div id="{{view_id|safe}}">
+<div id="{{view_id}}">
   <div
     class="oh-modal"
-    id="bulkUpdateModal{{view_id|safe}}"
+    id="bulkUpdateModal{{view_id}}"
     role="dialog"
-    aria-labelledby="bulkUpdateModal{{view_id|safe}}"
+    aria-labelledby="bulkUpdateModal{{view_id}}"
     aria-hidden="true"
   >
-    <div class="oh-modal__dialog" id="bulkUpdateModalBody{{view_id|safe}}"></div>
+    <div class="oh-modal__dialog" id="bulkUpdateModalBody{{view_id}}"></div>
   </div>
 
   {% include "generic/export_fields_modal.html" %}
@@ -16,7 +16,7 @@
       $("#reloadMessagesButton").click()
     }
   </script>
-  <button class="reload-record" id="{{view_id|safe}}Reload" hidden hx-get="{{request.path}}?{{saved_filters.urlencode}}" hx-target="#{{view_id|safe}}" hx-swap="outerHTML">
+  <button class="reload-record" id="{{view_id}}Reload" hidden hx-get="{{request.path}}?{{saved_filters.urlencode}}" hx-target="#{{view_id}}" hx-swap="outerHTML">
   </button>
   {% if show_filter_tags %} {% include "generic/filter_tags.html" %} {% endif %}
   {% if queryset|length %}
@@ -69,8 +69,8 @@
                   onchange="
                   $(this).closest('.oh-sticky-table').find('.list-table-row').prop('checked',$(this).is(':checked')).change();
                   $(document).ready(function () {
-                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                    reloadSelectedCount($('.count_{{view_id|safe}}'));
+                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                    reloadSelectedCount($('.count_{{view_id}}'));
                   });
                   "
                   title="{% trans 'Select All' %}"
@@ -138,7 +138,7 @@
                 <input
                   type="checkbox"
                   class="oh-input oh-input__checkbox list-table-row"
-                  data-view-id="{{view_id|safe}}"
+                  data-view-id="{{view_id}}"
                   onchange="
                   element = $(this)
                   highlightRow(element);
@@ -146,8 +146,8 @@
                     if (!element.is(':checked')) {
                       removeId(element)
                     }
-                    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-                    reloadSelectedCount($('.count_{{view_id|safe}}'));
+                    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+                    reloadSelectedCount($('.count_{{view_id}}'));
                   });
                   "
                   value = "{{instance.pk}}"
@@ -160,7 +160,7 @@
               data-header-id="{{view_id}}-{{ forloop.counter }}-{{cell.1}}-header"
               class="{% if index == 1 %} oh-sticky-table__sd {% else %} oh-sticky-table__td{% endif %} t-body"
             >
-              {{instance|getattribute:attribute|selected_format:request.user.employee_get.employee_work_info.company_id|safe}}
+              {{instance|getattribute:attribute|selected_format:request.user.employee_get.employee_work_info.company_id|render_cell}}
             </div>
             {% else %}
             <div
@@ -232,7 +232,7 @@
             type="button"
             class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if queryset.has_previous %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
             {% if queryset.has_previous %}
-            hx-target="#{{view_id|safe}}"
+            hx-target="#{{view_id}}"
             hx-swap="outerHTML"
             hx-get="{{search_url}}?{{saved_filters.urlencode}}&page=1&filter_applied=on"
             hx-on:click="htmxLoadIndicator(this);"
@@ -244,7 +244,7 @@
             type="button"
             class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if queryset.has_previous %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
             {% if queryset.has_previous %}
-            hx-target="#{{view_id|safe}}"
+            hx-target="#{{view_id}}"
             hx-swap="outerHTML"
             hx-get="{{search_url}}?{{saved_filters.urlencode}}&page={{ queryset.previous_page_number }}&filter_applied=on"
             hx-on:click="htmxLoadIndicator(this);"
@@ -261,7 +261,7 @@
                 value="{{queryset.number}}"
                 title="{% trans 'Enter a page number and press Enter' %}"
                 class="w-9 h-6 m-0 py-0 px-1 text-center text-xs leading-6 border border-[#e6e6e6] rounded outline-none focus:border-primary-600 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                hx-target="#{{view_id|safe}}"
+                hx-target="#{{view_id}}"
                 hx-swap="outerHTML"
                 hx-get="{{search_url}}?{{saved_filters.urlencode}}&filter_applied=on"
                 hx-trigger="keyup[keyCode==13] changed, blur changed"
@@ -273,7 +273,7 @@
             type="button"
             class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if queryset.has_next %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
             {% if queryset.has_next %}
-            hx-target="#{{view_id|safe}}"
+            hx-target="#{{view_id}}"
             hx-swap="outerHTML"
             hx-get="{{search_url}}?{{saved_filters.urlencode}}&page={{ queryset.next_page_number }}&filter_applied=on"
             hx-on:click="htmxLoadIndicator(this);"
@@ -285,7 +285,7 @@
             type="button"
             class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if queryset.has_next %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
             {% if queryset.has_next %}
-            hx-target="#{{view_id|safe}}"
+            hx-target="#{{view_id}}"
             hx-swap="outerHTML"
             hx-get="{{search_url}}?{{saved_filters.urlencode}}&page={{ queryset.paginator.num_pages }}&filter_applied=on"
             hx-on:click="htmxLoadIndicator(this);"
@@ -297,8 +297,8 @@
   </div>
   {% endif %}
   <script>
-    reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-    reloadSelectedCount($('.count_{{view_id|safe}}'));
+    reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+    reloadSelectedCount($('.count_{{view_id}}'));
     var tabId = $("#{{view_id}}").closest(".oh-tabs__content").attr("id");
     var badge = $(`#badge-${tabId}`);
     var count = "{{queryset.paginator.count}}";
@@ -309,7 +309,7 @@
   </script>
   {% if bulk_select_option %}
   <script>
-    selectSelected("#{{view_id|safe}}",'{{selected_instances_key_id}}')
+    selectSelected("#{{view_id}}",'{{selected_instances_key_id}}')
   </script>
   {% endif %}
   {% endif %}

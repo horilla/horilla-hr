@@ -220,13 +220,17 @@ class ReloadField(View):
 
         field = parent_form[cache_field]
         dynamic_id: str = get_short_uuid(4)
+        # Printed inside an inline script; only an identifier is accepted.
+        view_id = request.GET.get("view_id", "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{0,64}", view_id):
+            view_id = ""
         return render(
             request,
             "generic/reload_select_field.html",
             {
                 "field": field,
                 "dynamic_id": dynamic_id,
-                "view_id": request.GET.get("view_id", ""),
+                "view_id": view_id,
             },
         )
 

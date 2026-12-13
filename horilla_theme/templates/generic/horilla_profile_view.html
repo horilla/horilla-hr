@@ -118,12 +118,12 @@
     }
 </style>
 
-<div class="emp-profile-page space-y-4" id="{{view_id|safe}}">
+<div class="emp-profile-page space-y-4" id="{{view_id}}">
     <button
         hidden
         hx-get="{{request.path}}"
         class="reload-profile-view"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
     >
     </button>
@@ -368,7 +368,7 @@
                             data-action="previous"
                             hx-get="{{previous_url}}?instance_ids={{instance_ids}}"
                             {% if push_url %}hx-push-url="{{push_url_prev}}"{% endif %}
-                            hx-target="#{{view_id|safe}}"
+                            hx-target="#{{view_id}}"
                             hx-swap="outerHTML"
                             title="{% trans 'Previous' %}"
                             class="px-2.5 py-2 text-color-600 transition-colors hover:bg-primary-100 hover:text-primary-600"
@@ -380,7 +380,7 @@
                             data-action="next"
                             hx-get="{{next_url}}?instance_ids={{instance_ids}}"
                             {% if push_url %}hx-push-url="{{push_url_next}}"{% endif %}
-                            hx-target="#{{view_id|safe}}"
+                            hx-target="#{{view_id}}"
                             hx-swap="outerHTML"
                             title="{% trans 'Next' %}"
                             class="px-2.5 py-2 text-color-600 transition-colors hover:bg-primary-100 hover:text-primary-600"
@@ -440,7 +440,7 @@
                         x-show="open"
                         @click.outside="
                             open = false
-                            $($el).closest('#{{view_id|safe}}').parent().find('.reload-profile-view').click();
+                            $($el).closest('#{{view_id}}').parent().find('.reload-profile-view').click();
                         "
                     >
                         {{ toggle_form.as_list }}
@@ -498,7 +498,7 @@
     // single click may be a no-op and leave the content empty. Retry until the tab
     // content has loaded; fall back to the first tab (About) if the saved one is missing.
     (function openInitialTab() {
-        var root = $("#{{view_id|safe}}");
+        var root = $("#{{view_id}}");
         var content = $("#{{view_id}}profileTab");
         var attempts = 0;
         function openTab() {

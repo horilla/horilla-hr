@@ -16,6 +16,7 @@ from django.db import models
 from django.db.models import Q, Sum
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
@@ -739,8 +740,8 @@ class LeaveType(HorillaModel):
         yes = str(_("Yes"))
         no = str(_("No"))
         if self.require_approval == "yes":
-            return f'<span class="oh-badge oh-badge--info">{yes}</span>'
-        return f'<span class="oh-badge oh-badge--secondary">{no}</span>'
+            return format_html('<span class="oh-badge oh-badge--info">{}</span>', yes)
+        return format_html('<span class="oh-badge oh-badge--secondary">{}</span>', no)
 
     def carryforward_display(self):
         return dict(CARRYFORWARD_TYPE).get(self.carryforward_type, "—")

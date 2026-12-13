@@ -23,7 +23,7 @@
       {% if queryset.paginator.count %}
       <div class="oh-checkpoint-badge text-success quick-bulk-action"
         data-select-url="{{ request.get_full_path }}"
-        onclick="hlvSelectAllRecords(this, '#{{view_id|safe}}', '{{selected_instances_key_id}}')"
+        onclick="hlvSelectAllRecords(this, '#{{view_id}}', '{{selected_instances_key_id}}')"
         style="cursor: pointer;">
         <span class="label"
         {% comment %} style="display:none;" {% endcomment %}
@@ -40,9 +40,9 @@
       style="cursor: pointer;"
       onclick="
         $('#{{selected_instances_key_id}}').attr('data-ids',JSON.stringify([]));
-        selectSelected('#{{view_id|safe}}','{{selected_instances_key_id}}');
-        reloadSelectedCount($('#count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
-        reloadSelectedCount($('.count_{{view_id|safe}}'),'{{selected_instances_key_id}}');
+        selectSelected('#{{view_id}}','{{selected_instances_key_id}}');
+        reloadSelectedCount($('#count_{{view_id}}'),'{{selected_instances_key_id}}');
+        reloadSelectedCount($('.count_{{view_id}}'),'{{selected_instances_key_id}}');
         $('#{{view_id}} .list-table-row').prop('checked',false);
         $('#{{view_id}} .highlight-selected').removeClass('highlight-selected');
         $('#{{view_id}} .bulk-list-table-row').prop('checked',false);
@@ -65,7 +65,7 @@
         class="hlv-export-trigger d-none"
         hidden
         data-toggle="oh-modal-toggle"
-        data-target="#exportFields{{view_id|safe}}"
+        data-target="#exportFields{{view_id}}"
         data-view-id="{{view_id}}"
         data-selected-key="{{selected_instances_key_id}}"
       ></button>
@@ -76,7 +76,7 @@
         class="oh-checkpoint-badge text-warning d-none quick-bulk-action"
         style="cursor: pointer;"
         data-toggle="oh-modal-toggle"
-        data-target="#bulkUpdateModal{{view_id|safe}}"
+        data-target="#bulkUpdateModal{{view_id}}"
         onclick="
         ids = $('#{{selected_instances_key_id}}').attr('data-ids')
         $('#bulk_update_get_form{{view_id}}').closest('form').find('[name=instance_ids]').val(ids);
@@ -94,7 +94,7 @@
       </div>
       <form
       hx-post="/{{bulk_path}}"
-      hx-target="#bulkUpdateModalBody{{view_id|safe}}">
+      hx-target="#bulkUpdateModalBody{{view_id}}">
       <input type="hidden" name="instance_ids">
       <button type="submit" id="bulk_update_get_form{{view_id}}" hidden>
       </button>
@@ -117,7 +117,7 @@
       "
       >
       <form style="display: inline;"
-       hx-post="{{request.path}}?show_all=false" hx-target="#{{view_id|safe}}"  hx-swap="outerHTML"
+       hx-post="{{request.path}}?show_all=false" hx-target="#{{view_id}}"  hx-swap="outerHTML"
       onsubmit="event.preventDefault()"
       hx-on:submit="htmxLoadIndicator(this);">
       <input type="hidden" name="selected_ids" value="{{request.sesssion.hlv_selected_ids}}">
@@ -134,7 +134,7 @@
     </div>
     {% if request.session.hlv_selected_ids %}
     <div
-      hx-get="{{request.path}}?show_all=true" hx-target="#{{view_id|safe}}"  hx-swap="outerHTML"
+      hx-get="{{request.path}}?show_all=true" hx-target="#{{view_id}}"  hx-swap="outerHTML"
       id="show_selected{{view_id}}"
       class="oh-checkpoint-badge text-warning quick-bulk-action"
       style="cursor: pointer;
@@ -155,7 +155,7 @@
       {% for filter in stored_filters %}
       <div class="oh-hover-btn-container"
         hx-get="{{request.path}}?{{filter.urlencode}}"
-        hx-target="#{{view_id|safe}}" hx-swap="outerHTML"
+        hx-target="#{{view_id}}" hx-swap="outerHTML"
         >
         <button
         hx-get="{% url "last-applied-filter" %}?{{filter.urlencode}}"

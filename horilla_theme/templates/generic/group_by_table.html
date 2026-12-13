@@ -1,14 +1,14 @@
 {% load static i18n generic_template_filters %}
 
 <style>
-    #{{ view_id|safe }} .stickyleft-second {
+    #{{ view_id }} .stickyleft-second {
         left: 30px;
     }
-    #{{ view_id|safe }} table.fixed-table input[type="checkbox"] {
+    #{{ view_id }} table.fixed-table input[type="checkbox"] {
         margin-top: 0;
     }
 </style>
-<div id="{{view_id|safe}}" class="hlv-container bg-white p-4 rounded-md shadow-card relative" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}" data-model="{{model_label}}">
+<div id="{{view_id}}" class="hlv-container bg-white p-4 rounded-md shadow-card relative" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}" data-model="{{model_label}}">
     <script>
         if (!$(".HTV").length) {
         	$("#reloadMessagesButton").click();
@@ -17,10 +17,10 @@
 
     <button
         class="reload-record"
-        id="{{view_id|safe}}Reload"
+        id="{{view_id}}Reload"
         hidden
         hx-get="{{request.path}}?{{request.GET.urlencode}}"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
         hx-on:click="htmxLoadIndicator(this);"
     >
@@ -136,7 +136,7 @@
                                     data-select-ids="{{ group.list.paginator.object_list|id_list_json }}"
                                     data-store-key="{{ selected_instances_key_id|default:'selectedInstances' }}"
                                     title="{% trans 'Select all in this group' %}"
-                                    onchange="hlvToggleGroupSelect(this, '#{{ view_id|safe }}', '{{ selected_instances_key_id|default:'selectedInstances' }}')"
+                                    onchange="hlvToggleGroupSelect(this, '#{{ view_id }}', '{{ selected_instances_key_id|default:'selectedInstances' }}')"
                                 >
                             </span>
                         {% endif %}
@@ -252,9 +252,9 @@
 <script>
     $(document).ready(function() {
         // Initialize selectSelected for the assigned leave delete view
-        selectSelected('#{{view_id|safe}}', 'selectedInstances');
+        selectSelected('#{{view_id}}', 'selectedInstances');
 
-        $('#{{view_id|safe}} table.fixed-table').each(function () {
+        $('#{{view_id}} table.fixed-table').each(function () {
             var $table = $(this);
             var $optCells = $table.find('td.option-col-cell');
             if ($optCells.length && !$optCells.find('a, button').length) {
@@ -269,11 +269,11 @@
         // Re-apply open groups for this list after the fragment lands (covers
         // cases where the global afterSettle listener ran against a stale target).
         try {
-            var path = $("#{{view_id|safe}}").attr("data-list-path");
+            var path = $("#{{view_id}}").attr("data-list-path");
             var raw = path ? sessionStorage.getItem("hlv-open-groups:" + path) : null;
             var open = raw ? JSON.parse(raw) : [];
             if (open.length) {
-                var $root = $("#{{view_id|safe}}");
+                var $root = $("#{{view_id}}");
                 $root.find(".oh-accordion.oh-accordion--show").removeClass("oh-accordion--show");
                 open.forEach(function (idx) {
                     var $header = $root.find('.oh-accordion-header[data-group="' + idx + '"]');

@@ -14,15 +14,15 @@ Bulk-select, per-group pagination and the accordion's three-dot menu
 {% endcomment %}
 
 <style>
-    #{{ view_id|safe }} .stickyleft-second {
+    #{{ view_id }} .stickyleft-second {
         left: 30px;
     }
-    #{{ view_id|safe }} table.fixed-table input[type="checkbox"] {
+    #{{ view_id }} table.fixed-table input[type="checkbox"] {
         margin-top: 0;
     }
 </style>
 
-<div id="{{view_id|safe}}" class="hlv-container relative" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}"{% if show_toggle_form %} x-data="{ open: false }"{% endif %}>
+<div id="{{view_id}}" class="hlv-container relative" data-list-path="{{request.path}}" data-selected-instances-key="{{selected_instances_key_id}}"{% if show_toggle_form %} x-data="{ open: false }"{% endif %}>
     <script>
         if (!$(".HTV").length) {
         	$("#reloadMessagesButton").click();
@@ -31,10 +31,10 @@ Bulk-select, per-group pagination and the accordion's three-dot menu
 
     <button
         class="reload-record"
-        id="{{view_id|safe}}Reload"
+        id="{{view_id}}Reload"
         hidden
         hx-get="{{request.path}}?{{request.GET.urlencode}}"
-        hx-target="#{{view_id|safe}}"
+        hx-target="#{{view_id}}"
         hx-swap="outerHTML"
         hx-on:click="htmxLoadIndicator(this);"
     ></button>
@@ -278,9 +278,9 @@ Bulk-select, per-group pagination and the accordion's three-dot menu
 
 <script>
     $(document).ready(function() {
-        selectSelected('#{{view_id|safe}}', 'selectedInstances');
+        selectSelected('#{{view_id}}', 'selectedInstances');
 
-        $('#{{view_id|safe}} table.fixed-table').each(function () {
+        $('#{{view_id}} table.fixed-table').each(function () {
             var $table = $(this);
             var $optCells = $table.find('td.option-col-cell');
             if ($optCells.length && !$optCells.find('a, button').length) {
@@ -293,11 +293,11 @@ Bulk-select, per-group pagination and the accordion's three-dot menu
         });
 
         try {
-            var path = $("#{{view_id|safe}}").attr("data-list-path");
+            var path = $("#{{view_id}}").attr("data-list-path");
             var raw = path ? sessionStorage.getItem("hlv-open-groups:" + path) : null;
             var open = raw ? JSON.parse(raw) : [];
             if (open.length) {
-                var $root = $("#{{view_id|safe}}");
+                var $root = $("#{{view_id}}");
                 $root.find(".oh-accordion.oh-accordion--show").removeClass("oh-accordion--show");
                 open.forEach(function (idx) {
                     var $header = $root.find('.oh-accordion-header[data-group="' + idx + '"]');

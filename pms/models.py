@@ -11,14 +11,14 @@ from django.db.models import Value
 from django.db.models.functions import Concat
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
-from django.utils.html import escape
+from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
 from base.models import Company, Department, JobPosition
 from employee.models import BonusPoint, Employee
 from horilla.horilla_middlewares import _thread_locals
-from horilla.models import HorillaModel
+from horilla.models import HorillaModel, XssValidatedModelMixin
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
@@ -560,7 +560,7 @@ class EmployeeObjective(HorillaModel):
         )
 
 
-class Comment(models.Model):
+class Comment(XssValidatedModelMixin, models.Model):
     """comments for objectives"""
 
     comment = models.TextField()
@@ -588,7 +588,7 @@ class Comment(models.Model):
         return f"{self.employee_id.employee_first_name} - {self.comment} "
 
 
-class EmployeeKeyResult(models.Model):
+class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
     """employee key result creation"""
 
     PROGRESS_CHOICES = (
@@ -812,10 +812,12 @@ class EmployeeKeyResult(models.Model):
 
     def progress_col(self):
 
-        return f'<div class="p-percentage">{self.progress_percentage}%</div>'
+        return format_html('<div class="p-percentage">{}%</div>', self.progress_percentage)
 
     def target_value_col(self):
-        return f'<div data-value="{self.target_value}">{self.target_value}</div>'
+        return format_html(
+            '<div data-value="{}">{}</div>', self.target_value, self.target_value
+        )
 
     def update_kr_progress(self):
         if self.target_value != 0:
@@ -1000,28 +1002,34 @@ class Question(HorillaModel):
         """
         Question text with its multiple-choice options listed underneath
         """
-        html = f"<div class='pb-3' data-no-tooltip>{escape(self.question)}</div>"
+        html = format_html("<div class='pb-3' data-no-tooltip>{}</div>", self.question)
         prefetched = getattr(self, "prefetched_options", None)
         if prefetched is None:
             prefetched = self.question_options.all()
         options = next(iter(prefetched), None)
         if not options:
             return html
-        items = "".join(
-            f'<span class="inline-block mr-3">{number}. {escape(value)}</span>'
-            for number, value in enumerate(
-                (
-                    options.option_a,
-                    options.option_b,
-                    options.option_c,
-                    options.option_d,
-                ),
-                start=1,
-            )
-            if value
+        items = format_html_join(
+            "",
+            '<span class="inline-block mr-3">{}. {}</span>',
+            (
+                (number, value)
+                for number, value in enumerate(
+                    (
+                        options.option_a,
+                        options.option_b,
+                        options.option_c,
+                        options.option_d,
+                    ),
+                    start=1,
+                )
+                if value
+            ),
         )
         if items:
-            html += f'<div class="text-xs text-[#999] whitespace-normal">{items}</div>'
+            html += format_html(
+                '<div class="text-xs text-[#999] whitespace-normal">{}</div>', items
+            )
         return html
 
     def action_col(self):
@@ -1293,7 +1301,7 @@ class Feedback(HorillaModel):
         )
 
 
-class AnonymousFeedback(models.Model):
+class AnonymousFeedback(XssValidatedModelMixin, models.Model):
     """feedback model for creating feedback"""
 
     STATUS_CHOICES = (

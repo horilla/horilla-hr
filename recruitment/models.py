@@ -30,7 +30,8 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone as tz
 from django.utils.dateparse import parse_date
 from django.utils.functional import cached_property
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
@@ -491,10 +492,11 @@ class Recruitment(HorillaModel):
 
     def managers(self):
         manager_list = self.recruitment_managers.all()
-        formatted_managers = [
-            f"<div>{i + 1}. {manager}</div>" for i, manager in enumerate(manager_list)
-        ]
-        return "".join(formatted_managers)
+        return format_html_join(
+            "",
+            "<div>{}. {}</div>",
+            ((i + 1, manager) for i, manager in enumerate(manager_list)),
+        )
 
     def detail_actions(self):
         """
@@ -522,9 +524,9 @@ class Recruitment(HorillaModel):
         """
         jobs = self.open_positions.all()
         if jobs:
-            jobs_names_string = "<br>".join([str(job) for job in jobs])
-            return (
-                f'<span class="oh-timeoff-modal__stat-count">{jobs_names_string}</span>'
+            return format_html(
+                '<span class="oh-timeoff-modal__stat-count">{}</span>',
+                format_html_join(mark_safe("<br>"), "{}", ((job,) for job in jobs)),
             )
         else:
             return ""

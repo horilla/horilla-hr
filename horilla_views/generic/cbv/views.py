@@ -192,6 +192,10 @@ QUICK_DATE_RANGES = [
 ]
 
 
+# A view id reused from the request (nested group-by pagination).
+_VIEW_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
+
+
 @method_decorator(hx_request_required, name="dispatch")
 class HorillaListView(ListView):
     """
@@ -343,6 +347,10 @@ class HorillaListView(ListView):
             # Nested group-by pagination matches hx-select against a stable view_id; a fresh random id here would break that match, so reuse the incoming one if present.
             request = getattr(_thread_locals, "request", None)
             incoming_view_id = request.GET.get("view_id") if request else None
+            # The id is printed into element ids, CSS selectors and inline
+            # scripts, so only an identifier is reused from the request.
+            if incoming_view_id and not _VIEW_ID_RE.fullmatch(incoming_view_id):
+                incoming_view_id = None
             self.view_id = incoming_view_id or get_short_uuid(4)
         super().__init__(**kwargs)
 

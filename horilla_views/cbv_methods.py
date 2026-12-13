@@ -40,7 +40,7 @@ from django.utils import timezone
 from django.utils.datastructures import MultiValueDictKeyError
 from django.utils.functional import lazy
 from django.utils.html import format_html
-from django.utils.safestring import SafeString
+from django.utils.safestring import SafeString, mark_safe
 from django.utils.translation import gettext_lazy as _
 from openpyxl import Workbook
 from openpyxl.drawing.image import Image
@@ -553,7 +553,12 @@ def render_template(
     # template.Template(source).render(...) path.
     context_instance = template.Context(context)
     rendered_content = template_loader.template.render(context_instance)
-    return HttpResponse(rendered_content, status=status).content.decode(decoding)
+    # The template autoescapes its context, so the result is trusted markup:
+    # mark it safe so the generic cell filter (render_cell) passes it through
+    # while escaping plain field values.
+    return mark_safe(
+        HttpResponse(rendered_content, status=status).content.decode(decoding)
+    )
 
 
 def paginator_qry(qryset, page_number, records_per_page=50):
