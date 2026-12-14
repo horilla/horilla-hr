@@ -1,0 +1,53 @@
+{% load i18n widget_tweaks %}
+{% comment %}One weekly schedule: the days it covers and their timings. The id is a number, or __ID__ in the template for new rows.{% endcomment %}
+<div class="shift-wizard__row" data-row>
+  <input type="hidden" name="row_ids" value="{{ row.id }}">
+  <div class="shift-wizard__row-head">
+    <span class="shift-wizard__row-title">{% trans "Schedule" %}</span>
+    <button type="button" class="shift-wizard__btn" data-remove-row title="{% trans 'Remove This Schedule' %}">{% trans "Remove" %}</button>
+  </div>
+  <div class="shift-wizard__presets">
+    <button type="button" class="shift-wizard__btn" data-preset="weekdays">{% trans "Mon – Fri" %}</button>
+    <button type="button" class="shift-wizard__btn" data-preset="all">{% trans "Every Day" %}</button>
+    <button type="button" class="shift-wizard__btn" data-preset="none">{% trans "Clear" %}</button>
+  </div>
+  <div class="shift-wizard__chips">
+    {% for day in days %}
+      <label class="shift-wizard__chip">
+        <input type="checkbox" name="row-{{ row.id }}-days" value="{{ day.pk }}" data-day="{{ day.day }}"{% if day.pk|stringformat:"s" in row.days %} checked{% endif %}>
+        <span>{{ day.day|slice:":3"|capfirst }}</span>
+      </label>
+    {% endfor %}
+  </div>
+  <div class="shift-wizard__two">
+    <div class="shift-wizard__field">
+      <label>{% trans "Start Time" %}</label>
+      <input type="time" name="row-{{ row.id }}-start_time" value="{{ row.start_time }}" class="form-control" data-start>
+    </div>
+    <div class="shift-wizard__field">
+      <label>{% trans "End Time" %}</label>
+      <input type="time" name="row-{{ row.id }}-end_time" value="{{ row.end_time }}" class="form-control" data-end>
+    </div>
+  </div>
+  <div class="shift-wizard__two">
+    <div class="shift-wizard__field">
+      <label>{% trans "Minimum Working Hours" %}</label>
+      <input type="text" name="row-{{ row.id }}-minimum_working_hour" value="{{ row.minimum_working_hour }}" class="form-control" placeholder="08:15">
+    </div>
+    <div class="shift-wizard__field">
+      <label class="shift-wizard__switch"><input type="checkbox" data-night disabled{% if row.is_night_shift %} checked{% endif %}> {% trans "Cross Day" %}</label>
+      <div class="shift-wizard__hint">{% trans "Set Automatically When The Shift Runs Into The Next Day." %}</div>
+    </div>
+  </div>
+  {% if has_attendance %}
+    <label class="shift-wizard__switch"><input type="checkbox" name="row-{{ row.id }}-auto_out" data-auto{% if row.auto_out %} checked{% endif %}> {% trans "Enable Automatic Check Out" %}</label>
+    <div class="shift-wizard__field mt-2" data-auto-time{% if not row.auto_out %} hidden{% endif %}>
+      <label>{% trans "Automatic Check Out Time" %}</label>
+      <input type="time" name="row-{{ row.id }}-auto_time" value="{{ row.auto_time }}" class="form-control">
+      <div class="shift-wizard__hint">{% trans "The Time At Which Employees Who Forget To Check Out Are Checked Out." %}</div>
+    </div>
+  {% endif %}
+  {% if row.errors %}
+    <ul class="shift-wizard__errors errorlist">{% for error in row.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+  {% endif %}
+</div>
