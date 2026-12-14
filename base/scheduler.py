@@ -451,8 +451,8 @@ def sync_roster_shifts():
 
 def top_up_roster_job():
     """
-    Daily at 00:10 — extend rotating shift rows over the window ahead, start due
-    permanent shift requests and tell the employees whose shift changes today.
+    Daily at 00:10 — start due permanent shift requests and tell the employees whose
+    shift changes today. Rotations need no job: the roster follows their rule directly.
     """
     from base.roster_writers import notify_shift_changes, top_up_roster
 

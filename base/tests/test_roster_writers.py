@@ -1,5 +1,5 @@
 """
-Roster rows written from rotating shifts and shift requests, and the daily top-up.
+Rotating shifts resolved from their rule, roster rows written from shift requests, and the daily top-up.
 """
 
 from datetime import date, timedelta
@@ -13,7 +13,8 @@ from base.models import (
     RotatingShiftAssign,
     ShiftRequest,
 )
-from base.roster_writers import WINDOW_DAYS, rotation_schedule, top_up_roster
+from base.roster_writers import refresh_stale_displays, top_up_roster
+from base.rotation import rotation_days
 from employee.models import EmployeeWorkInformation
 from horilla.testkit.factories import make_company, make_employee
 
@@ -77,34 +78,32 @@ class Fixture(TestCase):
         return EmployeeWorkInformation.objects.get(employee_id=self.employee).shift_id
 
 
-class RotationRowTests(Fixture):
+def resolved(employee, offset):
+    return Roster.day_info(employee, day(offset))
+
+
+class RotationTests(Fixture):
+    def test_nothing_is_written_to_the_roster(self):
+        self.assign()
+        self.assertEqual(rows(self.employee), {})
+
     def test_the_first_shift_starts_on_the_first_change(self):
         self.assign()
-        found = rows(self.employee)
-        self.assertNotIn(day(0), found)
-        self.assertNotIn(day(2), found)
-        self.assertEqual(found[day(3)].shift, self.early)
-        self.assertEqual(found[day(5)].shift, self.early)
-        self.assertEqual(found[day(6)].shift, self.late)
-        self.assertEqual(found[day(9)].shift, self.early)
+        self.assertEqual(resolved(self.employee, 0).source, "default")
+        self.assertEqual(resolved(self.employee, 2).source, "default")
+        self.assertEqual(resolved(self.employee, 3).shift, self.early)
+        self.assertEqual(resolved(self.employee, 5).shift, self.early)
+        self.assertEqual(resolved(self.employee, 6).shift, self.late)
+        self.assertEqual(resolved(self.employee, 9).shift, self.early)
 
-    def test_rows_are_published_and_marked_as_rotation(self):
+    def test_the_day_is_marked_as_rotation_and_working(self):
         self.assign()
-        row = rows(self.employee)[day(4)]
-        self.assertEqual(
-            (row.source, row.is_published, row.is_off), ("rotation", True, False)
-        )
+        found = resolved(self.employee, 4)
+        self.assertEqual((found.source, found.kind), ("rotation", "working"))
 
-    def test_rows_stop_at_the_end_of_the_window(self):
+    def test_the_rotation_reaches_far_ahead_without_any_job(self):
         self.assign()
-        found = rows(self.employee)
-        self.assertEqual(max(found), day(WINDOW_DAYS))
-        self.assertEqual(len(found), WINDOW_DAYS - 2)
-
-    def test_the_roster_resolves_the_rotation_shift(self):
-        self.assign()
-        resolved = Roster.day_info(self.employee, day(4))
-        self.assertEqual((resolved.source, resolved.shift), ("rotation", self.early))
+        self.assertEqual(resolved(self.employee, 300).source, "rotation")
 
     def test_a_manual_row_wins(self):
         Roster.objects.create(
@@ -115,48 +114,57 @@ class RotationRowTests(Fixture):
             source="manual",
         )
         self.assign()
-        self.assertEqual(rows(self.employee)[day(4)].source, "manual")
-        self.assertTrue(rows(self.employee)[day(4)].is_off)
+        found = resolved(self.employee, 4)
+        self.assertEqual((found.source, found.kind), ("manual", "week_off"))
 
-    def test_saving_again_changes_nothing(self):
-        assign = self.assign()
-        before = {row.date: row.pk for row in rows(self.employee).values()}
-        assign.save()
-        after = {row.date: row.pk for row in rows(self.employee).values()}
-        self.assertEqual(before, after)
-
-    def test_archiving_removes_future_rows_and_keeps_past_ones(self):
+    def test_a_draft_manual_row_does_not_win(self):
         Roster.objects.create(
             employee=self.employee,
-            date=day(-2),
-            shift=self.early,
-            is_published=True,
-            source="rotation",
+            date=day(4),
+            is_off=True,
+            is_published=False,
+            source="manual",
         )
+        self.assign()
+        self.assertEqual(resolved(self.employee, 4).source, "rotation")
+
+    def test_archiving_keeps_past_days_and_ends_the_future(self):
+        assign = self.assign(start=day(-6), valid_from=day(-6))
+        self.assertEqual(resolved(self.employee, -2).source, "rotation")
+        assign.is_active = False
+        assign.valid_to = day(-1)
+        assign.save()
+        self.assertEqual(resolved(self.employee, -2).source, "rotation")
+        self.assertEqual(resolved(self.employee, 2).source, "default")
+
+    def test_an_archived_rotation_without_an_end_gives_nothing(self):
         assign = self.assign()
         assign.is_active = False
         assign.save()
-        self.assertEqual(list(rows(self.employee)), [day(-2)])
+        self.assertEqual(resolved(self.employee, 4).source, "default")
 
-    def test_deleting_removes_future_rows(self):
+    def test_deleting_removes_the_rotation(self):
         assign = self.assign()
         assign.delete()
-        self.assertEqual(rows(self.employee), {})
+        self.assertEqual(resolved(self.employee, 4).source, "default")
+
+    def test_days_before_the_assignment_was_made_are_not_rotated(self):
+        self.assign(start=day(-30))
+        self.assertEqual(resolved(self.employee, -5).source, "default")
+        self.assertEqual(resolved(self.employee, 1).source, "rotation")
 
     def test_the_weekly_rotation_changes_on_the_chosen_weekday(self):
         self.assign(based_on="weekly", rotate_every_weekend="monday")
-        found = rows(self.employee)
-        monday = day((7 - TODAY.weekday()) % 7)
-        self.assertEqual(min(found), monday)
-        self.assertEqual(found[monday].shift, self.early)
-        self.assertEqual(found[monday + timedelta(days=6)].shift, self.early)
-        self.assertEqual(found[monday + timedelta(days=7)].shift, self.late)
+        monday = (7 - TODAY.weekday()) % 7
+        self.assertEqual(resolved(self.employee, monday).shift, self.early)
+        self.assertEqual(resolved(self.employee, monday + 6).shift, self.early)
+        self.assertEqual(resolved(self.employee, monday + 7).shift, self.late)
 
     def test_the_monthly_rotation_holds_the_day_to_the_month_length(self):
         assign = self.assign(
             start=date(2027, 1, 20), based_on="monthly", rotate_every="31"
         )
-        schedule = rotation_schedule(assign, date(2027, 1, 20), date(2027, 3, 31))
+        schedule = rotation_days(assign, date(2027, 1, 20), date(2027, 3, 31))
         self.assertNotIn(date(2027, 1, 30), schedule)
         self.assertEqual(schedule[date(2027, 1, 31)], self.early.pk)
         self.assertEqual(schedule[date(2027, 2, 27)], self.early.pk)
@@ -168,7 +176,7 @@ class RotationRowTests(Fixture):
         assign = self.assign(
             start=date(2027, 1, 15), based_on="monthly", rotate_every="last"
         )
-        schedule = rotation_schedule(assign, date(2027, 1, 15), date(2027, 3, 1))
+        schedule = rotation_days(assign, date(2027, 1, 15), date(2027, 3, 1))
         self.assertEqual(schedule[date(2027, 1, 31)], self.early.pk)
         self.assertEqual(schedule[date(2027, 2, 27)], self.early.pk)
         self.assertEqual(schedule[date(2027, 2, 28)], self.late.pk)
@@ -180,16 +188,21 @@ class RotationRowTests(Fixture):
             (assign.next_change_date, assign.next_shift), (day(3), self.early)
         )
 
-    def test_the_top_up_extends_the_window(self):
-        self.assign()
-        top_up_roster(today=day(30))
-        self.assertEqual(max(rows(self.employee)), day(30 + WINDOW_DAYS))
+    def test_a_stale_display_is_refreshed_without_a_job(self):
+        assign = self.assign()
+        RotatingShiftAssign.objects.filter(pk=assign.pk).update(
+            next_change_date=day(-1)
+        )
+        refresh_stale_displays(today=day(4))
+        assign.refresh_from_db()
+        self.assertEqual(assign.next_change_date, day(6))
 
-    def test_an_employee_who_left_gets_no_rows(self):
+    def test_an_employee_who_left_is_not_refreshed(self):
         self.employee.is_active = False
         self.employee.save()
-        self.assign()
-        self.assertEqual(rows(self.employee), {})
+        assign = self.assign()
+        assign.refresh_from_db()
+        self.assertEqual(assign.next_shift, None)
 
 
 class RequestRowTests(Fixture):
@@ -230,12 +243,11 @@ class RequestRowTests(Fixture):
         self.approve(self.request())
         self.assertEqual(rows(self.employee)[day(2)].source, "manual")
 
-    def test_a_request_takes_the_place_of_a_rotation_row(self):
+    def test_a_request_takes_the_place_of_the_rotation(self):
         self.assign(start=day(-3))
-        before = rows(self.employee)[day(2)]
-        self.assertEqual(before.source, "rotation")
+        self.assertEqual(resolved(self.employee, 2).source, "rotation")
         self.approve(self.request(shift_id=self.night, previous_shift_id=self.early))
-        after = rows(self.employee)[day(2)]
+        after = resolved(self.employee, 2)
         self.assertEqual((after.source, after.shift), ("request", self.night))
 
     def test_rejecting_the_request_gives_the_rotation_back(self):
@@ -245,9 +257,9 @@ class RequestRowTests(Fixture):
         shift_request.approved = False
         shift_request.canceled = True
         shift_request.save()
-        found = rows(self.employee)
         self.assertEqual(
-            {found[day(offset)].source for offset in (1, 2, 3)}, {"rotation"}
+            {resolved(self.employee, offset).source for offset in (1, 2, 3)},
+            {"rotation"},
         )
 
     def test_rejecting_removes_the_rows(self):

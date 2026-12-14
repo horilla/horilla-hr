@@ -13,7 +13,7 @@ from django.db import models
 from django.db.models import Case, Q, When
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
@@ -62,6 +62,8 @@ BASED_ON = [
     ("weekly", _("Weekend")),
     ("monthly", _("Monthly")),
 ]
+
+SHIFT_BASED_ON = BASED_ON + [("workdays", _("Working Days"))]
 
 
 def validate_time_format(value):
@@ -943,6 +945,53 @@ class EmployeeShift(HorillaModel):
     def get_instance_id(self):
         return self.id
 
+    def schedule_pills(self):
+        """
+        The weekly schedule as pills, one per distinct timing: "Mon–Fri 09:00–18:00".
+        """
+        names = [
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ]
+        short = [_("Mon"), _("Tue"), _("Wed"), _("Thu"), _("Fri"), _("Sat"), _("Sun")]
+        groups = {}
+        for schedule in self.employeeshiftschedule_set.select_related("day"):
+            if schedule.day.day not in names:
+                continue
+            key = (schedule.start_time, schedule.end_time)
+            groups.setdefault(key, []).append(names.index(schedule.day.day))
+        if not groups:
+            return _("No Schedule")
+        pills = []
+        for (start, end), found in sorted(
+            groups.items(), key=lambda item: min(item[1])
+        ):
+            found.sort()
+            runs, begin = [], 0
+            for at in range(1, len(found) + 1):
+                if at == len(found) or found[at] != found[at - 1] + 1:
+                    first, last = found[begin], found[at - 1]
+                    runs.append(
+                        str(short[first])
+                        if first == last
+                        else f"{short[first]}\u2013{short[last]}"
+                    )
+                    begin = at
+            times = f"{start:%H:%M}\u2013{end:%H:%M}" if start and end else ""
+            pills.append(f"{', '.join(runs)} {times}".strip())
+        return format_html_join(
+            "",
+            '<span style="display:inline-block;margin:1px 4px 1px 0;padding:2px 10px;border-radius:999px;'
+            "background:#e8f0fe;border:1px solid #c5d4f8;color:#3a5bbf;font-size:11.5px;font-weight:600;"
+            'white-space:nowrap">{}</span>',
+            ((text,) for text in pills),
+        )
+
     def get_update_url(self):
         """
         This method to get update url
@@ -1135,6 +1184,14 @@ class RotatingShift(HorillaModel):
         blank=True,
         null=True,
     )
+    rule = models.JSONField(
+        default=dict,
+        blank=True,
+        verbose_name=_("Rule"),
+        help_text=_(
+            "Week-off pattern and block lengths; empty follows each shift's schedule."
+        ),
+    )
     objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
 
     class Meta:
@@ -1147,6 +1204,32 @@ class RotatingShift(HorillaModel):
 
     def __str__(self) -> str:
         return str(self.name)
+
+    def cycle_column(self):
+        """
+        The shifts and week offs of the cycle with their days.
+        """
+        from base.rotation_display import cycle_label
+
+        return cycle_label(self)
+
+    def weekoff_column(self):
+        """
+        Where the rest days come from.
+        """
+        from base.rotation_display import weekoff_label
+
+        return weekoff_label(self)
+
+    def people_column(self):
+        """
+        How many people are on this cycle now.
+        """
+        return (
+            RotatingShiftAssign.objects.entire()
+            .filter(rotating_shift_id=self, is_active=True)
+            .count()
+        )
 
     def get_additional_shifts(self):
         """
@@ -1185,6 +1268,12 @@ class RotatingShift(HorillaModel):
 
         if additional_shifts and self.shift1 == self.shift2:
             raise ValidationError(_("Select different shift continuously"))
+
+        from base.rotation import cycle_entries, validate_rule
+
+        errors = validate_rule(self.rule, len(cycle_entries(self)))
+        if errors:
+            raise ValidationError([_(error) for error in errors])
 
         #  ---------------- Removed the validation for same shifts to be continously added ----------------
 
@@ -1259,7 +1348,7 @@ class RotatingShiftAssign(HorillaModel):
     )
     based_on = models.CharField(
         max_length=10,
-        choices=BASED_ON,
+        choices=SHIFT_BASED_ON,
         null=False,
         blank=False,
         verbose_name=_("Based On"),
@@ -1288,6 +1377,30 @@ class RotatingShiftAssign(HorillaModel):
         blank=True,
         null=True,
     )
+    start_position = models.PositiveIntegerField(
+        default=0,
+        verbose_name=_("Start Position"),
+        help_text=_("Which shift of the cycle the person starts on."),
+    )
+    weekoff_offset = models.PositiveIntegerField(
+        default=0,
+        verbose_name=_("Week-Off Offset"),
+        help_text=_("Days to shift a work-and-rest cycle, to stagger a team."),
+    )
+    from_start = models.BooleanField(
+        default=False,
+        verbose_name=_("First Shift Starts On Start Date"),
+    )
+    valid_from = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_("Applies From"),
+    )
+    valid_to = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_("Applies Until"),
+    )
     history = HorillaAuditLog(
         related_name="history_set",
         bases=[
@@ -1295,6 +1408,36 @@ class RotatingShiftAssign(HorillaModel):
         ],
     )
     objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+
+    def cycle_column(self):
+        """
+        The shifts and week offs of the cycle with their days.
+        """
+        from base.rotation_display import cycle_text
+
+        return cycle_text(self)
+
+    def weekoff_column(self):
+        """
+        Where the rest days come from.
+        """
+        from base.rotation_display import weekoff_text
+
+        return weekoff_text(self)
+
+    def current_shift_column(self):
+        """
+        The shift the rotation gives today, or Week Off.
+        """
+        from base.rotation_display import current_text
+
+        return current_text(self)
+
+    def end_date_column(self):
+        """
+        When the rotation ends, if it does.
+        """
+        return self.valid_to or "—"
 
     def rotating_column(self):
         """
@@ -1330,7 +1473,7 @@ class RotatingShiftAssign(HorillaModel):
         """
         Display work type
         """
-        return dict(BASED_ON).get(self.based_on)
+        return dict(SHIFT_BASED_ON).get(self.based_on)
 
     def rotating_shift_detail(self):
         """
@@ -1408,7 +1551,7 @@ class RotatingShiftAssign(HorillaModel):
             start_date = start_date.date()
         if start_date is None:
             raise ValidationError(_("Start date is required."))
-        if start_date < timezone.now().date():
+        if self._state.adding and start_date < timezone.now().date():
             raise ValidationError(_("Date must be greater than or equal to today"))
 
 

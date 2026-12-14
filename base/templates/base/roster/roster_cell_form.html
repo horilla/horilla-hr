@@ -1,10 +1,41 @@
 {% load i18n %}
 
-<div class="oh-modal__dialog-header pb-0">
-    <span class="oh-modal__dialog-title">
-        {{ employee.employee_first_name }} {{ employee.employee_last_name }} —
-        {{ cell_date|date:"D, d M Y" }}
-    </span>
+<style>
+    .rc-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .rc-avatar { width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; background: #eceef2; }
+    .rc-name { font-size: 16px; font-weight: 700; color: #1f2430; line-height: 1.2; }
+    .rc-date { font-size: 12.5px; color: #6b7280; margin-top: 2px; }
+    .rc-status { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; margin-bottom: 14px; background: #fafbfc; }
+    .rc-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin-bottom: 6px; }
+    .rc-now { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .rc-shift { font-size: 15px; font-weight: 700; color: #1f2430; }
+    .rc-shift small { font-size: 12.5px; font-weight: 500; color: #6b7280; margin-left: 6px; }
+    .rc-pills { display: flex; gap: 6px; flex-wrap: wrap; }
+    .rc-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #e8f0fe; color: #3a5bbf; border: 1px solid #c5d4f8; }
+    .rc-pill--draft { background: #f3f0fb; color: #7e57c2; border-color: #d1c4e9; }
+    .rc-pill--off { background: #fff3e0; color: #e65100; border-color: #ffcc80; }
+    .rc-pill--holiday { background: #e0f7f4; color: #00695c; border-color: #80deea; }
+    .rc-leave { display: flex; gap: 8px; align-items: flex-start; margin-top: 10px; padding: 9px 11px; border-radius: 10px; background: #fce4ec; border: 1px solid #f8bbd0; color: #8e1750; font-size: 12.5px; line-height: 1.4; }
+    .rc-leave ion-icon { font-size: 18px; flex: none; margin-top: 1px; }
+    .rc-leave b { display: block; font-size: 13px; }
+    .rc-section { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #6b7280; margin: 4px 0 8px; }
+    .rc-options { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .rc-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; border: 1px solid #e5e7eb; border-radius: 10px; padding: 10px 12px; background: #fff; }
+    .rc-option label { margin: 0; font-size: 13px; font-weight: 600; color: #1f2430; cursor: pointer; }
+    .rc-option small { display: block; font-weight: 400; font-size: 11.5px; color: #9ca3af; margin-top: 1px; }
+    .rc-times { border: 1px solid #e5e7eb; border-radius: 10px; padding: 12px 12px 4px; margin-bottom: 14px; background: #fafbfc; }
+    .rc-times .oh-input-wrapper { margin-bottom: 8px; }
+    @media (max-width: 560px) { .rc-options { grid-template-columns: 1fr; } }
+</style>
+
+<div class="oh-modal__dialog-header">
+    <div class="rc-head">
+        <img class="rc-avatar" src="{{ employee.get_avatar }}" alt="">
+        <div style="min-width: 0">
+            <div class="rc-name">{{ employee.employee_first_name }} {{ employee.employee_last_name }}</div>
+            <div class="rc-date">{{ cell_date|date:"l, d M Y" }}</div>
+        </div>
+    </div>
     <button
         class="oh-modal__close"
         aria-label="{% trans 'Close' %}"
@@ -15,33 +46,48 @@
 </div>
 
 <div class="oh-modal__dialog-body">
-    <div class="mb-3 text-sm text-[#555]">
-        <span class="font-semibold">{% trans "Current" %}:</span>
-        {% if cell.day.kind == "holiday" %}
-            {% trans "Holiday" %} — {{ cell.day.holiday_name }}
-        {% elif cell.day.kind == "company_leave" %}
-            {% trans "Weekly off" %}
-        {% elif cell.day.kind == "week_off" %}
-            {% trans "Day off" %}
-            {% if cell.day.holiday_name %}({{ cell.day.holiday_name }}){% endif %}
-        {% else %}
-            {{ cell.day.shift.employee_shift|default:_("No shift") }}
-            {% if cell.day.start %}
-                {{ cell.day.start|time:"H:i" }} – {{ cell.day.end|time:"H:i" }}
-            {% endif %}
-            {% if cell.day.holiday_name %}({{ cell.day.holiday_name }}){% endif %}
-        {% endif %}
-        <span class="text-[#8b91b0]">
-            {% if cell.row %}
-                · {{ cell.row.get_source_display }}
-                {% if not cell.row.is_published %}· {% trans "Draft" %}{% endif %}
-            {% else %}
-                · {% trans "Default" %}
-            {% endif %}
-        </span>
+    <div class="rc-status">
+        <div class="rc-label">{% trans "Current" %}</div>
+        <div class="rc-now">
+            <div class="rc-shift">
+                {% if cell.day.kind == "holiday" %}
+                    {% trans "Holiday" %}<small>{{ cell.day.holiday_name }}</small>
+                {% elif cell.day.kind == "company_leave" %}
+                    {% trans "Company Weekly Off" %}
+                {% elif cell.day.kind == "week_off" %}
+                    {% trans "Day Off" %}
+                    {% if cell.day.holiday_name %}<small>{{ cell.day.holiday_name }}</small>{% endif %}
+                {% else %}
+                    {{ cell.day.shift.employee_shift|default:_("No Shift") }}
+                    {% if cell.day.start %}
+                        <small>{{ cell.day.start|time:"H:i" }} – {{ cell.day.end|time:"H:i" }}</small>
+                    {% endif %}
+                    {% if cell.day.holiday_name %}<small>{{ cell.day.holiday_name }}</small>{% endif %}
+                {% endif %}
+            </div>
+            <div class="rc-pills">
+                {% if cell.day.kind == "holiday" %}
+                    <span class="rc-pill rc-pill--holiday">{% trans "Holiday" %}</span>
+                {% elif cell.day.kind == "company_leave" or cell.day.kind == "week_off" %}
+                    <span class="rc-pill rc-pill--off">{% trans "Off" %}</span>
+                {% endif %}
+                <span class="rc-pill">
+                    {% if cell.row %}{{ cell.row.get_source_display }}
+                    {% elif cell.day.source == "rotation" %}{% trans "Rotating Shift" %}
+                    {% else %}{% trans "Work Information Shift" %}{% endif %}
+                </span>
+                {% if cell.row and not cell.row.is_published %}
+                    <span class="rc-pill rc-pill--draft">{% trans "Draft" %}</span>
+                {% endif %}
+            </div>
+        </div>
         {% if cell.leave %}
-            <div class="mt-1 text-[#c2185b]">
-                {% trans "Approved leave" %}: {{ cell.leave }}
+            <div class="rc-leave">
+                <ion-icon name="calendar-outline"></ion-icon>
+                <div>
+                    <b>{% trans "Approved Leave" %}: {{ cell.leave }}</b>
+                    {% trans "The Roster Still Shows The Planned Shift. Changing It Here Does Not Change The Leave." %}
+                </div>
             </div>
         {% endif %}
     </div>
@@ -61,79 +107,73 @@
             <input type="hidden" name="date" value="{{ cell_date|date:'Y-m-d' }}">
             <input type="hidden" name="department" value="{{ dept_id }}">
 
-            <div class="row">
-                <div class="col-12 mb-3">
-                    <div class="oh-input-wrapper">
-                        <label class="oh-label" for="{{ form.shift.id_for_label }}">{{ form.shift.label }}</label>
-                        {{ form.shift }} {{ form.shift.errors }}
+            <div class="rc-section">{% trans "Plan This Day" %}</div>
+            <div class="mb-3">
+                <div class="oh-input-wrapper">
+                    <label class="oh-label" for="{{ form.shift.id_for_label }}">{{ form.shift.label }}</label>
+                    {{ form.shift }} {{ form.shift.errors }}
+                </div>
+            </div>
+
+            <div class="rc-options">
+                <div class="rc-option">
+                    <label for="id_is_off">{{ form.is_off.label }}<small>{% trans "Marks The Day As Off For This Person." %}</small></label>
+                    <div class="oh-switch" style="width: 36px">
+                        <input
+                            type="checkbox"
+                            id="id_is_off"
+                            name="is_off"
+                            class="oh-switch__checkbox"
+                            {% if form.is_off.value %}
+                                checked
+                            {% endif %}
+                        >
                     </div>
                 </div>
-                <div class="col-6 mb-3">
-                    <div class="d-flex align-items-center gap-3">
-                        <label class="oh-label" for="id_is_off">{{ form.is_off.label }}</label>
-                        <div class="oh-switch" style="width: 36px">
-                            <input
-                                type="checkbox"
-                                id="id_is_off"
-                                name="is_off"
-                                class="oh-switch__checkbox"
-                                {% if form.is_off.value %}
-                                    checked
-                                {% endif %}
-                            >
-                        </div>
-                    </div>
-                </div>
-                <div class="col-6 mb-3">
-                    <div class="d-flex align-items-center gap-3">
-                        <label class="oh-label" for="id_is_published">
-                            {{ form.is_published.label }}
-                        </label>
-                        <div class="oh-switch" style="width: 36px">
-                            <input
-                                type="checkbox"
-                                id="id_is_published"
-                                name="is_published"
-                                class="oh-switch__checkbox"
-                                {% if form.is_published.value %}
-                                    checked
-                                {% endif %}
-                            >
-                        </div>
+                <div class="rc-option">
+                    <label for="id_is_published">{{ form.is_published.label }}<small>{% trans "Published Days Are Visible To The Employee." %}</small></label>
+                    <div class="oh-switch" style="width: 36px">
+                        <input
+                            type="checkbox"
+                            id="id_is_published"
+                            name="is_published"
+                            class="oh-switch__checkbox"
+                            {% if form.is_published.value %}
+                                checked
+                            {% endif %}
+                        >
                     </div>
                 </div>
             </div>
 
-            <div class="row" id="rosterTimeFields">
-                <div class="col-4 mb-3">
-                    <div class="oh-input-wrapper">
-                        <label class="oh-label" for="{{ form.start_time.id_for_label }}">{{ form.start_time.label }}</label>
-                        {{ form.start_time }} {{ form.start_time.errors }}
+            <div class="rc-times" id="rosterTimeFields">
+                <div class="row">
+                    <div class="col-4">
+                        <div class="oh-input-wrapper">
+                            <label class="oh-label" for="{{ form.start_time.id_for_label }}">{{ form.start_time.label }}</label>
+                            {{ form.start_time }} {{ form.start_time.errors }}
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="oh-input-wrapper">
+                            <label class="oh-label" for="{{ form.end_time.id_for_label }}">{{ form.end_time.label }}</label>
+                            {{ form.end_time }} {{ form.end_time.errors }}
+                        </div>
+                    </div>
+                    <div class="col-4">
+                        <div class="oh-input-wrapper">
+                            <label class="oh-label" for="{{ form.minimum_working_hour.id_for_label }}">{{ form.minimum_working_hour.label }}</label>
+                            {{ form.minimum_working_hour }} {{ form.minimum_working_hour.errors }}
+                        </div>
                     </div>
                 </div>
-                <div class="col-4 mb-3">
-                    <div class="oh-input-wrapper">
-                        <label class="oh-label" for="{{ form.end_time.id_for_label }}">{{ form.end_time.label }}</label>
-                        {{ form.end_time }} {{ form.end_time.errors }}
-                    </div>
-                </div>
-                <div class="col-4 mb-3">
-                    <div class="oh-input-wrapper">
-                        <label class="oh-label" for="{{ form.minimum_working_hour.id_for_label }}">{{ form.minimum_working_hour.label }}</label>
-                        {{ form.minimum_working_hour }} {{ form.minimum_working_hour.errors }}
-                    </div>
-                </div>
-                <div class="col-12 mb-3">
-                    <small id="rosterTimeHint" class="text-[#8b91b0]"></small>
-                </div>
+                <small id="rosterTimeHint" class="text-[#8b91b0]" style="display:block;margin-bottom:8px"></small>
             </div>
 
-            <div class="row">
-                <div class="col-12 mb-3">
-                    <div class="oh-input-wrapper">
-                        <label class="oh-label" for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
-                        {{ form.notes }} {{ form.notes.errors }}
-                    </div>
+            <div class="mb-3">
+                <div class="oh-input-wrapper">
+                    <label class="oh-label" for="{{ form.notes.id_for_label }}">{{ form.notes.label }}</label>
+                    {{ form.notes }} {{ form.notes.errors }}
                 </div>
             </div>
 
@@ -155,7 +195,7 @@
                         hx-vals='{"clear": "1"}'
                         hx-target="#genericModalBody"
                         hx-swap="innerHTML"
-                        hx-confirm="{% trans 'Clear this roster entry? The day goes back to the default shift.' %}"
+                        hx-confirm="{% trans 'Clear this roster entry? The day goes back to the work information shift.' %}"
                     >
                         {% trans "Clear" %}
                     </button>
@@ -233,6 +273,22 @@
 
             	if (isOffCb) {
             		isOffCb.addEventListener("change", toggleShiftField);
+            	}
+
+            	var originalOff = isOffCb ? isOffCb.checked : false;
+            	var planForm = shiftSelect ? shiftSelect.closest("form") : null;
+
+            	// A changed shift that is not published stays a draft: attendance and the employee ignore it until then.
+            	if (planForm) {
+            		planForm.addEventListener("htmx:confirm", function (event) {
+            			if (event.target !== planForm || !event.detail.issueRequest) return;
+            			var changed = (shiftSelect.value !== originalShift) || (isOffCb && isOffCb.checked !== originalOff);
+            			if (!changed || (publishCb && publishCb.checked)) return;
+            			event.preventDefault();
+            			if (window.confirm("{% trans 'This Change Will Be Saved As A Draft. Attendance And The Employee Will Not See It Until It Is Published. Save Without Publishing?'|escapejs %}")) {
+            				event.detail.issueRequest(true);
+            			}
+            		});
             	}
 
             	if (shiftSelect) {

@@ -26,9 +26,12 @@ from base.cbv import (
     rotating_shift,
     rotating_shift_assign,
     rotating_work_type,
+    rotation_cycle,
+    rotation_wizard,
     settings_rotatingwork,
     settings_work_type,
     shift_request,
+    shift_wizard,
     work_shift_tab,
     work_type_request,
 )
@@ -906,7 +909,7 @@ urlpatterns = [
     ),
     path(
         "settings/employee-shift-create-view/",
-        shift_request.ShiftTypeCreateFormView.as_view(),
+        shift_wizard.ShiftWizardView.as_view(),
         name="employee-shift-create-view",
     ),
     path(
@@ -917,7 +920,7 @@ urlpatterns = [
     ),
     path(
         "employee-shift-update-view/<int:pk>/",
-        shift_request.ShiftTypeCreateFormView.as_view(),
+        shift_wizard.ShiftWizardUpdateView.as_view(),
         name="employee-shift-update-view",
     ),
     path(
@@ -986,8 +989,13 @@ urlpatterns = [
     # ),
     path(
         "rotating-shift-create/",
-        rotating_shift.RotatingShiftTypeCreateFormView.as_view(),
+        rotation_cycle.RotationCycleCreateView.as_view(),
         name="rotating-shift-create",
+    ),
+    path(
+        "rotating-shift-cycle-forecast/",
+        rotation_cycle.RotationCycleForecastView.as_view(),
+        name="rotating-shift-cycle-forecast",
     ),
     path(
         "add-remove-shift-fields/",
@@ -1024,7 +1032,7 @@ urlpatterns = [
     # ),
     path(
         "settings/rotating-shift-update/<int:pk>/",
-        rotating_shift.RotatingShiftTypeCreateFormView.as_view(),
+        rotation_cycle.RotationCycleUpdateView.as_view(),
         name="rotating-shift-update",
     ),
     path(
@@ -1043,8 +1051,18 @@ urlpatterns = [
     # ),
     path(
         "rotating-shift-assign-add/",
-        rotating_shift_assign.RotatingShiftFormView.as_view(),
+        rotation_wizard.RotationWizardView.as_view(),
         name="rotating-shift-assign-add",
+    ),
+    path(
+        "rotating-shift-forecast/",
+        rotation_wizard.RotationForecastView.as_view(),
+        name="rotating-shift-forecast",
+    ),
+    path(
+        "rotating-shift-conflicts/",
+        rotation_wizard.RotationConflictView.as_view(),
+        name="rotating-shift-conflicts",
     ),
     path(
         "rotating-shift-assign-view/",
@@ -1068,7 +1086,7 @@ urlpatterns = [
     ),
     path(
         "settings/rotating-shift-assign-update/<int:pk>/",
-        rotating_shift_assign.RotatingShiftFormView.as_view(),
+        rotation_wizard.RotationReviseView.as_view(),
         name="rotating-shift-assign-update",
     ),
     # path(

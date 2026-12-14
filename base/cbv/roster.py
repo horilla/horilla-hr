@@ -8,12 +8,13 @@ Provides roster grid, cell editing, publish, my roster, and import/export.
 import calendar
 import json
 from datetime import date, timedelta
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 import openpyxl
 from django.apps import apps
 from django.contrib import messages
-from django.db.models import Exists, OuterRef, Q, Value
+from django.db.models import Count, Exists, OuterRef, Q, Value
 from django.db.models.functions import Coalesce, Concat
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -31,7 +32,13 @@ from openpyxl.worksheet.datavalidation import DataValidation
 from base.filters import RosterFilter
 from base.forms import RosterCellUpdateForm
 from base.methods import WEEKDAY_NAMES, get_subordinate_employee_ids, resolve_days
-from base.models import EmployeeShift, EmployeeShiftSchedule, Roster, RosterPublishLog
+from base.models import (
+    EmployeeShift,
+    EmployeeShiftSchedule,
+    Roster,
+    RosterPublishLog,
+    RotatingShiftAssign,
+)
 from employee.models import Employee
 from horilla.decorators import hx_request_required, manager_can_enter
 from horilla.filters import filter_name_or_badge_terms
@@ -338,11 +345,25 @@ class RosterGridView(HorillaCardView):
                 in_range = Roster.objects.filter(
                     employee_id=OuterRef("pk"), date__range=(start, end)
                 )
+                rotating = (
+                    RotatingShiftAssign.objects.entire()
+                    .filter(employee_id=OuterRef("pk"))
+                    .filter(Q(valid_from__isnull=True) | Q(valid_from__lte=end))
+                    .filter(Q(is_active=True) | Q(valid_to__gte=start))
+                    .exclude(valid_to__lt=start)
+                )
                 employees = employees.filter(
                     Exists(in_range.filter(shift_id__in=shift_ids))
+                    | Exists(
+                        rotating.filter(
+                            Q(rotating_shift_id__shift1__in=shift_ids)
+                            | Q(rotating_shift_id__shift2__in=shift_ids)
+                        )
+                    )
                     | (
                         Q(employee_work_info__shift_id__in=shift_ids)
                         & ~Exists(in_range)
+                        & ~Exists(rotating)
                     )
                 )
             else:
@@ -363,8 +384,8 @@ class RosterGridView(HorillaCardView):
 
         params = self._saved_filters
         today = date.today()
-        default_start = _week_start()
-        from_date = _parse_date(params.get("from_date"), default_start)
+        # Yesterday first: a night shift that began then is still running this morning.
+        from_date = _parse_date(params.get("from_date"), today - timedelta(days=1))
         to_date = _parse_date(params.get("to_date"), from_date + timedelta(days=6))
         date_range = [
             from_date + timedelta(days=i) for i in range((to_date - from_date).days + 1)
@@ -379,6 +400,16 @@ class RosterGridView(HorillaCardView):
 
         resolved = resolve_days(page_emp_ids, from_date, to_date, include_drafts=True)
         leaves = _approved_leaves(page_emp_ids, from_date, to_date)
+
+        counts = Roster.objects.filter(
+            employee_id__in=emp_ids,
+            date__range=(from_date, to_date),
+            source="manual",
+        ).aggregate(
+            published=Count("pk", filter=Q(is_published=True)),
+            pending=Count("pk", filter=Q(is_published=False, date__gte=today)),
+            past=Count("pk", filter=Q(is_published=False, date__lt=today)),
+        )
 
         rows = []
         for emp in paginated:
@@ -411,6 +442,7 @@ class RosterGridView(HorillaCardView):
                 "to_date": to_date,
                 "today": today,
                 "paginated_employees": paginated,
+                "publish_summary": counts,
                 "roster_filter_params": get_params.urlencode(),
                 "view_id": "rosterGrid",
                 "selected_instances_key_id": "rosterEmployeeInstances",
@@ -480,8 +512,33 @@ class RosterCellUpdateView(View):
             return handle_no_permission(request)
         employee = get_object_or_404(Employee, pk=employee_id)
         entry = self._get_entry(employee_id, cell_date)
-        form = RosterCellUpdateForm(instance=entry, cell_date=cell_date)
+        initial = {} if entry else self._current_values(employee, cell_date)
+        form = RosterCellUpdateForm(
+            instance=entry, cell_date=cell_date, initial=initial
+        )
         return self._form_response(request, form, employee, cell_date, dept_id, entry)
+
+    @staticmethod
+    def _current_values(employee, cell_date):
+        """
+        The values to start the form with when the day has no roster row of its own: the
+        shift or day off the cell shows now, published when a rotation gives it.
+
+        Parameters:
+            employee: the Employee.
+            cell_date: the date of the cell.
+
+        Returns:
+            dict of initial form values; empty for a holiday or a weekly off.
+        """
+        day = _single_cell(employee, cell_date)["day"]
+        if day.kind not in ("working", "week_off"):
+            return {}
+        return {
+            "shift": day.shift.pk if day.kind == "working" and day.shift else None,
+            "is_off": day.kind == "week_off",
+            "is_published": day.source in ("rotation", "default"),
+        }
 
     def post(self, request, *args, **kwargs):
         from employee.models import Employee
@@ -780,6 +837,40 @@ class RosterEmployeeBulkPublishView(View):
 class MyRosterView(View):
     template_name = "base/roster/my_roster.html"
 
+    @staticmethod
+    def _rotation_entries(employee, start, end, stored):
+        """
+        The days the rotation or the work information shift gives the employee, where no
+        published roster row covers the date: shifts, week offs, company offs and holidays.
+
+        Parameters:
+            employee: the Employee.
+            start: first date.
+            end: last date.
+            stored: the published roster rows already shown.
+
+        Returns:
+            list of simple entries with the fields the template reads.
+        """
+        covered = {entry.date for entry in stored}
+        resolved = resolve_days([employee], start, end)
+        department = getattr(
+            getattr(employee, "employee_work_info", None), "department_id", None
+        )
+        return [
+            SimpleNamespace(
+                date=found.day,
+                is_off=not found.is_working,
+                shift=found.shift,
+                department=department,
+                notes=found.holiday_name or "",
+                is_published=True,
+            )
+            for found in resolved.days(employee, start, end)
+            if found.day not in covered
+            and (found.shift is not None or not found.is_working)
+        ]
+
     def get(self, request, *args, **kwargs):
         employee = getattr(request.user, "employee_get", None)
         today = date.today()
@@ -787,15 +878,15 @@ class MyRosterView(View):
 
         entries = []
         if employee:
-            entries = (
+            stored = list(
                 Roster.objects.filter(
                     employee=employee,
                     date__range=(today, end),
                     is_published=True,
-                )
-                .select_related("shift", "department")
-                .order_by("date")
+                ).select_related("shift", "department")
             )
+            entries = stored + self._rotation_entries(employee, today, end, stored)
+            entries.sort(key=lambda entry: entry.date)
 
         return render(
             request,

@@ -1,0 +1,665 @@
+{% load i18n widget_tweaks %}
+{% comment %}
+Create a rotation in three steps with a live forecast beside it. componentForm.js drives the
+stepping and the data-show-if disclosure; every field stays in the DOM and the form posts once.
+The forecast panel posts the same fields to rotating-shift-forecast, which draws the calendar
+with the same rule engine the roster uses.
+{% endcomment %}
+{% include "cbv/rotating_shift/rotation_wizard_style.html" %}
+
+<div class="oh-modal__dialog-header">
+  <h2 class="oh-modal__dialog-title">{% if revise %}{% trans "Update Rotating Shift" %}{% else %}{% trans "Create Rotating Shift" %}{% endif %}</h2>
+  <button type="button" class="oh-modal__close--custom"
+          onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
+          aria-label="{% trans 'Close' %}">
+    <ion-icon name="close-outline" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
+  </button>
+</div>
+
+<div class="oh-modal__dialog-body oh-modal__dialog-relative rotation-wizard">
+<form id="rotationWizardForm" method="post" novalidate
+      hx-post="{{ post_url }}{% if emp_id %}?emp_id={{ emp_id }}{% endif %}"
+      hx-target="closest .oh-modal__dialog"
+      hx-swap="innerHTML">
+  {% csrf_token %}
+  <div class="row" style="padding-right:0">
+    <div class="col-12" style="padding-right:0">{{ form.non_field_errors }}</div>
+  </div>
+
+  <div class="oh-steps" role="tablist" data-steps>
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="details" aria-controls="step-details">
+      <span class="oh-steps__num">1</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Rotation Details" %}</span>
+        <span class="oh-steps__hint">{% trans "Name, members and dates." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+    {% if not revise %}
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="resolve" aria-controls="step-resolve" {% if not form.conflicts %}hidden{% endif %}>
+      <span class="oh-steps__num rotation-wizard__warn">!</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Resolve" %}</span>
+        <span class="oh-steps__hint" data-conflict-hint>{% trans "People Already On A Rotation." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+    {% endif %}
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="cycle" aria-controls="step-cycle">
+      <span class="oh-steps__num">2</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Shift Cycle" %}</span>
+        <span class="oh-steps__hint">{% trans "Shifts and when they change." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="review" aria-controls="step-review">
+      <span class="oh-steps__num">3</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Review" %}</span>
+        <span class="oh-steps__hint">{% trans "Check and create." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+  </div>
+
+  <div class="rotation-wizard__body" data-wizard-body>
+  <div class="rotation-wizard__grid">
+    <div>
+      {# Step 1: details #}
+      <div class="oh-step-panel" id="step-details" data-step-panel="details" role="tabpanel">
+        <div class="rotation-wizard__field">
+          <label for="{{ form.name.id_for_label }}" class="required-star">{{ form.name.label }}</label>
+          {% if revise %}
+            {{ form.name|add_class:"form-control" }}{{ form.name.errors }}
+            <input type="hidden" name="saved_rotation" value="">
+          {% else %}
+            <div class="rotation-wizard__combo" data-name-combo>
+              <input type="text" name="name" id="{{ form.name.id_for_label }}" maxlength="50" role="combobox"
+                     aria-autocomplete="list" aria-expanded="false" value="{{ form.name.value|default:'' }}"
+                     autocomplete="off" class="form-control"
+                     placeholder="{% trans 'Choose A Saved Rotation Or Type A New Name' %}">
+              <button type="button" class="rotation-wizard__combo-toggle" data-name-toggle tabindex="-1"
+                      aria-label="{% trans 'Show Saved Rotations' %}"><ion-icon name="chevron-down-outline"></ion-icon></button>
+              <ul class="rotation-wizard__combo-list" data-name-list role="listbox" hidden></ul>
+              {{ saved_rotations|json_script:"savedRotations" }}
+            </div>
+            <input type="hidden" name="saved_rotation" value="{{ form.saved_rotation.value|default:'' }}">
+            {{ form.name.errors }}
+            <div class="rotation-wizard__hint" data-name-hint>{{ form.name.help_text }}</div>
+          {% endif %}
+        </div>
+        {% if revise %}
+          <div class="rotation-wizard__field">
+            <span class="rotation-wizard__label">{% trans "Employee" %}</span>
+            <div>{{ revise.employee_id }}</div>
+            <div hidden><select name="employee_id" multiple><option value="{{ revise.employee_id_id }}" selected></option></select></div>
+            {{ form.employee_id.errors }}
+          </div>
+        {% else %}
+        <div class="rotation-wizard__field">
+          <label for="{{ form.employee_id.id_for_label }}" class="required-star">{{ form.employee_id.label }}</label>
+          {{ form.employee_id|add_class:"form-control" }}{{ form.employee_id.errors }}
+          <div class="rotation-wizard__notice" data-conflict-notice hidden>
+            <span data-conflict-notice-text></span>
+            <button type="button" class="rotation-wizard__btn rotation-wizard__btn--solid" data-open-resolve>{% trans "Resolve Now" %}</button>
+          </div>
+          <div class="rotation-wizard__hint">{% trans "Every member gets their own copy of this rotation." %}</div>
+        </div>
+        {% endif %}
+        <input type="hidden" name="stagger" value="same">
+        <div class="rotation-wizard__two">
+          <div class="rotation-wizard__field">
+            <label for="{{ form.start_date.id_for_label }}" class="required-star">{% if revise %}{% trans "Apply From" %}{% else %}{{ form.start_date.label }}{% endif %}</label>
+            {{ form.start_date|add_class:"form-control" }}{{ form.start_date.errors }}
+            {% if revise %}<div class="rotation-wizard__hint">{% trans "The Current Rotation Ends The Day Before. Earlier Days Keep Their Shifts." %}</div>
+            {% else %}<div class="rotation-wizard__hint">{% trans "A Past Date Only Sets Where The Cycle Began. Days Before Today Are Not Changed." %}</div>{% endif %}
+          </div>
+          <div class="rotation-wizard__field">
+            <label for="{{ form.end_date.id_for_label }}">{{ form.end_date.label }}</label>
+            {{ form.end_date|add_class:"form-control" }}{{ form.end_date.errors }}
+            <div class="rotation-wizard__hint">{{ form.end_date.help_text }}</div>
+          </div>
+        </div>
+      </div>
+
+      {% if not revise %}
+      {# Step 2: resolve people already on a rotation #}
+      <div class="oh-step-panel" id="step-resolve" data-step-panel="resolve" role="tabpanel" hidden>
+        <div class="rotation-wizard__conflict-head">
+          <div>
+            <div class="rotation-wizard__label" style="margin:0">{% trans "Already On A Rotation" %}</div>
+            <div class="rotation-wizard__hint" data-conflict-progress></div>
+          </div>
+        </div>
+        {{ form.resolve.errors }}
+        <div class="rotation-wizard__bar">
+          <input type="search" class="rotation-wizard__search" data-conflict-search autocomplete="off"
+                 placeholder="{% trans 'Search By Name, Code Or Rotation' %}" aria-label="{% trans 'Search people' %}">
+          <span class="rotation-wizard__picked" data-conflict-picked hidden></span>
+          <button type="button" class="rotation-wizard__btn" data-conflict-bulk="move" disabled title="{% trans 'Archive Their Old Rotation And Move Them Here' %}">{% trans "Move Selected" %}</button>
+          <button type="button" class="rotation-wizard__btn" data-conflict-bulk="skip" disabled title="{% trans 'Keep Them On Their Current Rotation' %}">{% trans "Leave Out" %}</button>
+        </div>
+        <div class="rotation-wizard__hint mb-2">{% trans "Tick People And Use The Buttons To Decide For Many At Once. Moving Archives The Old Rotation From The Day Before This One Starts. Leaving Someone Out Keeps Them On Their Current Rotation." %}</div>
+        <div id="rotationConflicts"
+             hx-post="{% url 'rotating-shift-conflicts' %}{% if emp_id %}?emp_id={{ emp_id }}{% endif %}"
+             hx-include="closest form"
+             hx-trigger="change from:closest form delay:300ms"
+             hx-target="this"
+             hx-swap="innerHTML">{% include "cbv/rotating_shift/rotation_conflicts.html" with conflicts=form.conflicts %}</div>
+      </div>
+      {% endif %}
+
+      {# Step 3: shift cycle #}
+      <div class="oh-step-panel" id="step-cycle" data-step-panel="cycle" role="tabpanel" hidden>
+        {{ form.saved_rotation.errors }}
+        <div data-show-if="saved_rotation!=">
+          <span class="rotation-wizard__label">{% trans "Saved Shift Cycle" %}</span>
+          <div class="rotation-wizard__row rotation-wizard__row-head">
+            <span>{% trans "Shift" %}</span><span>{% trans "Days" %}</span><span></span>
+          </div>
+          <div data-saved-rows></div>
+          <div class="rotation-wizard__hint" data-saved-weekoff></div>
+          <div class="rotation-wizard__hint">{% trans "This Cycle Is Read-Only Here. Change The Rotation Name In Step 1 To Build A New One." %}</div>
+        </div>
+
+        <div data-show-if="saved_rotation=">
+          <span class="rotation-wizard__label">{% trans "Shifts In Order" %}</span>
+          <div class="rotation-wizard__row rotation-wizard__row-head">
+            <span>{% trans "Shift" %}</span>
+            <span data-show-if="unit=days|workdays">{% trans "Days" %}</span>
+            <span></span>
+          </div>
+          <div data-shift-rows>
+            {% for row in form.shift_rows %}
+              <div class="rotation-wizard__row" data-shift-row>
+                <select name="shifts" class="form-control">
+                  <option value="">{% trans "Choose A Shift" %}</option>
+                  <option value="off" {% if row.shift == "off" %}selected{% endif %}>{% trans "Week Off" %}</option>
+                  {% for shift in form.shift_choices %}
+                    <option value="{{ shift.pk }}" {% if row.shift == shift.pk|stringformat:"s" %}selected{% endif %}>{{ shift.employee_shift }}</option>
+                  {% endfor %}
+                </select>
+                <input type="number" name="block_days" min="1" max="366" value="{{ row.days }}" class="form-control"
+                       placeholder="{% trans 'Default' %}" data-show-if="unit=days|workdays">
+                <button type="button" class="oh-btn oh-btn--light-bkg" data-remove-shift title="{% trans 'Remove' %}">&times;</button>
+              </div>
+            {% endfor %}
+          </div>
+          <button type="button" class="oh-btn oh-btn--light mb-3" data-add-shift>
+            <ion-icon name="add-outline" class="mr-1"></ion-icon>{% trans "Add Shift" %}
+          </button>
+          <div class="rotation-wizard__hint">{% trans "Choose Week Off In A Row To Give Rest Days Inside The Cycle, For Example Six Morning Days, Two Days Off, Six Night Days, Two Days Off." %}</div>
+          <div class="rotation-wizard__hint" data-show-if="unit=days|workdays">{% trans "Leave Days Empty To Use The Default Of 7 Days." %}</div>
+        </div>
+        <template data-shift-template>
+          <div class="rotation-wizard__row" data-shift-row>
+            <select name="shifts" class="form-control">
+              <option value="">{% trans "Choose A Shift" %}</option>
+              <option value="off">{% trans "Week Off" %}</option>
+              {% for shift in form.shift_choices %}<option value="{{ shift.pk }}">{{ shift.employee_shift }}</option>{% endfor %}
+            </select>
+            <input type="number" name="block_days" min="1" max="366" class="form-control"
+                   placeholder="{% trans 'Default' %}" data-show-if="unit=days|workdays">
+            <button type="button" class="oh-btn oh-btn--light-bkg" data-remove-shift title="{% trans 'Remove' %}">&times;</button>
+          </div>
+        </template>
+
+        {{ form.unit.errors }}{{ form.weekoff.errors }}
+        {# Each row carries its own days, so the change-over is only asked for an older weekly or monthly rotation. #}
+        <div {% if not revise or form.unit.value == "days" %}hidden{% endif %}>
+        <div class="rotation-wizard__two">
+          <div class="rotation-wizard__field">
+            <label for="{{ form.unit.id_for_label }}">{{ form.unit.label }}</label>
+            {{ form.unit|add_class:"form-control" }}
+          </div>
+          <div class="rotation-wizard__field" data-show-if="unit=days|workdays">
+            <label for="{{ form.rotate_after_day.id_for_label }}">{{ form.rotate_after_day.label }}</label>
+            {{ form.rotate_after_day|add_class:"form-control" }}{{ form.rotate_after_day.errors }}
+          </div>
+          <div class="rotation-wizard__field" data-show-if="unit=weekly">
+            <label for="{{ form.rotate_every_weekend.id_for_label }}">{{ form.rotate_every_weekend.label }}</label>
+            {{ form.rotate_every_weekend|add_class:"form-control" }}{{ form.rotate_every_weekend.errors }}
+          </div>
+          <div class="rotation-wizard__field" data-show-if="unit=monthly">
+            <label for="{{ form.rotate_every.id_for_label }}">{{ form.rotate_every.label }}</label>
+            {{ form.rotate_every|add_class:"form-control" }}{{ form.rotate_every.errors }}
+          </div>
+        </div>
+        <div class="rotation-wizard__hint mb-2" data-show-if="unit=workdays">{% trans "Only Working Days Count, So A Shift Can Run Across A Weekend." %}</div>
+
+        </div>
+        <div class="rotation-wizard__field" data-show-if="saved_rotation=">
+          <label class="rotation-wizard__checks" style="display:flex;gap:8px;align-items:center;font-weight:500">
+            {{ form.rest_on_change }} {{ form.rest_on_change.label }}
+          </label>
+          <div class="rotation-wizard__hint">{% trans "Adds A One-Day Week Off After Every Shift. Shifts Left Without Days Run 6 Days, So Shift And Week Off Fill A Week." %}</div>
+        </div>
+      </div>
+
+      {% comment %}The week-off pattern follows the cycle: week off rows give the rest days. A rotation edited from an older pattern keeps it through these hidden values.{% endcomment %}
+      <div hidden>
+        <input type="hidden" name="weekoff" value="{{ form.weekoff.value|default:'none' }}">
+        {% for value in form.weekoff_days.value %}<input type="hidden" name="weekoff_days" value="{{ value }}">{% endfor %}
+        {% for value in form.weekoff_weeks.value %}<input type="hidden" name="weekoff_weeks" value="{{ value }}">{% endfor %}
+        <input type="hidden" name="work_days" value="{{ form.work_days.value|default:5 }}">
+        <input type="hidden" name="rest_days" value="{{ form.rest_days.value|default:2 }}">
+        <input type="hidden" name="weekoff_stagger_days" value="{{ form.weekoff_stagger_days.value|default:0 }}">
+      </div>
+
+      {# Step 4: review #}
+      <div class="oh-step-panel" id="step-review" data-step-panel="review" role="tabpanel" hidden>
+        <dl class="rotation-wizard__review" data-review></dl>
+        <div class="rotation-wizard__hint mt-2">{% trans "The Calendar Beside This Form Is What The Roster Will Follow." %}</div>
+      </div>
+    </div>
+
+    <aside class="rotation-wizard__forecast" aria-label="{% trans 'Forecast' %}">
+      <div class="rotation-wizard__forecast-head">
+        <h3>{% trans "Forecast" %}</h3>
+        {{ form.forecast_weeks|add_class:"form-control" }}
+      </div>
+      <div id="rotationForecast"
+           hx-post="{{ forecast_url }}{% if emp_id %}?emp_id={{ emp_id }}{% endif %}"
+           hx-include="closest form"
+           hx-trigger="load, change from:closest form delay:250ms, keyup from:closest form delay:600ms"
+           hx-target="this"
+           hx-swap="innerHTML">
+        <div class="text-muted" style="font-size:13px">{% trans "Loading The Forecast…" %}</div>
+      </div>
+    </aside>
+  </div>
+  </div>
+
+  <div data-step-guard role="alert" hidden
+       style="flex:none;margin:0 0 8px;padding:8px 12px;border-radius:8px;background:#fdecea;border:1px solid #f5c2c0;color:#b3261e;font-size:13px"></div>
+
+  <div class="oh-step-nav">
+    <button type="button" class="oh-btn oh-btn--light" data-step-back hidden>
+      <ion-icon name="chevron-back-outline" class="mr-1"></ion-icon>{% trans "Previous" %}
+    </button>
+    <span class="oh-step-nav__spacer"></span>
+    <button type="submit" class="oh-btn oh-btn--secondary" data-step-save hidden>{% if revise %}{% trans "Save Changes" %}{% else %}{% trans "Create Rotation" %}{% endif %}</button>
+    <button type="button" class="oh-btn oh-btn--secondary" data-step-next>
+      {% trans "Next" %}<ion-icon name="chevron-forward-outline" class="ml-1"></ion-icon>
+    </button>
+  </div>
+</form>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById("rotationWizardForm");
+  if (!form) return;
+
+  function sync() {
+    if (window.horillaComponentForm) window.horillaComponentForm();
+  }
+
+  form.addEventListener("click", function (event) {
+    var add = event.target.closest("[data-add-shift]");
+    if (add) {
+      var template = form.querySelector("[data-shift-template]");
+      form.querySelector("[data-shift-rows]").appendChild(template.content.firstElementChild.cloneNode(true));
+      sync();
+      form.dispatchEvent(new Event("change", {bubbles: true}));
+      return;
+    }
+    var remove = event.target.closest("[data-remove-shift]");
+    if (remove) {
+      var rows = form.querySelectorAll("[data-shift-row]");
+      if (rows.length > 2) {
+        remove.closest("[data-shift-row]").remove();
+        form.dispatchEvent(new Event("change", {bubbles: true}));
+      }
+    }
+  });
+
+  // The rotation name is either a saved rotation, picked from the list, or a new name.
+  var nameInput = form.querySelector("input[name='name'][role='combobox']");
+  var savedInput = form.querySelector("input[name='saved_rotation']");
+  var saved = JSON.parse((document.getElementById("savedRotations") || {textContent: "[]"}).textContent);
+  var combo = form.querySelector("[data-name-combo]");
+  var list = form.querySelector("[data-name-list]");
+
+  function exact() {
+    var typed = nameInput.value.trim().toLowerCase();
+    return saved.filter(function (item) { return typed && item.name.toLowerCase() === typed; })[0] || null;
+  }
+
+  function matchSaved() {
+    var found = exact();
+    var before = savedInput.value;
+    savedInput.value = found ? found.pk : "";
+    var typed = nameInput.value.trim();
+    var hint = form.querySelector("[data-name-hint]");
+    var rows = form.querySelector("[data-saved-rows]");
+    var weekoff = form.querySelector("[data-saved-weekoff]");
+    if (rows) {
+      rows.innerHTML = "";
+      (found ? found.rows : []).forEach(function (item) {
+        var row = document.createElement("div");
+        row.className = "rotation-wizard__row";
+        var select = document.createElement("select");
+        select.className = "form-control";
+        select.disabled = true;
+        var option = document.createElement("option");
+        option.textContent = item.name;
+        select.appendChild(option);
+        var days = document.createElement("input");
+        days.className = "form-control";
+        days.disabled = true;
+        days.value = item.days;
+        row.appendChild(select);
+        row.appendChild(days);
+        rows.appendChild(row);
+      });
+    }
+    if (weekoff) weekoff.textContent = found ? "{% trans 'Week Off' %}: " + found.weekoff : "";
+    if (hint) {
+      hint.textContent = found
+        ? "{% trans 'Saved Rotation Selected. Its Shifts Are Used As They Are.' %}"
+        : typed ? "{% trans 'New Rotation. Choose Its Shifts In The Next Step.' %}"
+                : "{% trans 'Choose A Saved Rotation Or Type A New Name.' %}";
+    }
+    if (before !== String(savedInput.value)) {
+      sync();
+      form.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+  }
+
+  function closeList() {
+    list.hidden = true;
+    nameInput.setAttribute("aria-expanded", "false");
+  }
+
+  function openList(showAll) {
+    var typed = showAll ? "" : nameInput.value.trim().toLowerCase();
+    var shown = saved.filter(function (item) { return item.name.toLowerCase().indexOf(typed) !== -1; });
+    list.innerHTML = "";
+    if (!shown.length) {
+      closeList();
+      return;
+    }
+    shown.forEach(function (item) {
+      var row = document.createElement("li");
+      row.setAttribute("role", "option");
+      row.textContent = item.name;
+      var detail = document.createElement("small");
+      detail.textContent = item.cycle;
+      row.appendChild(detail);
+      row.addEventListener("mousedown", function (event) {
+        event.preventDefault();
+        nameInput.value = item.name;
+        closeList();
+        matchSaved();
+      });
+      list.appendChild(row);
+    });
+    list.hidden = false;
+    nameInput.setAttribute("aria-expanded", "true");
+  }
+
+  if (nameInput && savedInput && combo && list) {
+    nameInput.addEventListener("input", function () { matchSaved(); openList(false); });
+    nameInput.addEventListener("focus", function () { openList(false); });
+    nameInput.addEventListener("blur", function () { setTimeout(closeList, 120); });
+    nameInput.addEventListener("keydown", function (event) { if (event.key === "Escape") closeList(); });
+    combo.querySelector("[data-name-toggle]").addEventListener("mousedown", function (event) {
+      event.preventDefault();
+      if (list.hidden) { nameInput.focus(); openList(true); } else { closeList(); }
+    });
+    matchSaved();
+  }
+
+  // Selecting people in the picker only triggers jQuery handlers, so pass it on as a real change.
+  var picker = form.querySelector("select[name='employee_id']");
+  if (picker && window.jQuery) {
+    window.jQuery(picker).on("change", function () {
+      form.dispatchEvent(new Event("change", {bubbles: true}));
+    });
+  }
+
+  // The Resolve step exists only while someone chosen is already on a rotation.
+  var resolveTab = form.querySelector("[data-step-tab='resolve']");
+  function applyConflicts() {
+    if (!resolveTab) return;
+    var marker = form.querySelector("[data-conflict-count]");
+    var count = marker ? parseInt(marker.dataset.conflictCount, 10) || 0 : 0;
+    var choices = form.querySelectorAll("[data-conflict-choice]");
+    var done = Array.prototype.filter.call(choices, function (select) { return select.value; }).length;
+    resolveTab.hidden = count === 0;
+    var notice = form.querySelector("[data-conflict-notice]");
+    var noticeText = form.querySelector("[data-conflict-notice-text]");
+    if (notice) {
+      notice.hidden = count === 0;
+      if (noticeText) noticeText.textContent = count + " {% trans 'Chosen People Are Already On A Rotation. Choose What To Do With Them In The Next Step.' %}";
+    }
+    var hint = form.querySelector("[data-conflict-hint]");
+    if (hint) hint.textContent = count ? done + " / " + count + " {% trans 'Resolved' %}" : "";
+    var progress = form.querySelector("[data-conflict-progress]");
+    if (progress) progress.textContent = count + " {% trans 'People Are Already On A Rotation.' %} " + done + " {% trans 'Resolved.' %}";
+    var search = form.querySelector("[data-conflict-search]");
+    var typed = search ? search.value.trim().toLowerCase() : "";
+    var shown = 0;
+    form.querySelectorAll("[data-conflict-row]").forEach(function (row) {
+      var match = !typed || row.dataset.search.indexOf(typed) !== -1;
+      row.hidden = !match;
+      if (match) shown += 1;
+    });
+    var none = form.querySelector("[data-conflict-none]");
+    if (none) none.hidden = shown !== 0;
+  }
+  var conflictSearch = form.querySelector("[data-conflict-search]");
+  if (conflictSearch) {
+    ["change", "keyup"].forEach(function (name) {
+      conflictSearch.addEventListener(name, function (event) { event.stopPropagation(); });
+    });
+    conflictSearch.addEventListener("input", applyConflicts);
+  }
+  // The ticked people survive the list being redrawn after each choice.
+  var ticked = {};
+  var table = form.querySelector("#rotationConflicts");
+  function visibleRows() {
+    return Array.prototype.filter.call(form.querySelectorAll("[data-conflict-row]"), function (row) { return !row.hidden; });
+  }
+  function syncTicks() {
+    var rows = visibleRows();
+    var on = 0;
+    form.querySelectorAll("[data-conflict-pick]").forEach(function (box) {
+      box.checked = !!ticked[box.value];
+    });
+    rows.forEach(function (row) { if (ticked[row.querySelector("[data-conflict-pick]").value]) on += 1; });
+    var head = form.querySelector("[data-conflict-pick-all]");
+    if (head) {
+      head.disabled = rows.length === 0;
+      head.checked = rows.length > 0 && on === rows.length;
+      head.indeterminate = on > 0 && on < rows.length;
+    }
+    var total = Object.keys(ticked).length;
+    var label = form.querySelector("[data-conflict-picked]");
+    if (label) {
+      label.hidden = total === 0;
+      label.textContent = total + " {% trans 'Selected' %}";
+    }
+    form.querySelectorAll("[data-conflict-bulk]").forEach(function (button) { button.disabled = total === 0; });
+  }
+  if (table) {
+    table.addEventListener("change", function (event) {
+      var box = event.target;
+      if (box.matches("[data-conflict-pick]")) {
+        if (box.checked) ticked[box.value] = true; else delete ticked[box.value];
+      } else if (box.matches("[data-conflict-pick-all]")) {
+        visibleRows().forEach(function (row) {
+          var pick = row.querySelector("[data-conflict-pick]");
+          if (box.checked) ticked[pick.value] = true; else delete ticked[pick.value];
+        });
+      } else {
+        return;
+      }
+      event.stopPropagation();
+      syncTicks();
+    });
+  }
+  form.addEventListener("htmx:afterSwap", function () {
+    var present = {};
+    form.querySelectorAll("[data-conflict-pick]").forEach(function (box) { present[box.value] = true; });
+    Object.keys(ticked).forEach(function (pk) { if (!present[pk]) delete ticked[pk]; });
+    applyConflicts();
+    syncTicks();
+  });
+  if (conflictSearch) conflictSearch.addEventListener("input", syncTicks);
+  form.addEventListener("click", function (event) {
+    var bulk = event.target.closest("[data-conflict-bulk]");
+    if (bulk) {
+      Object.keys(ticked).forEach(function (pk) {
+        var select = form.querySelector("select[name='conflict_" + pk + "']");
+        if (select) select.value = bulk.dataset.conflictBulk;
+      });
+      ticked = {};
+      applyConflicts();
+      syncTicks();
+      form.dispatchEvent(new Event("change", {bubbles: true}));
+      return;
+    }
+    if (event.target.closest("[data-open-resolve]")) {
+      var tab = form.querySelector("[data-step-tab='resolve']");
+      if (tab) tab.click();
+    }
+  });
+  form.addEventListener("htmx:afterSwap", applyConflicts);
+  form.addEventListener("change", applyConflicts);
+  applyConflicts();
+
+  function text(name) {
+    var field = form.elements[name];
+    if (!field) return "";
+    if (field.options) return field.options[field.selectedIndex] ? field.options[field.selectedIndex].text : "";
+    return field.value;
+  }
+
+  function checked(name) {
+    return Array.prototype.map.call(form.querySelectorAll("[name='" + name + "']:checked"), function (box) {
+      return box.parentNode.textContent.trim();
+    }).join(", ");
+  }
+
+  function review() {
+    var target = form.querySelector("[data-review]");
+    if (!target) return;
+    var shifts = Array.prototype.map.call(form.querySelectorAll("select[name='shifts']"), function (select) {
+      return select.options[select.selectedIndex] ? select.options[select.selectedIndex].text : "";
+    }).filter(function (name) { return name && name.indexOf("Choose") !== 0; });
+    var savedText = (saved.filter(function (item) { return String(item.pk) === String(savedInput && savedInput.value); })[0] || {}).cycle || "";
+    var members = form.querySelectorAll("[name='employee_id']:checked, select[name='employee_id'] option:checked");
+    var hasOff = Array.prototype.some.call(form.querySelectorAll("select[name='shifts']"), function (select) {
+      return select.value === "off";
+    });
+    var weekoff = hasOff ? "{% trans 'From The Week Off Rows Of The Cycle' %}" : "{% trans "Follow Each Shift's Weekly Schedule" %}";
+    var rows = [
+      ["{% trans 'Rotation' %}", form.elements.name.value],
+      ["{% trans 'Members' %}", members.length ? members.length + " {% trans 'Selected' %}" : "—"],
+      ["{% trans 'Dates' %}", form.elements.start_date.value + (form.elements.end_date.value ? " → " + form.elements.end_date.value : "")],
+      ["{% trans 'Shift Cycle' %}", form.elements.saved_rotation.value ? savedText : shifts.join(" → ")],
+      ["{% trans 'Week-Off' %}", form.elements.saved_rotation.value ? "{% trans 'From The Saved Cycle' %}" : weekoff]
+    ];
+    if (form.elements.unit.value !== "days") {
+      rows.splice(4, 0, ["{% trans 'Changes Every' %}", text("unit")]);
+    }
+    target.innerHTML = "";
+    rows.forEach(function (pair) {
+      var wrapper = document.createElement("div");
+      var term = document.createElement("dt");
+      var value = document.createElement("dd");
+      term.textContent = pair[0];
+      value.textContent = pair[1] || "—";
+      wrapper.appendChild(term);
+      wrapper.appendChild(value);
+      target.appendChild(wrapper);
+    });
+  }
+
+  // Next and the step tabs stop at a step that is missing what the rotation cannot do without.
+  var guard = form.querySelector("[data-step-guard]");
+  function problem(key) {
+    if (key === "details") {
+      var nameField = form.elements.name;
+      if (nameField && !nameField.value.trim()) {
+        return {field: nameField, text: "{% trans 'Enter A Rotation Name Before Going On.' %}"};
+      }
+      var people = form.querySelector("select[name='employee_id']");
+      if (people && !people.selectedOptions.length) {
+        return {field: null, text: "{% trans 'Choose At Least One Employee Before Going On.' %}"};
+      }
+      var start = form.elements.start_date;
+      if (start && !start.value) {
+        return {field: start, text: "{% trans 'Choose A Start Date Before Going On.' %}"};
+      }
+    }
+    if (key === "cycle" && savedInput && !savedInput.value) {
+      var chosen = Array.prototype.filter.call(form.querySelectorAll("select[name='shifts']"), function (select) {
+        return select.value;
+      });
+      var working = chosen.filter(function (select) { return select.value !== "off"; });
+      if (!working.length) {
+        return {field: form.querySelector("select[name='shifts']"), text: "{% trans 'Choose At Least One Shift For The Cycle.' %}"};
+      }
+      if (chosen.length < 2) {
+        return {field: form.querySelector("select[name='shifts']"), text: "{% trans 'Add At Least Two Rows: Two Shifts, Or A Shift And A Week Off.' %}"};
+      }
+    }
+    return null;
+  }
+
+  function say(found) {
+    if (!guard) return;
+    guard.textContent = found ? found.text : "";
+    guard.hidden = !found;
+    if (found && found.field && found.field.focus) found.field.focus();
+  }
+
+  form.addEventListener("click", function (event) {
+    var next = event.target.closest("[data-step-next]");
+    var tab = event.target.closest("[data-step-tab]");
+    if (!next && !tab) return;
+    var keys = Array.prototype.filter.call(form.querySelectorAll("[data-step-panel]"), function (panel) {
+      var link = form.querySelector("[data-step-tab='" + panel.dataset.stepPanel + "']");
+      return !(link && link.hidden);
+    }).map(function (panel) { return panel.dataset.stepPanel; });
+    var open = form.querySelector("[data-step-panel]:not([hidden])");
+    var here = keys.indexOf(open ? open.dataset.stepPanel : keys[0]);
+    var there = next ? here + 1 : keys.indexOf(tab.dataset.stepTab);
+    if (there <= here) { say(null); return; }
+    for (var at = 0; at < there; at++) {
+      var found = problem(keys[at]);
+      if (!found) continue;
+      event.preventDefault();
+      event.stopPropagation();
+      var jump = form.querySelector("[data-step-tab='" + keys[at] + "']");
+      if (at !== here && jump) jump.click();
+      say(found);
+      return;
+    }
+    say(null);
+  }, true);
+
+  // componentForm.js steps through the panels; the save button belongs to the last one.
+  function showSave() {
+    var panel = form.querySelector("[data-step-panel='review']");
+    var save = form.querySelector("[data-step-save]");
+    if (panel && save) save.hidden = panel.hidden;
+  }
+
+  form.addEventListener("click", function (event) {
+    if (event.target.closest("[data-step-tab], [data-step-next], [data-step-back]")) {
+      var scroller = form.querySelector("[data-wizard-body]");
+      if (scroller) scroller.scrollTop = 0;
+      setTimeout(function () { review(); showSave(); }, 0);
+    }
+  });
+  form.addEventListener("change", review);
+  review();
+  sync();
+  setTimeout(showSave, 0);
+})();
+</script>

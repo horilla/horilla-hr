@@ -1,0 +1,15 @@
+{% load i18n %}
+<div class="oh-modal__dialog-header">
+  <h2 class="oh-modal__dialog-title">{% trans "Update Rotating Shift" %}</h2>
+  <button type="button" class="oh-modal__close--custom"
+          onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
+          aria-label="{% trans 'Close' %}">
+    <ion-icon name="close-outline" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
+  </button>
+</div>
+<div class="oh-modal__dialog-body">
+  <div class="oh-alert oh-alert--warning">
+    {% blocktrans with name=cycle.name %}"{{ name }}" Is Used By {{ count }} Rotating Shift Assign(s). Changing It Would Change The Days Already Worked.{% endblocktrans %}
+  </div>
+  <p style="font-size:13px;color:#6b7280">{% trans "Create A New Rotating Shift With The Changes, Then Move People To It From Rotating Shift Assign." %}</p>
+</div>

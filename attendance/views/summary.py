@@ -2673,13 +2673,20 @@ def attendance_monthly_summary_detail(request):
 
     elif metric == "week_off":
         _wo_dates = set(exclusion_sets(emp, from_date, to_date)[1])
-        context["source"] = (
-            "roster"
-            if Roster.objects.filter(
-                employee_id=emp, date__range=(from_date, to_date), is_published=True
-            ).exists()
-            else "schedule"
+        from django.db.models import Q
+
+        from base.models import RotatingShiftAssign
+
+        rostered = Roster.objects.filter(
+            employee_id=emp, date__range=(from_date, to_date), is_published=True
+        ).exists() or (
+            RotatingShiftAssign.objects.entire()
+            .filter(employee_id=emp)
+            .filter(Q(is_active=True) | Q(valid_to__gte=from_date))
+            .exclude(valid_to__lt=from_date)
+            .exists()
         )
+        context["source"] = "roster" if rostered else "schedule"
 
         # Include resolution="week_off" dates not already in the list
         for _d, _res in resolution_map.items():
