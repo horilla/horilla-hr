@@ -28,6 +28,7 @@ from base.methods import (
     get_session_company,
     has_export_access,
     parse_id_list,
+    parse_sequence_map,
 )
 from base.views import generate_error_report
 from horilla.decorators import hx_request_required, login_required, permission_required
@@ -573,7 +574,7 @@ def project_bulk_export(request):
 @hx_request_required
 def project_bulk_archive(request):
     try:
-        ids = request.POST.getlist("ids")
+        ids = parse_id_list(request.POST.getlist("ids"))
     except Exception:
         messages.error(request, _("Could not retrieve project IDs."))
         return HttpResponse("<script>$('#applyFilter').click();</script>")
@@ -615,7 +616,7 @@ def project_bulk_delete(request):
     This method deletes a set of Project instances in bulk, after verifying permissions.
     """
     try:
-        ids = request.POST.getlist("ids")
+        ids = parse_id_list(request.POST.getlist("ids"))
         if not ids:
             messages.warning(request, _("No project IDs were provided."))
             return HttpResponse("<script>$('#applyFilter').click();</script>")
@@ -1134,9 +1135,10 @@ def drag_and_drop_task(request):
             task.stage = ProjectStage.objects.get(id=updated_stage_id)
             task.save()
             change = True
-        sequence = json.loads(request.POST["sequence"])
+        sequence = parse_sequence_map(request.POST.get("sequence"))
         for key, val in sequence.items():
-            if Task.objects.get(id=key).sequence != val:
+            current = Task.objects.filter(id=key).first()
+            if current is not None and current.sequence != val:
                 Task.objects.filter(id=key).update(sequence=val)
                 change = True
         message = (
@@ -1496,13 +1498,16 @@ def drag_and_drop_stage(request):
     """
     For drag and drop project stage into new sequence
     """
-    sequence = request.POST.get("sequence")
+    sequence = parse_sequence_map(request.POST.get("sequence"))
     if not sequence:
         messages.error(request, _("Missing required parameters: sequence"))
         return JsonResponse({"error": "Missing required parameters: sequence"})
-    sequence = json.loads(sequence)
     stage_id = list(sequence.keys())[0]
-    project = ProjectStage.objects.get(id=stage_id).project
+    first_stage = ProjectStage.objects.filter(id=stage_id).first()
+    if first_stage is None:
+        messages.error(request, _("Project stage not found."))
+        return JsonResponse({"error": "Project stage not found."})
+    project = first_stage.project
     change = False
     if (
         request.user.has_perm("project.change_project")
@@ -1517,7 +1522,8 @@ def drag_and_drop_stage(request):
         )
     ):
         for key, val in sequence.items():
-            if val != ProjectStage.objects.get(id=key).sequence:
+            current = ProjectStage.objects.filter(id=key).first()
+            if current is not None and val != current.sequence:
                 change = True
                 ProjectStage.objects.filter(id=key).update(sequence=val)
         if change:

@@ -5008,8 +5008,11 @@ def work_type_request_bulk_delete(request):
                     date=work_type_request.requested_date,
                 ),
             )
-        result = True
-    messages.success(request, _("{} work type requests deleted.".format(len(del_ids))))
+    result = bool(del_ids)
+    if del_ids:
+        messages.success(
+            request, _("{} work type requests deleted.".format(len(del_ids)))
+        )
     return JsonResponse({"result": result})
 
 

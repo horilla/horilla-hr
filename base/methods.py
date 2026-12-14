@@ -43,7 +43,9 @@ from base.models import (
     EmployeeShiftSchedule,
     Holidays,
     Roster,
+    RotatingShiftAssign,
 )
+from base.rotation import OFF, cycle_ids, owns_weekoffs, rotation_days
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.export_safety import safe_cell
 from horilla.horilla_middlewares import _thread_locals
@@ -1844,7 +1846,7 @@ def parse_id_list(value):
     Accepts a JSON or Python list as text ('[1, 2]'), a comma separated string
     ('1,2'), or an actual list/tuple/set. Anything that is missing, malformed or
     not a list gives ``[]`` instead of raising, and items that are not whole
-    numbers are dropped, so a view can just check ``if not ids``.
+    numbers (or too big for a database id) are dropped, so a view can just check ``if not ids``.
     """
     if value is None or isinstance(value, bool):
         return []
@@ -1880,9 +1882,44 @@ def parse_id_list(value):
             number = int(str(item).strip())
         except (TypeError, ValueError):
             continue
+        # Larger than a 64 bit column can hold: no row can match, and the
+        # database driver would raise OverflowError instead of returning none.
+        if not -(2**63) <= number < 2**63:
+            continue
         if number not in ids:
             ids.append(number)
     return ids
+
+
+def parse_sequence_map(value):
+    """
+    Turn a posted drag-and-drop order into ``{id: position}`` with int keys and
+    values, e.g. '{"3": 1, "5": 2}' -> {3: 1, 5: 2}.
+
+    Anything missing, malformed or not an object gives ``{}``, and entries whose
+    id or position is not a whole number (or is too big for a database column)
+    are dropped, so a view can just check ``if not sequence``.
+    """
+    if isinstance(value, (str, bytes)):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            return {}
+    if not isinstance(value, dict):
+        return {}
+    result = {}
+    limit = 2**63
+    for key, position in value.items():
+        if isinstance(key, bool) or isinstance(position, bool):
+            continue
+        try:
+            key_int = int(str(key).strip())
+            position_int = int(str(position).strip())
+        except (TypeError, ValueError):
+            continue
+        if -limit <= key_int < limit and -limit <= position_int < limit:
+            result[key_int] = position_int
+    return result
 
 
 def check_chart_permission(request, charts):
@@ -2150,6 +2187,7 @@ class ResolvedDay:
         min_hours: minimum working hours as "HH:MM".
         is_night: True when the start time is later than the end time.
         holiday_name: name of the holiday on this date, if any.
+        unscheduled: True when a rotation works a weekday its shift has no schedule for.
     """
 
     day: date
@@ -2161,6 +2199,7 @@ class ResolvedDay:
     min_hours: str = "00:00"
     is_night: bool = False
     holiday_name: str = ""
+    unscheduled: bool = False
 
     @property
     def is_working(self):
@@ -2235,8 +2274,10 @@ class ResolvedRoster:
         self._employee_ids = set(employee_ids)
         self._cache = {}
         self._default_off_cache = {}
+        self._rotation_cache = {}
         self._load_rows(include_drafts)
         self._load_default_shifts()
+        self._load_rotations()
         self._load_schedules()
         self._load_holidays()
         self._load_company_leaves()
@@ -2261,11 +2302,28 @@ class ResolvedRoster:
             ).values_list("employee_id", "shift_id")
         )
 
+    def _load_rotations(self):
+        assigns = (
+            RotatingShiftAssign.objects.entire()
+            .filter(employee_id__in=self._employee_ids)
+            .filter(Q(is_active=True) | Q(valid_to__isnull=False))
+            .exclude(valid_to__lt=self.start)
+            .exclude(valid_from__gt=self.end)
+            .select_related("rotating_shift_id")
+            .order_by("start_date", "pk")
+        )
+        self._rotations = {}
+        for assign in assigns:
+            self._rotations.setdefault(assign.employee_id_id, []).append(assign)
+
     def _load_schedules(self):
         shift_ids = {row.shift_id for row in self._rows.values() if row.shift_id}
         shift_ids |= {
             shift_id for shift_id in self._default_shift_ids.values() if shift_id
         }
+        for assigns in self._rotations.values():
+            for assign in assigns:
+                shift_ids |= set(cycle_ids(assign.rotating_shift_id))
         self._shifts = {
             shift.pk: shift for shift in EmployeeShift.objects.filter(pk__in=shift_ids)
         }
@@ -2276,6 +2334,9 @@ class ResolvedRoster:
             (schedule.shift_id_id, WEEKDAY_NAMES.index(schedule.day.day)): schedule
             for schedule in schedules
         }
+        self._scheduled_weekdays = {}
+        for shift_id, weekday in self._schedules:
+            self._scheduled_weekdays.setdefault(shift_id, set()).add(weekday)
 
     def _load_holidays(self):
         holidays = Holidays.objects.filter(
@@ -2354,6 +2415,86 @@ class ResolvedRoster:
             holiday_name=holiday_name,
         )
 
+    def _rotation_for(self, employee_id):
+        """
+        The days a person's rotations cover over the loaded range, loaded once.
+
+        Parameters:
+            employee_id: id of an employee loaded in this roster.
+
+        Returns:
+            dict of date to shift id, or OFF for a week-off. A later rotation takes over
+            from an earlier one where they overlap.
+        """
+        return self._rotation_cached(employee_id)[0]
+
+    def _rotation_owned_for(self, employee_id):
+        """
+        The dates where a person's rotation sets its own rest days, so the company's
+        weekly off days do not apply.
+
+        Parameters:
+            employee_id: id of an employee loaded in this roster.
+
+        Returns:
+            set of dates.
+        """
+        return self._rotation_cached(employee_id)[1]
+
+    def _rotation_cached(self, employee_id):
+        if employee_id not in self._rotation_cache:
+            days, owned = {}, set()
+            for assign in self._rotations.get(employee_id, ()):
+                found = rotation_days(
+                    assign, self.start, self.end, self._scheduled_weekdays
+                )
+                days.update(found)
+                owned = (
+                    (owned | set(found))
+                    if owns_weekoffs(assign)
+                    else owned - set(found)
+                )
+            self._rotation_cache[employee_id] = (days, owned)
+        return self._rotation_cache[employee_id]
+
+    def _rotation_schedule(self, shift_id, weekday):
+        """
+        The schedule a rotation shift runs on a weekday.
+
+        Parameters:
+            shift_id: id of the shift.
+            weekday: weekday number, Monday is 0.
+
+        Returns:
+            the shift's schedule for that weekday; when it has none, the schedule of its
+            first scheduled weekday so the day still has times. None when it has no
+            schedule at all.
+        """
+        schedule = self._schedules.get((shift_id, weekday))
+        if schedule is None and self._scheduled_weekdays.get(shift_id):
+            schedule = self._schedules[
+                (shift_id, min(self._scheduled_weekdays[shift_id]))
+            ]
+        return schedule
+
+    def _rotation_day(self, day, value):
+        if value == OFF:
+            return ResolvedDay(day=day, kind="week_off", source="rotation")
+        schedule = self._rotation_schedule(value, day.weekday())
+        start = schedule.start_time if schedule else None
+        end = schedule.end_time if schedule else None
+        return ResolvedDay(
+            day=day,
+            kind="working",
+            source="rotation",
+            shift=self._shifts.get(value),
+            start=start,
+            end=end,
+            min_hours=schedule.minimum_working_hour if schedule else "00:00",
+            is_night=_is_night(start, end),
+            unscheduled=(value, day.weekday()) not in self._schedules,
+        )
+
     def _default_day(self, employee_id, day):
         shift_id = self._default_shift_ids.get(employee_id)
         if not shift_id:
@@ -2383,10 +2524,15 @@ class ResolvedRoster:
             return ResolvedDay(
                 day=day, kind="holiday", source="holiday", holiday_name=holiday_name
             )
-        if day in self._company_leave_dates:
+        if day in self._company_leave_dates and (
+            usable_row or day not in self._rotation_owned_for(employee_id)
+        ):
             return ResolvedDay(day=day, kind="company_leave", source="company_leave")
         if usable_row:
             return self._row_day(row, day, "")
+        rotated = self._rotation_for(employee_id).get(day)
+        if rotated is not None:
+            return self._rotation_day(day, rotated)
         return self._default_day(employee_id, day)
 
     def day(self, employee, day):
@@ -2519,13 +2665,21 @@ class ResolvedRoster:
             self._global_holiday_dates
             | self._employee_specific_days.get(employee_id, set())
         ) - manual
-        company = self._company_leave_dates - manual - holidays
-        taken = manual | holidays | company | other_working | other_off
+        rotated = self._rotation_for(employee_id)
+        owned = self._rotation_owned_for(employee_id) - other_working - other_off
+        company = self._company_leave_dates - manual - holidays - owned
+        stored = manual | holidays | company | other_working | other_off
+        rotation_off = {day for day, value in rotated.items() if value == OFF} - stored
+        taken = stored | set(rotated)
         default = (
             self._default_off_dates(self._default_shift_ids.get(employee_id)) - taken
         )
         week_offs = (
-            manual_off | company | (other_off - manual - holidays - company) | default
+            manual_off
+            | company
+            | (other_off - manual - holidays - company)
+            | rotation_off
+            | default
         )
         return holidays, week_offs
 
