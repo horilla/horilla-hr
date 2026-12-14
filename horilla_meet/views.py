@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.translation import gettext as _
+from django.views.decorators.http import require_POST
 from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
 
@@ -114,6 +115,7 @@ def google_auth_callback(request):
 
 @login_required
 @permission_required("horilla_meet.delete_googlecloudcredential")
+@require_POST
 def delete_google_credentials(request, obj_id):
     try:
         GoogleCloudCredential.objects.get(id=obj_id).delete()
@@ -147,6 +149,7 @@ def create_google_meet_link(request):
 @login_required
 @permission_required("horilla_meet.delete_googlemeeting")
 @check_integration_enabled(app_name="horilla_meet")
+@require_POST
 def delete_google_meet(request, id):
     meeting = get_object_or_404(GoogleMeeting, id=id)
     try:

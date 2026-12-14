@@ -151,11 +151,16 @@ class InterviewGoogleMeetingAccessTests(SourceAccessBase):
         self.assertTrue(InterviewMeetingLink.objects.filter(interview=self.interview))
 
     def test_meet_permission_alone_is_rejected(self):
-        for perm in ("horilla_meet.add_googlemeeting", "horilla_meet.change_googlemeeting"):
+        for perm in (
+            "horilla_meet.add_googlemeeting",
+            "horilla_meet.change_googlemeeting",
+        ):
             with self.subTest(perm=perm):
                 user = make_user(f"meet_{perm.split('.')[1]}")
                 make_employee(
-                    company=self.company, email=f"{user.username}@test.horilla", user=user
+                    company=self.company,
+                    email=f"{user.username}@test.horilla",
+                    user=user,
                 )
                 _grant(user, perm)
                 response = self._get(self.url_name, user, self.interview.pk)
@@ -223,11 +228,16 @@ class PmsGoogleMeetingAccessTests(SourceAccessBase):
         self.assertTrue(PmsMeetingLink.objects.filter(meeting=self.pms_meeting))
 
     def test_meet_permission_alone_is_rejected(self):
-        for perm in ("horilla_meet.add_googlemeeting", "horilla_meet.change_googlemeeting"):
+        for perm in (
+            "horilla_meet.add_googlemeeting",
+            "horilla_meet.change_googlemeeting",
+        ):
             with self.subTest(perm=perm):
                 user = make_user(f"pmsmeet_{perm.split('.')[1]}")
                 make_employee(
-                    company=self.company, email=f"{user.username}@test.horilla", user=user
+                    company=self.company,
+                    email=f"{user.username}@test.horilla",
+                    user=user,
                 )
                 _grant(user, perm)
                 response = self._get(self.url_name, user, self.pms_meeting.pk)

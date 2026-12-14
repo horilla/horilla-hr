@@ -270,9 +270,7 @@ class GoogleMeetDeleteAccessTests(MeetUpdateAccessBase):
         _grant(self.actor_user, "horilla_meet.delete_googlecloudcredential")
         self.client.force_login(self.actor_user)
         self.client.post(
-            reverse(
-                "delete-gmeet-credentials", kwargs={"obj_id": self.credential.pk}
-            ),
+            reverse("delete-gmeet-credentials", kwargs={"obj_id": self.credential.pk}),
             **HX,
         )
         self.assertFalse(
@@ -282,9 +280,7 @@ class GoogleMeetDeleteAccessTests(MeetUpdateAccessBase):
     def test_the_credential_delete_needs_the_permission(self):
         self.client.force_login(self.actor_user)
         self.client.post(
-            reverse(
-                "delete-gmeet-credentials", kwargs={"obj_id": self.credential.pk}
-            ),
+            reverse("delete-gmeet-credentials", kwargs={"obj_id": self.credential.pk}),
             **HX,
         )
         self.assertTrue(
