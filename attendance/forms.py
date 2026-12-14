@@ -1250,7 +1250,12 @@ class BulkAttendanceRequestForm(BaseModelForm):
         employee = request.user.employee_get
         super().__init__(*args, **kwargs)
         if employee and hasattr(employee, "employee_work_info"):
-            shift = employee.employee_work_info.shift_id
+            from base.models import Roster
+
+            shift = (
+                Roster.day_info(employee, datetime.date.today()).shift
+                or employee.employee_work_info.shift_id
+            )
             self.fields["shift_id"].initial = shift
         for field in [
             "attendance_clock_in",

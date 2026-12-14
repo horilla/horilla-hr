@@ -203,7 +203,7 @@ def _get_setup_checklist_context(request):
             "key": "shift_schedule",
             "title": _("Shift Schedule"),
             "description": _("Set day-wise timings for each shift."),
-            "url": _safe_url("employee-settings-view", "?tab=shift-schedule"),
+            "url": _safe_url("employee-settings-view", "?tab=shift"),
             "done": (
                 _exists_for_company(EmployeeShiftSchedule, company_pk)
                 if company_pk

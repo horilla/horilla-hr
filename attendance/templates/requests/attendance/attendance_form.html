@@ -36,18 +36,19 @@
         });
     }
 
-    function attendanceEmployeeChange(element) {
-        const parentForm = element.closest("form");
-        const employeeId = element.val();
-        if (parentForm.data("employeeFillKey") === employeeId) {
+    function attendanceFillShift(parentForm) {
+        const employeeId = parentForm.find("[name=employee_id]").val();
+        const date = parentForm.find("[name=attendance_date], [name=from_date]").first().val() || "";
+        const key = employeeId + "|" + date;
+        if (!employeeId || parentForm.data("employeeFillKey") === key) {
             return;
         }
-        parentForm.data("employeeFillKey", employeeId);
+        parentForm.data("employeeFillKey", key);
 
         $.ajax({
             type: "get",
             url: "{% url 'get-employee-shift' %}",
-            data: { employee_id: employeeId },
+            data: { employee_id: employeeId, date: date },
             success: function (response) {
                 parentForm.find("[name=shift_id]").val(response.shift_id).trigger("change");
             },
@@ -57,8 +58,13 @@
         });
     }
 
+    function attendanceEmployeeChange(element) {
+        attendanceFillShift(element.closest("form"));
+    }
+
     function attendanceDateChange(element) {
         const parentForm = element.closest("form");
+        attendanceFillShift(parentForm);
         const data = parentForm
             .find("[name=shift_id], [name=employee_id], [name=attendance_date]")
             .serializeArray();
