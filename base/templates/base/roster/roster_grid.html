@@ -7,6 +7,76 @@
       position: static;
     }
   }
+  /* A day changed by hand on the roster: a soft green cell with a green dot in its corner. */
+  #rosterGrid .roster-cell { position: relative; }
+  #rosterGrid .roster-cell.roster-manual { background: #f0fdf4; }
+  .roster-manual-dot {
+    position: absolute; top: 3px; right: 4px; width: 8px; height: 8px; border-radius: 50%;
+    background: #10b981; border: 1.5px solid #fff; box-sizing: border-box;
+  }
+  /* Hover marks the row and the column of the day under the pointer, as the attendance summary does. */
+  #rosterGrid table tr.rg-hover-row > td { box-shadow: inset 0 1px 0 #ee7a66, inset 0 -1px 0 #ee7a66; background-color: #fdeee8; }
+  #rosterGrid table td.rg-hover-col, #rosterGrid table th.rg-hover-col { box-shadow: inset 1px 0 0 #ee7a66, inset -1px 0 0 #ee7a66; background-color: #fdeee8; }
+  #rosterGrid table tr.rg-hover-row > td.rg-hover-col { box-shadow: inset 0 1px 0 #ee7a66, inset 0 -1px 0 #ee7a66, inset 1px 0 0 #ee7a66, inset -1px 0 0 #ee7a66; background-color: #fbddd2; }
+  #rosterGrid table th.rg-hover-col { background-color: #ffe8de; color: #c2410c; }
+  #rosterGrid table tr.rg-hover-row > td.roster-cell.roster-manual { background-color: #e1f7e8; }
+  #rosterGrid table td.roster-cell.rg-cell-hover { outline: 1px solid #6b7280; outline-offset: -1px; z-index: 1; }
+  body.dark #rosterGrid table tr.rg-hover-row > td, body.dark #rosterGrid table td.rg-hover-col { background-color: #2c221e; }
+  body.dark #rosterGrid table tr.rg-hover-row > td.rg-hover-col { background-color: #3a2a22; }
+  body.dark #rosterGrid table th.rg-hover-col { background-color: #3a2a22; color: #fdba74; }
+  body.dark #rosterGrid .roster-cell.roster-manual { background: #14301f; }
+  /* A day just changed pulses once so the eye finds it. */
+  #rosterGrid td.roster-flash { animation: roster-flash-cell 1.3s ease-out; z-index: 2; }
+  @keyframes roster-flash-cell { 0%, 55% { background-color: #bbf7d0; } 100% { background-color: transparent; } }
+  .roster-legend { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 8px 4px 2px; font-size: 11.5px; color: #4b5563; }
+  .roster-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .roster-legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+  .roster-legend .roster-manual-dot { position: static; }
+  /* A draft is not published yet: dimmer, with a dotted border. */
+  .roster-draft { opacity: .7; border-style: dotted !important; border-width: 1.5px !important; }
+  /* How much of the hand-made roster in view is published, as the pipeline's "Filled" pill. */
+  .roster-pill {
+    display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 14px; border-radius: 999px;
+    background: #fff; border: 1px solid #e5e7eb; font-size: 12.5px; color: #4b5563; white-space: nowrap; cursor: default;
+  }
+  .roster-pill ion-icon { font-size: 16px; color: #6b7280; }
+  .roster-pill b { color: #1f2430; font-weight: 700; }
+  .roster-pill__bar { width: 44px; height: 6px; border-radius: 999px; background: #eceef2; overflow: hidden; }
+  .roster-pill__bar i { display: block; height: 100%; border-radius: 999px; background: #f59e0b; transition: width .3s; }
+  .roster-pill__note { font-size: 11.5px; font-weight: 600; color: #b45309; }
+  .roster-pill.is-complete .roster-pill__bar i { background: #10b981; }
+  .roster-pill.is-complete .roster-pill__note { color: #047857; }
+  .roster-pill.is-empty .roster-pill__note { color: #9ca3af; }
+  body.dark .roster-pill { background: #1a1a1a; border-color: #333; color: #cbd5e1; }
+  body.dark .roster-pill b { color: #f3f4f6; }
+  .roster-chip { position: relative; }
+  .roster-leave-mark {
+    position: absolute; top: -3px; right: -2px; width: 9px; height: 9px; border-radius: 50%;
+    background: #c2185b; border: 1.5px solid #fff; box-shadow: 0 0 0 1px #f8bbd0;
+  }
+  .roster-chip[data-leave] { cursor: help; }
+  #rosterTip {
+    position: fixed; z-index: 2147483000; display: none; width: 250px; padding: 10px 12px; border-radius: 10px;
+    background: #fff; color: #1f2430; border: 1px solid #e5e7eb; font-size: 12px; line-height: 1.45; text-align: left;
+    box-shadow: 0 10px 28px rgba(16, 24, 40, .18); pointer-events: none;
+  }
+  #rosterTip .rt-date { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: #9ca3af; }
+  #rosterTip .rt-title { font-size: 14px; font-weight: 700; margin: 1px 0 5px; }
+  #rosterTip .rt-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; }
+  #rosterTip .rt-pill { padding: 1px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600; background: #e8f0fe; color: #3a5bbf; border: 1px solid #c5d4f8; }
+  #rosterTip .rt-pill--draft { background: #f3f0fb; color: #7e57c2; border-color: #d1c4e9; }
+  #rosterTip .rt-pill--off { background: #fff3e0; color: #e65100; border-color: #ffcc80; }
+  #rosterTip .rt-pill--holiday { background: #e0f7f4; color: #00695c; border-color: #80deea; }
+  #rosterTip .rt-line { color: #4b5563; margin-top: 2px; }
+  #rosterTip .rt-line b { color: #1f2430; margin-right: 4px; }
+  #rosterTip .rt-leave { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: #fce4ec; border: 1px solid #f8bbd0; color: #8e1750; }
+  #rosterTip .rt-warn { margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: #fff8e1; border: 1px solid #ffe08a; color: #7a5b00; }
+  #rosterTip .rt-warn b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .roster-chip .roster-unscheduled { border: 1px dashed #f0a500 !important; background: #fffaf0 !important; }
+  #rosterTip .rt-leave b { display: block; font-size: 12px; margin-bottom: 2px; }
+  body.dark #rosterTip { background: #242424; color: #e5e7eb; border-color: #444; }
+  body.dark #rosterTip .rt-title, body.dark #rosterTip .rt-line b { color: #f3f4f6; }
+  body.dark #rosterTip .rt-line { color: #cbd5e1; }
 </style>
 
 {% if show_filter_tags %}
@@ -64,6 +134,25 @@
         </div>
 
         <div class="flex flex-nowrap items-center gap-2 ml-auto flex-shrink-0 self-center">
+            <div
+                id="rosterPublishPill"
+                class="roster-pill"
+                data-published="{{ publish_summary.published }}"
+                data-pending="{{ publish_summary.pending }}"
+                data-past="{{ publish_summary.past }}"
+                {% if not publish_summary.pending %}style="display: none"{% endif %}
+                data-t-published="{% trans 'Published' %}"
+                data-t-to-publish="{% trans 'To Publish' %}"
+                data-t-all="{% trans 'All Published' %}"
+                data-t-none="{% trans 'No Hand-Made Dates' %}"
+                data-t-title="{% trans 'Hand-Made Roster Dates In This View. Drafts Stay Hidden From Employees Until Published; Past Dates Cannot Be Published.' %}"
+            >
+                <ion-icon name="cloud-upload-outline"></ion-icon>
+                <span><b data-pill-published></b> / <b data-pill-total></b></span>
+                <span data-pill-label></span>
+                <span class="roster-pill__bar"><i data-pill-bar></i></span>
+                <span class="roster-pill__note" data-pill-note></span>
+            </div>
             <div class="relative flex-shrink-0" x-data="{ open: false }">
                 <button
                     type="button"
@@ -361,14 +450,15 @@
                             {% for cell in row.cells %}
                                 {% if cell.locked %}
                                     <td
-                                        class="text-center px-1 py-1 h-[30px] opacity-60"
+                                        class="roster-cell{% if cell.row and cell.row.source == 'manual' %} roster-manual{% endif %} text-center px-1 py-1 h-[30px] opacity-60"
                                         style="min-width: 80px"
                                     >
                                         {% include "base/roster/roster_cell_chip.html" %}
                                     </td>
                                 {% else %}
                                     <td
-                                        class="text-center px-1 py-1 h-[30px] cursor-pointer transition-colors duration-100 hover:!bg-[#eef0fb] dark:hover:!bg-white/10"
+                                        class="roster-cell{% if cell.row and cell.row.source == 'manual' %} roster-manual{% endif %} text-center px-1 py-1 h-[30px] cursor-pointer transition-colors duration-100"
+                                        data-roster-state="{% if cell.row and cell.row.source == 'manual' %}{% if cell.row.is_published %}published{% else %}draft{% endif %}{% else %}none{% endif %}"
                                         style="min-width: 80px"
                                         hx-get="{% url 'roster-cell-form' %}?employee={{ row.employee.pk }}&date={{ cell.date|date:'Y-m-d' }}&department={{ row.employee.employee_work_info.department_id.pk }}"
                                         hx-target="#genericModalBody"
@@ -383,6 +473,13 @@
                     {% endfor %}
                 </tbody>
             </table>
+        </div>
+        <div class="roster-legend">
+            <span><span class="roster-manual-dot"></span>{% trans "Changed By Hand On The Roster" %}</span>
+            <span><i style="background:#e8f0fe;border:1px solid #c5d4f8"></i>{% trans "Published Shift" %}</span>
+            <span><i style="background:#f3f0fb;border:1.5px dotted #b39ddb;opacity:.7"></i>{% trans "Draft, Not Yet Published" %}</span>
+            <span><i style="background:#fff3e0;border:1px solid #ffcc80"></i>{% trans "Off" %}</span>
+            <span title="{% trans 'The Rotation Works A Weekday Its Shift Has No Schedule For' %}"><i style="background:#fffaf0;border:1px dashed #f0a500"></i>{% trans "No Schedule For The Day" %}</span>
         </div>
     </div>
     {% else %}
@@ -468,6 +565,118 @@
         		el.style.marginBottom = "0";
         	}
         }
+    </script>
+
+    <script>
+        (function () {
+        	// The publish pill: published and still-to-publish counts, kept current as cells are saved.
+        	function render(pill) {
+        		var published = parseInt(pill.dataset.published, 10) || 0;
+        		var pending = parseInt(pill.dataset.pending, 10) || 0;
+        		var total = published + pending;
+        		pill.querySelector("[data-pill-published]").textContent = published;
+        		pill.querySelector("[data-pill-total]").textContent = total;
+        		pill.querySelector("[data-pill-label]").textContent = pill.dataset.tPublished;
+        		pill.querySelector("[data-pill-bar]").style.width = (total ? Math.round(published * 100 / total) : 0) + "%";
+        		var note = pill.querySelector("[data-pill-note]");
+        		pill.classList.toggle("is-complete", total > 0 && pending === 0);
+        		pill.classList.toggle("is-empty", total === 0);
+        		pill.style.display = pending ? "" : "none";
+        		note.textContent = total === 0 ? pill.dataset.tNone
+        			: pending ? pending + " " + pill.dataset.tToPublish : pill.dataset.tAll;
+        		var past = parseInt(pill.dataset.past, 10) || 0;
+        		pill.title = pill.dataset.tTitle + (past ? " (" + past + " " + "{% trans 'Past Drafts' %}" + ")" : "");
+        	}
+        	window.rosterPillAdjust = function (before, after) {
+        		var pill = document.getElementById("rosterPublishPill");
+        		if (!pill) return;
+        		var published = parseInt(pill.dataset.published, 10) || 0;
+        		var pending = parseInt(pill.dataset.pending, 10) || 0;
+        		if (before === "published") published -= 1;
+        		if (before === "draft") pending -= 1;
+        		if (after === "published") published += 1;
+        		if (after === "draft") pending += 1;
+        		pill.dataset.published = Math.max(published, 0);
+        		pill.dataset.pending = Math.max(pending, 0);
+        		render(pill);
+        	};
+        	var pill = document.getElementById("rosterPublishPill");
+        	if (pill) render(pill);
+        })();
+    </script>
+
+    <script>
+        (function () {
+        	// Hovering a day marks its row and its column; done by script because CSS cannot reach a column.
+        	var table = document.querySelector("#rosterGrid table");
+        	if (!table) return;
+        	var rowEl = null, colEls = [], cellEl = null;
+        	function clear() {
+        		if (rowEl) rowEl.classList.remove("rg-hover-row");
+        		colEls.forEach(function (el) { el.classList.remove("rg-hover-col"); });
+        		if (cellEl) cellEl.classList.remove("rg-cell-hover");
+        		rowEl = cellEl = null;
+        		colEls = [];
+        	}
+        	table.addEventListener("mouseover", function (event) {
+        		var td = event.target.closest && event.target.closest("td");
+        		if (!td || td === cellEl) return;
+        		clear();
+        		rowEl = td.parentElement;
+        		rowEl.classList.add("rg-hover-row");
+        		if (td.classList.contains("roster-cell")) {
+        			cellEl = td;
+        			td.classList.add("rg-cell-hover");
+        			var index = td.cellIndex;
+        			for (var i = 0; i < table.rows.length; i++) {
+        				var cell = table.rows[i].cells[index];
+        				if (cell) { cell.classList.add("rg-hover-col"); colEls.push(cell); }
+        			}
+        		}
+        	});
+        	table.addEventListener("mouseleave", clear);
+        })();
+    </script>
+
+    <script>
+        (function () {
+        	// Hovering a cell opens a small white card with the day's details, below the pointer.
+        	if (window.__rosterTip) return;
+        	window.__rosterTip = true;
+        	function tip() {
+        		var box = document.getElementById("rosterTip");
+        		if (!box) {
+        			box = document.createElement("div");
+        			box.id = "rosterTip";
+        			box.setAttribute("role", "tooltip");
+        			document.body.appendChild(box);
+        		}
+        		return box;
+        	}
+        	function place(box, event) {
+        		var left = Math.min(Math.max(event.clientX - 20, 8), window.innerWidth - box.offsetWidth - 8);
+        		var top = event.clientY + 16;
+        		if (top + box.offsetHeight > window.innerHeight - 8) top = Math.max(8, event.clientY - box.offsetHeight - 12);
+        		box.style.left = left + "px";
+        		box.style.top = top + "px";
+        	}
+        	document.addEventListener("mouseover", function (event) {
+        		var chip = event.target.closest && event.target.closest(".roster-chip");
+        		var box = tip();
+        		var source = chip && chip.querySelector(".roster-tip-src");
+        		if (!source) { box.style.display = "none"; return; }
+        		box.innerHTML = source.innerHTML;
+        		box.style.display = "block";
+        		place(box, event);
+        	});
+        	document.addEventListener("mouseout", function (event) {
+        		var next = event.relatedTarget;
+        		if (!next || !next.closest || !next.closest(".roster-chip")) {
+        			var box = document.getElementById("rosterTip");
+        			if (box) box.style.display = "none";
+        		}
+        	});
+        })();
     </script>
 
     <script>
