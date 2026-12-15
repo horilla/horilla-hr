@@ -82,6 +82,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import horilla_users_with_perms
@@ -1685,7 +1686,7 @@ def asset_export_excel(request):
         # Write the DataFrame to an Excel file
         response = HttpResponse(content_type="application/vnd.ms-excel")
         response["Content-Disposition"] = 'attachment; filename="assets.xlsx"'
-        dataframe.to_excel(response, index=False)
+        safe_frame(dataframe).to_excel(response, index=False)
         return response
     context = {
         "asset_export_filter": asset_export_filter,

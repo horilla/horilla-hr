@@ -101,7 +101,7 @@ class GoogleCloudCredential(models.Model):
             str: An HTML string to represent a masked client secret.
         """
         col = f"""
-        <span class="oh-hidden-item" data-value={self.client_secret}>********************</span>
+        <span class="oh-hidden-item">********************</span>
         """
         return col
 

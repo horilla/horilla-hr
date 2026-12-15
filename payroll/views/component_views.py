@@ -52,6 +52,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
@@ -1325,7 +1326,7 @@ def payslip_export(request):
                 data = str(value) if value is not None else ""
             payslips_data[column_name].append(data)
 
-    data_frame = pd.DataFrame(data=payslips_data)
+    data_frame = safe_frame(pd.DataFrame(data=payslips_data))
     response = HttpResponse(
         content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )

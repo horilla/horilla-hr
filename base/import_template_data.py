@@ -10,6 +10,8 @@ import datetime
 
 import pandas as pd
 
+from horilla.export_safety import safe_frame
+
 IMPORT_TEMPLATES = {
     "pay_adjustment": {
         "columns": [
@@ -258,7 +260,7 @@ def write_import_xlsx(data_frame, response):
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     )
     with pd.ExcelWriter(response, engine="openpyxl") as writer:
-        data_frame.to_excel(writer, index=False, sheet_name="Sheet1")
+        safe_frame(data_frame).to_excel(writer, index=False, sheet_name="Sheet1")
         sheet = writer.sheets["Sheet1"]
         bold = Font(bold=True)
         center = Alignment(horizontal="center", vertical="center")

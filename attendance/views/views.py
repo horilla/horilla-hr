@@ -15,6 +15,7 @@ import logging
 import uuid
 
 from base.import_template_data import import_template_frame, write_import_xlsx
+from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import remove_dynamic_url
 from horilla.posted_ids import posted_ids
@@ -3057,7 +3058,7 @@ def work_record_export(request):
 
     if export_format == "csv":
         csv_output = io.StringIO()
-        df.to_csv(csv_output, index=False)
+        safe_frame(df).to_csv(csv_output, index=False)
         response = HttpResponse(csv_output.getvalue(), content_type="text/csv")
         response["Content-Disposition"] = f'attachment; filename="{file_name}.csv"'
         return response
@@ -3095,7 +3096,7 @@ def work_record_export(request):
 
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-        df.to_excel(
+        safe_frame(df).to_excel(
             writer, index=False, sheet_name="Sheet1", startrow=DATA_HEADER_ROW
         )  # leave space for header
         workbook = writer.book

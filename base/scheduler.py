@@ -546,3 +546,42 @@ register_job(
     minute=15,
     misfire_grace_time=3600 * 6,
 )
+
+
+EMAIL_LOG_RETENTION_DAYS = 180
+EMAIL_LOG_PURGE_BATCH = 2000
+EMAIL_LOG_PURGE_MAX_BATCHES = 50
+
+
+def purge_old_email_logs():
+    """Delete mail-log rows older than the retention window, a bounded amount per run.
+
+    The window is the EMAIL_LOG_RETENTION_DAYS setting (default 180 days; 0 or
+    less keeps everything). Deletes in batches so one run never holds a long
+    lock; anything left is taken on the next daily run.
+    """
+    from django.conf import settings
+    from django.utils import timezone
+
+    from base.models import EmailLog
+
+    days = getattr(settings, "EMAIL_LOG_RETENTION_DAYS", EMAIL_LOG_RETENTION_DAYS)
+    if not days or days <= 0:
+        return 0
+    cutoff = timezone.now() - timedelta(days=days)
+    deleted = 0
+    for _batch in range(EMAIL_LOG_PURGE_MAX_BATCHES):
+        ids = list(
+            EmailLog._base_manager.filter(created_at__lt=cutoff).values_list(
+                "pk", flat=True
+            )[:EMAIL_LOG_PURGE_BATCH]
+        )
+        if not ids:
+            break
+        deleted += EmailLog._base_manager.filter(pk__in=ids).delete()[0]
+    if deleted:
+        logger.info("Purged %s mail-log rows older than %s days", deleted, days)
+    return deleted
+
+
+register_job(purge_old_email_logs, "interval", days=1)

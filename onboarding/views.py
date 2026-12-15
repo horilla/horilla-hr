@@ -1378,9 +1378,7 @@ def employee_creation(request, token):
 
 def open_onboarding_portal(token):
     """The portal for ``token`` if its link may still be used, else None."""
-    if not token:
-        return None
-    portal = OnboardingPortal.objects.filter(token=token).first()
+    portal = OnboardingPortal.find_by_token(token)
     if portal is None or not portal.is_open():
         return None
     return portal

@@ -43,6 +43,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
@@ -1193,11 +1194,11 @@ def payslip_export(request):
         "total_amount": [total_amount],
     }
 
-    df_table1 = pd.DataFrame(table1_data)
-    df_table2 = pd.DataFrame(table2_data)
-    df_table3 = pd.DataFrame(table3_data)
-    df_table4 = pd.DataFrame(table4_data)
-    df_table5 = pd.DataFrame(table5_data)
+    df_table1 = safe_frame(pd.DataFrame(table1_data))
+    df_table2 = safe_frame(pd.DataFrame(table2_data))
+    df_table3 = safe_frame(pd.DataFrame(table3_data))
+    df_table4 = safe_frame(pd.DataFrame(table4_data))
+    df_table5 = safe_frame(pd.DataFrame(table5_data))
 
     df_table1 = df_table1.rename(
         columns={

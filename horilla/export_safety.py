@@ -58,6 +58,33 @@ def safe_cell(value: Any) -> Any:
     return neutralize_formula(str(value))
 
 
+_PLAIN_NUMBER = re.compile(r"^[+-]?\d+(\.\d+)?$")
+
+
+def safe_frame(frame):
+    """A copy of a pandas DataFrame with every text cell guarded.
+
+    Only text is touched: numbers, dates, booleans and missing values keep their
+    type, so negative numbers stay numbers. A text cell that is just a plain
+    number such as "-5" is a literal in a string cell and stays as it is.
+    """
+
+    def guard(value):
+        if isinstance(value, str) and not _PLAIN_NUMBER.match(value):
+            return neutralize_formula(value)
+        return value
+
+    if frame is None or not hasattr(frame, "columns"):
+        return frame
+    import pandas as pd
+
+    frame = frame.copy()
+    for position, dtype in enumerate(frame.dtypes):
+        if dtype == object or pd.api.types.is_string_dtype(dtype):
+            frame.isetitem(position, frame.iloc[:, position].map(guard))
+    return frame
+
+
 # ---------------------------------------------------------------------------
 # Column paths
 # ---------------------------------------------------------------------------

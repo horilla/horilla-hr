@@ -1,9 +1,12 @@
 from base.forms import ModelForm, forms
+from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_meet.models import *
 from recruitment.models import Candidate
 
 
-class GoogleCloudCredentialForm(ModelForm):
+class GoogleCloudCredentialForm(KeepSavedSecretsMixin, ModelForm):
+    secret_fields = ("client_secret",)
+
     class Meta:
         model = GoogleCloudCredential
         fields = "__all__"
