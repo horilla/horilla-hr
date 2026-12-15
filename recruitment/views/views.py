@@ -113,7 +113,12 @@ from recruitment.forms import (
     StageNoteUpdateForm,
     ToSkillZoneForm,
 )
-from recruitment.methods import recruitment_manages
+from horilla.methods import handle_no_permission
+from recruitment.methods import (
+    can_manage_candidate_notes,
+    can_manage_note_file,
+    recruitment_manages,
+)
 from recruitment.models import (
     Candidate,
     CandidateDocument,
@@ -1181,6 +1186,8 @@ def add_more_files(request, id):
     if not note:
         messages.error(request, _("Note not found."))
         return HorillaRedirect(request)
+    if not can_manage_candidate_notes(request, note.candidate_id):
+        return handle_no_permission(request)
     if request.method == "POST":
         files = request.FILES.getlist("files")
         files_ids = []
@@ -1204,6 +1211,8 @@ def add_more_individual_files(request, id):
     if not note:
         messages.error(request, _("Note not found."))
         return HorillaRedirect(request)
+    if not can_manage_candidate_notes(request, note.candidate_id):
+        return handle_no_permission(request)
     if request.method == "POST":
         files = request.FILES.getlist("files")
         files_ids = []
@@ -1224,6 +1233,8 @@ def delete_stage_note_file(request, id):
         id : stage file instance id
     """
     if stage_file := StageFiles.find(id):
+        if not can_manage_note_file(request, stage_file):
+            return handle_no_permission(request)
         stage_file.delete()
         messages.success(request, _("File deleted successfully"))
     else:
@@ -1243,6 +1254,8 @@ def delete_individual_note_file(request, id):
     script = ""
     file = StageFiles.objects.filter(id=id).first()
     if file:
+        if not can_manage_note_file(request, file):
+            return handle_no_permission(request)
         file.delete()
         messages.success(request, _("File deleted successfully"))
     return HttpResponse(script)

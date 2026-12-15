@@ -24,6 +24,7 @@ from base.methods import (
 )
 from base.models import RotatingWorkTypeAssign
 from employee.models import Employee
+from horilla.decorators import scoped_manager_can_enter
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
@@ -245,7 +246,10 @@ class RotatingWorkNavView(HorillaNavView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
-    manager_can_enter("base.view_rotatingworktypeassign"), name="dispatch"
+    scoped_manager_can_enter(
+        "base.view_rotatingworktypeassign", RotatingWorkTypeAssign, allow_self=True
+    ),
+    name="dispatch",
 )
 class RotatingWorkDetailView(HorillaDetailedView):
     """

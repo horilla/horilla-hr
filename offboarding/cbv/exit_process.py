@@ -24,7 +24,7 @@ from django.views import View
 from base.context_processors import intial_notice_period
 from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_horilla_model_class
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -70,7 +70,11 @@ from offboarding.models import (
     OffboardingStage,
     OffboardingTask,
 )
-from offboarding.scope import can_add_to_offboarding, can_offboard_employee
+from offboarding.scope import (
+    can_add_to_offboarding,
+    can_offboard_employee,
+    can_view_offboarding_employee,
+)
 from offboarding.templatetags.offboarding_filter import (
     any_manager,
     is_offboarding_manager,
@@ -439,6 +443,19 @@ class ExitProcessDetailView(HorillaDetailedView):
     }
     empty_template = "cbv/exit_process/detailed_page_empty.html"
     action_method = "detail_action_col"
+
+    def dispatch(self, request, *args, **kwargs):
+        record = (
+            OffboardingEmployee.objects.filter(pk=kwargs.get("pk"))
+            .select_related("stage_id")
+            .first()
+        )
+        if record is not None and not can_view_offboarding_employee(
+            request.user, record
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     body = [
         (_("Email"), "employee_id__employee_work_info__email"),
         (_("Job Position"), "employee_id__employee_work_info__job_position_id"),

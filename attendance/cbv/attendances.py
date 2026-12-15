@@ -676,7 +676,10 @@ class GenericAttendancesDetailView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
+@method_decorator(
+    scoped_manager_can_enter("attendance.view_attendance", Attendance, allow_self=True),
+    name="dispatch",
+)
 class ValidateDetailView(GenericAttendancesDetailView):
     """
     detail view for validate tab
