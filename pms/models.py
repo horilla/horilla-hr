@@ -891,9 +891,10 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
 
     def save(self, *args, **kwargs):
         if self.start_date and not self.end_date:
-            self.end_date = self.start_date + relativedelta(
-                days=self.key_result_id.duration
-            )
+            # A key result without a duration has no derived end date.
+            duration = getattr(self.key_result_id, "duration", None)
+            if duration is not None:
+                self.end_date = self.start_date + relativedelta(days=duration)
         if not self.pk and not self.current_value:
             self.current_value = self.start_value
         if self.key_result_id:

@@ -231,3 +231,74 @@ def can_share_feedback(user, feedback):
         or user.has_perm("pms.change_feedback")
         or (employee is not None and feedback.employee_id_id == employee.pk)
     )
+
+
+def can_update_key_result_progress(user, employee_objective):
+    """The rule the progress controls use: a holder of the change permission,
+    the owner, the owner's reporting manager or a manager of the objective."""
+    if user.is_superuser or user.has_perm("pms.change_employeekeyresult"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return False
+    return (
+        EmployeeObjective.objects.filter(pk=employee_objective.pk)
+        .filter(_employee_objective_q(employee))
+        .exists()
+    )
+
+
+def can_archive_objective(user, objective):
+    """A holder of the change permission or a manager of the objective."""
+    if (
+        user.is_superuser
+        or user.has_perm("pms.change_objective")
+        or user.has_perm("pms.change_employeeobjective")
+    ):
+        return True
+    employee = getattr(user, "employee_get", None)
+    return bool(employee and objective.managers.filter(pk=employee.pk).exists())
+
+
+EMPLOYEE_PAYLOAD_KEYS = ("employee_id_write", "employee_id", "employee_id_ids")
+
+
+def payload_employees_in_scope(request):
+    """False when the body names an employee outside the caller's companies.
+
+    A holder of a PMS permission may point a record at an employee, but only at
+    one of the companies the caller works in (a superuser at any).
+    """
+    from base.auth_backends import company_scoped_active, get_allowed_company_ids
+    from employee.models import Employee
+
+    user = request.user
+    if user.is_superuser:
+        return True
+    data = getattr(request, "data", None)
+    if not hasattr(data, "get"):
+        return True
+    ids = []
+    for key in EMPLOYEE_PAYLOAD_KEYS:
+        values = data.getlist(key) if hasattr(data, "getlist") else [data.get(key)]
+        for value in values:
+            ids += value if isinstance(value, (list, tuple)) else [value]
+    ids = [str(i) for i in ids if i not in (None, "")]
+    if not ids:
+        return True
+    if company_scoped_active():
+        allowed = set(get_allowed_company_ids(user))
+    else:
+        own = getattr(getattr(user, "employee_get", None), "get_company", lambda: None)()
+        allowed = {own.pk} if own else set()
+    if not allowed:
+        return True
+    for pk in ids:
+        if not pk.isdigit():
+            continue  # the serializer rejects it
+        target = Employee._base_manager.filter(pk=pk).first()
+        if target is not None:
+            company = target.get_company()
+            if company is not None and company.pk not in allowed:
+                return False
+    return True
