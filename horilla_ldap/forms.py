@@ -2,11 +2,14 @@ from django import forms
 from django.template.loader import render_to_string
 
 from base.forms import ModelForm
+from horilla.secret_fields import KeepSavedSecretsMixin
 
 from .models import LDAPSettings
 
 
-class LDAPSettingsForm(ModelForm):
+class LDAPSettingsForm(KeepSavedSecretsMixin, ModelForm):
+    secret_fields = ("bind_password",)
+
     bind_password = forms.CharField(
         widget=forms.PasswordInput(attrs={"class": "oh-input w-100"}), required=True
     )

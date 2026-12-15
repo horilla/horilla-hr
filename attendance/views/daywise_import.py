@@ -24,6 +24,7 @@ from attendance.views.summary import DAILY_VIEW_MAX_DAYS, build_daily_rows
 from base.methods import filtersubordinatesemployeemodel
 from employee.models import Employee
 from horilla.decorators import login_required, manager_can_enter
+from horilla.export_safety import safe_cell
 
 SHEET = "Day-Wise"
 GUIDE = "How To Fill This In"
@@ -227,8 +228,8 @@ def daywise_template(request):
         employee = row["employee"]
         sheet.set_row(r, 22)
         sheet.write_number(r, 0, employee.pk)
-        sheet.write(r, 1, employee.badge_id or "", badge)
-        sheet.write(r, 2, employee.get_full_name(), name)
+        sheet.write(r, 1, safe_cell(employee.badge_id or ""), badge)
+        sheet.write(r, 2, safe_cell(employee.get_full_name()), name)
         for i, c in enumerate(row["cells"]):
             sheet.write(r, 3 + i, c["code"] if c["status"] != "future" else "", cell)
 

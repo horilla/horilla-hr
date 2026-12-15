@@ -35,6 +35,7 @@ from base.methods import filtersubordinatesemployeemodel
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla.decorators import login_required, manager_can_enter
+from horilla.export_safety import safe_frame
 
 # Sheet column -> model field. Only these four are editable: week off and
 # holiday come from the roster and the company calendar, not from anybody's
@@ -170,7 +171,7 @@ def regularisation_template(request):
     response["Content-Disposition"] = f'attachment; filename="{name}"'
 
     with pd.ExcelWriter(response, engine="xlsxwriter") as writer:
-        sheet.to_excel(writer, sheet_name="Summary", index=False)
+        safe_frame(sheet).to_excel(writer, sheet_name="Summary", index=False)
         # What each column means and whether it is read back, carried in the
         # file rather than in documentation nobody opens beside a spreadsheet.
         notes.to_excel(writer, sheet_name="How to fill this in", index=False)

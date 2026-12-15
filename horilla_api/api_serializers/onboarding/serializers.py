@@ -256,6 +256,10 @@ class OnboardingPortalSerializer(serializers.ModelSerializer):
         # back, but keeping it writable leaves the create path working.
         extra_kwargs = {"token": {"write_only": True}}
 
+    def validate_token(self, value):
+        """Only a hash of the token is kept (see OnboardingPortal.issue_token)."""
+        return OnboardingPortal.hash_token(value)
+
     def get_candidate_id(self, obj):
         if obj.candidate_id:
             return {

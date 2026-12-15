@@ -15,12 +15,13 @@ from base.forms import Form, ModelForm
 from base.methods import reload_queryset
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
+from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_widgets.forms import default_select_option_template
 
 from .models import BiometricDevices, BiometricEmployees, validate_schedule_time_format
 
 
-class BiometricDeviceForm(ModelForm):
+class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
     """
     Form for creating and updating biometric device configurations.
 
@@ -29,6 +30,8 @@ class BiometricDeviceForm(ModelForm):
     and other relevant settings. Additionally, it excludes fields related to scheduler
     settings and device activation status.
     """
+
+    secret_fields = ("zk_password", "bio_password", "api_key", "api_secret")
 
     cols = {
         "name": 12,
@@ -62,12 +65,6 @@ class BiometricDeviceForm(ModelForm):
                 attrs={
                     "id": "machineTypeInput",
                     "onchange": "machineTypeChange($(this))",
-                }
-            ),
-            "bio_password": forms.TextInput(
-                attrs={
-                    "class": "oh-input oh-input--password w-100",
-                    "type": "password",
                 }
             ),
         }

@@ -72,6 +72,7 @@ from base.models import (
 from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeTag
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
+from horilla.export_safety import safe_frame
 from horilla.methods import handle_no_permission
 
 # ---------------------------------------------------------------------------
@@ -2156,7 +2157,9 @@ def attendance_monthly_summary_export(request):
 
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-        df.to_excel(writer, index=False, sheet_name="Summary", startrow=6)
+        safe_frame(df).to_excel(
+            writer, index=False, sheet_name="Summary", startrow=6
+        )
         workbook = writer.book
         worksheet = writer.sheets["Summary"]
 

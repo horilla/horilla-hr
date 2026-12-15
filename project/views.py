@@ -30,6 +30,7 @@ from base.methods import (
 )
 from base.views import generate_error_report
 from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.export_safety import safe_frame
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
 from horilla.methods import handle_no_permission
@@ -528,7 +529,7 @@ def project_bulk_export(request):
     response["Content-Disposition"] = 'attachment; filename="project details.xlsx"'
     writer = pd.ExcelWriter(response, engine="xlsxwriter")
     # data_frame.to_excel(response, index=False)
-    data_frame.to_excel(
+    safe_frame(data_frame).to_excel(
         writer,
         sheet_name="Project details",
         index=False,

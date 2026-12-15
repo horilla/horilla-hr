@@ -84,6 +84,7 @@ from employee.models import Employee, EmployeeTag
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
+from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_audit.models import AuditTag
 from horilla_auth.models import HorillaUser
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
@@ -2818,10 +2819,12 @@ class WorkTypeRequestCommentForm(ModelForm):
         fields = ("comment",)
 
 
-class DynamicMailConfForm(ModelForm):
+class DynamicMailConfForm(KeepSavedSecretsMixin, ModelForm):
     """
     DynamicEmailConfiguration
     """
+
+    secret_fields = ("password",)
 
     class Meta:
         model = DynamicEmailConfiguration

@@ -1177,6 +1177,7 @@ def ticket_change_assignees(request, ticket_id):
 
 
 @login_required
+@permission_required("base.add_tags")
 @require_http_methods(["POST"])
 def create_tag(request):
     """

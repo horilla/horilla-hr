@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import get_session_company
 from horilla.decorators import login_required
+from horilla.export_safety import safe_frame
 
 from .datasets import DATASETS, default_dataset, get_dataset
 from .datasets.base import Context
@@ -175,7 +176,7 @@ def _xlsx_bytes(frame):
     border = Border(left=edge, right=edge, top=edge, bottom=edge)
     buffer = io.BytesIO()
     with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
-        frame.to_excel(writer, index=False)
+        safe_frame(frame).to_excel(writer, index=False)
         sheet = writer.sheets["Sheet1"]
         for cell in sheet[1]:
             cell.font = Font(bold=True)

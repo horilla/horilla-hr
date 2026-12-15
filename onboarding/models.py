@@ -5,6 +5,7 @@ This module is used to register models for onboarding app
 
 """
 
+import hashlib
 from ast import literal_eval
 from datetime import datetime, timedelta
 from urllib.parse import urlencode
@@ -404,9 +405,37 @@ class OnboardingPortal(HorillaModel):
         expires_at = self.expires_at
         return expires_at is not None and timezone.now() < expires_at
 
+    @staticmethod
+    def hash_token(token):
+        """What is stored for a portal token: a database read cannot reuse it."""
+        return hashlib.sha256(f"onboarding-portal:{token}".encode()).hexdigest()
+
+    @classmethod
+    def find_by_token(cls, token):
+        """The portal for the emailed ``token``, or None.
+
+        Rows issued before tokens were hashed hold the plain token (30 hex
+        characters); those still match once and are rewritten as a hash. A
+        64-character value is never matched as plain, so a stored hash cannot
+        be replayed as a token.
+        """
+        if not token or not isinstance(token, str):
+            return None
+        portal = cls.objects.filter(token=cls.hash_token(token)).first()
+        if portal is None and len(token) != 64:
+            portal = cls.objects.filter(token=token).first()
+            if portal is not None:
+                cls.objects.filter(pk=portal.pk).update(
+                    token=cls.hash_token(token)
+                )
+        return portal
+
     def issue_token(self, token):
-        """Start a fresh portal run with ``token``; the expiry restarts now."""
-        self.token = token
+        """Start a fresh portal run with ``token``; the expiry restarts now.
+
+        Only a hash of ``token`` is stored; the plain value goes in the email.
+        """
+        self.token = self.hash_token(token)
         self.used = False
         self.count = 0
         self.profile = None

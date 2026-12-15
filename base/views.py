@@ -199,6 +199,7 @@ from horilla.decorators import (
     scoped_manager_can_enter,
     superuser_required,
 )
+from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.menu import get_settings_menu
@@ -3858,7 +3859,7 @@ def rotating_shift_assign_import(request):
             response = HttpResponse(content_type="text/csv")
             response["Content-Disposition"] = 'attachment; filename="ImportError.csv"'
 
-            data_frame.to_csv(response, index=False)
+            safe_frame(data_frame).to_csv(response, index=False)
             response["X-Error-Count"] = error_count
             return response
 
@@ -3991,7 +3992,7 @@ def rotating_shift_assign_import(request):
             response = HttpResponse(content_type="text/csv")
             response["Content-Disposition"] = 'attachment; filename="ImportError.csv"'
 
-            data_frame.to_csv(response, index=False)
+            safe_frame(data_frame).to_csv(response, index=False)
             response["X-Error-Count"] = error_count
             return response
 
