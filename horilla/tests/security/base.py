@@ -56,6 +56,11 @@ class SecurityProofCase(TestCase):
 
     @classmethod
     def setUpTestData(cls):
+        # The default history-tracking row is seeded after migrations and is
+        # missing on some databases; without it the history feed is empty.
+        from horilla_audit.models import HistoryTrackingFields
+
+        HistoryTrackingFields.seed_default_row()
         cls.company_a = make_company("Company A")
         cls.company_b = make_company("Company B")
 

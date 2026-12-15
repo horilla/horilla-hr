@@ -262,7 +262,9 @@ class ViewEndpointTests(TestCase):
             {"field": f"employee_id__{USER}__password"},
             HTTP_HX_REQUEST="true",
         )
-        self.assertEqual(response.status_code, 400)
+        # Refused, not served. Django answers a tampered path with 400; Horilla's
+        # error middleware shows its not-found page (404) on some databases.
+        self.assertIn(response.status_code, (400, 404))
         self.assertNotIn(self.user.password.encode(), response.content)
 
     def test_a_normal_field_still_groups(self):
