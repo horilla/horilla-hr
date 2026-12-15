@@ -322,11 +322,7 @@ def profile_edit_access(request, emp_id):
 
 
 @login_required
-@enter_if_accessible(
-    feature="employee_detailed_view",
-    perm="employee.view_employee",
-    method=_check_reporting_manager,
-)
+@owner_can_enter("employee.view_employee", Employee)
 def employee_view_individual(request, obj_id, **kwargs):
     """
     This method is used to view profile of an employee.

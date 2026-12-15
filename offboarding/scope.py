@@ -16,7 +16,7 @@ functions here narrow each action to the offboarding it touches:
 """
 
 from horilla.privilege import can_modify_employee_account
-from offboarding.models import Offboarding, OffboardingStage
+from offboarding.models import Offboarding, OffboardingStage, OffboardingTask
 
 ADD_PERM = "offboarding.add_offboardingemployee"
 CHANGE_PERM = "offboarding.change_offboarding"
@@ -77,3 +77,29 @@ def scope_stage_move(user, employees, stage):
             # Moving someone out of the archived stage restores their login.
             employees = employees.exclude(stage_id__type="archived")
     return employees, employees.count() != total
+
+
+def can_view_offboarding_employee(user, offboarding_employee):
+    """May ``user`` open the offboarding record of an employee? The view
+    permission, the employee themselves, or a manager of that offboarding, of
+    one of its stages or of one of its tasks."""
+    if user.has_perm("offboarding.view_offboarding"):
+        return True
+    employee = _employee(user)
+    if employee is None:
+        return False
+    if offboarding_employee.employee_id_id == employee.pk:
+        return True
+    stage = offboarding_employee.stage_id
+    if stage is None:
+        return False
+    offboarding_id = stage.offboarding_id_id
+    return (
+        Offboarding.objects.filter(pk=offboarding_id, managers=employee).exists()
+        or OffboardingStage.objects.filter(
+            offboarding_id=offboarding_id, managers=employee
+        ).exists()
+        or OffboardingTask.objects.filter(
+            stage_id__offboarding_id=offboarding_id, managers=employee
+        ).exists()
+    )

@@ -458,6 +458,10 @@ class AllAttendanceTabShell(HorillaTabContentShell):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(
+    scoped_manager_can_enter("attendance.view_attendance", Attendance, allow_self=True),
+    name="dispatch",
+)
 class AttendanceListTabDetailView(HorillaDetailedView):
     """
     Detail view of page
