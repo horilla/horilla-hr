@@ -292,6 +292,35 @@ class RecordAccessMixin:
         return super().dispatch(request, *args, **kwargs)
 
 
+def employee_record_rule(perm, allow_self=True):
+    """A ``RecordAccessMixin.record_rule`` for records that belong to an employee.
+
+    The caller holds ``perm``, is that employee (with ``allow_self``), is the
+    employee's reporting manager (nested when the setting is on), or is a
+    manager a multiple-approval condition named for the record.
+    """
+
+    def rule(user, obj):
+        from base.methods import check_manager
+        from horilla.decorators import resolve_target_employee
+
+        if user.has_perm(perm):
+            return True
+        employee = getattr(user, "employee_get", None)
+        target = resolve_target_employee(obj)
+        if employee is None or target is None:
+            return False
+        if employee == target:
+            return allow_self
+        if check_manager(employee, target):
+            return True
+        approvals = getattr(obj, "multiple_approvals", None)
+        conditional = approvals() if callable(approvals) else None
+        return bool(conditional) and employee in conditional["managers"]
+
+    return rule
+
+
 class AddOrChangePermissionMixin:
     """
     Require ``add_perm`` to create and ``change_perm`` to edit.

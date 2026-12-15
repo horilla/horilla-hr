@@ -15,6 +15,8 @@ from django.utils.translation import gettext_lazy as _
 from base.decorators import manager_can_enter
 from base.methods import eval_validate, filtersubordinates, has_export_access
 from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    employee_record_rule,
     get_short_uuid,
     hx_request_required,
     login_required,
@@ -353,10 +355,12 @@ class AssignedLeaveExport(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("leave.view_availableleave"), name="dispatch")
-class AssignedLeaveDetailView(HorillaDetailedView):
+class AssignedLeaveDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view
     """
+
+    record_rule = employee_record_rule("leave.view_availableleave")
 
     model = AvailableLeave
     ttile = _("Details")

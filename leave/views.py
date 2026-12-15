@@ -2059,7 +2059,9 @@ def leave_assign_view(request):
 
 @login_required
 @hx_request_required
-@manager_can_enter("leave.view_availableleave")
+@scoped_manager_can_enter(
+    "leave.view_availableleave", AvailableLeave, lookup="obj_id", allow_self=True
+)
 def available_leave_single_view(request, obj_id):
     get_data = request.GET.copy()
     get_data.pop("instances_ids", None)
@@ -4390,6 +4392,13 @@ def leave_allocation_request_single_view(request, req_id):
     leave_allocation_request = LeaveAllocationRequest.find(req_id)
     if not leave_allocation_request:
         return HttpResponse()
+    if not _may_act_on_leave_request(
+        request,
+        leave_allocation_request,
+        "leave.view_leaveallocationrequest",
+        owner_allowed=True,
+    ):
+        return handle_no_permission(request)
     context = {
         "leave_allocation_request": leave_allocation_request,
         "my_request": my_request,
