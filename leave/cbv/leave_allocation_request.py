@@ -16,7 +16,12 @@ from django.utils.translation import gettext_noop
 from base.methods import choosesubordinates, filtersubordinates, is_reportingmanager
 from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
-from horilla_views.cbv_methods import EmployeeScopeMixin, login_required
+from horilla_views.cbv_methods import (
+    EmployeeScopeMixin,
+    RecordAccessMixin,
+    employee_record_rule,
+    login_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -384,10 +389,12 @@ class LeaveAllocationRequestsTabShell(HorillaTabContentShell):
 
 
 @method_decorator(login_required, name="dispatch")
-class LeaveAllocationRequestDetailView(HorillaDetailedView):
+class LeaveAllocationRequestDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of page
     """
+
+    record_rule = employee_record_rule("leave.view_leaveallocationrequest")
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

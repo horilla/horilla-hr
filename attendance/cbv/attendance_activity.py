@@ -12,7 +12,12 @@ from attendance.filters import AttendanceActivityFilter
 from attendance.forms import AttendanceActivityExportForm
 from attendance.models import AttendanceActivity
 from base.methods import filtersubordinates, has_export_access, is_reportingmanager
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    employee_record_rule,
+    hx_request_required,
+    login_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaListView,
@@ -227,10 +232,12 @@ class AttendanceActivityNavView(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-class AttendanceDetailView(HorillaDetailedView):
+class AttendanceDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Detail view of page
     """
+
+    record_rule = employee_record_rule("attendance.view_attendanceactivity")
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

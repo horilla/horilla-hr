@@ -188,6 +188,7 @@ from employee.models import (
 )
 from horilla.decorators import (
     any_permission_required,
+    can_act_on_employee,
     database_init_required,
     delete_permission,
     duplicate_permission,
@@ -202,7 +203,11 @@ from horilla.decorators import (
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.menu import get_settings_menu
-from horilla.methods import get_horilla_model_class, remove_dynamic_url
+from horilla.methods import (
+    get_horilla_model_class,
+    handle_no_permission,
+    remove_dynamic_url,
+)
 from horilla_audit.forms import HistoryTrackingFieldsForm
 from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingFields
 from horilla_auth.models import HorillaUser
@@ -5390,6 +5395,23 @@ def shift_request_search(request):
     )
 
 
+def _may_see_shift_request(request, shift_request):
+    """The requester, the employee asked to take the shift, a holder of the
+    view permission, or the reporting manager of either."""
+    user = request.user
+    employee = user.employee_get
+    if employee is not None and employee in (
+        shift_request.employee_id,
+        shift_request.reallocate_to,
+    ):
+        return True
+    return any(
+        can_act_on_employee(user, target, "base.view_shiftrequest")
+        for target in (shift_request.employee_id, shift_request.reallocate_to)
+        if target is not None
+    )
+
+
 @login_required
 @hx_request_required
 def shift_request_details(request, id):
@@ -5402,6 +5424,8 @@ def shift_request_details(request, id):
     if not shift_request:
         messages.error(request, _("Shift request not found."))
         return HorillaRedirect(request)
+    if not _may_see_shift_request(request, shift_request):
+        return handle_no_permission(request)
     requests_ids_json = request.GET.get("instances_ids")
     context = {
         "shift_request": shift_request,
@@ -5432,6 +5456,8 @@ def shift_allocation_request_details(request, id):
     if not shift_request:
         messages.error(request, _("Shift request not found."))
         return HorillaRedirect(request)
+    if not _may_see_shift_request(request, shift_request):
+        return handle_no_permission(request)
     requests_ids_json = request.GET.get("instances_ids")
     context = {
         "shift_request": shift_request,
@@ -5587,6 +5613,36 @@ def shift_request_cancel(request, id):
     return JsonResponse({"result": True}) if is_ajax else HorillaRedirect(request)
 
 
+def _may_answer_shift_reallocation(request, shift_request, approve):
+    """May this user answer the reallocation of ``shift_request``?
+
+    The employee asked to take the shift answers for themselves, and the
+    permission holders and the reporting managers of the requester or of the
+    asked employee decide. The requester never approves their own request.
+    """
+    user = request.user
+    employee = user.employee_get
+    requester = shift_request.employee_id
+    if approve and requester == employee and not user.is_superuser:
+        return False
+    if employee is not None and shift_request.reallocate_to == employee:
+        return True
+    perms = (
+        ("base.approve_shiftrequest", "base.change_shiftrequest")
+        if approve
+        else ("base.cancel_shiftrequest", "base.change_shiftrequest")
+    )
+    targets = (requester, shift_request.reallocate_to)
+    if not approve and requester == employee:
+        return True
+    return any(
+        can_act_on_employee(user, target, perm)
+        for perm in perms
+        for target in targets
+        if target is not None
+    )
+
+
 @login_required
 def shift_allocation_request_cancel(request, id):
     """
@@ -5601,6 +5657,9 @@ def shift_allocation_request_cancel(request, id):
         return HorillaRedirect(
             request, message=_("No shift request found matching the query.")
         )
+    if not _may_answer_shift_reallocation(request, shift_request, approve=False):
+        messages.error(request, _("You don't have permission"))
+        return HorillaRedirect(request)
 
     shift_request.reallocate_canceled = True
     shift_request.reallocate_approved = False
@@ -5732,6 +5791,9 @@ def shift_allocation_request_approve(request, id):
         return HorillaRedirect(
             request, message=_("No shift request found matching the query.")
         )
+    if not _may_answer_shift_reallocation(request, shift_request, approve=True):
+        messages.error(request, _("You don't have permission"))
+        return HorillaRedirect(request)
 
     if not shift_request.is_any_request_exists():
         shift_request.reallocate_approved = True
@@ -5801,6 +5863,9 @@ def shift_request_bulk_approve(request):
 
 @login_required
 @require_http_methods(["POST"])
+@scoped_manager_can_enter(
+    "base.delete_shiftrequest", ShiftRequest, lookup="id", allow_self=True
+)
 def shift_request_delete(request, id):
     """
     This method is used to delete shift request instance
@@ -7399,6 +7464,8 @@ def create_shiftrequest_comment(request, shift_id):
     This method renders form and template to create shift request comments
     """
     shift = ShiftRequest.find(shift_id)
+    if shift is None or not _may_see_shift_request(request, shift):
+        return handle_no_permission(request)
     emp = request.user.employee_get
     form = ShiftRequestCommentForm(
         initial={"employee_id": emp.id, "request_id": shift_id}
@@ -7504,6 +7571,8 @@ def view_shift_comment(request, shift_id):
     This method is used to render all the notes of the employee
     """
     shift_request = ShiftRequest.find(shift_id)
+    if shift_request is None or not _may_see_shift_request(request, shift_request):
+        return handle_no_permission(request)
     comments = ShiftRequestComment.objects.filter(request_id=shift_id).order_by(
         "-created_at"
     )
@@ -7513,7 +7582,9 @@ def view_shift_comment(request, shift_id):
     if request.FILES:
         files = request.FILES.getlist("files")
         comment_id = request.GET["comment_id"]
-        comment = ShiftRequestComment.objects.get(id=comment_id)
+        comment = ShiftRequestComment.objects.get(
+            id=comment_id, request_id=shift_request
+        )
         attachments = []
         for file in files:
             file_instance = BaserequestFile()

@@ -12,7 +12,12 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from base.methods import filtersubordinates, is_reportingmanager
-from horilla_views.cbv_methods import EmployeeScopeMixin, login_required
+from horilla_views.cbv_methods import (
+    EmployeeScopeMixin,
+    RecordAccessMixin,
+    employee_record_rule,
+    login_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -305,10 +310,12 @@ class CompensatoryLeaveTab(CompensatoryListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(is_compensatory_leave_enabled(), name="dispatch")
-class CompensatoryGenericDetailView(HorillaDetailedView):
+class CompensatoryGenericDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Generic Detail view of page
     """
+
+    record_rule = employee_record_rule("leave.view_compensatoryleaverequest")
 
     model = CompensatoryLeaveRequest
     title = _("Details")

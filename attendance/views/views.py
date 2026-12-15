@@ -16,7 +16,7 @@ import uuid
 
 from base.import_template_data import import_template_frame, write_import_xlsx
 from horilla.http.response import HorillaRedirect, with_bulk_result
-from horilla.methods import remove_dynamic_url
+from horilla.methods import handle_no_permission, remove_dynamic_url
 from horilla.posted_ids import posted_ids
 
 logger = logging.getLogger(__name__)
@@ -126,11 +126,13 @@ from base.models import (
 from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.decorators import (
+    can_act_on_employee,
     hx_request_required,
     install_required,
     login_required,
     manager_can_enter,
     permission_required,
+    scoped_ids,
     scoped_manager_can_enter,
 )
 from notifications.signals import notify
@@ -1756,7 +1758,20 @@ def attendance_add_to_batch(request):
             messages.error(request, _("Something went wrong."))
             return HorillaRedirect(request)
         # Remove brackets and quotes, then split and convert to integers
-        int_ids = [int(x.strip().strip("'")) for x in ids.strip("[]").split(",")]
+        try:
+            int_ids = [int(x.strip().strip("'")) for x in ids.strip("[]").split(",")]
+        except ValueError:
+            messages.error(request, _("Something went wrong."))
+            return HorillaRedirect(request)
+        # Only the attendances the caller may change: their own, their
+        # reports', or any with the permission.
+        int_ids = scoped_ids(
+            request.user,
+            Attendance,
+            int_ids,
+            "attendance.change_attendance",
+            allow_self=True,
+        )
         batch_id = request.POST.get("batch_attendance_id")
         if batch_id:
             batch = BatchAttendance.objects.filter(id=batch_id).first()
@@ -2136,17 +2151,12 @@ def hour_attendance_select_filter(request):
 @hx_request_required
 def activity_attendance_select(request):
     page_number = request.GET.get("page")
-    activity = AttendanceActivity.objects.all()
+    activity = AttendanceActivity.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendanceovertime"):
-            activity = AttendanceActivity.objects.all()
-        else:
-            activity = AttendanceActivity.objects.filter(
-                employee_id=request.user.employee_get
-            ) | AttendanceActivity.objects.filter(
-                employee_id__employee_work_info__reporting_manager_id=request.user.employee_get
-            )
+        activity = filtersubordinates(
+            request, AttendanceActivity.objects.all(), "attendance.view_attendanceactivity"
+        )
 
     activity_ids = [str(act.id) for act in activity]
     total_count = activity.count()
@@ -2165,20 +2175,14 @@ def activity_attendance_select_filter(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendanceovertime"):
-            activity_filter = AttendanceActivityFilter(
-                filters, queryset=AttendanceActivity.objects.all()
-            )
-        else:
-            activity_filter = AttendanceActivityFilter(
-                filters,
-                queryset=AttendanceActivity.objects.filter(
-                    employee_id__employee_user_id=request.user
-                )
-                | AttendanceActivity.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                ),
-            )
+        activity_filter = AttendanceActivityFilter(
+            filters,
+            queryset=filtersubordinates(
+                request,
+                AttendanceActivity.objects.all(),
+                "attendance.view_attendanceactivity",
+            ),
+        )
 
         # Get the filtered queryset
         filtered_activity = activity_filter.qs
@@ -2472,6 +2476,20 @@ def update_gracetime_clock_in_clock_out(request):
     return HttpResponse("")
 
 
+def _may_see_attendance_request(request, attendance):
+    """The requester, the employee's reporting manager (nested when the
+    setting is on), or a holder of the view permission."""
+    if can_act_on_employee(
+        request.user, attendance.employee_id, "attendance.view_attendance", True
+    ):
+        return True
+    return filtersubordinates(
+        request=request,
+        perm="attendance.view_attendance",
+        queryset=Attendance.objects.filter(pk=attendance.pk),
+    ).exists()
+
+
 @login_required
 @hx_request_required
 def create_attendancerequest_comment(request, attendance_id):
@@ -2482,6 +2500,8 @@ def create_attendancerequest_comment(request, attendance_id):
     attendance = Attendance.objects.filter(id=attendance_id).first()
     if not attendance:
         return HorillaRedirect(request, message=_("Attendance not found."))
+    if not _may_see_attendance_request(request, attendance):
+        return handle_no_permission(request)
 
     emp = request.user.employee_get
     form = AttendanceRequestCommentForm(
@@ -2596,6 +2616,9 @@ def view_attendancerequest_comment(request, attendance_id):
     """
     This method is used to show Attendance request comments
     """
+    attendance = Attendance.objects.filter(id=attendance_id).first()
+    if attendance is None or not _may_see_attendance_request(request, attendance):
+        return handle_no_permission(request)
     comments = AttendanceRequestComment.objects.filter(
         request_id=attendance_id
     ).order_by("-created_at")
@@ -2606,7 +2629,9 @@ def view_attendancerequest_comment(request, attendance_id):
     if request.FILES:
         files = request.FILES.getlist("files")
         comment_id = request.GET["comment_id"]
-        comment = AttendanceRequestComment.objects.get(id=comment_id)
+        comment = AttendanceRequestComment.objects.get(
+            id=comment_id, request_id=attendance
+        )
         attachments = []
         for file in files:
             file_instance = AttendanceRequestFile()
@@ -2634,24 +2659,11 @@ def delete_attendancerequest_comment(request, comment_id):
             request, message=_("No Comment found matching the query.")
         )
 
-    # Authorize against the comment's parent attendance request using the
-    # same scope request_attendance_view() uses to list requests: the
-    # requester's own record, a subordinate's record they're an authorized
-    # manager over, or any record if they hold the global view permission.
-    # Comment creation isn't restricted to just the owner/manager (see the
-    # notify.send() branches above this view), so deletion can't be
-    # narrowed to "comment author only" without blocking legitimate
-    # moderation by an authorized manager/HR.
-    authorized_requests = filtersubordinates(
-        request=request,
-        perm="attendance.view_attendance",
-        queryset=Attendance.objects.filter(pk=comment.request_id_id),
-    )
-    authorized_requests = authorized_requests | Attendance.objects.filter(
-        pk=comment.request_id_id,
-        employee_id__employee_user_id=request.user,
-    )
-    if not authorized_requests.exists():
+    # The requester, an authorized manager over them, or a holder of the
+    # global view permission. Comment creation isn't restricted to the owner
+    # or manager, so deletion can't be narrowed to "comment author only"
+    # without blocking legitimate moderation by an authorized manager/HR.
+    if not _may_see_attendance_request(request, comment.request_id):
         return HorillaRedirect(
             request,
             message=_("You don't have permission to delete this comment."),
@@ -2670,8 +2682,20 @@ def delete_comment_file(request):
     Used to delete attachment
     """
     script = ""
-    ids = request.GET.getlist("ids")
-    AttendanceRequestFile.objects.filter(id__in=ids).delete()
+    ids = [i for i in request.GET.getlist("ids") if i.isdigit()]
+    # Only files on comments of requests the caller may see.
+    files = AttendanceRequestFile.objects.filter(
+        id__in=ids, attendancerequestcomment__isnull=False
+    ).distinct()
+    deletable = [
+        f.pk
+        for f in files
+        if all(
+            _may_see_attendance_request(request, c.request_id)
+            for c in f.attendancerequestcomment_set.all()
+        )
+    ]
+    AttendanceRequestFile.objects.filter(id__in=deletable).delete()
     messages.success(request, _("File deleted successfully"))
     return HttpResponse(script)
 

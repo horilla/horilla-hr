@@ -32,6 +32,8 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
+    RecordAccessMixin,
+    employee_record_rule,
     hx_request_required,
     login_required,
 )
@@ -449,10 +451,12 @@ class LeaveRequestsExportNav(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("leave.view_leaverequest"), name="dispatch")
-class LeaveRequestsDetailView(HorillaDetailedView):
+class LeaveRequestsDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of page
     """
+
+    record_rule = employee_record_rule("leave.view_leaverequest")
 
     model = LeaveRequest
     detail_view_url_name = "leave-requests-detail-view"
