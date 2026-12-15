@@ -1,4 +1,5 @@
 {% load static i18n basefilters %}
+{% if requests_ids %}
 <div class="oh-modal__dialog oh-modal__dialog--navigation m-0 p-0">
     <button
         hx-get="{% url 'meeting-single-view' previous %}?requests_ids={{requests_ids}}"
@@ -26,6 +27,7 @@
         ></ion-icon>
     </button>
 </div>
+{% endif %}
 <div class="oh-modal__dialog-header">
     <span class="oh-modal__dialog-title">
         {% trans "Details" %}

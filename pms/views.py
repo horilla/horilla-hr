@@ -59,7 +59,9 @@ from pms.access import (
     can_archive_anonymous_feedback,
     can_archive_employee_objective,
     can_archive_feedback,
+    can_archive_objective,
     can_comment_on_objective,
+    can_update_key_result_progress,
     can_view,
     feedback_participants,
 )
@@ -1017,7 +1019,6 @@ def objective_detailed_view_objective_status(request, id):
 
 @login_required
 @hx_request_required
-@owner_can_enter("pms.change_employeekeyresult", EmployeeObjective)
 def objective_detailed_view_key_result_status(request, obj_id, kr_id):
     """
     This view is used to  update status of key result in objective detailed view,
@@ -1030,10 +1031,16 @@ def objective_detailed_view_key_result_status(request, obj_id, kr_id):
     """
 
     status = request.POST.get("key_result_status")
-    employee_key_result = EmployeeKeyResult.objects.filter(id=kr_id).first()
+    employee_key_result = EmployeeKeyResult.objects.filter(
+        id=kr_id, employee_objective_id=obj_id
+    ).first()
     if not employee_key_result:
         messages.error(request, _("Key result not found."))
         return HorillaRedirect(request)
+    if not can_update_key_result_progress(
+        request.user, employee_key_result.employee_objective_id
+    ):
+        return handle_no_permission(request)
 
     current_value = employee_key_result.current_value
     target_value = employee_key_result.target_value
@@ -1108,7 +1115,6 @@ def objective_detailed_view_current_value(request, kr_id):
 
 
 @login_required
-@owner_can_enter("pms.change_employeeobjective", EmployeeObjective)
 def objective_archive(request, id):
     """
     this function is used to archive the objective
@@ -1122,6 +1128,8 @@ def objective_archive(request, id):
         return HorillaRedirect(
             request, message=_("No Objective found matching the query.")
         )
+    if not can_archive_objective(request.user, objective):
+        return handle_no_permission(request)
 
     if objective.archive:
         objective.archive = False
@@ -4205,7 +4213,12 @@ def meeting_single_view(request, id):
     context = {"meeting": meeting}
     requests_ids_json = request.GET.get("requests_ids")
     if requests_ids_json:
-        requests_ids = json.loads(requests_ids_json)
+        try:
+            requests_ids = json.loads(requests_ids_json)
+            if not isinstance(requests_ids, list):
+                raise ValueError
+        except ValueError:
+            return HttpResponse(_("Invalid request"), status=400)
         previous_id, next_id = closest_numbers(requests_ids, id)
         context["requests_ids"] = requests_ids_json
         context["previous"] = previous_id

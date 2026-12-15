@@ -6,7 +6,11 @@ model's view permission (or a superuser) sees every record the company scope
 allows; anyone else sees only the records they take part in.
 """
 
+import contextlib
+import contextvars
+
 from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
 
 from pms.models import (
     AnonymousFeedback,
@@ -231,3 +235,115 @@ def can_share_feedback(user, feedback):
         or user.has_perm("pms.change_feedback")
         or (employee is not None and feedback.employee_id_id == employee.pk)
     )
+
+
+def can_update_key_result_progress(user, employee_objective):
+    """The rule the progress controls use: a holder of the change permission,
+    the owner, the owner's reporting manager or a manager of the objective."""
+    if user.is_superuser or user.has_perm("pms.change_employeekeyresult"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return False
+    return (
+        EmployeeObjective.objects.filter(pk=employee_objective.pk)
+        .filter(_employee_objective_q(employee))
+        .exists()
+    )
+
+
+def can_archive_objective(user, objective):
+    """A holder of the change permission or a manager of the objective."""
+    if (
+        user.is_superuser
+        or user.has_perm("pms.change_objective")
+        or user.has_perm("pms.change_employeeobjective")
+    ):
+        return True
+    employee = getattr(user, "employee_get", None)
+    return bool(employee and objective.managers.filter(pk=employee.pk).exists())
+
+
+_write_user = contextvars.ContextVar("pms_write_user", default=None)
+
+
+@contextlib.contextmanager
+def scope_writes(request):
+    """While open, the PMS API serializers refuse related Employee/Company
+    records outside the caller's companies (a superuser may use any)."""
+    token = _write_user.set(request.user)
+    try:
+        yield
+    finally:
+        _write_user.reset(token)
+
+
+def _allowed_company_ids(user):
+    from base.auth_backends import company_scoped_active, get_allowed_company_ids
+
+    if company_scoped_active():
+        return set(get_allowed_company_ids(user))
+    own = getattr(getattr(user, "employee_get", None), "get_company", lambda: None)()
+    return {own.pk} if own else set()
+
+
+def _companies_of(value):
+    """The companies a resolved related record belongs to, or ``None`` when it
+    has no company of its own (a global record, or a type with no company).
+
+    An Employee or Company is its own scope. A record owned by an employee
+    (objective, comment, feedback, bonus point) takes that employee's company.
+    Other records use their ``company_id``, a single company or a set of them.
+    """
+    from base.models import Company
+    from employee.models import Employee
+
+    if isinstance(value, Employee):
+        company = value.get_company()
+        return [company] if company is not None else None
+    if isinstance(value, Company):
+        return [value]
+    owner = getattr(value, "employee_id", None)
+    if isinstance(owner, Employee):
+        company = owner.get_company()
+        return [company] if company is not None else None
+    company = getattr(value, "company_id", None)
+    if isinstance(company, Company):
+        return [company]
+    if hasattr(company, "all"):  # many-to-many company set
+        companies = list(company.all())
+        return companies or None
+    return None
+
+
+def refuse_out_of_scope(attrs):
+    """Raise PermissionDenied when validated data names a related record that
+    belongs to a company outside the caller's companies.
+
+    This runs on the records the serializer actually resolved, whatever the
+    field is called and however the id was written, so no list of payload keys
+    and no separate parsing of the raw body is involved. A caller with no
+    company of their own may only name records that belong to no company.
+    A record that sits in several companies passes when any one is the caller's.
+    """
+    from django.db.models import Model
+    from rest_framework.exceptions import PermissionDenied
+
+    user = _write_user.get()
+    if user is None or user.is_superuser:
+        return
+    allowed = _allowed_company_ids(user)
+
+    def flatten(value):
+        if isinstance(value, (list, tuple, set)):
+            for item in value:
+                yield from flatten(item)
+        else:
+            yield value
+
+    for value in flatten(list(attrs.values())):
+        if not isinstance(value, Model):
+            continue
+        companies = _companies_of(value)
+        if companies and not any(company.pk in allowed for company in companies):
+            raise PermissionDenied(_("You do not have permission to perform this action."))

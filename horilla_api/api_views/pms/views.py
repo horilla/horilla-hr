@@ -2,6 +2,8 @@
 horilla_api/api_views/pms/views.py
 """
 
+from functools import wraps
+
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 from django_filters.rest_framework import DjangoFilterBackend
@@ -11,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
-from pms.access import visible_object
+from pms.access import scope_writes, visible_object
 from horilla_api.api_serializers.pms.serializers import (
     AnonymousFeedbackSerializer,
     anonymous_feedback_serializer_for,
@@ -73,6 +75,18 @@ from ...api_decorators.base.decorators import (
 from ...api_methods.base.methods import groupby_queryset, permission_based_queryset
 
 
+def scoped_payload(function):
+    """Writes inside this handler may not point a record at an employee or
+    company outside the caller's companies; the serializers enforce it."""
+
+    @wraps(function)
+    def wrapper(self, request, *args, **kwargs):
+        with scope_writes(request):
+            return function(self, request, *args, **kwargs)
+
+    return wrapper
+
+
 def object_check(cls, pk):
     try:
         obj = cls.objects.get(id=pk)
@@ -114,6 +128,7 @@ class PeriodGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_period")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = PeriodSerializer(data=request.data)
         if serializer.is_valid():
@@ -133,6 +148,7 @@ class PeriodGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_period")
+    @scoped_payload
     def put(self, request, pk):
         period = object_check(Period, pk)
         if period is None:
@@ -188,6 +204,7 @@ class KeyResultGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_keyresult")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = KeyResultSerializer(data=request.data)
         if serializer.is_valid():
@@ -207,6 +224,7 @@ class KeyResultGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_keyresult")
+    @scoped_payload
     def put(self, request, pk):
         key_result = object_check(KeyResult, pk)
         if key_result is None:
@@ -262,6 +280,7 @@ class ObjectiveGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_objective")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = ObjectiveSerializer(data=request.data)
         if serializer.is_valid():
@@ -281,6 +300,7 @@ class ObjectiveGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_objective")
+    @scoped_payload
     def put(self, request, pk):
         objective = object_check(Objective, pk)
         if objective is None:
@@ -345,6 +365,7 @@ class EmployeeObjectiveGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_employeeobjective")
+    @scoped_payload
     def post(self, request, employee_id=None, objective_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -377,6 +398,7 @@ class EmployeeObjectiveGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_employeeobjective")
+    @scoped_payload
     def put(self, request, pk):
         employee_objective = object_check(EmployeeObjective, pk)
         if employee_objective is None:
@@ -442,6 +464,7 @@ class EmployeeKeyResultGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_employeekeyresult")
+    @scoped_payload
     def post(self, request, employee_objective_id=None, key_result_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -474,6 +497,7 @@ class EmployeeKeyResultGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_employeekeyresult")
+    @scoped_payload
     def put(self, request, pk):
         employee_key_result = object_check(EmployeeKeyResult, pk)
         if employee_key_result is None:
@@ -529,6 +553,7 @@ class CommentGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_comment")
+    @scoped_payload
     def post(self, request, employee_objective_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -555,6 +580,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_comment")
+    @scoped_payload
     def put(self, request, pk):
         comment = object_check(Comment, pk)
         if comment is None:
@@ -610,6 +636,7 @@ class QuestionTemplateGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_questiontemplate")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = QuestionTemplateSerializer(data=request.data)
         if serializer.is_valid():
@@ -629,6 +656,7 @@ class QuestionTemplateGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_questiontemplate")
+    @scoped_payload
     def put(self, request, pk):
         template = object_check(QuestionTemplate, pk)
         if template is None:
@@ -684,6 +712,7 @@ class QuestionGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_question")
+    @scoped_payload
     def post(self, request, template_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -710,6 +739,7 @@ class QuestionGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_question")
+    @scoped_payload
     def put(self, request, pk):
         question = object_check(Question, pk)
         if question is None:
@@ -763,6 +793,7 @@ class QuestionOptionsGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_questionoptions")
+    @scoped_payload
     def post(self, request, question_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -789,6 +820,7 @@ class QuestionOptionsGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_questionoptions")
+    @scoped_payload
     def put(self, request, pk):
         options = object_check(QuestionOptions, pk)
         if options is None:
@@ -846,6 +878,7 @@ class FeedbackGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_feedback")
+    @scoped_payload
     def post(self, request, employee_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -872,6 +905,7 @@ class FeedbackGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_feedback")
+    @scoped_payload
     def put(self, request, pk):
         feedback = object_check(Feedback, pk)
         if feedback is None:
@@ -927,6 +961,7 @@ class AnswerGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_answer")
+    @scoped_payload
     def post(self, request, feedback_id=None, question_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -959,6 +994,7 @@ class AnswerGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_answer")
+    @scoped_payload
     def put(self, request, pk):
         answer = object_check(Answer, pk)
         if answer is None:
@@ -1014,6 +1050,7 @@ class KeyResultFeedbackGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_keyresultfeedback")
+    @scoped_payload
     def post(self, request, feedback_id=None, key_result_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -1046,6 +1083,7 @@ class KeyResultFeedbackGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_keyresultfeedback")
+    @scoped_payload
     def put(self, request, pk):
         kr_feedback = object_check(KeyResultFeedback, pk)
         if kr_feedback is None:
@@ -1103,6 +1141,7 @@ class MeetingsGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_meetings")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = MeetingsSerializer(data=request.data)
         if serializer.is_valid():
@@ -1122,6 +1161,7 @@ class MeetingsGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_meetings")
+    @scoped_payload
     def put(self, request, pk):
         meeting = object_check(Meetings, pk)
         if meeting is None:
@@ -1177,6 +1217,7 @@ class MeetingsAnswerGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_meetingsanswer")
+    @scoped_payload
     def post(self, request, meeting_id=None, question_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -1209,6 +1250,7 @@ class MeetingsAnswerGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_meetingsanswer")
+    @scoped_payload
     def put(self, request, pk):
         answer = object_check(MeetingsAnswer, pk)
         if answer is None:
@@ -1268,6 +1310,7 @@ class EmployeeBonusPointGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_employeebonuspoint")
+    @scoped_payload
     def post(self, request, employee_id=None, **kwargs):
         data = request.data.copy()
         if (
@@ -1294,6 +1337,7 @@ class EmployeeBonusPointGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_employeebonuspoint")
+    @scoped_payload
     def put(self, request, pk):
         bonus_point = object_check(EmployeeBonusPoint, pk)
         if bonus_point is None:
@@ -1347,6 +1391,7 @@ class BonusPointSettingGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_bonuspointsetting")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = BonusPointSettingSerializer(data=request.data)
         if serializer.is_valid():
@@ -1366,6 +1411,7 @@ class BonusPointSettingGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_bonuspointsetting")
+    @scoped_payload
     def put(self, request, pk):
         setting = object_check(BonusPointSetting, pk)
         if setting is None:
@@ -1443,6 +1489,7 @@ class AnonymousFeedbackGetCreateAPIView(APIView):
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_anonymousfeedback")
+    @scoped_payload
     def post(self, request, **kwargs):
         serializer = AnonymousFeedbackSerializer(data=request.data)
         if serializer.is_valid():
@@ -1464,6 +1511,7 @@ class AnonymousFeedbackGetUpdateDeleteAPIView(APIView):
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_anonymousfeedback")
+    @scoped_payload
     def put(self, request, pk):
         feedback = object_check(AnonymousFeedback, pk)
         if feedback is None:
