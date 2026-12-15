@@ -12,7 +12,9 @@ class SettingsCrumbTests(TestCase):
     def setUp(self):
         company = make_company("Crumb Co")
         self.admin = make_user("crumb_admin", is_superuser=True)
-        make_employee(company=company, email="crumb_admin@test.horilla", user=self.admin)
+        make_employee(
+            company=company, email="crumb_admin@test.horilla", user=self.admin
+        )
         self.client.force_login(self.admin)
 
     def _names(self, url_name):

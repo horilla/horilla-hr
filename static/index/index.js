@@ -3042,6 +3042,12 @@ document.addEventListener(
     true
 );
 
+$(document).on("ajaxError", function (event, xhr) {
+    if (xhr.getResponseHeader("X-Hlv-Invalid-Value")) {
+        $("#reloadMessagesButton").click();
+    }
+});
+
 var hlvNativeAjax = $.ajax;
 $.ajax = function (url, settings) {
     var opts = url && typeof url === "object" ? url : $.extend({}, settings, { url: url });

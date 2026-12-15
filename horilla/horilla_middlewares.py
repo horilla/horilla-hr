@@ -26,6 +26,7 @@ from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.utils.datastructures import MultiValueDictKeyError
 from django.utils.http import content_disposition_header
+from django.utils.translation import gettext_lazy as _
 from openpyxl import Workbook, load_workbook
 from xhtml2pdf import pisa
 
@@ -129,13 +130,48 @@ class SVGSecurityMiddleware:
 
 
 class MissingParameterMiddleware:
+    INVALID_NUMBER = re.compile(r"^Field '[^']*' expected a number but got ")
+
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
         return self.get_response(request)
 
+    @staticmethod
+    def _is_script_request(request):
+        """
+        Tell whether the caller is script code rather than the browser or htmx.
+
+        Parameters:
+            request (HttpRequest): The request that failed.
+
+        Returns:
+            bool: True for API, ajax and fetch calls, False for htmx and page loads.
+        """
+        if request.headers.get("HX-Request"):
+            return False
+        fetch_mode = request.headers.get("Sec-Fetch-Mode", "")
+        return bool(
+            request.path.startswith("/api/")
+            or request.headers.get("X-Requested-With") == "XMLHttpRequest"
+            or (fetch_mode and not fetch_mode.endswith("navigate"))
+        )
+
     def process_exception(self, request, exception):
+        if isinstance(exception, (ValueError, TypeError)) and self.INVALID_NUMBER.match(
+            str(exception)
+        ):
+            logger.warning("Invalid numeric value on %s: %s", request.path, exception)
+            message = _("The request contains an invalid value.")
+            if self._is_script_request(request):
+                if not request.path.startswith("/api/"):
+                    messages.error(request, message)
+                response = JsonResponse({"error": str(message)}, status=400)
+                response["X-Hlv-Invalid-Value"] = "1"
+                return response
+            return HorillaRedirect(request, message=message)
+
         if isinstance(exception, KeyError):
             missing_key = str(exception).strip("'")
             message = f"Required parameter '{missing_key}' is missing from the request."
@@ -184,9 +220,10 @@ class BulkDeleteSummaryMiddleware:
 
     def __call__(self, request):
         response = self.get_response(request)
-        if request.headers.get("X-Hlv-Bulk-Delete") or response.has_header(
-            "X-Hlv-Bulk-Result"
-        ):
+        if (
+            request.headers.get("X-Hlv-Bulk-Delete")
+            or response.has_header("X-Hlv-Bulk-Result")
+        ) and not response.has_header("X-Hlv-Invalid-Value"):
             storage = getattr(request, "_messages", None)
             if storage is not None:
                 # Iterating marks every queued message as used.
