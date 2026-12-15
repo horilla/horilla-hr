@@ -14,15 +14,17 @@ screen needs an aggregate, it gets its own, so each one stays readable and
 cheap.
 """
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.apps import apps
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from attendance.methods.utils import get_client_ip
 from attendance.models import Attendance, AttendanceActivity
+from base.methods import resolve_days
 from horilla_api.api_methods.base.announcements import announcements_for
 from horilla_api.api_methods.base.capabilities import build_capabilities
 
@@ -319,6 +321,84 @@ class MobileHomeAPIView(APIView):
                 "announcement": _latest_announcement(employee),
                 "unread_notifications": _unread_notification_count(request.user),
                 "pending_approvals": _pending_approvals(request),
+            },
+            status=200,
+        )
+
+
+# The longest window one request may ask for: a calendar month with the days of the
+# neighbouring weeks that fill its first and last rows.
+ROSTER_MAX_DAYS = 62
+ROSTER_DEFAULT_DAYS = 28
+
+
+def _roster_date(raw, name):
+    try:
+        return date.fromisoformat(raw)
+    except ValueError:
+        raise ValidationError({name: "Use the format YYYY-MM-DD."})
+
+
+def _roster_window(params):
+    """
+    The date range asked for, from ``start`` and ``end`` (both YYYY-MM-DD).
+
+    Defaults to four weeks from today, and refuses a range longer than ROSTER_MAX_DAYS.
+    """
+    start = params.get("start")
+    end = params.get("end")
+    start = _roster_date(start, "start") if start else date.today()
+    end = (
+        _roster_date(end, "end")
+        if end
+        else start + timedelta(days=ROSTER_DEFAULT_DAYS - 1)
+    )
+    if end < start:
+        raise ValidationError({"end": "End must not be before start."})
+    if (end - start).days + 1 > ROSTER_MAX_DAYS:
+        raise ValidationError(
+            {"end": f"Ask for at most {ROSTER_MAX_DAYS} days at a time."}
+        )
+    return start, end
+
+
+def _roster_day(found):
+    return {
+        "date": found.day.isoformat(),
+        "kind": found.kind,
+        "source": found.source,
+        "shift": str(found.shift) if found.shift else None,
+        "start": found.start.strftime("%H:%M") if found.start else None,
+        "end": found.end.strftime("%H:%M") if found.end else None,
+        "min_hours": found.min_hours,
+        "is_night": found.is_night,
+        "holiday_name": found.holiday_name or None,
+        "unscheduled": found.unscheduled,
+    }
+
+
+class MobileRosterAPIView(APIView):
+    """
+    The caller's own published roster, one entry per day, for the calendar screen.
+
+    Resolved the same way as the web My Roster page: published roster rows first, then the
+    rotating shift or the default shift, with holidays and company leave marked. Drafts are
+    never included.
+    """
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        employee = request.user.employee_get
+        start, end = _roster_window(request.query_params)
+        resolved = resolve_days([employee], start, end)
+        return Response(
+            {
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "days": [
+                    _roster_day(found) for found in resolved.days(employee, start, end)
+                ],
             },
             status=200,
         )
