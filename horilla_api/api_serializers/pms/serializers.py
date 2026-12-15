@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from base.models import Company, Department, JobPosition
 from employee.models import Employee
+from pms.access import refuse_out_of_scope
 from pms.models import (
     AnonymousFeedback,
     Answer,
@@ -27,7 +28,17 @@ from pms.models import (
 )
 
 
-class PeriodSerializer(serializers.ModelSerializer):
+class ScopedModelSerializer(serializers.ModelSerializer):
+    """Refuses related employees or companies outside the caller's companies
+    on writes made inside ``pms.access.scope_writes``."""
+
+    def to_internal_value(self, data):
+        attrs = super().to_internal_value(data)
+        refuse_out_of_scope(attrs)
+        return attrs
+
+
+class PeriodSerializer(ScopedModelSerializer):
     company_id = serializers.SerializerMethodField()
     company_id_ids = serializers.PrimaryKeyRelatedField(
         queryset=Company.objects.all(),
@@ -56,7 +67,7 @@ class PeriodSerializer(serializers.ModelSerializer):
         return []
 
 
-class KeyResultSerializer(serializers.ModelSerializer):
+class KeyResultSerializer(ScopedModelSerializer):
     company_id = serializers.SerializerMethodField()
     company_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Company.objects.all(),
@@ -78,7 +89,7 @@ class KeyResultSerializer(serializers.ModelSerializer):
         return None
 
 
-class ObjectiveSerializer(serializers.ModelSerializer):
+class ObjectiveSerializer(ScopedModelSerializer):
     managers = serializers.SerializerMethodField()
     managers_ids = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -166,7 +177,7 @@ class ObjectiveSerializer(serializers.ModelSerializer):
         return None
 
 
-class EmployeeObjectiveSerializer(serializers.ModelSerializer):
+class EmployeeObjectiveSerializer(ScopedModelSerializer):
     objective_id = serializers.SerializerMethodField()
     objective_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Objective.objects.all(),
@@ -227,7 +238,7 @@ class EmployeeObjectiveSerializer(serializers.ModelSerializer):
         return []
 
 
-class EmployeeKeyResultSerializer(serializers.ModelSerializer):
+class EmployeeKeyResultSerializer(ScopedModelSerializer):
     employee_objective_id = serializers.SerializerMethodField()
     employee_objective_id_write = serializers.PrimaryKeyRelatedField(
         queryset=EmployeeObjective.objects.all(),
@@ -264,7 +275,7 @@ class EmployeeKeyResultSerializer(serializers.ModelSerializer):
         return None
 
 
-class CommentSerializer(serializers.ModelSerializer):
+class CommentSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     employee_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -303,7 +314,7 @@ class CommentSerializer(serializers.ModelSerializer):
         return None
 
 
-class QuestionTemplateSerializer(serializers.ModelSerializer):
+class QuestionTemplateSerializer(ScopedModelSerializer):
     company_id = serializers.SerializerMethodField()
     company_id_ids = serializers.PrimaryKeyRelatedField(
         queryset=Company.objects.all(),
@@ -332,7 +343,7 @@ class QuestionTemplateSerializer(serializers.ModelSerializer):
         return []
 
 
-class QuestionSerializer(serializers.ModelSerializer):
+class QuestionSerializer(ScopedModelSerializer):
     template_id = serializers.SerializerMethodField()
     template_id_write = serializers.PrimaryKeyRelatedField(
         queryset=QuestionTemplate.objects.all(),
@@ -354,7 +365,7 @@ class QuestionSerializer(serializers.ModelSerializer):
         return None
 
 
-class QuestionOptionsSerializer(serializers.ModelSerializer):
+class QuestionOptionsSerializer(ScopedModelSerializer):
     question_id = serializers.SerializerMethodField()
     question_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Question.objects.all(),
@@ -376,7 +387,7 @@ class QuestionOptionsSerializer(serializers.ModelSerializer):
         return None
 
 
-class FeedbackSerializer(serializers.ModelSerializer):
+class FeedbackSerializer(ScopedModelSerializer):
     manager_id = serializers.SerializerMethodField()
     manager_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -520,7 +531,7 @@ class FeedbackSerializer(serializers.ModelSerializer):
         return []
 
 
-class AnswerSerializer(serializers.ModelSerializer):
+class AnswerSerializer(ScopedModelSerializer):
     question_id = serializers.SerializerMethodField()
     question_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Question.objects.all(),
@@ -574,7 +585,7 @@ class AnswerSerializer(serializers.ModelSerializer):
         return None
 
 
-class KeyResultFeedbackSerializer(serializers.ModelSerializer):
+class KeyResultFeedbackSerializer(ScopedModelSerializer):
     feedback_id = serializers.SerializerMethodField()
     feedback_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Feedback.objects.all(),
@@ -628,7 +639,7 @@ class KeyResultFeedbackSerializer(serializers.ModelSerializer):
         return None
 
 
-class MeetingsSerializer(serializers.ModelSerializer):
+class MeetingsSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     employee_id_ids = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -733,7 +744,7 @@ class MeetingsSerializer(serializers.ModelSerializer):
         return None
 
 
-class MeetingsAnswerSerializer(serializers.ModelSerializer):
+class MeetingsAnswerSerializer(ScopedModelSerializer):
     question_id = serializers.SerializerMethodField()
     question_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Question.objects.all(),
@@ -787,7 +798,7 @@ class MeetingsAnswerSerializer(serializers.ModelSerializer):
         return None
 
 
-class EmployeeBonusPointSerializer(serializers.ModelSerializer):
+class EmployeeBonusPointSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     employee_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),
@@ -826,13 +837,13 @@ class EmployeeBonusPointSerializer(serializers.ModelSerializer):
         return None
 
 
-class BonusPointSettingSerializer(serializers.ModelSerializer):
+class BonusPointSettingSerializer(ScopedModelSerializer):
     class Meta:
         model = BonusPointSetting
         fields = "__all__"
 
 
-class AnonymousFeedbackSerializer(serializers.ModelSerializer):
+class AnonymousFeedbackSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     employee_id_write = serializers.PrimaryKeyRelatedField(
         queryset=Employee.objects.all(),

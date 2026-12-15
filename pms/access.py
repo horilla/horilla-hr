@@ -6,7 +6,11 @@ model's view permission (or a superuser) sees every record the company scope
 allows; anyone else sees only the records they take part in.
 """
 
+import contextlib
+import contextvars
+
 from django.db.models import Q
+from django.utils.translation import gettext_lazy as _
 
 from pms.models import (
     AnonymousFeedback,
@@ -260,45 +264,86 @@ def can_archive_objective(user, objective):
     return bool(employee and objective.managers.filter(pk=employee.pk).exists())
 
 
-EMPLOYEE_PAYLOAD_KEYS = ("employee_id_write", "employee_id", "employee_id_ids")
+_write_user = contextvars.ContextVar("pms_write_user", default=None)
 
 
-def payload_employees_in_scope(request):
-    """False when the body names an employee outside the caller's companies.
+@contextlib.contextmanager
+def scope_writes(request):
+    """While open, the PMS API serializers refuse related Employee/Company
+    records outside the caller's companies (a superuser may use any)."""
+    token = _write_user.set(request.user)
+    try:
+        yield
+    finally:
+        _write_user.reset(token)
 
-    A holder of a PMS permission may point a record at an employee, but only at
-    one of the companies the caller works in (a superuser at any).
-    """
+
+def _allowed_company_ids(user):
     from base.auth_backends import company_scoped_active, get_allowed_company_ids
+
+    if company_scoped_active():
+        return set(get_allowed_company_ids(user))
+    own = getattr(getattr(user, "employee_get", None), "get_company", lambda: None)()
+    return {own.pk} if own else set()
+
+
+def _companies_of(value):
+    """The companies a resolved related record belongs to, or ``None`` when it
+    has no company of its own (a global record, or a type with no company).
+
+    An Employee or Company is its own scope. A record owned by an employee
+    (objective, comment, feedback, bonus point) takes that employee's company.
+    Other records use their ``company_id``, a single company or a set of them.
+    """
+    from base.models import Company
     from employee.models import Employee
 
-    user = request.user
-    if user.is_superuser:
-        return True
-    data = getattr(request, "data", None)
-    if not hasattr(data, "get"):
-        return True
-    ids = []
-    for key in EMPLOYEE_PAYLOAD_KEYS:
-        values = data.getlist(key) if hasattr(data, "getlist") else [data.get(key)]
-        for value in values:
-            ids += value if isinstance(value, (list, tuple)) else [value]
-    ids = [str(i) for i in ids if i not in (None, "")]
-    if not ids:
-        return True
-    if company_scoped_active():
-        allowed = set(get_allowed_company_ids(user))
-    else:
-        own = getattr(getattr(user, "employee_get", None), "get_company", lambda: None)()
-        allowed = {own.pk} if own else set()
-    if not allowed:
-        return True
-    for pk in ids:
-        if not pk.isdigit():
-            continue  # the serializer rejects it
-        target = Employee._base_manager.filter(pk=pk).first()
-        if target is not None:
-            company = target.get_company()
-            if company is not None and company.pk not in allowed:
-                return False
-    return True
+    if isinstance(value, Employee):
+        company = value.get_company()
+        return [company] if company is not None else None
+    if isinstance(value, Company):
+        return [value]
+    owner = getattr(value, "employee_id", None)
+    if isinstance(owner, Employee):
+        company = owner.get_company()
+        return [company] if company is not None else None
+    company = getattr(value, "company_id", None)
+    if isinstance(company, Company):
+        return [company]
+    if hasattr(company, "all"):  # many-to-many company set
+        companies = list(company.all())
+        return companies or None
+    return None
+
+
+def refuse_out_of_scope(attrs):
+    """Raise PermissionDenied when validated data names a related record that
+    belongs to a company outside the caller's companies.
+
+    This runs on the records the serializer actually resolved, whatever the
+    field is called and however the id was written, so no list of payload keys
+    and no separate parsing of the raw body is involved. A caller with no
+    company of their own may only name records that belong to no company.
+    A record that sits in several companies passes when any one is the caller's.
+    """
+    from django.db.models import Model
+    from rest_framework.exceptions import PermissionDenied
+
+    user = _write_user.get()
+    if user is None or user.is_superuser:
+        return
+    allowed = _allowed_company_ids(user)
+
+    def flatten(value):
+        if isinstance(value, (list, tuple, set)):
+            for item in value:
+                yield from flatten(item)
+        else:
+            yield value
+
+    for value in flatten(list(attrs.values())):
+        if not isinstance(value, Model):
+            continue
+        companies = _companies_of(value)
+        if companies and not any(company.pk in allowed for company in companies):
+            raise PermissionDenied(_("You do not have permission to perform this action."))

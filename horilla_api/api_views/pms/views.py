@@ -13,7 +13,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
-from pms.access import payload_employees_in_scope, visible_object
+from pms.access import scope_writes, visible_object
 from horilla_api.api_serializers.pms.serializers import (
     AnonymousFeedbackSerializer,
     anonymous_feedback_serializer_for,
@@ -76,16 +76,13 @@ from ...api_methods.base.methods import groupby_queryset, permission_based_query
 
 
 def scoped_payload(function):
-    """Refuse a write whose body points a record at an employee of another company."""
+    """Writes inside this handler may not point a record at an employee or
+    company outside the caller's companies; the serializers enforce it."""
 
     @wraps(function)
     def wrapper(self, request, *args, **kwargs):
-        if not payload_employees_in_scope(request):
-            return Response(
-                {"error": _("You do not have permission to perform this action.")},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        return function(self, request, *args, **kwargs)
+        with scope_writes(request):
+            return function(self, request, *args, **kwargs)
 
     return wrapper
 

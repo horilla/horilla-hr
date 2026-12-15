@@ -249,6 +249,128 @@ class ApiWriteTests(PmsRecordWriteCase):
             self.assertNotEqual(rec.employee_id_id, self.other.pk, f"{name} repointed")
             self.assertGreaterEqual(r.status_code, 400, name)
 
+    def _resolved(self, serializer_class, data, scoped=True):
+        """Run only the field validation (partial) for the given payload."""
+        from contextlib import nullcontext
+
+        from pms.access import scope_writes
+
+        from django.contrib.auth import get_user_model
+
+        # a fresh user, as a real request has (the cached one may predate its work info)
+        user = get_user_model().objects.get(pk=self.hr_user.pk)
+        request = type("Request", (), {"user": user})()
+        serializer = serializer_class(data=data, partial=True)
+        with scope_writes(request) if scoped else nullcontext():
+            ok = serializer.is_valid()
+        return ok
+
+    def test_padded_or_odd_ids_are_checked_like_plain_ones(self):
+        from rest_framework.exceptions import PermissionDenied
+
+        from horilla_api.api_serializers.pms.serializers import (
+            EmployeeObjectiveSerializer,
+        )
+
+        for value in (str(self.other.pk), f" {self.other.pk}", f"+{self.other.pk}"):
+            with self.assertRaises(PermissionDenied, msg=repr(value)):
+                self._resolved(
+                    EmployeeObjectiveSerializer,
+                    {"objective_id_write": self.obj.pk, "employee_id_write": value},
+                )
+
+    def test_every_employee_field_is_checked_not_just_a_list_of_names(self):
+        from rest_framework.exceptions import PermissionDenied
+
+        from horilla_api.api_serializers.pms.serializers import (
+            FeedbackSerializer,
+            MeetingsSerializer,
+            ObjectiveSerializer,
+        )
+
+        cases = (
+            (ObjectiveSerializer, {"managers_ids": [self.other.pk]}),
+            (ObjectiveSerializer, {"assignees_ids": [self.other.pk]}),
+            (FeedbackSerializer, {"manager_id_write": self.other.pk}),
+            (FeedbackSerializer, {"colleague_id_ids": [self.other.pk]}),
+            (FeedbackSerializer, {"subordinate_id_ids": [self.other.pk]}),
+            (FeedbackSerializer, {"others_id_ids": [self.other.pk]}),
+            (MeetingsSerializer, {"manager_ids": [self.other.pk]}),
+            (MeetingsSerializer, {"answer_employees_ids": [self.other.pk]}),
+        )
+        for serializer_class, data in cases:
+            with self.assertRaises(PermissionDenied, msg=f"{serializer_class.__name__} {data}"):
+                self._resolved(serializer_class, data)
+
+    def test_an_employee_of_the_callers_company_is_accepted(self):
+        from horilla_api.api_serializers.pms.serializers import (
+            EmployeeObjectiveSerializer,
+        )
+
+        self.assertTrue(
+            self._resolved(
+                EmployeeObjectiveSerializer,
+                {"objective_id_write": self.obj.pk, "employee_id_write": self.report.pk},
+            )
+        )
+
+    def _denied(self, serializer_class, data):
+        """True when the write is refused, by the scope check or by validation."""
+        from rest_framework.exceptions import PermissionDenied
+
+        try:
+            return not self._resolved(serializer_class, data)
+        except PermissionDenied:
+            return True
+
+    def test_records_of_another_company_cannot_be_referenced(self):
+        from horilla_api.api_serializers.pms.serializers import (
+            CommentSerializer,
+            PeriodSerializer,
+        )
+        from pms.models import EmployeeObjective
+
+        theirs = EmployeeObjective.objects.create(
+            objective_id=self.obj,
+            employee_id=self.other,
+            start_date=TODAY,
+            end_date=TODAY + datetime.timedelta(days=30),
+        )
+        self.assertTrue(
+            self._denied(CommentSerializer, {"employee_objective_id_write": theirs.pk})
+        )
+        self.assertTrue(
+            self._denied(PeriodSerializer, {"company_id_ids": [self.company_b.pk]})
+        )
+
+    def test_a_caller_without_a_company_may_not_name_company_records(self):
+        from unittest import mock
+
+        from horilla_api.api_serializers.pms.serializers import (
+            EmployeeObjectiveSerializer,
+        )
+
+        with mock.patch("pms.access._allowed_company_ids", return_value=set()):
+            self.assertTrue(
+                self._denied(
+                    EmployeeObjectiveSerializer,
+                {"objective_id_write": self.obj.pk, "employee_id_write": self.report.pk},
+                )
+            )
+
+    def test_the_check_is_inert_outside_a_write(self):
+        from horilla_api.api_serializers.pms.serializers import (
+            EmployeeObjectiveSerializer,
+        )
+
+        self.assertTrue(
+            self._resolved(
+                EmployeeObjectiveSerializer,
+                {"objective_id_write": self.obj.pk, "employee_id_write": self.other.pk},
+                scoped=False,
+            )
+        )
+
 
 class WebWriteRuleTests(PmsRecordWriteCase):
     def test_objective_manager_can_archive(self):
