@@ -1,0 +1,416 @@
+{% load i18n widget_tweaks %}
+{% comment %}
+Create or edit a shift and its weekly schedule in three steps with a weekly overview beside it.
+componentForm.js drives the stepping; every field stays in the DOM and the form posts once.
+{% endcomment %}
+{% include "cbv/shift/shift_wizard_style.html" %}
+
+<div class="oh-modal__dialog-header">
+  <h2 class="oh-modal__dialog-title">{% if shift %}{% trans "Update Shift" %}{% else %}{% trans "Create Shift" %}{% endif %}</h2>
+  <button type="button" class="oh-modal__close--custom"
+          onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
+          aria-label="{% trans 'Close' %}">
+    <ion-icon name="close-outline" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
+  </button>
+</div>
+
+<div class="oh-modal__dialog-body oh-modal__dialog-relative shift-wizard">
+<form id="shiftWizardForm" method="post" novalidate
+      hx-post="{{ post_url }}"
+      hx-target="closest .oh-modal__dialog"
+      hx-swap="innerHTML">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+
+  <div class="oh-steps" role="tablist" data-steps>
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="details" aria-controls="step-details">
+      <span class="oh-steps__num">1</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Shift Details" %}</span>
+        <span class="oh-steps__hint">{% trans "Name, grace time and company." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="schedule" aria-controls="step-schedule">
+      <span class="oh-steps__num">2</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Weekly Schedule" %}</span>
+        <span class="oh-steps__hint">{% trans "Days and timings." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+    <button type="button" class="oh-steps__step" role="tab" data-step-tab="review" aria-controls="step-review">
+      <span class="oh-steps__num">3</span>
+      <span class="oh-steps__text">
+        <span class="oh-steps__label">{% trans "Review" %}</span>
+        <span class="oh-steps__hint">{% trans "Check and save." %}</span>
+      </span>
+      <span class="oh-steps__flag" data-step-flag hidden title="{% trans 'Something On This Step Needs Attention' %}">!</span>
+    </button>
+  </div>
+
+  <div class="shift-wizard__body" data-wizard-body>
+  <div class="shift-wizard__grid">
+    <div>
+      <div class="oh-step-panel" id="step-details" data-step-panel="details" role="tabpanel">
+        <div class="shift-wizard__field">
+          <label for="{{ form.employee_shift.id_for_label }}" class="required-star">{{ form.employee_shift.label }}</label>
+          {{ form.employee_shift|add_class:"form-control" }}{{ form.employee_shift.errors }}
+        </div>
+        {% if form.has_attendance %}
+          <div class="shift-wizard__field">
+            <label for="{{ form.grace_time_id.id_for_label }}">{{ form.grace_time_id.label }}</label>
+            {{ form.grace_time_id|add_class:"form-control" }}{{ form.grace_time_id.errors }}
+            <div class="shift-wizard__hint">{% trans "The Grace Period Allowed For Late Check In Or Early Check Out." %}</div>
+          </div>
+        {% endif %}
+        <div class="shift-wizard__field">
+          <span class="shift-wizard__label">{{ form.company_id.label }}</span>
+          <div class="shift-wizard__chips">
+            {% for company in form.fields.company_id.queryset %}
+              <label class="shift-wizard__chip">
+                <input type="checkbox" name="company_id" value="{{ company.pk }}"{% if company.pk in form.company_id.value or company.pk|stringformat:"s" in form.company_id.value %} checked{% endif %}>
+                <span>{{ company }}</span>
+              </label>
+            {% endfor %}
+          </div>
+          {{ form.company_id.errors }}
+          <div class="shift-wizard__hint">{% trans "Leave Empty To Offer The Shift To Every Company." %}</div>
+        </div>
+      </div>
+
+      <div class="oh-step-panel" id="step-schedule" data-step-panel="schedule" role="tabpanel" hidden>
+        <div class="shift-wizard__hint mb-2">{% trans "Days That Share Their Timings Go Together. Add Another Schedule For Days With Different Timings, For Example A Shorter Saturday." %}</div>
+        <div class="shift-wizard__note">
+          <ion-icon name="information-circle-outline"></ion-icon>
+          <span>{% trans "A Day Left Unticked In Every Schedule Is A Week Off For This Shift." %}</span>
+          <button type="button" class="shift-wizard__link" data-weekoff-toggle aria-expanded="false" title="{% trans 'Hover Or Click To Read How Week Offs Work' %}">{% trans "How Week Offs Work" %}</button>
+        </div>
+        <div class="shift-wizard__help" id="shiftWeekoffHelp" data-weekoff-help hidden role="tooltip">
+          <div class="shift-wizard__help-title">{% trans "Which Week Off Wins" %}</div>
+          <p class="shift-wizard__help-lead">{% trans "A Day Is Checked Against These, From The Strongest To The Weakest. The First One That Applies Decides The Day." %}</p>
+          <ol class="shift-wizard__help-list">
+            <li><b>{% trans "The Roster" %}</b> — {% trans "A Day Off Or A Shift Set By Hand On The Roster For One Person On One Day Beats Everything Below." %}</li>
+            <li><b>{% trans "Public Holidays" %}</b> — {% trans "A Holiday Is Off Even When The Shift Is Scheduled That Day." %}</li>
+            <li><b>{% trans "Company Weekly Off Days" %}</b> — {% trans "The Weekly Offs Set In The Leave Settings, Such As Every Sunday Or The 2nd And 4th Saturday. They Win Over This Shift's Schedule." %}</li>
+            <li><b>{% trans "Approved Shift Requests" %}</b> — {% trans "A Shift Someone Asked For And Was Given." %}</li>
+            <li><b>{% trans "A Rotation" %}</b> — {% trans "A Rotation With Its Own Week Off Rows Or Pattern Replaces The Company Weekly Offs For The Days It Covers. Holidays Still Apply." %}</li>
+            <li><b>{% trans "This Shift's Schedule" %}</b> — {% trans "A Weekday Without A Schedule Is A Week Off." %}</li>
+          </ol>
+          <div class="shift-wizard__help-title">{% trans "Scheduling Every Day And Still Having Week Offs" %}</div>
+          <p class="shift-wizard__help-lead">{% trans "When All Seven Days Have A Schedule, The Shift Itself Has No Week Off. Add The Rest Days In Any Of These Ways:" %}</p>
+          <ul class="shift-wizard__help-list">
+            <li>{% trans "Untick The Rest Day Here. It Is Then Off Every Week For This Shift Only." %}</li>
+            <li>{% trans "Keep The Day Scheduled And Set A Company Weekly Off For It, For Example Saturday On Weeks 2 And 4. Those Saturdays Are Off And The Others Work." %}{% if perms.base.view_companyleaves %} <a href="{% url 'company-leaves-view' %}" target="_blank" rel="noopener">{% trans "Open Weekly Off Days" %}</a>{% else %} {% trans "It Is Under Settings, Organization, Weekly Off Days." %}{% endif %}</li>
+            <li>{% trans "For A Rotating Team, Add Week Off Rows To The Rotation's Shift Cycle, For Example Six Days On And Two Days Off." %}</li>
+            <li>{% trans "For One Person On One Day, Use Day Off On The Roster." %}</li>
+          </ul>
+        </div>
+        <div data-rows>
+          {% for row in form.rows %}{% include "cbv/shift/shift_wizard_row.html" with row=row days=form.days has_attendance=form.has_attendance %}{% endfor %}
+        </div>
+        <button type="button" class="shift-wizard__btn" data-add-row>+ {% trans "Add Schedule" %}</button>
+        <template data-row-template>
+          {% include "cbv/shift/shift_wizard_row.html" with row=form.blank_row days=form.days has_attendance=form.has_attendance %}
+        </template>
+      </div>
+
+      <div class="oh-step-panel" id="step-review" data-step-panel="review" role="tabpanel" hidden>
+        <dl class="shift-wizard__review" data-review></dl>
+        <div class="shift-wizard__hint mt-2">{% trans "The Weekly Overview Beside This Form Is What The Shift Will Follow." %}</div>
+      </div>
+    </div>
+
+    <aside class="shift-wizard__overview" aria-label="{% trans 'Weekly Overview' %}">
+      <h3>{% trans "Weekly Overview" %}</h3>
+      <div data-overview></div>
+      <div class="shift-wizard__total" data-total></div>
+      <div class="shift-wizard__tip" data-every-day-tip hidden>
+        {% trans "Every Day Is Scheduled, So This Shift Has No Week Off Of Its Own." %}
+        <button type="button" class="shift-wizard__link" data-weekoff-open>{% trans "See How To Add One" %}</button>
+      </div>
+    </aside>
+  </div>
+  </div>
+
+  <div class="oh-step-nav">
+    <button type="button" class="oh-btn oh-btn--light" data-step-back hidden>
+      <ion-icon name="chevron-back-outline" class="mr-1"></ion-icon>{% trans "Previous" %}
+    </button>
+    <span class="oh-step-nav__spacer"></span>
+    <button type="submit" class="oh-btn oh-btn--secondary" data-step-save hidden>{% if shift %}{% trans "Save Changes" %}{% else %}{% trans "Create Shift" %}{% endif %}</button>
+    <button type="button" class="oh-btn oh-btn--secondary" data-step-next>
+      {% trans "Next" %}<ion-icon name="chevron-forward-outline" class="ml-1"></ion-icon>
+    </button>
+  </div>
+</form>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById("shiftWizardForm");
+  if (!form) return;
+  var counter = Date.now() % 100000;
+  var OFF = "{% trans 'Off' %}";
+  var CLASH = "{% trans 'In Two Schedules' %}";
+
+  function sync() { if (window.horillaComponentForm) window.horillaComponentForm(); }
+  function minutes(value) {
+    if (!value) return null;
+    var parts = value.split(":");
+    return parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+  }
+  function span(start, end) {
+    var a = minutes(start), b = minutes(end);
+    if (a === null || b === null || a === b) return null;
+    return b > a ? b - a : b + 1440 - a;
+  }
+  function clock(total) {
+    return Math.floor(total / 60) + "h" + (total % 60 ? " " + (total % 60) + "m" : "");
+  }
+
+  function rows() { return form.querySelectorAll("[data-rows] [data-row]"); }
+
+  // The days in the order of the chips, with the name each one shows.
+  function dayList() {
+    var first = rows()[0] || form.querySelector("[data-row-template]").content.firstElementChild;
+    return Array.prototype.map.call(first.querySelectorAll("input[data-day]"), function (box) {
+      return {pk: box.value, name: box.nextElementSibling.textContent.trim(), key: box.dataset.day};
+    });
+  }
+
+  function plan() {
+    var byDay = {};
+    var weekly = 0;
+    rows().forEach(function (row) {
+      var start = row.querySelector("[data-start]").value;
+      var end = row.querySelector("[data-end]").value;
+      var length = span(start, end);
+      row.querySelectorAll("input[data-day]:checked").forEach(function (box) {
+        var entry = byDay[box.value] || (byDay[box.value] = {slots: []});
+        entry.slots.push({start: start, end: end, length: length});
+        if (length) weekly += length;
+      });
+    });
+    return {byDay: byDay, weekly: weekly};
+  }
+
+  function overview() {
+    var target = form.querySelector("[data-overview]");
+    var state = plan();
+    target.innerHTML = "";
+    dayList().forEach(function (day) {
+      var entry = state.byDay[day.pk];
+      var line = document.createElement("div");
+      line.className = "shift-wizard__day" + (!entry ? " is-off" : entry.slots.length > 1 ? " is-clash" : "");
+      var name = document.createElement("b");
+      name.textContent = day.name;
+      var middle = document.createElement("span");
+      var tail = document.createElement("em");
+      if (!entry) {
+        middle.textContent = OFF;
+      } else if (entry.slots.length > 1) {
+        middle.textContent = CLASH;
+      } else {
+        var slot = entry.slots[0];
+        middle.textContent = slot.start + " – " + slot.end;
+        tail.textContent = slot.length ? clock(slot.length) : "";
+      }
+      line.appendChild(name);
+      line.appendChild(middle);
+      line.appendChild(tail);
+      target.appendChild(line);
+    });
+    form.querySelector("[data-total]").textContent = "{% trans 'Weekly Hours' %}: " + clock(state.weekly);
+    var days = dayList();
+    var allScheduled = days.length > 0 && days.every(function (day) { return state.byDay[day.pk]; });
+    form.querySelector("[data-every-day-tip]").hidden = !allScheduled;
+  }
+
+  // The week-off help floats below the cursor, outside the form, so it never pushes the form
+  // around. It is cloned into the page body, clear of the modal's clipping.
+  var helpBox = null, helpPinned = false, helpTimer = null;
+  var helpSource = form.querySelector("[data-weekoff-help]");
+  var helpTrigger = form.querySelector("[data-weekoff-toggle]");
+
+  // Opens just below the cursor, or below the link for the keyboard, kept inside the window.
+  var helpPoint = null;
+  function placeHelp() {
+    var from = helpTrigger.getBoundingClientRect();
+    var point = helpPoint || {x: from.left, y: from.bottom};
+    var margin = 8;
+    var width = Math.min(380, window.innerWidth - margin * 2);
+    helpBox.style.width = width + "px";
+    var height = helpBox.offsetHeight;
+    var left = Math.min(Math.max(point.x - 24, margin), window.innerWidth - width - margin);
+    var top = point.y + 14;
+    if (top + height > window.innerHeight - margin) top = Math.max(margin, point.y - height - 14);
+    helpBox.style.left = left + "px";
+    helpBox.style.top = top + "px";
+  }
+
+  function showHelp(pin) {
+    clearTimeout(helpTimer);
+    if (pin) helpPinned = true;
+    if (!helpBox) {
+      helpBox = helpSource.cloneNode(true);
+      helpBox.removeAttribute("id");
+      helpBox.removeAttribute("data-weekoff-help");
+      helpBox.hidden = false;
+      helpBox.className = "shift-wizard__help shift-wizard__popover";
+      helpBox.addEventListener("mouseenter", function () { clearTimeout(helpTimer); });
+      helpBox.addEventListener("mouseleave", function () { hideHelp(false); });
+      document.body.appendChild(helpBox);
+    }
+    helpBox.style.display = "block";
+    helpTrigger.setAttribute("aria-expanded", "true");
+    placeHelp();
+  }
+
+  function hideHelp(force) {
+    if (helpPinned && !force) return;
+    clearTimeout(helpTimer);
+    helpTimer = setTimeout(function () {
+      if (helpBox) helpBox.style.display = "none";
+      helpPinned = false;
+      helpTrigger.setAttribute("aria-expanded", "false");
+      if (!form.isConnected && helpBox) { helpBox.remove(); helpBox = null; }
+    }, force ? 0 : 160);
+  }
+
+  helpTrigger.addEventListener("mouseenter", function (event) {
+    helpPoint = {x: event.clientX, y: event.clientY};
+    showHelp(false);
+  });
+  helpTrigger.addEventListener("mouseleave", function () { hideHelp(false); });
+  helpTrigger.addEventListener("focus", function () { helpPoint = null; showHelp(false); });
+  helpTrigger.addEventListener("blur", function () { hideHelp(false); });
+  window.addEventListener("resize", function () { if (helpBox && helpBox.style.display === "block") placeHelp(); });
+
+  // One page-level listener, replaced each time the form is drawn, closes a pinned help.
+  if (window.__shiftHelpClose) document.removeEventListener("click", window.__shiftHelpClose, true);
+  window.__shiftHelpClose = function (event) {
+    if (!helpBox || helpBox.style.display !== "block") return;
+    if (helpBox.contains(event.target) || helpTrigger.contains(event.target)) return;
+    helpPinned = false;
+    hideHelp(true);
+  };
+  document.addEventListener("click", window.__shiftHelpClose, true);
+
+  function review() {
+    var target = form.querySelector("[data-review]");
+    var state = plan();
+    var grace = form.elements.grace_time_id;
+    var companies = Array.prototype.map.call(form.querySelectorAll("input[name='company_id']:checked"), function (box) {
+      return box.nextElementSibling.textContent.trim();
+    });
+    var lines = [];
+    dayList().forEach(function (day) {
+      var entry = state.byDay[day.pk];
+      lines.push(day.name + ": " + (entry ? entry.slots[0].start + " – " + entry.slots[0].end : OFF));
+    });
+    var data = [
+      ["{% trans 'Shift' %}", form.elements.employee_shift.value],
+      ["{% trans 'Grace Time' %}", grace && grace.value ? grace.options[grace.selectedIndex].text : "—"],
+      ["{% trans 'Company' %}", companies.length ? companies.join(", ") : "{% trans 'Every Company' %}"],
+      ["{% trans 'Schedule' %}", lines.join(" · ")],
+      ["{% trans 'Weekly Hours' %}", clock(state.weekly)]
+    ];
+    target.innerHTML = "";
+    data.forEach(function (pair) {
+      var wrapper = document.createElement("div");
+      var term = document.createElement("dt");
+      var value = document.createElement("dd");
+      term.textContent = pair[0];
+      value.textContent = pair[1] || "—";
+      wrapper.appendChild(term);
+      wrapper.appendChild(value);
+      target.appendChild(wrapper);
+    });
+  }
+
+  // A shift that ends before it starts runs into the next day; the row shows it, nobody sets it.
+  function crossDay() {
+    rows().forEach(function (row) {
+      var start = minutes(row.querySelector("[data-start]").value);
+      var end = minutes(row.querySelector("[data-end]").value);
+      row.querySelector("[data-night]").checked = start !== null && end !== null && end < start;
+    });
+  }
+
+  function refresh() { crossDay(); overview(); review(); }
+
+  form.addEventListener("click", function (event) {
+    if (event.target.closest("[data-weekoff-toggle]")) {
+      helpPoint = event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : null;
+      if (helpPinned) { helpPinned = false; hideHelp(true); } else { showHelp(true); }
+      return;
+    }
+    if (event.target.closest("[data-weekoff-open]")) {
+      helpPoint = {x: event.clientX, y: event.clientY};
+      showHelp(true);
+      return;
+    }
+    var add = event.target.closest("[data-add-row]");
+    if (add) {
+      var html = form.querySelector("[data-row-template]").innerHTML.replace(/__ID__/g, ++counter);
+      form.querySelector("[data-rows]").insertAdjacentHTML("beforeend", html);
+      var created = rows()[rows().length - 1];
+      created.querySelectorAll("input[data-day]").forEach(function (box) { box.checked = false; });
+      refresh();
+      return;
+    }
+    var remove = event.target.closest("[data-remove-row]");
+    if (remove && rows().length > 1) {
+      remove.closest("[data-row]").remove();
+      refresh();
+      return;
+    }
+    var preset = event.target.closest("[data-preset]");
+    if (preset) {
+      var row = preset.closest("[data-row]");
+      row.querySelectorAll("input[data-day]").forEach(function (box) {
+        var weekend = box.dataset.day === "saturday" || box.dataset.day === "sunday";
+        box.checked = preset.dataset.preset === "all" || (preset.dataset.preset === "weekdays" && !weekend);
+      });
+      refresh();
+      return;
+    }
+    if (event.target.closest("[data-step-tab], [data-step-next], [data-step-back]")) {
+      var scroller = form.querySelector("[data-wizard-body]");
+      if (scroller) scroller.scrollTop = 0;
+      setTimeout(function () { refresh(); showSave(); }, 0);
+    }
+  });
+
+  form.addEventListener("change", function (event) {
+    var row = event.target.closest("[data-row]");
+    if (row) {
+      if (event.target.matches("[data-start], [data-end]")) {
+      }
+      if (event.target.matches("[data-auto]")) {
+        row.querySelector("[data-auto-time]").hidden = !event.target.checked;
+      }
+    }
+    refresh();
+  });
+  form.addEventListener("input", refresh);
+  form.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && helpBox && helpBox.style.display === "block") {
+      event.stopPropagation();
+      helpPinned = false;
+      hideHelp(true);
+    }
+  });
+
+  function showSave() {
+    var panel = form.querySelector("[data-step-panel='review']");
+    var save = form.querySelector("[data-step-save]");
+    if (panel && save) save.hidden = panel.hidden;
+  }
+
+  refresh();
+  sync();
+  setTimeout(showSave, 0);
+})();
+</script>

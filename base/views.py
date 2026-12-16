@@ -136,6 +136,7 @@ from base.methods import (
     get_session_company,
     is_reportingmanager,
     paginator_qry,
+    parse_id_list,
     sortby,
 )
 from base.models import (
@@ -1728,7 +1729,10 @@ def update_group_permission(
     This method is used to remove user permission.
     """
     group_id = request.POST.get("id")
-    instance = Group.objects.filter(id=group_id).first()
+    try:
+        instance = Group.objects.filter(id=int(group_id)).first()
+    except (TypeError, ValueError):
+        instance = None
     if not instance:
         messages.error(request, _("Group not found"))
         return JsonResponse({"message": "Group not found", "type": "danger"})
@@ -3109,7 +3113,7 @@ def rotating_work_type_assign_redirect(request, obj_id=None, employee_id=None):
     request_copy.pop("instances_ids", None)
     previous_data = request_copy.urlencode()
     hx_target = request.META.get("HTTP_HX_TARGET", None)
-    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", None)
+    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", "")
     parsed_url = urlparse(hx_current_url)
     hx_current_path = parsed_url.path.lstrip("/")
     if hx_target and hx_target == "view-container":
@@ -3203,7 +3207,7 @@ def rotating_work_type_assign_bulk_archive(request):
         return HorillaRedirect(
             request, message=_("No rotatingworktype found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     is_active = True
     message = _("un-archived")
     if request.GET.get("is_active") == "False":
@@ -3256,7 +3260,7 @@ def rotating_work_type_assign_bulk_delete(request):
         return HorillaRedirect(
             request, message=_("No rotatingworktype found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     for id in ids:
         try:
             rwork_type_assign = RotatingWorkTypeAssign.objects.get(id=id)
@@ -4043,7 +4047,7 @@ def rotating_shift_assign_redirect(request, obj_id, employee_id):
     elif hx_target and hx_target == "shift_target" and employee_id:
         return redirect(f"/employee/shift-tab/{employee_id}")
     elif hx_target and hx_target == "rotating-shift-container":
-        path = request.META.get("HTTP_HX_CURRENT_URL", None)
+        path = request.META.get("HTTP_HX_CURRENT_URL", "")
         parsed_url = urlparse(path)
         parsed_path = parsed_url.path.lstrip("/")
         if parsed_path in (
@@ -4098,7 +4102,7 @@ def rotating_shift_assign_bulk_archive(request):
         return HorillaRedirect(
             request, message=_("No rotatingshift found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     is_active = request.GET.get("is_active") != "False"
     done = failed = 0
     # Only records of employees the caller may act on; the rest count as failed.
@@ -4141,7 +4145,7 @@ def rotating_shift_assign_bulk_delete(request):
         return HorillaRedirect(
             request, message=_("No rotatingshift found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     # Only records of employees the caller may act on.
     ids = scoped_ids(
         request.user, RotatingShiftAssign, ids, "base.delete_rotatingshiftassign"
@@ -4747,7 +4751,7 @@ def work_type_request_bulk_cancel(request):
         return HorillaRedirect(
             request, message=_("No worktype request found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     done = failed = 0
     for id in ids:
         work_type_request = WorkTypeRequest.objects.filter(id=id).first()
@@ -4841,7 +4845,7 @@ def work_type_request_bulk_approve(request):
         return HorillaRedirect(
             request, message=_("No worktype request found matching the query.")
         )
-    ids = json.loads(ids)
+    ids = parse_id_list(ids)
     done = failed = 0
     for id in ids:
         work_type_request = WorkTypeRequest.objects.filter(id=id).first()
@@ -4935,7 +4939,7 @@ def work_type_request_delete(request, obj_id):
         messages.error(request, _("You cannot delete this work type request."))
 
     hx_target = request.META.get("HTTP_HX_TARGET", None)
-    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", None)
+    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", "")
     parsed_url = urlparse(hx_current_url)
     hx_current_path = parsed_url.path.lstrip("/")
     if hx_target and hx_target == "genericModalBody":
@@ -5017,8 +5021,7 @@ def work_type_request_bulk_delete(request):
         id : work type request instance id
 
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     del_ids = []
     for id in ids:
         try:
@@ -5045,8 +5048,11 @@ def work_type_request_bulk_delete(request):
                     date=work_type_request.requested_date,
                 ),
             )
-        result = True
-    messages.success(request, _("{} work type requests deleted.".format(len(del_ids))))
+    result = bool(del_ids)
+    if del_ids:
+        messages.success(
+            request, _("{} work type requests deleted.".format(len(del_ids)))
+        )
     return JsonResponse({"result": result})
 
 
@@ -5684,8 +5690,7 @@ def shift_request_bulk_cancel(request):
     """
     This method is used to cancel a bunch of shift request.
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     done = failed = 0
     for id in ids:
         shift_request = ShiftRequest.objects.filter(id=id).first()
@@ -5828,8 +5833,7 @@ def shift_request_bulk_approve(request):
     Rejected (canceled) and already approved requests are skipped, not
     approved: a rejection is a decision, bulk approve must not undo it.
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     done = failed = 0
     for id in ids:
         shift_request = ShiftRequest.objects.filter(id=id).first()
@@ -5936,8 +5940,7 @@ def shift_request_bulk_delete(request):
         id : shift request instance id
 
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     del_ids = []
     result = False
     for id in ids:

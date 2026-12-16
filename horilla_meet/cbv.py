@@ -17,6 +17,7 @@ from horilla.decorators import (
 from horilla_meet.filters import GoogleMeetingFilter
 from horilla_meet.form import GoogleCloudCredentialForm, GoogleMeetingForm
 from horilla_meet.models import GoogleCloudCredential, GoogleCredential, GoogleMeeting
+from horilla_views.cbv_methods import AddOrChangePermissionMixin
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -155,10 +156,7 @@ class GmeetCredentialListView(HorillaListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(check_integration_enabled(app_name="horilla_meet"), name="dispatch")
-@method_decorator(
-    permission_required("horilla_meet.add_googlecloudcredential"), name="dispatch"
-)
-class GoogleCredentialsFormView(HorillaFormView):
+class GoogleCredentialsFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     View for creating or updating Google Cloud credentials.
 
@@ -172,6 +170,8 @@ class GoogleCredentialsFormView(HorillaFormView):
         template_name (str): The template used to render the form view.
     """
 
+    add_perm = "horilla_meet.add_googlecloudcredential"
+    change_perm = "horilla_meet.change_googlecloudcredential"
     form_class = GoogleCloudCredentialForm
     model = GoogleCloudCredential
     new_display_title = _("Create Google Cloud Credentials")
@@ -213,11 +213,8 @@ class GoogleCredentialsFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(
-    permission_required("horilla_meet.add_googlemeeting"), name="dispatch"
-)
 @method_decorator(check_integration_enabled(app_name="horilla_meet"), name="dispatch")
-class GmeetFormView(HorillaFormView):
+class GmeetFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     View for creating or updating Google Meet meetings.
 
@@ -231,6 +228,8 @@ class GmeetFormView(HorillaFormView):
         template_name (str): The template used to render the form view.
     """
 
+    add_perm = "horilla_meet.add_googlemeeting"
+    change_perm = "horilla_meet.change_googlemeeting"
     form_class = GoogleMeetingForm
     model = GoogleMeeting
     new_display_title = _("Create Google Meet")

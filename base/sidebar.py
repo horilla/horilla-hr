@@ -125,6 +125,12 @@ def company_accessibility(request, submenu, user_perms, *args, **kwargs):
     return request.user.has_perm("base.view_company")
 
 
+def rotating_shift_settings_accessibility(
+    request, submenu, user_perms, *args, **kwargs
+):
+    return request.user.has_perm("base.view_rotatingshift")
+
+
 def holidays_settings_accessibility(request, submenu, user_perms, *args, **kwargs):
     return request.user.has_perm("base.view_holidays")
 
@@ -432,6 +438,25 @@ class BaseSettings:
                 {
                     "text": _("Based On Week Day"),
                     "description": _("Which day of the week is the off day"),
+                },
+            ],
+        },
+        {
+            "label": _("Rotating Shift Cycles"),
+            "url": reverse_lazy("rotating-shift-view"),
+            "accessibility": rotating_shift_settings_accessibility,
+            "search_entries": [
+                {
+                    "text": _("Rotating Shift Cycles"),
+                    "description": _(
+                        "Create and edit the shift cycles used by rotating shift assignments"
+                    ),
+                },
+                {
+                    "text": _("Rotating Shift"),
+                    "description": _(
+                        "Shift order, change-over days and week-off rules"
+                    ),
                 },
             ],
         },

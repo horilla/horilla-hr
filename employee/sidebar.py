@@ -108,8 +108,6 @@ def work_schedules_accessibility(request, submenu, user_perms, *args, **kwargs):
 def employee_settings_accessibility(request, submenu, user_perms, *args, **kwargs):
     return (
         employee_shift_accessibility(request, submenu, user_perms, *args, **kwargs)
-        or shift_schedule_accessibility(request, submenu, user_perms, *args, **kwargs)
-        or rotating_shift_accessibility(request, submenu, user_perms, *args, **kwargs)
         or work_type_accessibility(request, submenu, user_perms, *args, **kwargs)
         or rotating_work_type_accessibility(
             request, submenu, user_perms, *args, **kwargs
@@ -160,14 +158,6 @@ def rotating_work_type_accessibility(request, submenu, user_perms, *args, **kwar
 
 def employee_shift_accessibility(request, submenu, user_perms, *args, **kwargs):
     return request.user.has_perm("base.view_employeeshift")
-
-
-def rotating_shift_accessibility(request, submenu, user_perms, *args, **kwargs):
-    return request.user.has_perm("base.view_rotatingshift")
-
-
-def shift_schedule_accessibility(request, submenu, user_perms, *args, **kwargs):
-    return request.user.has_perm("base.view_employeeshiftschedule")
 
 
 def employee_type_accessibility(request, submenu, user_perms, *args, **kwargs):

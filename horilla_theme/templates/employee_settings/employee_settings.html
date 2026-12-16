@@ -39,27 +39,7 @@
                     data-tab-id="shift"
                     data-url="{% url 'employee-settings-shift-tab' %}"
                 >
-                    {% trans "Shift" %}
-                </button>
-            {% endif %}
-            {% if perms.base.view_employeeshiftschedule %}
-                <button
-                    type="button"
-                    class="oh-tabs__tab employee-settings-tab-btn"
-                    data-tab-id="shift-schedule"
-                    data-url="{% url 'employee-settings-shift-schedule-tab' %}"
-                >
-                    {% trans "Shift Schedule" %}
-                </button>
-            {% endif %}
-            {% if perms.base.view_rotatingshift %}
-                <button
-                    type="button"
-                    class="oh-tabs__tab employee-settings-tab-btn"
-                    data-tab-id="rotating-shift"
-                    data-url="{% url 'employee-settings-rotating-shift-tab' %}"
-                >
-                    {% trans "Rotating Shift" %}
+                    {% trans "Shifts And Schedules" %}
                 </button>
             {% endif %}
             {% if perms.base.view_worktype %}

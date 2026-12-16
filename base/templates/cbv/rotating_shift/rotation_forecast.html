@@ -1,0 +1,104 @@
+{% load i18n %}
+{% if problems %}
+  <div style="font-size:13px;color:#6b7280">
+    <p class="mb-2" style="font-weight:600;color:#1f2430">{% trans "Complete These To See The Forecast" %}</p>
+    <ul style="margin:0;padding-left:18px">
+      {% for problem in problems %}<li>{{ problem }}</li>{% endfor %}
+    </ul>
+  </div>
+{% elif forecast %}
+  <div style="display:flex;gap:10px;margin-bottom:10px;flex-wrap:wrap">
+    <div style="flex:1;min-width:80px;background:#fff;border:1px solid #ececf0;border-radius:8px;padding:8px 10px">
+      <div style="font-size:18px;font-weight:700">{{ forecast.people }}</div>
+      <div style="font-size:11px;color:#6b7280">{% trans "People" %}</div>
+    </div>
+    <div style="flex:1;min-width:80px;background:#fff;border:1px solid #ececf0;border-radius:8px;padding:8px 10px">
+      <div style="font-size:18px;font-weight:700">{{ forecast.workdays }}</div>
+      <div style="font-size:11px;color:#6b7280">{% trans "Workdays" %}</div>
+    </div>
+    <div style="flex:1;min-width:80px;background:#fff;border:1px solid #ececf0;border-radius:8px;padding:8px 10px">
+      <div style="font-size:18px;font-weight:700">{{ forecast.days_off }}</div>
+      <div style="font-size:11px;color:#6b7280">{% trans "Days Off" %}</div>
+    </div>
+  </div>
+
+  {% if forecast.people > 1 %}
+    <div class="mb-2">
+      <select name="forecast_member" class="form-control" style="font-size:13px">
+        {% for name in forecast.members %}
+          <option value="{{ forloop.counter0 }}" {% if forloop.counter0 == forecast.member %}selected{% endif %}>{{ name }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  {% endif %}
+  {% if forecast.gaps %}
+    <div role="alert" style="display:flex;gap:8px;margin-bottom:8px;padding:8px 10px;border-radius:8px;background:#fff8e1;border:1px solid #ffe08a;color:#7a5b00;font-size:12px;line-height:1.4">
+      <ion-icon name="warning-outline" style="font-size:16px;flex:none;margin-top:1px"></ion-icon>
+      <div>
+        {% for gap in forecast.gaps %}<div>{{ gap }}</div>{% endfor %}
+      </div>
+    </div>
+  {% endif %}
+  <div style="font-size:12px;color:#6b7280;margin-bottom:6px">{{ forecast.start|date:"d M" }} — {{ forecast.end|date:"d M Y" }}</div>
+
+  <table style="width:100%;border-collapse:separate;border-spacing:3px;table-layout:fixed;font-size:11px">
+    <thead>
+      <tr style="color:#9ca3af;text-align:center">
+        <th>{% trans "Mon" %}</th><th>{% trans "Tue" %}</th><th>{% trans "Wed" %}</th>
+        <th>{% trans "Thu" %}</th><th>{% trans "Fri" %}</th><th>{% trans "Sat" %}</th><th>{% trans "Sun" %}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for week in forecast.weeks %}
+        <tr>
+          {% for cell in week %}
+            {% if cell %}
+              <td style="text-align:center;border-radius:6px;padding:4px 2px;overflow:hidden;
+                {% if cell.kind == 'shift' %}background:{{ cell.background }};color:{{ cell.color }}
+                {% elif cell.kind == 'off' %}background:#f1f2f6;color:#9aa0b8
+                {% else %}background:#fff;color:#c4c8d4;border:1px dashed #e5e7eb{% endif %}{% if cell.past %};opacity:.45{% endif %}{% if cell.unscheduled %};outline:2px dashed #f0a500;outline-offset:-2px;position:relative{% endif %}"
+                title="{{ cell.date|date:'D, d M Y' }}{% if cell.kind == 'shift' %} · {{ cell.code }}{% endif %}{% if cell.unscheduled %} · {% blocktrans with day=cell.date|date:'l' %}No Schedule Available On {{ day }} For This Shift. It Uses The Times Of Its First Scheduled Day.{% endblocktrans %}{% endif %}">
+                {% if cell.unscheduled %}<span style="position:absolute;top:1px;right:3px;font-size:10px;font-weight:800;color:#c77700" aria-hidden="true">!</span>{% endif %}
+                <div style="font-size:10px;opacity:.7">{{ cell.date.day }}</div>
+                <div style="font-weight:700;line-height:1.15;word-break:break-word">{% if cell.kind == 'off' %}{% trans "OFF" %}{% else %}{{ cell.code }}{% endif %}</div>
+              </td>
+            {% else %}
+              <td></td>
+            {% endif %}
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:#6b7280">
+    {% for item in forecast.legend %}
+      <span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:{{ item.background }};border:1px solid {{ item.color }};margin-right:4px"></span>{{ item.name }}</span>
+    {% endfor %}
+    <span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#f1f2f6;margin-right:4px"></span>{% trans "Off" %}</span>
+  </div>
+
+  {% if forecast.people > 1 %}
+    <div style="margin-top:12px;font-size:11px">
+      <div style="font-weight:600;color:#1f2430;margin-bottom:4px">{% trans "People On Each Shift" %}</div>
+      <div style="overflow-x:auto">
+        <table style="border-collapse:separate;border-spacing:2px">
+          {% for row in forecast.coverage %}
+            <tr>
+              <th style="font-weight:600;padding-right:6px;white-space:nowrap;color:{{ row.color }}">{{ row.name }}</th>
+              {% for count in row.counts %}
+                <td style="min-width:16px;text-align:center;border-radius:3px;padding:1px 2px;{% if count %}background:{{ row.background }};color:{{ row.color }}{% else %}background:#fff1f1;color:#b00020{% endif %}">{{ count }}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if forecast.warnings %}
+    <ul style="margin:10px 0 0;padding-left:18px;font-size:12px;color:#8d6e00">
+      {% for warning in forecast.warnings %}<li>{{ warning }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+{% endif %}

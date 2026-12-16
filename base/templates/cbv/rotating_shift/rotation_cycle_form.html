@@ -1,0 +1,129 @@
+{% load i18n widget_tweaks %}
+{% comment %}
+A shift cycle on its own, for the settings page: shifts and week offs in order with their days,
+and the forecast of what that cycle looks like for one person starting today.
+{% endcomment %}
+{% include "cbv/rotating_shift/rotation_wizard_style.html" %}
+
+<div class="oh-modal__dialog-header">
+  <h2 class="oh-modal__dialog-title">{% if cycle %}{% trans "Update Rotating Shift" %}{% else %}{% trans "Create Rotating Shift" %}{% endif %}</h2>
+  <button type="button" class="oh-modal__close--custom"
+          onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
+          aria-label="{% trans 'Close' %}">
+    <ion-icon name="close-outline" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
+  </button>
+</div>
+
+<div class="oh-modal__dialog-body oh-modal__dialog-relative rotation-wizard">
+<form id="rotationCycleForm" method="post" novalidate
+      hx-post="{{ post_url }}"
+      hx-target="closest .oh-modal__dialog"
+      hx-swap="innerHTML">
+  {% csrf_token %}
+  {{ form.non_field_errors }}
+  <input type="hidden" name="unit" value="days">
+  <div hidden>
+    <input type="hidden" name="weekoff" value="{{ form.weekoff.value|default:'none' }}">
+    {% for value in form.weekoff_days.value %}<input type="hidden" name="weekoff_days" value="{{ value }}">{% endfor %}
+    {% for value in form.weekoff_weeks.value %}<input type="hidden" name="weekoff_weeks" value="{{ value }}">{% endfor %}
+    <input type="hidden" name="work_days" value="{{ form.work_days.value|default:5 }}">
+    <input type="hidden" name="rest_days" value="{{ form.rest_days.value|default:2 }}">
+    <input type="hidden" name="weekoff_stagger_days" value="0">
+  </div>
+
+  <div class="rotation-wizard__grid">
+    <div>
+      <div class="rotation-wizard__field">
+        <label for="{{ form.name.id_for_label }}" class="required-star">{{ form.name.label }}</label>
+        {{ form.name|add_class:"form-control" }}{{ form.name.errors }}
+      </div>
+
+      <span class="rotation-wizard__label">{% trans "Shifts In Order" %}</span>
+      <div class="rotation-wizard__row rotation-wizard__row-head">
+        <span>{% trans "Shift" %}</span>
+        <span>{% trans "Days" %}</span>
+        <span></span>
+      </div>
+      <div data-shift-rows>
+        {% for row in form.shift_rows %}
+          <div class="rotation-wizard__row" data-shift-row>
+            <select name="shifts" class="form-control">
+              <option value="">{% trans "Choose A Shift" %}</option>
+              <option value="off" {% if row.shift == "off" %}selected{% endif %}>{% trans "Week Off" %}</option>
+              {% for shift in form.shift_choices %}
+                <option value="{{ shift.pk }}" {% if row.shift == shift.pk|stringformat:"s" %}selected{% endif %}>{{ shift.employee_shift }}</option>
+              {% endfor %}
+            </select>
+            <input type="number" name="block_days" min="1" max="366" value="{{ row.days }}" class="form-control" placeholder="{% trans 'Default' %}">
+            <button type="button" class="oh-btn oh-btn--light-bkg" data-remove-shift title="{% trans 'Remove' %}">&times;</button>
+          </div>
+        {% endfor %}
+      </div>
+      <button type="button" class="oh-btn oh-btn--light mb-3" data-add-shift>
+        <ion-icon name="add-outline" class="mr-1"></ion-icon>{% trans "Add Shift" %}
+      </button>
+      <template data-shift-template>
+        <div class="rotation-wizard__row" data-shift-row>
+          <select name="shifts" class="form-control">
+            <option value="">{% trans "Choose A Shift" %}</option>
+            <option value="off">{% trans "Week Off" %}</option>
+            {% for shift in form.shift_choices %}<option value="{{ shift.pk }}">{{ shift.employee_shift }}</option>{% endfor %}
+          </select>
+          <input type="number" name="block_days" min="1" max="366" class="form-control" placeholder="{% trans 'Default' %}">
+          <button type="button" class="oh-btn oh-btn--light-bkg" data-remove-shift title="{% trans 'Remove' %}">&times;</button>
+        </div>
+      </template>
+      {{ form.unit.errors }}{{ form.weekoff.errors }}
+      <div class="rotation-wizard__hint">{% trans "Choose Week Off In A Row To Give Rest Days Inside The Cycle, For Example Six Morning Days, Two Days Off, Six Night Days, Two Days Off." %}</div>
+      <div class="rotation-wizard__hint">{% trans "Leave Days Empty To Choose The Days When The Cycle Is Given To People." %}</div>
+
+      <div class="rotation-wizard__field mt-3">
+        <label class="rotation-wizard__checks" style="display:flex;gap:8px;align-items:center;font-weight:500">
+          {{ form.rest_on_change }} {{ form.rest_on_change.label }}
+        </label>
+        <div class="rotation-wizard__hint">{% trans "Adds A One-Day Week Off After Every Shift. Shifts Left Without Days Run 6 Days, So Shift And Week Off Fill A Week." %}</div>
+      </div>
+
+      <div class="oh-step-nav">
+        <span class="oh-step-nav__spacer"></span>
+        <button type="submit" class="oh-btn oh-btn--secondary">{% if cycle %}{% trans "Save Changes" %}{% else %}{% trans "Create" %}{% endif %}</button>
+      </div>
+    </div>
+
+    <aside class="rotation-wizard__forecast" aria-label="{% trans 'Forecast' %}">
+      <div class="rotation-wizard__forecast-head">
+        <h3>{% trans "Forecast" %}</h3>
+        {{ form.forecast_weeks|add_class:"form-control" }}
+      </div>
+      <div id="rotationForecast"
+           hx-post="{{ forecast_url }}"
+           hx-include="closest form"
+           hx-trigger="load, change from:closest form delay:250ms, keyup from:closest form delay:600ms"
+           hx-target="this"
+           hx-swap="innerHTML">
+        <div class="text-muted" style="font-size:13px">{% trans "Loading The Forecast…" %}</div>
+      </div>
+    </aside>
+  </div>
+</form>
+</div>
+
+<script>
+(function () {
+  var form = document.getElementById("rotationCycleForm");
+  if (!form) return;
+  form.addEventListener("click", function (event) {
+    if (event.target.closest("[data-add-shift]")) {
+      var template = form.querySelector("[data-shift-template]");
+      form.querySelector("[data-shift-rows]").appendChild(template.content.firstElementChild.cloneNode(true));
+      form.dispatchEvent(new Event("change", {bubbles: true}));
+      return;
+    }
+    var remove = event.target.closest("[data-remove-shift]");
+    if (remove && form.querySelectorAll("[data-shift-row]").length > 2) {
+      remove.closest("[data-shift-row]").remove();
+      form.dispatchEvent(new Event("change", {bubbles: true}));
+    }
+  });
+})();
+</script>

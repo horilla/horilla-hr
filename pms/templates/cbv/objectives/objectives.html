@@ -163,6 +163,78 @@
     </div>
 
     <script>
+        // Bulk Archive / Unarchive / Delete from the Actions dropdown. The ids
+        // are those ticked in the list that is showing: each list keeps its own
+        // selection in the element named by its data-selected-instances-key
+        // (My Objectives: selectedInstances, All Objectives: selectedInastacesAll).
+        // The endpoints work on Objective ids, which is what these lists select.
+        function objectivesSelectedIds() {
+            var $list = $(".oh-tabs__content--active .hlv-container").first();
+            if (!$list.length) {
+                $list = $(".hlv-container:visible").first();
+            }
+            var key = $list.attr("data-selected-instances-key") || "selectedInstances";
+            try {
+                return JSON.parse($("#" + key).attr("data-ids") || "[]");
+            } catch (err) {
+                return [];
+            }
+        }
+
+        function objectivesBulkAction(e, action) {
+            e.preventDefault();
+            var ids = objectivesSelectedIds();
+            if (!ids.length) {
+                Swal.fire({
+                    text: i18nMessages.noRowsSelected,
+                    icon: "warning",
+                    confirmButtonText: i18nMessages.close,
+                });
+                return;
+            }
+            var config = {
+                archive: {
+                    text: i18nMessages.confirmBulkArchive,
+                    icon: "info",
+                    url: "{% url 'objectives-bulk-archive' %}?is_active=False",
+                },
+                unarchive: {
+                    text: i18nMessages.confirmBulkUnArchive,
+                    icon: "info",
+                    url: "{% url 'objectives-bulk-archive' %}?is_active=True",
+                },
+                delete: {
+                    text: i18nMessages.confirmBulkDelete,
+                    icon: "error",
+                    url: "{% url 'objectives-bulk-delete' %}",
+                },
+            }[action];
+            Swal.fire({
+                text: config.text,
+                icon: config.icon,
+                showCancelButton: true,
+                confirmButtonColor: "#d33",
+                cancelButtonColor: "#6c757d",
+                confirmButtonText: i18nMessages.confirm,
+                cancelButtonText: i18nMessages.cancel,
+            }).then(function (result) {
+                if (!result.isConfirmed) {
+                    return;
+                }
+                $.ajax({
+                    type: "POST",
+                    url: config.url,
+                    data: {
+                        csrfmiddlewaretoken: getCookie("csrftoken"),
+                        ids: JSON.stringify(ids),
+                    },
+                    success: function () {
+                        location.reload();
+                    },
+                });
+            });
+        }
+
         $(document).on("htmx:afterSettle", function () {
         	$("[data-toggle-count]")
         		.off("click")

@@ -43,6 +43,7 @@ from base.methods import (
     generate_pdf,
     get_key_instances,
     get_pagination,
+    parse_id_list,
     sanitize_mail_template_body,
     sortby,
 )
@@ -791,9 +792,11 @@ def email_send(request):
     protocol = "https" if request.is_secure() else "http"
     no_portal = request.GET.get("no_portal") == "True"
 
-    candidates = request.POST.getlist("ids")
     other_attachments = request.FILES.getlist("other_attachments")
-    template_attachment_ids = request.POST.getlist("template_attachment_ids")
+    candidates = parse_id_list(request.POST.getlist("ids"))
+    template_attachment_ids = parse_id_list(
+        request.POST.getlist("template_attachment_ids")
+    )
     joining_date = None
     probation_end = None
     try:
@@ -834,8 +837,7 @@ def email_send(request):
         attachments_other.append((file.name, file.read(), file.content_type))
         file.close()
 
-    for cand_id in candidates:
-        candidate = Candidate.objects.get(id=cand_id)
+    for candidate in Candidate.objects.filter(id__in=candidates):
         attachments = list(attachments_other)
 
         # Prevent duplicate onboarding

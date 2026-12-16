@@ -18,6 +18,7 @@ urlpatterns = [
     path("faq/<int:pk>/", FAQGetUpdateDeleteAPIView.as_view()),
     path("faq/category/<int:category_id>/", FAQGetCreateAPIView.as_view()),
     # Ticket URLs
+    path("ticket-options/", TicketOptionsAPIView.as_view()),
     path("ticket/", TicketGetCreateAPIView.as_view()),
     path("ticket/<int:pk>/", TicketGetUpdateDeleteAPIView.as_view()),
     path("ticket/<int:pk>/status/", TicketChangeStatusAPIView.as_view()),

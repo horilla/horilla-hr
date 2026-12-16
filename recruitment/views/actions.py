@@ -20,6 +20,7 @@ from django.views.decorators.http import require_http_methods
 from base.forms import MailTemplateForm
 from base.methods import (
     build_safe_template_request,
+    parse_id_list,
     sanitize_mail_template_body,
     sanitize_mail_template_placeholders,
 )
@@ -301,8 +302,7 @@ def candidate_bulk_delete(request):
     """
     This method is used to bulk delete candidates
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     for cand_id in ids:
         try:
             candidate_obj = Candidate.objects.get(id=cand_id)
@@ -352,8 +352,7 @@ def candidate_bulk_archive(request):
     """
     This method is used to archive/un-archive bulk candidates
     """
-    ids = request.POST["ids"]
-    ids = json.loads(ids)
+    ids = parse_id_list(request.POST.get("ids"))
     is_active = True
     message = _("un-archived")
     if request.GET.get("is_active") == "False":

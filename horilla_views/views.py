@@ -1135,6 +1135,17 @@ def export_data(request, *args, **kwargs):
     # =====================================================
     ids = eval_validate(request.POST.get("ids", "[]"))
     columns = eval_validate(request.POST.get("columns", "[]"))
+    if (
+        not isinstance(ids, (list, tuple))
+        or not isinstance(columns, (list, tuple))
+        or not all(
+            isinstance(column, (list, tuple))
+            and len(column) == 2
+            and (not column[1] or isinstance(column[1], str))
+            for column in columns
+        )
+    ):
+        return HorillaRedirect(request, message=_("Invalid export request."))
 
     export_format = request.POST.get("format", "csv").lower()
     # The modal lets the user clear the name, so fall back to the default.

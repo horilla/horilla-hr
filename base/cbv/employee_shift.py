@@ -32,6 +32,15 @@ class EmployeeShiftListView(HorillaListView):
         self.search_url = reverse("employee-shift-list")
         self.actions = []
         if self.request.user.has_perm("base.change_employeeshift"):
+            # a click on the row opens the same three-step form as the edit button
+            self.row_attrs = """
+                id="shiftTr{get_instance_id}"
+                style="cursor: pointer"
+                hx-get="{get_update_url}?instance_ids={ordered_ids}"
+                hx-target="#genericModalBody"
+                data-target="#genericModal"
+                data-toggle="oh-modal-toggle"
+                """
             self.actions.append(
                 {
                     "action": _("Edit"),
@@ -71,6 +80,7 @@ class EmployeeShiftListView(HorillaListView):
 
     columns = [
         (_("Shift"), "employee_shift"),
+        (_("Schedules"), "schedule_pills"),
     ]
 
     sortby_mapping = [

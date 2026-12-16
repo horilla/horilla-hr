@@ -25,6 +25,7 @@ from base.methods import (
     is_reportingmanager,
 )
 from base.models import RotatingShiftAssign
+from base.roster_writers import refresh_stale_displays
 from employee.models import Employee
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
@@ -79,10 +80,11 @@ class RotatingShiftListParent(HorillaListView):
     columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
         (_("Rotating Shift"), "rotating_shift_id"),
-        (_("Based on"), "get_based_on_display"),
-        (_("Rotate"), "rotating_column"),
+        (_("Cycle"), "cycle_column"),
+        (_("Week Off"), "weekoff_column"),
         (_("Start Date"), "start_date"),
-        (_("Current Shift"), "current_shift"),
+        (_("End Date"), "end_date_column"),
+        (_("Current Shift"), "current_shift_column"),
         (_("Next Switch"), "next_change_date"),
         (_("Next Shift"), "next_shift"),
     ]
@@ -93,13 +95,30 @@ class RotatingShiftListParent(HorillaListView):
                    """
     }
 
+    def get_queryset(self):
+        refresh_stale_displays()
+        return super().get_queryset()
+
+    # The same levels as the nav's "Group By", which opens grouped by rotation name.
+    nested_group_by_fields = [
+        ("rotating_shift_id", _("Rotation")),
+        ("employee_id", _("Employee")),
+        ("employee_id__employee_work_info__department_id", _("Department")),
+        ("employee_id__employee_work_info__job_position_id", _("Job Position")),
+        (
+            "employee_id__employee_work_info__reporting_manager_id",
+            _("Reporting Manager"),
+        ),
+        ("current_shift", _("Current Shift")),
+        ("next_shift", _("Next Shift")),
+    ]
+
     sortby_mapping = [
         (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
         (_("Rotating Shift"), "rotating_shift_id__name"),
-        (_("Based on"), "get_based_on_display"),
-        (_("Rotate"), "rotating_column"),
         (_("Next Shift"), "next_shift__employee_shift"),
         (_("Start Date"), "start_date"),
+        (_("End Date"), "valid_to"),
         (_("Current Shift"), "current_shift__employee_shift"),
         (_("Next Switch"), "next_change_date"),
     ]
@@ -237,6 +256,22 @@ class RotatingShiftAssignNav(HorillaNavView):
     # AJAX-loaded comboboxes this needs.
     modern_filter = True
 
+    # Opens grouped by the rotation (cycle) name; levels can be added or changed.
+    default_group_by = "rotating_shift_id"
+    default_nested_group_by = ["rotating_shift_id"]
+    nested_group_by_fields = [
+        ("rotating_shift_id", _("Rotation")),
+        ("employee_id", _("Employee")),
+        ("employee_id__employee_work_info__department_id", _("Department")),
+        ("employee_id__employee_work_info__job_position_id", _("Job Position")),
+        (
+            "employee_id__employee_work_info__reporting_manager_id",
+            _("Reporting Manager"),
+        ),
+        ("current_shift", _("Current Shift")),
+        ("next_shift", _("Next Shift")),
+    ]
+
     group_by_fields = [
         ("employee_id", _("Employee")),
         ("rotating_shift_id", _("Rotating Shift")),
@@ -269,10 +304,11 @@ class RotatingShiftDetailview(HorillaDetailedView):
 
     body = [
         (_("Title"), "rotating_shift_id"),
-        (_("Based on"), "get_based_on_display"),
-        (_("Rotate"), "rotating_column"),
+        (_("Cycle"), "cycle_column"),
+        (_("Week Off"), "weekoff_column"),
         (_("Start Date"), "start_date"),
-        (_("Current Shift"), "current_shift"),
+        (_("End Date"), "end_date_column"),
+        (_("Current Shift"), "current_shift_column"),
         (_("Next Shift"), "next_shift"),
         (_("Next Change Date"), "next_change_date"),
         (_("Status"), "check_active"),

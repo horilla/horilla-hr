@@ -40,6 +40,7 @@ from base.methods import (
     eval_validate,
     filtersubordinates,
     get_key_instances,
+    parse_id_list,
 )
 from base.models import EmployeeShift, EmployeeShiftDay
 from employee.models import Employee
@@ -716,7 +717,7 @@ def bulk_approve_attendance_request(request):
     """
     This method is used to validate the attendance requests
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     filtered_ids = []
     if not ids and len(ids) <= 0:
         messages.error(request, _("No attendance request selected"))
@@ -862,7 +863,7 @@ def bulk_reject_attendance_request(request):
     """
     This method is used to delete bulk attendance request
     """
-    ids = json.loads(request.POST.get("ids", "[]"))
+    ids = parse_id_list(request.POST.get("ids"))
     if not ids and len(ids) <= 0:
         messages.error(request, _("No attendance request selected"))
         return redirect(reverse("request-attendance-view"))
@@ -982,11 +983,20 @@ def edit_validate_attendance(request, attendance_id):
 @login_required
 def get_employee_shift(request):
     """
-    method used to get employee shift
+    The shift to suggest for an employee: the one the roster gives them on ``date`` when
+    one is sent (a rotation, a request, a roster entry), else the work information shift.
     """
+    from base.models import Roster
+
     employee_id = request.GET.get("employee_id")
     shift = None
     if employee_id:
         employee = Employee.objects.get(id=employee_id)
         shift = employee.get_shift()
+        try:
+            day = datetime.strptime(request.GET.get("date", ""), "%Y-%m-%d").date()
+        except ValueError:
+            day = None
+        if day:
+            shift = Roster.day_info(employee, day).shift or shift
     return JsonResponse({"shift_id": shift.id if shift else ""})

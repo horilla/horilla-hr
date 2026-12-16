@@ -35,6 +35,14 @@
             <button
                 type="button"
                 class="oh-tabs__tab work-schedules-tab-btn"
+                data-tab-id="shift-roster"
+                data-url="{% url 'work-schedules-shift-roster-tab' %}"
+            >
+                {% trans "Shift Roster" %}
+            </button>
+            <button
+                type="button"
+                class="oh-tabs__tab work-schedules-tab-btn"
                 data-tab-id="rotating-shift"
                 data-url="{% url 'work-schedules-rotating-shift-tab' %}"
             >
@@ -47,14 +55,6 @@
                 data-url="{% url 'work-schedules-rotating-work-type-tab' %}"
             >
                 {% trans "Rotating Work Type Assign" %}
-            </button>
-            <button
-                type="button"
-                class="oh-tabs__tab work-schedules-tab-btn"
-                data-tab-id="shift-roster"
-                data-url="{% url 'work-schedules-shift-roster-tab' %}"
-            >
-                {% trans "Shift Roster" %}
             </button>
         </div>
 
@@ -101,7 +101,7 @@
                 }
                 if (!initialTab) {
                     initialTab = document.querySelector(
-                        '.work-schedules-tab-btn[data-tab-id="rotating-shift"]'
+                        '.work-schedules-tab-btn[data-tab-id="shift-roster"]'
                     );
                 }
                 loadWorkSchedulesTab(initialTab, false);

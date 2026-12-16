@@ -70,16 +70,13 @@ class RotatingShiftTypeListView(HorillaListView):
 
     columns = [
         (_("Title"), "name"),
-        (_("Shift 1"), "shift1"),
-        (_("Shift 2"), "shift2"),
-        (_("Additional Shifts"), "get_additional_shifts"),
+        (_("Cycle"), "cycle_column"),
+        (_("Week Off"), "weekoff_column"),
+        (_("People"), "people_column"),
     ]
 
     sortby_mapping = [
         (_("Title"), "name"),
-        (_("Shift 1"), "shift1__employee_shift"),
-        (_("Shift 2"), "shift2__employee_shift"),
-        (_("Additional Shifts"), "get_additional_shifts"),
     ]
 
     row_attrs = """

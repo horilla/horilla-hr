@@ -1,18 +1,20 @@
-"""Roster rows written from shift requests and rotating shifts."""
+"""Roster rows written from shift requests, and what a rotating shift shows."""
 
-import calendar
 from datetime import date, datetime, timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.translation import gettext_noop
 
 from base.methods import WEEKDAY_NAMES, resolve_days
-from base.models import Roster, RotatingShiftAssign, ShiftRequest
+from base.models import EmployeeShiftSchedule, Roster, RotatingShiftAssign, ShiftRequest
+from base.rotation import OFF, applies_from, blocks_from, cycle_ids, rotation_days
 from employee.models import Employee, EmployeeWorkInformation
 from notifications.signals import notify
 
-WINDOW_DAYS = 60
+DISPLAY_HORIZON_DAYS = 400
+FREEZE_DAYS = 400
 SHIFT_CHANGE_LOOKBACK_DAYS = 14
 SHIFT_PLANNED_VERB = gettext_noop(
     "Your shift changes to %(shift)s from %(start)s to %(end)s."
@@ -45,129 +47,6 @@ def _days(start, end):
         list of dates; empty when end is before start.
     """
     return [start + timedelta(days=offset) for offset in range((end - start).days + 1)]
-
-
-def _month_day(year, month, rotate_every):
-    """
-    The rotation day of a month, held to the month's length.
-
-    Parameters:
-        year: the year.
-        month: the month.
-        rotate_every: a day of the month as text, or "last".
-
-    Returns:
-        the date.
-    """
-    last = calendar.monthrange(year, month)[1]
-    if rotate_every == "last":
-        return date(year, month, last)
-    return date(year, month, min(max(int(rotate_every or 1), 1), last))
-
-
-def _next_month(day):
-    """
-    The first day of the month after a date.
-
-    Parameters:
-        day: a date.
-
-    Returns:
-        the date.
-    """
-    return (day.replace(day=1) + timedelta(days=32)).replace(day=1)
-
-
-def _first_change(assign):
-    """
-    The date a rotation first moves to its first shift.
-
-    Parameters:
-        assign: a RotatingShiftAssign.
-
-    Returns:
-        the date.
-    """
-    start = _as_date(assign.start_date)
-    if assign.based_on == "weekly":
-        target = WEEKDAY_NAMES.index((assign.rotate_every_weekend or "monday").lower())
-        return start + timedelta(days=(target - start.weekday()) % 7)
-    if assign.based_on == "monthly":
-        this_month = _month_day(start.year, start.month, assign.rotate_every)
-        if this_month >= start:
-            return this_month
-        following = _next_month(start)
-        return _month_day(following.year, following.month, assign.rotate_every)
-    return start + timedelta(days=max(int(assign.rotate_after_day or 1), 1))
-
-
-def _following_change(assign, change):
-    """
-    The date a rotation moves on after a change date.
-
-    Parameters:
-        assign: a RotatingShiftAssign.
-        change: the date of the change before.
-
-    Returns:
-        the date.
-    """
-    if assign.based_on == "weekly":
-        return change + timedelta(days=7)
-    if assign.based_on == "monthly":
-        following = _next_month(change)
-        return _month_day(following.year, following.month, assign.rotate_every)
-    return change + timedelta(days=max(int(assign.rotate_after_day or 1), 1))
-
-
-def _blocks(assign):
-    """
-    The shifts of a rotation in order, each with the date it starts.
-
-    Parameters:
-        assign: a RotatingShiftAssign.
-
-    Returns:
-        generator of (start date, shift id), endless.
-    """
-    cycle = [
-        shift.pk
-        for shift in assign.rotating_shift_id.total_shifts()
-        if shift is not None
-    ]
-    if not cycle:
-        return
-    change = _first_change(assign)
-    index = 0
-    while True:
-        yield change, cycle[index % len(cycle)]
-        change = _following_change(assign, change)
-        index += 1
-
-
-def rotation_schedule(assign, start, end):
-    """
-    The shift a rotation puts an employee on, day by day.
-
-    Parameters:
-        assign: a RotatingShiftAssign.
-        start: first date.
-        end: last date.
-
-    Returns:
-        dict of date to shift id. Dates before the first change are left out.
-    """
-    schedule = {}
-    blocks = _blocks(assign)
-    current = next(blocks, None)
-    while current is not None and current[0] <= end:
-        following = next(blocks)
-        for day in _days(
-            max(current[0], start), min(following[0] - timedelta(days=1), end)
-        ):
-            schedule[day] = current[1]
-        current = following
-    return schedule
 
 
 def _departments(employee_ids):
@@ -258,7 +137,8 @@ def _write_rows(employee_id, wanted, source, replace):
 
 def sync_rotation_rows(assign, today=None):
     """
-    Write a rotation's rows for the window ahead, and clear them when it no longer applies.
+    Refresh what a rotation shows. The roster itself is worked out from the rule, so no
+    rows are written.
 
     Parameters:
         assign: a RotatingShiftAssign.
@@ -267,14 +147,7 @@ def sync_rotation_rows(assign, today=None):
     Returns:
         None.
     """
-    today = today or date.today()
-    end = today + timedelta(days=WINDOW_DAYS)
-    live = assign.is_active and assign.employee_id.is_active
-    schedule = rotation_schedule(assign, today, end) if live else {}
-    wanted = {day: schedule.get(day) for day in _days(today, end)}
-    with transaction.atomic():
-        _write_rows(assign.employee_id_id, wanted, "rotation", ("rotation",))
-    if live:
+    if assign.is_active and assign.employee_id.is_active:
         refresh_rotation_display(assign, today)
 
 
@@ -291,11 +164,25 @@ def refresh_rotation_display(assign, today=None):
     """
     today = today or date.today()
     current = following = None
-    for change, shift_id in _blocks(assign):
-        if change > today:
-            following = (change, shift_id)
-            break
-        current = shift_id
+    if assign.based_on == "workdays":
+        horizon = today + timedelta(days=DISPLAY_HORIZON_DAYS)
+        scheduled = _scheduled_weekdays(assign)
+        days = rotation_days(assign, _as_date(assign.start_date), horizon, scheduled)
+        for day in sorted(days):
+            if days[day] == OFF:
+                continue
+            if day <= today:
+                current = days[day]
+            elif days[day] != current and following is None:
+                following = (day, days[day])
+    else:
+        for change, shift_id in blocks_from(assign):
+            if shift_id == OFF:
+                continue
+            if change > today:
+                following = (change, shift_id)
+                break
+            current = shift_id
     if following is None:
         return
     values = {"next_change_date": following[0], "next_shift_id": following[1]}
@@ -304,39 +191,87 @@ def refresh_rotation_display(assign, today=None):
     RotatingShiftAssign.objects.entire().filter(pk=assign.pk).update(**values)
 
 
-def clear_rotation_rows(employee_id, today=None):
+def _scheduled_weekdays(assign):
     """
-    Remove an employee's rotation rows from today onward.
+    The weekdays each shift of a rotation schedules.
 
     Parameters:
-        employee_id: id of the employee.
+        assign: a RotatingShiftAssign.
+
+    Returns:
+        dict of shift id to the set of weekday numbers.
+    """
+    scheduled = {}
+    for shift_id, name in EmployeeShiftSchedule.objects.filter(
+        shift_id__in=cycle_ids(assign.rotating_shift_id)
+    ).values_list("shift_id", "day__day"):
+        scheduled.setdefault(shift_id, set()).add(WEEKDAY_NAMES.index(name))
+    return scheduled
+
+
+def refresh_stale_displays(today=None):
+    """
+    Bring up to date the rotations whose shown next change has passed.
+
+    Parameters:
         today: the date to count from; defaults to today.
 
     Returns:
         None.
     """
-    Roster.objects.entire().filter(
-        employee_id=employee_id, source="rotation", date__gte=today or date.today()
-    ).delete()
+    today = today or date.today()
+    stale = (
+        RotatingShiftAssign.objects.entire()
+        .filter(is_active=True, employee_id__is_active=True)
+        .filter(Q(next_change_date__isnull=True) | Q(next_change_date__lt=today))
+        .select_related("rotating_shift_id", "employee_id")
+    )
+    for assign in stale:
+        refresh_rotation_display(assign, today)
 
 
-def _resync_rotations(employee_ids, today):
+def freeze_rotation_rows(assign, today=None):
     """
-    Rewrite the rotation rows of employees whose other rows changed.
+    Write the days a rotation has already run as stored rows, before it is deleted.
 
     Parameters:
-        employee_ids: ids of the employees.
-        today: the date to count from.
+        assign: a RotatingShiftAssign about to be deleted.
+        today: the date to count from; defaults to today.
 
     Returns:
-        None.
+        None. Past days keep resolving as they did; days that already have a row are
+        left alone.
     """
-    for assign in (
-        RotatingShiftAssign.objects.entire()
-        .filter(employee_id__in=employee_ids, is_active=True)
-        .select_related("rotating_shift_id", "employee_id")
-    ):
-        sync_rotation_rows(assign, today)
+    today = today or date.today()
+    lower = applies_from(assign)
+    start = max(lower or today, today - timedelta(days=FREEZE_DAYS))
+    end = today - timedelta(days=1)
+    if start > end or not (assign.is_active or assign.valid_to):
+        return
+    days = rotation_days(assign, start, end, _scheduled_weekdays(assign))
+    if not days:
+        return
+    taken = set(
+        Roster.objects.entire()
+        .filter(employee_id=assign.employee_id_id, date__range=(start, end))
+        .values_list("date", flat=True)
+    )
+    department = _departments([assign.employee_id_id]).get(assign.employee_id_id)
+    Roster.objects.entire().bulk_create(
+        [
+            Roster(
+                employee_id=assign.employee_id_id,
+                date=day,
+                shift_id=None if value == OFF else value,
+                is_off=value == OFF,
+                department_id=department,
+                is_published=True,
+                source="rotation",
+            )
+            for day, value in days.items()
+            if day not in taken
+        ]
+    )
 
 
 def _request_targets(shift_request):
@@ -480,7 +415,6 @@ def sync_request_rows(shift_request, today=None):
         _mark_applied(shift_request, False)
     else:
         return
-    _resync_rotations([employee_id for employee_id, _shift in targets], today)
 
 
 def remove_request_rows(shift_request, today=None):
@@ -506,7 +440,6 @@ def remove_request_rows(shift_request, today=None):
         date__gte=max(_as_date(shift_request.requested_date), today),
         date__lte=_as_date(shift_request.requested_till or date.max),
     ).delete()
-    _resync_rotations(employee_ids, today)
 
 
 def sync_permanent_request(shift_request, today=None):
@@ -570,7 +503,7 @@ def sync_shift_request(shift_request, today=None):
 
 def top_up_roster(today=None):
     """
-    Daily job: extend every active rotation over the window ahead and start due permanent requests.
+    Daily job: start permanent shift requests that have come due.
 
     Parameters:
         today: the date to count from; defaults to today.
@@ -579,12 +512,6 @@ def top_up_roster(today=None):
         None.
     """
     today = today or date.today()
-    for assign in (
-        RotatingShiftAssign.objects.entire()
-        .filter(is_active=True, employee_id__is_active=True)
-        .select_related("rotating_shift_id", "employee_id")
-    ):
-        sync_rotation_rows(assign, today)
     for shift_request in ShiftRequest.objects.entire().filter(
         approved=True,
         canceled=False,
@@ -611,6 +538,14 @@ def shift_changes(today=None):
         Roster.objects.entire()
         .filter(date__range=(start, today), is_published=True, employee__is_active=True)
         .order_by()
+        .values_list("employee_id", flat=True)
+    )
+    employee_ids |= set(
+        RotatingShiftAssign.objects.entire()
+        .filter(
+            Q(is_active=True) | Q(valid_to__gte=start),
+            employee_id__is_active=True,
+        )
         .values_list("employee_id", flat=True)
     )
     resolved = resolve_days(employee_ids, start, today)

@@ -1,7 +1,7 @@
 import logging
 import os
 import time
-from datetime import datetime
+from datetime import date, datetime, timedelta
 
 from django.apps import apps
 from django.conf import settings
@@ -9,7 +9,14 @@ from django.contrib import messages
 from django.contrib.auth.signals import user_login_failed
 from django.core.exceptions import ObjectDoesNotExist
 from django.db.models import Max, Q
-from django.db.models.signals import m2m_changed, post_delete, post_migrate, post_save
+from django.db.models.signals import (
+    m2m_changed,
+    post_delete,
+    post_migrate,
+    post_save,
+    pre_delete,
+    pre_save,
+)
 from django.dispatch import receiver
 from django.http import Http404
 from django.shortcuts import redirect, render
@@ -83,26 +90,52 @@ def remove_roster_for_shift_request(sender, instance, **kwargs):
     remove_request_rows(instance)
 
 
-@receiver(post_save, sender=RotatingShiftAssign)
-def sync_roster_for_rotating_shift(sender, instance, raw, **kwargs):
+@receiver(pre_save, sender=RotatingShiftAssign)
+def keep_rotation_history(sender, instance, raw, **kwargs):
     """
-    Write a saved rotating shift assignment onto the roster for the window ahead.
+    Archiving ends a rotation the day before, and un-archiving restarts it today, so the
+    days it already ran keep resolving the same way.
+    """
+    if raw or not instance.pk:
+        return
+    before = (
+        RotatingShiftAssign.objects.entire()
+        .filter(pk=instance.pk)
+        .values("is_active")
+        .first()
+    )
+    if before is None:
+        return
+    today = date.today()
+    if before["is_active"] and not instance.is_active and instance.valid_to is None:
+        instance.valid_to = today - timedelta(days=1)
+    elif not before["is_active"] and instance.is_active:
+        instance.valid_from = today
+        instance.valid_to = None
+
+
+@receiver(pre_delete, sender=RotatingShiftAssign)
+def freeze_deleted_rotation(sender, instance, **kwargs):
+    """
+    Keep the days a deleted rotation already ran, as stored rows.
+    """
+    from base.roster_writers import freeze_rotation_rows
+
+    freeze_rotation_rows(instance)
+
+
+@receiver(post_save, sender=RotatingShiftAssign)
+def refresh_display_for_rotating_shift(sender, instance, raw, **kwargs):
+    """
+    Refresh the current shift, next shift and next change a rotation shows.
+
+    The roster follows the rotation's rule directly, so nothing is written to it.
     """
     if raw:
         return
     from base.roster_writers import sync_rotation_rows
 
     sync_rotation_rows(instance)
-
-
-@receiver(post_delete, sender=RotatingShiftAssign)
-def clear_roster_for_rotating_shift(sender, instance, **kwargs):
-    """
-    Take a deleted rotating shift assignment off the roster.
-    """
-    from base.roster_writers import clear_rotation_rows
-
-    clear_rotation_rows(instance.employee_id_id)
 
 
 @receiver(post_save, sender=PenaltyAccounts)

@@ -42,6 +42,25 @@ def paginator_qry(qryset, page_number):
     return qryset
 
 
+def parse_numeric_ids(values):
+    """
+    Convert raw request values into a list of integer ids.
+
+    Parameters:
+        values (iterable): Raw values taken from request data.
+
+    Returns:
+        list | None: The integer ids, or None if any value is not a plain number.
+    """
+    ids = []
+    for value in values:
+        value = str(value).strip()
+        if not (value.isascii() and value.isdigit()):
+            return None
+        ids.append(int(value))
+    return ids
+
+
 @login_required
 @manager_can_enter("employee.view_employee")
 def not_in_yet(request):
@@ -226,7 +245,9 @@ def get_mail_preview(request):
     # Fetch one employee for preview if provided
     employee_obj = None
     if emp_id or employee_ids:
-        ids = [emp_id] if emp_id else employee_ids
+        ids = parse_numeric_ids([emp_id] if emp_id else employee_ids)
+        if ids is None:
+            return HttpResponse("Invalid employee id", status=400)
         employee_obj = Employee.objects.filter(id__in=ids).first()
         if not employee_obj:
             return HttpResponse("Employee not found", status=404)
@@ -270,18 +291,22 @@ def send_mail_to_employee(request):
     subject = request.POST.get("subject")
     bdy = request.POST.get("body")
 
-    employee_ids = request.POST.getlist("employees")
+    employee_ids = parse_numeric_ids(request.POST.getlist("employees"))
+    template_attachment_ids = parse_numeric_ids(
+        request.POST.getlist("template_attachments")
+    )
+    single_ids = parse_numeric_ids([employee_id] if employee_id else [])
+    if None in (employee_ids, template_attachment_ids, single_ids):
+        messages.error(request, _("Invalid employee selection."))
+        return HorillaRedirect(request)
+
     employees = Employee.objects.filter(id__in=employee_ids)
 
     other_attachments = request.FILES.getlist("other_attachments")
 
-    if employee_id:
-        employee_obj = Employee.objects.filter(id=employee_id)
-    else:
-        employee_obj = Employee.objects.none()
+    employee_obj = Employee.objects.filter(id__in=single_ids)
     employees = (employees | employee_obj).distinct()
 
-    template_attachment_ids = request.POST.getlist("template_attachments")
     for employee in employees:
         bodys = list(
             HorillaMailTemplate.objects.filter(

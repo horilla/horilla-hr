@@ -45,7 +45,7 @@ def default_shift_fixes(shift_request):
 class Command(BaseCommand):
     help = (
         "Hand running and upcoming dated shift requests over to roster rows: restore the "
-        "default shifts the old jobs changed, write the request rows and top up rotations. "
+        "default shifts the old jobs changed, write the request rows and start due permanent requests. "
         "Prints what it would do unless --apply is given."
     )
 
@@ -102,5 +102,5 @@ class Command(BaseCommand):
         verb = "Done" if apply else "Dry run"
         self.stdout.write(
             f"{verb}: {written} request(s), {restored} default shift(s) restored"
-            f"{', rotations topped up' if apply else '. Run with --apply to make the changes'}."
+            f"{', permanent requests started' if apply else '. Run with --apply to make the changes'}."
         )

@@ -1,0 +1,41 @@
+{% load i18n %}
+{% comment %}
+The people already on a rotation as a table, one row each with what to do about them. The marker
+feeds the wizard script, which shows the Resolve step only when there is someone to resolve.
+{% endcomment %}
+<div data-conflict-count="{{ conflicts|length }}" hidden></div>
+{% if conflicts %}
+  <div class="rotation-wizard__scroll">
+    <table class="rotation-wizard__table">
+      <thead>
+        <tr>
+          <th><input type="checkbox" data-conflict-pick-all title="{% trans 'Select Everyone Shown' %}" aria-label="{% trans 'Select everyone shown' %}"></th>
+          <th>{% trans "Code" %}</th>
+          <th>{% trans "Employee" %}</th>
+          <th>{% trans "Current Rotation" %}</th>
+          <th>{% trans "Since" %}</th>
+          <th>{% trans "What To Do" %}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in conflicts %}
+          <tr data-conflict-row data-search="{{ item.employee|lower }} {{ item.assign.rotating_shift_id|lower }}">
+            <td><input type="checkbox" data-conflict-pick value="{{ item.employee.pk }}" aria-label="{% trans 'Select' %} {{ item.employee }}"></td>
+            <td>{{ item.employee.badge_id|default:"—" }}</td>
+            <td title="{{ item.employee.get_full_name }}">{{ item.employee.get_full_name }}</td>
+            <td title="{{ item.assign.rotating_shift_id }}"><span class="rotation-wizard__pill">{{ item.assign.rotating_shift_id }}</span></td>
+            <td>{{ item.assign.valid_from|default:item.assign.start_date|date:"d M Y" }}</td>
+            <td>
+              <select name="conflict_{{ item.employee.pk }}" class="form-control" data-conflict-choice>
+                <option value="">{% trans "Choose" %}</option>
+                <option value="move" {% if item.choice == "move" %}selected{% endif %}>{% trans "Archive The Old One And Move Here" %}</option>
+                <option value="skip" {% if item.choice == "skip" %}selected{% endif %}>{% trans "Leave Out Of This Rotation" %}</option>
+              </select>
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <div class="rotation-wizard__none" data-conflict-none hidden>{% trans "Nobody Matches This Search." %}</div>
+  </div>
+{% endif %}

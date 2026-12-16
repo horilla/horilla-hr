@@ -1939,6 +1939,7 @@ var HLV_BULK_DELETE_MODELS = {
     "contract-bulk-delete": "payroll.contract",
     "pay-adjustment-bulk-delete": "payroll.payadjustment",
     "objective-bulk-delete": "pms.employeeobjective",
+    "objectives-bulk-delete": "pms.objective",
     "feedback-bulk-delete": "pms.feedback",
     "project-bulk-delete": "project.project",
     "task-all-bulk-delete": "project.task",
@@ -1979,6 +1980,7 @@ var HLV_BULK_ARCHIVES = {
     "project-bulk-archive": true,
     "feedback-bulk-archive": true,
     "objective-bulk-archive": true,
+    "objectives-bulk-archive": true,
     "tickets-bulk-archive": true,
     "employee-bulk-archive": true,
 };
@@ -3039,6 +3041,12 @@ document.addEventListener(
     },
     true
 );
+
+$(document).on("ajaxError", function (event, xhr) {
+    if (xhr.getResponseHeader("X-Hlv-Invalid-Value")) {
+        $("#reloadMessagesButton").click();
+    }
+});
 
 var hlvNativeAjax = $.ajax;
 $.ajax = function (url, settings) {

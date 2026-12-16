@@ -123,11 +123,14 @@
 
   /* --------------------------------------------------------------- steps */
 
+  // A step whose tab is hidden is not part of the walk: Next and Back pass it by.
   function stepKeys(form) {
-    return Array.prototype.map.call(
-      form.querySelectorAll("[data-step-panel]"),
-      function (panel) { return panel.dataset.stepPanel; }
-    );
+    return Array.prototype.filter
+      .call(form.querySelectorAll("[data-step-panel]"), function (panel) {
+        var tab = form.querySelector('[data-step-tab="' + panel.dataset.stepPanel + '"]');
+        return !(tab && tab.hidden);
+      })
+      .map(function (panel) { return panel.dataset.stepPanel; });
   }
 
   function currentStep(form) {
