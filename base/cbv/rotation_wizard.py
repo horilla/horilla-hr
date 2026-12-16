@@ -223,7 +223,9 @@ class RotationForecastView(EmployeeScopeMixin, View):
             _rotating, assigns = form.build(members)
         else:
             _rotating, assigns = form.build([None])
-        weeks = int(form.cleaned_data.get("forecast_weeks") or 4)
+        choice = form.cleaned_data.get("forecast_weeks") or "4"
+        until = form.cleaned_data.get("end_date") if choice == "until" else None
+        weeks = 4 if choice == "until" else int(choice)
         try:
             chosen = int(request.POST.get("forecast_member", 0))
         except ValueError:
@@ -234,6 +236,7 @@ class RotationForecastView(EmployeeScopeMixin, View):
             form.cleaned_data["start_date"],
             weeks,
             chosen,
+            until,
         )
         return render(request, self.template_name, {"forecast": data})
 

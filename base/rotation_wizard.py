@@ -84,6 +84,8 @@ FORECAST_WEEKS = [
     ("6", _("6 Weeks")),
     ("8", _("8 Weeks")),
 ]
+FORECAST_UNTIL_END = ("until", _("Until End Date"))
+MAX_FORECAST_DAYS = 182
 MONTH_DAYS = [(str(number), str(number)) for number in range(1, 32)] + [
     ("last", _("Last Day"))
 ]
@@ -126,7 +128,10 @@ class RotationWizardForm(forms.Form):
         help_text=_("Leave empty to rotate until the rotation is archived."),
     )
     forecast_weeks = forms.ChoiceField(
-        label=_("Forecast Length"), choices=FORECAST_WEEKS, initial="4", required=False
+        label=_("Forecast Length"),
+        choices=FORECAST_WEEKS + [FORECAST_UNTIL_END],
+        initial="4",
+        required=False,
     )
     saved_rotation = forms.ModelChoiceField(
         label=_("Use A Saved Shift Cycle"),
@@ -731,7 +736,7 @@ def _gap_hours(previous, current):
     return (begins - ends).total_seconds() / 3600
 
 
-def forecast(assigns, employees, start, weeks, member=0):
+def forecast(assigns, employees, start, weeks, member=0, until=None):
     """
     The calendar a set of rotations gives, for the preview.
 
@@ -741,11 +746,14 @@ def forecast(assigns, employees, start, weeks, member=0):
         start: first date of the forecast.
         weeks: number of weeks to show.
         member: index of the member whose calendar is drawn.
+        until: last date to show, capped at MAX_FORECAST_DAYS; overrides weeks.
 
     Returns:
         dict for the preview template: weeks, legend, coverage, stats and warnings.
     """
     end = start + timedelta(days=weeks * 7 - 1)
+    if until and until >= start:
+        end = min(until, start + timedelta(days=MAX_FORECAST_DAYS - 1))
     cycle = cycle_ids(assigns[0].rotating_shift_id) if assigns else []
     shift_names = dict(
         EmployeeShift.objects.filter(pk__in=cycle).values_list("pk", "employee_shift")
@@ -1015,6 +1023,7 @@ class RotationCycleForm(RotationWizardForm):
             "resolve",
         ):
             self.fields.pop(name, None)
+        self.fields["forecast_weeks"].choices = FORECAST_WEEKS
         self.fields["unit"].required = False
         self.fields["unit"].widget = forms.HiddenInput()
 

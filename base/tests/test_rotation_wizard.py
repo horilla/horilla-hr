@@ -452,6 +452,17 @@ class ForecastTests(WizardFixture):
     def forecast(self, **extra):
         return self.client.post(self.forecast_url, self.payload(**extra), **HX)
 
+    def test_until_end_date_shows_the_days_up_to_the_end_date(self):
+        end = TODAY + timedelta(days=9)
+        response = self.forecast(forecast_weeks="until", end_date=end.isoformat())
+        forecast = response.context["forecast"]
+        self.assertEqual(forecast["workdays"] + forecast["days_off"], 10)
+
+    def test_until_end_date_without_an_end_date_falls_back_to_four_weeks(self):
+        response = self.forecast(forecast_weeks="until")
+        forecast = response.context["forecast"]
+        self.assertEqual(forecast["workdays"] + forecast["days_off"], 28)
+
     def test_it_draws_the_calendar_with_week_offs(self):
         response = self.forecast(weekoff="fixed", weekoff_days=["5", "6"])
         self.assertContains(response, "OFF")
