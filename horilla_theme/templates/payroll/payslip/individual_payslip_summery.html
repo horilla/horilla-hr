@@ -50,7 +50,10 @@ the pay was worked out from. Everything below is the caveats.
   .ps__fact-label {
     font-size: 10px; font-weight: 700; letter-spacing: .06em;
     text-transform: uppercase; color: #8b90a0;
+    /* The label and its info icon stay on one row. */
+    display: flex; align-items: center; white-space: nowrap;
   }
+  .ps__fact-label .ps__info { flex-shrink: 0; }
   .ps__fact-value {
     font-size: 13.5px; font-weight: 600; color: #1f2430;
     font-variant-numeric: tabular-nums; margin-top: 1px;
@@ -554,6 +557,7 @@ the pay was worked out from. Everything below is the caveats.
             </span>
           </div>
         {% endfor %}
+        {% if payslip|shows_income_tax %}
         <div class="ps__row">
           <span class="ps__label">
             {% trans "Income Tax" %}
@@ -563,6 +567,7 @@ the pay was worked out from. Everything below is the caveats.
             {{ federal_tax|floatformat:2|currency_symbol_position }}
           </span>
         </div>
+        {% endif %}
         {% for deduction in tax_deductions %}
           <div class="ps__row" data-component="{{ deduction|component_key }}">
             <span class="ps__label">
