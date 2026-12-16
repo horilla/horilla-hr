@@ -131,6 +131,7 @@ class SVGSecurityMiddleware:
 
 class MissingParameterMiddleware:
     INVALID_NUMBER = re.compile(r"^Field '[^']*' expected a number but got ")
+    INVALID_LITERAL = re.compile(r"^Invalid literal value in request\.")
 
     def __init__(self, get_response):
         self.get_response = get_response
@@ -159,8 +160,9 @@ class MissingParameterMiddleware:
         )
 
     def process_exception(self, request, exception):
-        if isinstance(exception, (ValueError, TypeError)) and self.INVALID_NUMBER.match(
-            str(exception)
+        if isinstance(exception, (ValueError, TypeError)) and (
+            self.INVALID_NUMBER.match(str(exception))
+            or self.INVALID_LITERAL.match(str(exception))
         ):
             logger.warning("Invalid numeric value on %s: %s", request.path, exception)
             message = _("The request contains an invalid value.")

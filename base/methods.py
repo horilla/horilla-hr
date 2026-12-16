@@ -1833,10 +1833,21 @@ def format_date(date_str):
 
 def eval_validate(value):
     """
-    Method to validate the dynamic value
+    Method to validate the dynamic value.
+
+    Parameters:
+        value (str): Text to evaluate, such as "[1, 2]".
+
+    Returns:
+        The Python literal the text represents.
+
+    Raises:
+        ValueError: If the text is not a valid literal.
     """
-    value = ast.literal_eval(value)
-    return value
+    try:
+        return ast.literal_eval(value)
+    except (ValueError, SyntaxError, TypeError, MemoryError, RecursionError) as error:
+        raise ValueError("Invalid literal value in request.") from error
 
 
 def parse_id_list(value):
