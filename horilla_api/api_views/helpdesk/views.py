@@ -9,10 +9,20 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from base.models import Department, JobPosition
 from helpdesk.filter import FAQCategoryFilter, FAQFilter, TicketFilter
-from helpdesk.methods import is_department_manager
+from helpdesk.methods import (
+    TICKET_RAISED,
+    TICKET_REPLIED,
+    TICKET_STATUS,
+    is_department_manager,
+    notify_ticket,
+)
 from helpdesk.models import (
     FAQ,
+    MANAGER_TYPES,
+    PRIORITY,
+    TICKET_STATUS,
     Attachment,
     ClaimRequest,
     Comment,
@@ -35,6 +45,8 @@ from horilla_api.api_serializers.helpdesk.serializers import (
 
 from ...api_decorators.base.decorators import permission_required
 from ...api_methods.base.methods import groupby_queryset, permission_based_queryset
+
+MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 
 def object_check(cls, pk):
@@ -282,6 +294,43 @@ class FAQGetUpdateDeleteAPIView(APIView):
             return Response({"error": str(e)}, status=400)
 
 
+class TicketOptionsAPIView(APIView):
+    """What the mobile ticket form offers: ticket types, who a ticket can go to, priorities and statuses."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, _request):
+        """Return the choices for raising a ticket; open to any signed-in employee."""
+        return Response(
+            {
+                "ticket_types": [
+                    {"id": item.id, "title": item.title, "prefix": item.prefix}
+                    for item in TicketType.objects.all().order_by("title")
+                ],
+                "departments": [
+                    {"id": item.id, "name": item.department}
+                    for item in Department.objects.all().order_by("department")
+                ],
+                "job_positions": [
+                    {"id": item.id, "name": item.job_position}
+                    for item in JobPosition.objects.all().order_by("job_position")
+                ],
+                "priorities": [
+                    {"value": value, "label": str(label)} for value, label in PRIORITY
+                ],
+                "statuses": [
+                    {"value": value, "label": str(label)}
+                    for value, label in TICKET_STATUS
+                ],
+                "assigning_types": [
+                    {"value": value, "label": str(label)}
+                    for value, label in MANAGER_TYPES
+                ],
+            },
+            status=200,
+        )
+
+
 # Ticket Views
 class TicketGetCreateAPIView(APIView):
     """API view to list and create tickets."""
@@ -328,6 +377,7 @@ class TicketGetCreateAPIView(APIView):
         serializer = TicketSerializer(data=data)
         if serializer.is_valid():
             ticket = serializer.save()
+            notify_ticket(request.user.employee_get, ticket, TICKET_RAISED)
             return Response(
                 TicketSerializer(ticket).data, status=status.HTTP_201_CREATED
             )
@@ -396,12 +446,20 @@ class TicketChangeStatusAPIView(APIView):
             choice[0] for choice in Ticket._meta.get_field("status").choices
         ]:
             return Response({"error": _("Invalid status")}, status=400)
+        changed = ticket.status != status_value
         ticket.status = status_value
         if status_value == "resolved":
             from datetime import date
 
             ticket.resolved_date = date.today()
         ticket.save()
+        if changed:
+            notify_ticket(
+                request.user.employee_get,
+                ticket,
+                TICKET_STATUS,
+                status=ticket.get_status_display(),
+            )
         return Response(TicketSerializer(ticket).data, status=200)
 
 
@@ -453,6 +511,7 @@ class CommentGetCreateAPIView(APIView):
         serializer = CommentSerializer(data=data)
         if serializer.is_valid():
             comment = serializer.save()
+            notify_ticket(request.user.employee_get, ticket, TICKET_REPLIED)
             return Response(
                 CommentSerializer(comment).data, status=status.HTTP_201_CREATED
             )
@@ -527,9 +586,18 @@ class AttachmentGetCreateAPIView(APIView):
         serializer = AttachmentSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
-    def post(self, request):
-        """Create an attachment."""
-        serializer = AttachmentSerializer(data=request.data)
+    def post(self, request, ticket_id=None, comment_id=None):
+        """Create an attachment on the ticket or comment named in the URL or the body."""
+        # Not ``.copy()``: a large upload is a temporary file on disk, which cannot be deep-copied.
+        data = dict(request.data.items())
+        if ticket_id:
+            data["ticket_id"] = ticket_id
+        if comment_id:
+            data["comment_id"] = comment_id
+        upload = request.FILES.get("file")
+        if upload is not None and upload.size > MAX_ATTACHMENT_BYTES:
+            return Response({"file": [_("The File Is Larger Than 10 MB.")]}, status=400)
+        serializer = AttachmentSerializer(data=data)
         if serializer.is_valid():
             comment = serializer.validated_data.get("comment")
             ticket = serializer.validated_data.get("ticket") or (

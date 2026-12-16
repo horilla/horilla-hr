@@ -103,11 +103,15 @@ class CommentSerializer(serializers.ModelSerializer):
         queryset=Ticket.objects.all(), source="ticket", write_only=True
     )
 
+    attachments = serializers.SerializerMethodField()
+
     class Meta:
         """Meta options for CommentSerializer."""
 
         model = Comment
         fields = "__all__"
+        # Written through ``ticket_id``; the model's own ``ticket`` field would otherwise be demanded as well.
+        extra_kwargs = {"ticket": {"read_only": True}}
 
     def get_employee_id(self, obj):
         """Return the related employee's id and name details."""
@@ -119,6 +123,10 @@ class CommentSerializer(serializers.ModelSerializer):
                 "get_full_name": obj.employee_id.get_full_name(),
             }
         return None
+
+    def get_attachments(self, obj):
+        """Return the files attached to the comment."""
+        return AttachmentSerializer(obj.comment_attachment.all(), many=True).data
 
 
 class AttachmentSerializer(serializers.ModelSerializer):
@@ -213,7 +221,9 @@ class TicketSerializer(serializers.ModelSerializer):
     )
     raised_on_display = serializers.SerializerMethodField()
     comments = CommentSerializer(many=True, read_only=True)
-    attachments = AttachmentSerializer(many=True, read_only=True)
+    attachments = AttachmentSerializer(
+        many=True, read_only=True, source="ticket_attachment"
+    )
 
     class Meta:
         """Meta options for TicketSerializer."""
