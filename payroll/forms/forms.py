@@ -174,6 +174,11 @@ class ContractForm(ModelForm):
         ] = ".jpg, .jpeg, .png, .pdf"
         self._disable_unsupported_pay_frequencies()
         self._label_wage_for_structure()
+        # The site-wide option template disables the blank choice. A contract may
+        # have no filing status (no income tax), so this one stays selectable.
+        self.fields["filing_status"].widget.option_template_name = (
+            "horilla_widgets/select_option.html"
+        )
 
     # The engine pays monthly. A weekly or semi-monthly contract would be read
     # as monthly and the amounts would be wrong, so they are listed but cannot

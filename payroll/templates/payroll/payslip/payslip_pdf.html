@@ -1,4 +1,4 @@
-{% load static i18n horillafilters %}
+{% load static i18n horillafilters payrollfilters %}
 <!DOCTYPE html>
 <html lang="en">
     <head>
@@ -244,10 +244,12 @@
                         <td class="num">{{ deduction.amount|floatformat:2|currency_symbol_position }}</td>
                     </tr>
                 {% endfor %}
+                {% if payslip|shows_income_tax %}
                 <tr>
                     <td>{% trans "Income Tax" %}</td>
                     <td class="num">{{ federal_tax|floatformat:2|currency_symbol_position }}</td>
                 </tr>
+                {% endif %}
                 {% for deduction in tax_deductions %}
                     <tr>
                         <td>{{ deduction.title }}</td>

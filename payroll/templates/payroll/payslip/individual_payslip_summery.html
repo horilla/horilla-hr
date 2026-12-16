@@ -1,4 +1,4 @@
-{% load i18n horillafilters %}
+{% load i18n horillafilters payrollfilters %}
 {% if messages %}
     <div class="oh-wrapper">
         {% for message in messages %}
@@ -315,12 +315,14 @@ earnings, and are listed here so the hours add up to what was actually worked.
                     </td>
                 </tr>
             {% endfor %}
+            {% if payslip|shows_income_tax %}
             <tr class="oh-payslip__table-tr">
                 <td class="oh-payslip__table-td">{% trans "Income Tax" %}</td>
                 <td class="oh-payslip__table-td">
                     {{federal_tax|floatformat:2|currency_symbol_position}}
                 </td>
             </tr>
+            {% endif %}
             {% for deduction in tax_deductions %}
                 <tr class="oh-payslip__table-tr">
                     <td class="oh-payslip__table-td">{{deduction.title}}</td>

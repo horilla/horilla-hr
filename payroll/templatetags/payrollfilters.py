@@ -40,6 +40,20 @@ def filing_status_of(payslip):
     return contract.filing_status if contract is not None else None
 
 
+@register.filter(name="shows_income_tax")
+def shows_income_tax(payslip):
+    """
+    Whether the payslip carries an Income Tax line.
+
+    A contract with no filing status is not taxed, so the line is left off. One
+    that already holds a charge stays, so no tax is ever hidden.
+    """
+    data = getattr(payslip, "pay_head_data", None) or {}
+    if float(data.get("federal_tax") or 0):
+        return True
+    return filing_status_of(payslip) is not None
+
+
 @register.filter(name="income_tax_explanation")
 def income_tax_explanation(payslip):
     """
