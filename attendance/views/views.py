@@ -774,7 +774,7 @@ def attendance_overtime_delete(request, obj_id):
     if hx_target and hx_target == "ot-table":
         hour_account = AttendanceOverTime.objects.all()
         if hour_account.exists():
-            path = request.META.get("HTTP_HX_CURRENT_URL", None)
+            path = request.META.get("HTTP_HX_CURRENT_URL", "")
             parsed_url = urlparse(path)
             parsed_path = parsed_url.path.lstrip("/")
             if parsed_path == "attendance/attendance-overtime-view/":

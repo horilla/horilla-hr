@@ -3105,7 +3105,7 @@ def rotating_work_type_assign_redirect(request, obj_id=None, employee_id=None):
     request_copy.pop("instances_ids", None)
     previous_data = request_copy.urlencode()
     hx_target = request.META.get("HTTP_HX_TARGET", None)
-    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", None)
+    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", "")
     parsed_url = urlparse(hx_current_url)
     hx_current_path = parsed_url.path.lstrip("/")
     if hx_target and hx_target == "view-container":
@@ -4024,7 +4024,7 @@ def rotating_shift_assign_redirect(request, obj_id, employee_id):
     elif hx_target and hx_target == "shift_target" and employee_id:
         return redirect(f"/employee/shift-tab/{employee_id}")
     elif hx_target and hx_target == "rotating-shift-container":
-        path = request.META.get("HTTP_HX_CURRENT_URL", None)
+        path = request.META.get("HTTP_HX_CURRENT_URL", "")
         parsed_url = urlparse(path)
         parsed_path = parsed_url.path.lstrip("/")
         if parsed_path in (
@@ -4899,7 +4899,7 @@ def work_type_request_delete(request, obj_id):
         messages.error(request, _("You cannot delete this work type request."))
 
     hx_target = request.META.get("HTTP_HX_TARGET", None)
-    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", None)
+    hx_current_url = request.META.get("HTTP_HX_CURRENT_URL", "")
     parsed_url = urlparse(hx_current_url)
     hx_current_path = parsed_url.path.lstrip("/")
     if hx_target and hx_target == "genericModalBody":
