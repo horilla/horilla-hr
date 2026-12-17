@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters i18n %}
 
 <style>
     .rc-head { display: flex; align-items: center; gap: 12px; min-width: 0; }
@@ -208,7 +208,7 @@
             </div>
         </form>
 
-        <script id="rosterScheduleMap" type="application/json">{{ schedule_json|safe }}</script>
+        <script id="rosterScheduleMap" type="application/json">{{ schedule_json|js_json_text }}</script>
         <script>
             (function () {
             	var scheduleMap = JSON.parse(

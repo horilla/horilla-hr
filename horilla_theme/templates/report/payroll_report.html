@@ -488,7 +488,21 @@
     // change still has to be triggered to keep the widget in sync.
     var isApplyingTemplate = false;
 
+    // A stored template may only carry the pivot arrangement; anything else
+    // (localeStrings, dataClass, renderers...) would be merged into the
+    // PivotTable options and can inject markup.
+    function pickPivotTemplateConfig(config) {
+        var allowed = ["rows", "cols", "vals", "aggregatorName", "rendererName", "filters",
+            "exclusions", "inclusions", "rowOrder", "colOrder"];
+        var picked = {};
+        allowed.forEach(function (k) {
+            if (config && Object.prototype.hasOwnProperty.call(config, k)) { picked[k] = config[k]; }
+        });
+        return picked;
+    }
+
     function applyTemplateConfig(config) {
+        config = pickPivotTemplateConfig(config);
         // Fall back to whatever is currently selected if the template
         // doesn't carry a `model` (e.g. a template saved before this field
         // existed).

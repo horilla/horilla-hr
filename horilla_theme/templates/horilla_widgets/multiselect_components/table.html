@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters i18n %}
 
 <style>
     /* Scoped to this widget instance (#{{section_id}}) -- .oh-sticky-table*
@@ -299,7 +299,7 @@
     		$("#{{section_id}} #avatarsWrapper{{section_id}}").toggleClass("oh-hidden-flex", selectedOptions.length === 0);
     	});
     	{% if initial %}
-    		$('#{{section_id}} #selectContainer{{self.attrs.id}}').find("[name={{field_name}}]").val({{initial|safe}}).change()
+    		$('#{{section_id}} #selectContainer{{self.attrs.id}}').find("[name={{field_name}}]").val({{initial|js_literal}}).change()
     	{% endif %}
     });
 

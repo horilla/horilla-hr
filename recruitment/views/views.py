@@ -1486,7 +1486,21 @@ def stage_title_update(request, stage_id):
     """
     This method is used to update the name of recruitment stage
     """
-    stage_obj = Stage.objects.get(id=stage_id)
+    stage_obj = get_object_or_404(Stage, id=stage_id)
+    employee = getattr(request.user, "employee_get", None)
+    if not (
+        request.user.has_perm("recruitment.change_stage")
+        or (
+            employee
+            and (
+                stage_obj.stage_managers.filter(pk=employee.pk).exists()
+                or stage_obj.recruitment_id.recruitment_managers.filter(
+                    pk=employee.pk
+                ).exists()
+            )
+        )
+    ):
+        return HttpResponse(status=403)
     stage_obj.stage = request.POST["stage"]
     stage_obj.save()
     message = _("The stage title has been updated successfully")

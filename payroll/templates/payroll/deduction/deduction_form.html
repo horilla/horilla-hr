@@ -27,7 +27,7 @@
     <div>
         <script class="dynamic_{{ field_tuple.0 }}_scripts">
             {{ form.initial|get_item:field_tuple.0 }}
-            $("#{{ view_id }}Form [name='{{ field_tuple.0|escapejs }}']").val({{ form.initial|get_item:field_tuple.0|safe }}).change()
+            $("#{{ view_id }}Form [name='{{ field_tuple.0|escapejs }}']").val({{ form.initial|get_item:field_tuple.0|js_literal }}).change()
         </script>
         <form hidden id="modalButton{{ field_tuple.0 }}Form"
               hx-get="/dynamic-path-{{ field_tuple.0 }}-{{ request.session.session_key }}?dynamic_field={{ field_tuple.0 }}"

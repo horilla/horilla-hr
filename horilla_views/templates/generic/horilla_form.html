@@ -20,7 +20,7 @@
         {% with initial_value=form.initial|get_item:field_tuple.0 %}
         {% if initial_value %}
         <script class="dynamic_{{ field_tuple.0 }}_scripts">
-            $("#{{ view_id }}Form [name='{{ field_tuple.0|escapejs }}']").val({{ initial_value|safe }}).change()
+            $("#{{ view_id }}Form [name='{{ field_tuple.0|escapejs }}']").val({{ initial_value|js_literal }}).change()
         </script>
         {% endif %}
         {% endwith %}

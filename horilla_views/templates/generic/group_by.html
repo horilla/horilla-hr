@@ -417,7 +417,7 @@
           });
         });
         {% if active_target %}
-        $("#{{view_id}}").find(`{{active_target|safe}}`).click();
+        $("#{{view_id}}").find("{{ active_target|escapejs }}").click();
         {% endif %}
     </script>
 </div>

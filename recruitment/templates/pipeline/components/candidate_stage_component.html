@@ -130,7 +130,7 @@
                     data-sequence="{{cand.sequence}}"
                     data-candidate="{{cand.name}}"
                     data-pre_stage_id="{{cand.stage_id.id}}"
-                    data-stage_order="{{cand.recruitment_id.ordered_stages|to_json|safe}}"
+                    data-stage_order="{{cand.recruitment_id.ordered_stages|to_json}}"
                     data-job-position="{{cand.job_position_id}}"
                 >
                     <div class="oh-sticky-table__sd" style="z-index: 11 !important" onclick="event.stopPropagation()">
@@ -285,7 +285,7 @@
                                 onchange="checkSequence(this)"
                                 data-stage_id="{{stage.id}}"
                                 data-cand_id="{{cand.id}}"
-                                data-stage_order="{{rec.ordered_stages|to_json|safe}}"
+                                data-stage_order="{{rec.ordered_stages|to_json}}"
                                 id="stageChange{{cand.id}}"
                                 class="oh-select w-100"
                                 data-candidate-id="{{cand.id}}"

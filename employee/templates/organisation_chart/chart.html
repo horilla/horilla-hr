@@ -1,8 +1,9 @@
+{% load generic_template_filters %}
 <div class="oh-main__org-chart-container" id="chart-container"></div>
 </div >
 
 <script>
-    var datascource = {{ act_datasource| safe}}
+    var datascource = {{ act_datasource|js_literal }}
     function loopChart($hierarchy) {
         var $siblings = $hierarchy.children('.nodes').children('.hierarchy');
         if ($siblings.length) {

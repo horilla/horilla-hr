@@ -1006,9 +1006,13 @@ function msRenderFilterTags() {
   chips.forEach(function (chip) {
     var tag = document.createElement('span');
     tag.className = 'ms-filter-tag';
-    tag.innerHTML = chip.label + ': ' + chip.value +
-      '<span class="ms-filter-tag-close" data-clear-key="' + chip.key + '">' +
-      '<ion-icon name="close-outline"></ion-icon></span>';
+    // chip.value is user-typed text or option text: never parse it as HTML.
+    tag.appendChild(document.createTextNode(chip.label + ': ' + chip.value));
+    var closeBtn = document.createElement('span');
+    closeBtn.className = 'ms-filter-tag-close';
+    closeBtn.setAttribute('data-clear-key', chip.key);
+    closeBtn.innerHTML = '<ion-icon name="close-outline"></ion-icon>';
+    tag.appendChild(closeBtn);
     wrap.appendChild(tag);
   });
   var saveBtn = document.createElement('button');

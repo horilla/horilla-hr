@@ -1,9 +1,10 @@
+{% load generic_template_filters %}
 <div id="{{dynamic_id}}">
     {{field}}
 </div>
 <script>
-  dynamic_value = {{field.initial|safe}}
-  $("#reload-field{{field.name}}{{view_id}}").find('input[name=dynamic_initial]').val({{field.initial|safe}})
+  dynamic_value = {{field.initial|js_literal}}
+  $("#reload-field{{field.name}}{{view_id}}").find('input[name=dynamic_initial]').val({{field.initial|js_literal}})
 $("#{{dynamic_id}} [name={{field.name}}]").val(dynamic_value).change()
 if (dynamic_value != "dynamic_create"){
   $("#{{dynamic_id}} [name={{field.name}}]").change()

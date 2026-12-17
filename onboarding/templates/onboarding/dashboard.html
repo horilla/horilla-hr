@@ -223,6 +223,7 @@
     const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
     const cardBg = isDark ? '#242424' : '#ffffff';
     const COLORS = ['#E54F38','#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
+    const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const emptyHtml = (msg) => `<div class="on-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
 
     document.getElementById('on-date').textContent = new Date().toLocaleDateString('en-US', {
@@ -592,8 +593,8 @@
                 const color = t.progress >= 80 ? '#22c55e' : t.progress >= 40 ? '#f59e0b' : '#3b82f6';
                 return `<a class="on-cand-item" href="{% url 'candidate-tasks-view' %}?onboarding_task_id=${t.id}&task_manager={{ request.user.employee_get.id }}&filter_applied=on" style="text-decoration:none;color:inherit;">
                     <div class="on-cand-item__info">
-                        <div class="on-cand-item__name">${t.title}</div>
-                        <div class="on-cand-item__detail">${t.stage} · ${t.done}/${t.total} {% trans "done"|escapejs %}</div>
+                        <div class="on-cand-item__name">${escHtml(t.title)}</div>
+                        <div class="on-cand-item__detail">${escHtml(t.stage)} · ${t.done}/${t.total} {% trans "done"|escapejs %}</div>
                     </div>
                     <div class="on-cand-item__progress">
                         <div class="on-cand-item__bar"><div class="on-cand-item__fill" style="width:${t.progress}%;background:${color};"></div></div>
