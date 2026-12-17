@@ -2,6 +2,7 @@ import random
 
 import pandas as pd
 from django.core.paginator import Paginator
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from base.methods import get_pagination, get_subordinates
@@ -303,6 +304,39 @@ def can_view_project(user, project):
         or user.has_perm("project.view_project")
         or is_project_participant(user, project)
     )
+
+
+def visible_projects(user, queryset=None):
+    """``queryset`` (default: all projects) narrowed to the projects ``can_view_project``
+    would open: every project for a holder of the view permission, otherwise the
+    ones the user manages or works on."""
+    queryset = Project.objects.all() if queryset is None else queryset
+    if user.is_superuser or user.has_perm("project.view_project"):
+        return queryset
+    employee = _employee_of(user)
+    if employee is None:
+        return queryset.none()
+    return queryset.filter(
+        Q(managers=employee)
+        | Q(task__task_managers=employee)
+        | Q(task__task_members=employee)
+    ).distinct()
+
+
+def visible_tasks(user, queryset=None):
+    """The same narrowing for tasks (``can_view_task``): the view permission, or a
+    manager of the task or of its project, or one of its members."""
+    queryset = Task.objects.all() if queryset is None else queryset
+    if user.is_superuser or user.has_perm("project.view_task"):
+        return queryset
+    employee = _employee_of(user)
+    if employee is None:
+        return queryset.none()
+    return queryset.filter(
+        Q(task_managers=employee)
+        | Q(task_members=employee)
+        | Q(project__managers=employee)
+    ).distinct()
 
 
 def _is_task_participant(user, task):

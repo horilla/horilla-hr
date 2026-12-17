@@ -33,7 +33,7 @@ from pms.forms import (
     EmployeeObjectiveCreateForm,
     ObjectiveForm,
 )
-from pms.access import can_view
+from pms.access import can_view, visible_queryset
 from pms.models import EmployeeKeyResult, EmployeeObjective, Objective
 
 
@@ -1077,6 +1077,8 @@ class EmployeeObjectiveKeyResultDetailListView(HorillaListView):
         """
         Get querysetmethod
         """
+        if queryset is None:
+            queryset = visible_queryset(self.request.user, EmployeeKeyResult)
         self.queryset = (
             super()
             .get_queryset(queryset, filtered, *args, **kwargs)

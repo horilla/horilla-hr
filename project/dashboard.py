@@ -15,6 +15,7 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.decorators import login_required
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
+from project.methods import visible_projects, visible_tasks
 
 PIPELINE_STAGES = (
     ("new", _("New")),
@@ -90,8 +91,9 @@ def project_task_kpi_data(request):
     today = date.today()
     soon = today + timedelta(days=14)
 
-    open_tasks = Task.objects.filter(
-        is_active=True, status__in=["to_do", "in_progress"]
+    open_tasks = visible_tasks(
+        request.user,
+        Task.objects.filter(is_active=True, status__in=["to_do", "in_progress"]),
     )
     today_tasks = open_tasks.filter(end_date=today).count()
     nearing_deadline_tasks = open_tasks.filter(
@@ -99,11 +101,14 @@ def project_task_kpi_data(request):
     ).count()
     overdue_tasks = open_tasks.filter(end_date__lt=today).count()
 
-    projects_ending_soon = Project.objects.filter(
-        is_active=True,
-        status="in_progress",
-        end_date__gte=today,
-        end_date__lte=soon,
+    projects_ending_soon = visible_projects(
+        request.user,
+        Project.objects.filter(
+            is_active=True,
+            status="in_progress",
+            end_date__gte=today,
+            end_date__lte=soon,
+        ),
     ).count()
 
     return JsonResponse(
@@ -124,7 +129,9 @@ def project_status_pipeline(request):
     """
     from project.models import Project
 
-    qs = _period_overlap(Project.objects.filter(is_active=True), request)
+    qs = _period_overlap(
+        visible_projects(request.user, Project.objects.filter(is_active=True)), request
+    )
     # HorillaCompanyManager's get_queryset() applies .distinct() whenever the
     # company OR-filter is active; chaining .values("status").annotate(Count())
     # on top of that collapses to one row per Project instead of one row per
@@ -150,7 +157,9 @@ def project_task_status(request):
     """Task status breakdown for active tasks whose dates overlap the picker range."""
     from project.models import Task
 
-    qs = _period_overlap(Task.objects.filter(is_active=True), request)
+    qs = _period_overlap(
+        visible_tasks(request.user, Task.objects.filter(is_active=True)), request
+    )
     # See project_status_pipeline for why this counts in Python (rather than
     # via .values("status").annotate(Count())) and pulls "pk" alongside
     # "status" rather than relying on Task's incidental Meta.ordering.
@@ -180,7 +189,11 @@ def project_timesheet_trend(request):
 
     max_projects = 6
     from_date, to_date = _parse_period(request)
-    entries = TimeSheet.objects.filter(date__gte=from_date, date__lte=to_date)
+    entries = TimeSheet.objects.filter(
+        date__gte=from_date,
+        date__lte=to_date,
+        project_id__in=visible_projects(request.user),
+    )
 
     def _hours(value):
         try:
@@ -258,7 +271,12 @@ def project_top_active(request):
     from project.models import Project
 
     projects = (
-        _period_overlap(Project.objects.filter(status="in_progress"), request)
+        _period_overlap(
+            visible_projects(
+                request.user, Project.objects.filter(status="in_progress")
+            ),
+            request,
+        )
         .annotate(task_count=Count("task"))
         .order_by("-task_count")[:8]
     )
@@ -290,6 +308,7 @@ def project_top_contributors(request):
                 tasks__status="completed",
                 tasks__end_date__gte=from_date,
                 tasks__end_date__lte=to_date,
+                tasks__in=visible_tasks(request.user),
             )
             .annotate(completed_count=Count("tasks", distinct=True))
             .filter(completed_count__gt=0)
@@ -324,7 +343,9 @@ def project_task_deadlines(request):
     from project.models import Task
 
     today = date.today()
-    open_tasks = Task.objects.filter(is_active=True).exclude(status__in=["completed"])
+    open_tasks = visible_tasks(
+        request.user, Task.objects.filter(is_active=True)
+    ).exclude(status__in=["completed"])
 
     upcoming_all = open_tasks.filter(
         end_date__gte=today, end_date__lte=today + timedelta(days=14)

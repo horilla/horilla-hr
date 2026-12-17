@@ -276,6 +276,18 @@ class DisciplinaryActionsDetailView(HorillaDetailedView):
     action_method = "detail_actions"
 
     model = DisciplinaryAction
+
+    def get_queryset(self):
+        # The same scope as the list: the view permission, the caller's reports
+        # and the actions that name the caller.
+        queryset = super().get_queryset()
+        return filtersubordinates(
+            self.request,
+            queryset,
+            "employee.view_disciplinaryaction",
+            field="employee_id",
+        ).distinct()
+
     title = _("Details")
     header = {
         "title": "action",

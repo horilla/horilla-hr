@@ -9,13 +9,15 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from employee.cbv.employee_profile import EmployeeProfileView
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     check_feature_enabled,
+    employee_record_rule,
     login_required,
     record_rule_required,
 )
 from offboarding.cbv.resignation import ResignationLetterDetailView, ResignationListView
-from offboarding.models import OffboardingGeneralSetting
+from offboarding.models import OffboardingGeneralSetting, ResignationLetter
 
 
 # @method_decorator(check_feature_enabled("resignation_request", OffboardingGeneralSetting), name="dispatch")
@@ -81,8 +83,18 @@ class ResignationTabDetailView(ResignationLetterDetailView):
         check_feature_enabled("resignation_request", OffboardingGeneralSetting),
         name="dispatch",
     )
-    def dispatch(self, *args, **kwargs):
-        return super(ResignationLetterDetailView, self).dispatch(*args, **kwargs)
+    def dispatch(self, request, *args, **kwargs):
+        # This dispatch skips the parent's permission check, so the letter's own
+        # rule applies here: its owner, the owner's reporting manager or a holder
+        # of the view permission.
+        letter = ResignationLetter.objects.filter(pk=kwargs.get("pk")).first()
+        if letter is not None and not employee_record_rule(
+            "offboarding.view_resignationletter"
+        )(request.user, letter):
+            return handle_no_permission(request)
+        return super(ResignationLetterDetailView, self).dispatch(
+            request, *args, **kwargs
+        )
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

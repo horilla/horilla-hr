@@ -62,6 +62,12 @@ class ViewPenaltyList(HorillaListView):
                             """,
     }
 
+    def get_queryset(self):
+        # The caller picks the employee in the filter; only their own and
+        # their reports' penalties (or all, with the view permission) can match.
+        queryset = super().get_queryset()
+        return filtersubordinates(self.request, queryset, "base.view_penaltyaccounts")
+
 
 @method_decorator(login_required, name="dispatch")
 class PenaltyRecordsList(HorillaListView):

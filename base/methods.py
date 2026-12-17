@@ -737,6 +737,24 @@ def get_subordinate_employee_ids(
         return direct_sub_ids
 
 
+def can_view_shift_request(user, shift_request):
+    """The requester, the employee asked to take the shift, a holder of the
+    view permission, or the reporting manager of either."""
+    from horilla.decorators import can_act_on_employee
+
+    employee = getattr(user, "employee_get", None)
+    if employee is not None and employee in (
+        shift_request.employee_id,
+        shift_request.reallocate_to,
+    ):
+        return True
+    return any(
+        can_act_on_employee(user, target, "base.view_shiftrequest")
+        for target in (shift_request.employee_id, shift_request.reallocate_to)
+        if target is not None
+    )
+
+
 def employees_in_scope(request, employee_ids, perm, include_self=False):
     """
     Whether the caller may act on every employee in ``employee_ids``.

@@ -56,7 +56,7 @@ from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
-from payroll.methods.access import can_edit_reimbursement
+from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
 
 # from leave.models import AvailableLeave
 from notifications.signals import notify
@@ -2103,7 +2103,6 @@ def delete_reimbursements(request):
 
 
 @login_required
-@owner_can_enter("payroll.view_reimbursement", Reimbursement, True)
 def reimbursement_individual_view(request, instance_id):
     """
     This method is used to render the individual view of reimbursement object
@@ -2111,6 +2110,8 @@ def reimbursement_individual_view(request, instance_id):
     reimbursement = Reimbursement.find(instance_id)
     if not reimbursement:
         return HorillaRedirect(request, message=_("Reimbursement request not found."))
+    if not can_view_reimbursement(request.user, reimbursement):
+        return handle_no_permission(request)
     requests_ids_json = request.GET.get("instances_ids")
     if requests_ids_json:
         requests_ids = json.loads(requests_ids_json)
@@ -2129,7 +2130,6 @@ def reimbursement_individual_view(request, instance_id):
 
 
 @login_required
-@owner_can_enter("payroll.view_reimbursement", Reimbursement, True)
 def reimbursement_attachments(request, instance_id):
     """
     This method is used to render all the attachements under the reimbursement object
@@ -2137,6 +2137,8 @@ def reimbursement_attachments(request, instance_id):
     reimbursement = Reimbursement.find(instance_id)
     if not reimbursement:
         return HorillaRedirect(request, message=_("Reimbursement request not found."))
+    if not can_view_reimbursement(request.user, reimbursement):
+        return handle_no_permission(request)
     return render(
         request,
         "payroll/reimbursement/attachments.html",

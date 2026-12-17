@@ -5,10 +5,12 @@ this page is handling the cbv methods of the candidate documents tab
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 from recruitment.cbv_decorators import all_manager_can_enter
 from recruitment.filters import CandidateDocumentFilter
+from recruitment.methods import can_view_candidate
 from recruitment.models import Candidate, CandidateDocument
 
 
@@ -62,6 +64,12 @@ class CandidateDocumentListView(HorillaListView):
         if self.request.headers.get("HX-Target") == self.view_id:
             return ["generic/horilla_list_table.html"]
         return [self.template_name]
+
+    def dispatch(self, request, *args, **kwargs):
+        candidate = Candidate.objects.filter(pk=kwargs.get("pk")).first()
+        if candidate is not None and not can_view_candidate(request.user, candidate):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self):
         queryset = super().get_queryset()

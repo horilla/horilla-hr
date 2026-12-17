@@ -11,9 +11,11 @@ from django.utils.translation import gettext_lazy as _
 
 from base.cbv.mail_log_tab import MailLogTabList
 from horilla.decorators import hx_request_required
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 from recruitment.cbv_decorators import all_manager_can_enter
+from recruitment.methods import can_view_candidate
 from recruitment.models import Candidate
 
 
@@ -58,6 +60,9 @@ class CandidateMailLogTabList(MailLogTabList):
         """
         To avoide parent permissions
         """
-        if not Candidate.objects.filter(id=kwargs.get("pk")).exists():
+        candidate = Candidate.objects.filter(id=kwargs.get("pk")).first()
+        if candidate is None:
             return HttpResponse()
+        if not can_view_candidate(request.user, candidate):
+            return handle_no_permission(request)
         return super(MailLogTabList, self).dispatch(request, *args, **kwargs)

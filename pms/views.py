@@ -40,6 +40,7 @@ from base.methods import (
 from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.decorators import (
+    any_permission_required,
     can_act_on_employee,
     check_manager,
     hx_request_required,
@@ -69,6 +70,7 @@ from pms.access import (
     can_update_key_result_progress,
     can_view,
     feedback_participants,
+    visible_queryset,
 )
 from notifications.signals import notify
 from pms.filters import (
@@ -730,7 +732,9 @@ def objective_dashboard_view(request):
     Returns:
         All the filtered and searched object will based on userlevel.
     """
-    emp_objectives = EmployeeObjectiveFilter(request.GET).qs
+    emp_objectives = EmployeeObjectiveFilter(
+        request.GET, queryset=visible_queryset(request.user, EmployeeObjective)
+    ).qs
     return render(
         request,
         "okr/emp_objective/emp_objective_dashboard_view.html",
@@ -1235,6 +1239,11 @@ def get_objective_keyresults(request):
         return HorillaRedirect(
             request, message=_("No Objective found matching the query.")
         )
+    if not (
+        request.user.has_perm("pms.add_employeeobjective")
+        or can_view(request.user, objective)
+    ):
+        return handle_no_permission(request)
 
     keyresults = objective.key_result_id.all()
     form = EmployeeObjectiveCreateForm(initial={"key_result_id": keyresults})
@@ -4399,11 +4408,16 @@ def delete_employee_bonus_point(request, pk):
 
 
 @login_required
+@any_permission_required(["pms.add_bonuspointsetting", "pms.change_bonuspointsetting"])
 def bonus_setting_form_values(request):
     """
     This method is to render `mail to` fields
     """
     model_path = request.GET.get("model")
+    # Only the models a bonus point setting can target: the form serializes the
+    # option lists of every relation, which is a read of that model's records.
+    if model_path not in dict(BonusPointSetting.MODEL_CHOICES):
+        model_path = None
     if model_path is None:
         return JsonResponse(
             {

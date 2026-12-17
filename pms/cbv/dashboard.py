@@ -15,6 +15,7 @@ from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 from pms.cbv.feedback import RequestedFeedbackTab
 from pms.filters import EmployeeObjectiveFilter, KeyResultFilter
+from pms.access import visible_queryset
 from pms.models import EmployeeKeyResult, EmployeeObjective
 
 
@@ -108,6 +109,11 @@ class KeyResultStatus(HorillaListView):
     def dispatch(self, *args, **kwargs):
         return super(HorillaListView, self).dispatch(*args, **kwargs)
 
+    def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
+        if queryset is None and self.queryset is None:
+            queryset = visible_queryset(self.request.user, EmployeeKeyResult)
+        return super().get_queryset(queryset, filtered, *args, **kwargs)
+
 
 @method_decorator(login_required, name="dispatch")
 class DasboardObjectivesRisk(HorillaListView):
@@ -125,7 +131,9 @@ class DasboardObjectivesRisk(HorillaListView):
         self.search_url = reverse("dashboard-risk-objectives")
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = super().get_queryset(
+            visible_queryset(self.request.user, EmployeeObjective)
+        )
         queryset = queryset.filter(status="At Risk")
         return queryset
 

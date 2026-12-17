@@ -2118,7 +2118,8 @@ def task_report(request):
     This method is used to show the task report.
     """
     employee_id = request.GET.get("employee_id")
-    if not employee_id:
+    # another employee's task report is for holders of the view permission
+    if not employee_id or not request.user.has_perm("onboarding.view_onboardingtask"):
         employee_id = request.user.employee_get.id
     my_tasks = OnboardingTask.objects.filter(
         employee_id__id=employee_id,
@@ -2147,8 +2148,12 @@ def candidate_tasks_status(request):
     """
     This method is used to render template to show the onboarding tasks
     """
+    from onboarding.cbv.dashboard import visible_candidate_tasks
+
     task_id = request.GET["task_id"]
-    candidate_tasks = CandidateTask.objects.filter(onboarding_task_id__id=task_id)
+    candidate_tasks = visible_candidate_tasks(request).filter(
+        onboarding_task_id__id=task_id
+    )
     return render(
         request,
         "onboarding/dashboard/status_list.html",

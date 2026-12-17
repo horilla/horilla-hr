@@ -355,9 +355,38 @@ def get_open_position(request):
     if not recruitment_obj:
         return JsonResponse({"openPositions": [], "recruitmentInfo": None})
 
+    # Unpublished recruitments, with their managers, survey templates and
+    # accounts, are for those who work on them; anyone else gets the public
+    # fields of a published one.
+    employee = getattr(request.user, "employee_get", None)
+    privileged = request.user.has_perm("recruitment.view_recruitment") or (
+        employee is not None
+        and (
+            recruitment_obj.recruitment_managers.filter(pk=employee.pk).exists()
+            or recruitment_obj.stage_set.filter(stage_managers=employee).exists()
+        )
+    )
+    if not privileged and not recruitment_obj.is_published:
+        return JsonResponse({"openPositions": [], "recruitmentInfo": None})
     queryset = recruitment_obj.open_positions.all()
     job_info = serializers.serialize("json", queryset)
-    rec_info = serializers.serialize("json", [recruitment_obj])
+    rec_info = serializers.serialize(
+        "json",
+        [recruitment_obj],
+        fields=(
+            None
+            if privileged
+            else (
+                "title",
+                "description",
+                "vacancy",
+                "closed",
+                "start_date",
+                "end_date",
+                "is_published",
+            )
+        ),
+    )
     return JsonResponse({"openPositions": job_info, "recruitmentInfo": rec_info})
 
 

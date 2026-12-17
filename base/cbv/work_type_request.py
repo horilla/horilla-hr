@@ -27,6 +27,8 @@ from base.views import include_employee_instance
 from employee.models import Employee
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
+    RecordAccessMixin,
+    employee_record_rule,
     hx_request_required,
     login_required,
     permission_required,
@@ -263,11 +265,12 @@ class WorkRequestNavView(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-class WorkTypeDetailView(HorillaDetailedView):
+class WorkTypeDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Detail view of page
     """
 
+    record_rule = employee_record_rule("base.view_worktyperequest")
     model = WorkTypeRequest
     title = _("Details")
     header = {

@@ -1,5 +1,6 @@
 """Automation condition helper smoke tests."""
 
+from django.contrib.auth.models import Permission
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
@@ -74,6 +75,13 @@ class GetToFieldViewTests(TestCase):
         company = make_company("Automation Co")
         user = make_user("automation_user", password="secret123")
         make_employee(company=company, email="automation_user@test.horilla", user=user)
+        # the "mail to" field list is for people who set automations up
+        user.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label="horilla_automations",
+                codename__in=("add_mailautomation", "change_mailautomation"),
+            )
+        )
         self.client = Client()
         self.client.force_login(user)
 

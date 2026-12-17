@@ -11,6 +11,7 @@ from django.utils.translation import gettext as _
 
 from horilla.decorators import apply_decorators
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_auth.models import HorillaUser
 
 
@@ -218,14 +219,21 @@ def get_diff(instance):
 
 
 def history_tracking(request, obj_id, **kwargs):
+    """
+    Change history of one record. A route may pass ``access``, a callable
+    ``(user, instance) -> bool``, to refuse people who may not read the record.
+    """
     model = kwargs.get("model")
     decorator_strings = kwargs.get("decorators", [])
+    access = kwargs.get("access")
 
     @apply_decorators(decorator_strings)
     def _history_tracking(request, obj_id, model):
         instance = model.objects.filter(pk=obj_id).first()
         if not instance:
             return HorillaRedirect(request, message=_("Object not found"))
+        if access is not None and not access(request.user, instance):
+            return handle_no_permission(request)
         histories = instance.horilla_history.all()
         page_number = request.GET.get("page", 1)
         paginator = Paginator(histories, 4)

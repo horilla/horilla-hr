@@ -27,6 +27,7 @@ from base.methods import (
 from base.models import RotatingShiftAssign
 from base.roster_writers import refresh_stale_displays
 from employee.models import Employee
+from horilla.decorators import scoped_manager_can_enter
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
     hx_request_required,
@@ -286,7 +287,12 @@ class RotatingShiftAssignNav(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("base.view_rotatingshiftassign"), name="dispatch")
+@method_decorator(
+    scoped_manager_can_enter(
+        "base.view_rotatingshiftassign", RotatingShiftAssign, allow_self=True
+    ),
+    name="dispatch",
+)
 class RotatingShiftDetailview(HorillaDetailedView):
     """
     Detail View

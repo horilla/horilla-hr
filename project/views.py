@@ -52,6 +52,8 @@ from project.methods import (
     paginator_qry,
     strtime_seconds,
     time_sheet_update_permissions,
+    visible_projects,
+    visible_tasks,
 )
 
 from .decorator import *
@@ -356,7 +358,9 @@ def project_filter(request):
     """
     For filtering projects
     """
-    projects = ProjectFilter(request.GET).qs
+    projects = ProjectFilter(
+        request.GET, queryset=visible_projects(request.user)
+    ).qs
     templete = "project/new/project_kanban_view.html"
     if request.GET.get("view") == "list":
         templete = "project/new/project_list_view.html"
@@ -1298,7 +1302,7 @@ def task_all_filter(request):
         view_type = "list"
         templete = "task_all/task_all_list.html"
 
-    tasks = TaskAllFilter(request.GET).qs
+    tasks = TaskAllFilter(request.GET, queryset=visible_tasks(request.user)).qs
     page_number = request.GET.get("page")
     previous_data = request.environ["QUERY_STRING"]
     data_dict = parse_qs(previous_data)
@@ -1663,6 +1667,15 @@ def get_members(request):
         if task_id != "dynamic_create" and project_id != "dynamic_create":
             project = Project.objects.filter(id=project_id).first()
             task = Task.objects.filter(id=task_id).first()
+            if (
+                project is None
+                or task is None
+                or not (
+                    can_view_task(request.user, task)
+                    or request.user.has_perm("project.add_timesheet")
+                )
+            ):
+                return HttpResponse(status=403)
             employee = Employee.objects.filter(id=request.user.employee_get.id)
             if employee.first() in project.managers.all():
                 members = (
@@ -1981,8 +1994,10 @@ def time_sheet_initial(request):
         messages.error(request, _("Missing required parameters: project_id."))
         return JsonResponse({"error": "Missing required parameters: project_id."})
 
-    tasks = Task.objects.filter(project=project_id).values("title", "id")
-    return JsonResponse({"data": list(tasks)})
+    tasks = Task.objects.filter(project=project_id)
+    if not request.user.has_perm("project.add_timesheet"):
+        tasks = visible_tasks(request.user, tasks)
+    return JsonResponse({"data": list(tasks.values("title", "id"))})
 
 
 @login_required
