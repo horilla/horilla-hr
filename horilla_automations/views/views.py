@@ -9,7 +9,12 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
 
-from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.decorators import (
+    any_permission_required,
+    hx_request_required,
+    login_required,
+    permission_required,
+)
 from horilla.http.response import HorillaRedirect
 from horilla_automations.methods.methods import (
     clear_refresh_pending,
@@ -24,6 +29,9 @@ from horilla_views.generic.cbv.views import HorillaFormView
 
 
 @login_required
+@any_permission_required(
+    ["horilla_automations.add_mailautomation", "horilla_automations.change_mailautomation"]
+)
 def get_to_field(request):
     """
     This method is to render `mail to` fields

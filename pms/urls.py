@@ -4,6 +4,7 @@ from django.views.generic import RedirectView
 from base.views import object_delete
 from horilla_audit.methods import history_tracking
 from pms import cbvs
+from pms.access import can_view
 from pms import dashboard as pms_dashboard
 from pms.cbv import (
     dashboard,
@@ -985,7 +986,11 @@ urlpatterns = [
         "history-tracking/<int:obj_id>/",
         history_tracking,
         name="history-tracking",
-        kwargs={"model": models.Meetings, "decorators": ["login_required"]},
+        kwargs={
+            "model": models.Meetings,
+            "decorators": ["login_required"],
+            "access": can_view,
+        },
     ),
     # ── PMS Modern Dashboard ─────────────────────────────────────────────────
     path(

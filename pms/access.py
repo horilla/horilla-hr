@@ -121,6 +121,22 @@ def can_view(user, obj):
     )
 
 
+def visible_queryset(user, model, queryset=None):
+    """``queryset`` (default: every ``model`` row of the company) narrowed to the
+    records ``user`` may read, by the same rule ``can_view`` applies to one."""
+    queryset = model.objects.all() if queryset is None else queryset
+    rule = RULES.get(model)
+    if rule is None:
+        return queryset
+    perm, participant_q = rule
+    if user.is_superuser or user.has_perm(perm):
+        return queryset
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return queryset.none()
+    return queryset.filter(participant_q(employee, user)).distinct()
+
+
 def visible_object(user, model, pk):
     """The record, or None when it does not exist or the user may not read it.
 
