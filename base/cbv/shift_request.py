@@ -23,6 +23,7 @@ from base.forms import (
     ShiftRequestForm,
 )
 from base.methods import (
+    can_view_shift_request,
     choosesubordinates,
     filtersubordinates,
     has_export_access,
@@ -34,6 +35,7 @@ from employee.models import Employee
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
+    RecordAccessMixin,
     hx_request_required,
     login_required,
     permission_required,
@@ -379,11 +381,12 @@ class ExportView(TemplateView):
 
 
 @method_decorator(login_required, name="dispatch")
-class ShiftRequestDetailview(HorillaDetailedView):
+class ShiftRequestDetailview(RecordAccessMixin, HorillaDetailedView):
     """
     Detail View
     """
 
+    record_rule = staticmethod(can_view_shift_request)
     model = ShiftRequest
 
     title = _("Details")

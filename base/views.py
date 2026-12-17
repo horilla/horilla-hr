@@ -121,6 +121,7 @@ from base.forms import (
 from base.import_template_data import import_template_frame, write_import_xlsx
 from base.media_access import user_can_access_media
 from base.methods import (
+    can_view_shift_request,
     check_chart_permission,
     check_manager,
     choosesubordinates,
@@ -3021,6 +3022,12 @@ def rotating_work_type_assign_view(request):
 
 @login_required
 @hx_request_required
+@scoped_manager_can_enter(
+    "base.view_rotatingworktypeassign",
+    RotatingWorkTypeAssign,
+    lookup="instance_id",
+    allow_self=True,
+)
 def rotating_work_individual_view(request, instance_id):
     """
     This view is used render detailed view of the rotating work type assign
@@ -3712,6 +3719,12 @@ def rotating_shift_assign_view(request):
 
 @login_required
 @hx_request_required
+@scoped_manager_can_enter(
+    "base.view_rotatingshiftassign",
+    RotatingShiftAssign,
+    lookup="instance_id",
+    allow_self=True,
+)
 def rotating_shift_individual_view(request, instance_id):
     """
     This view is used render detailed view of the rotating shit assign
@@ -4985,6 +4998,12 @@ def work_type_request_delete(request, obj_id):
 
 @login_required
 @hx_request_required
+@scoped_manager_can_enter(
+    "base.view_worktyperequest",
+    WorkTypeRequest,
+    lookup="obj_id",
+    allow_self=True,
+)
 def work_type_request_single_view(request, obj_id):
     """
     This method is used to view details of an work type request
@@ -5405,18 +5424,7 @@ def shift_request_search(request):
 def _may_see_shift_request(request, shift_request):
     """The requester, the employee asked to take the shift, a holder of the
     view permission, or the reporting manager of either."""
-    user = request.user
-    employee = user.employee_get
-    if employee is not None and employee in (
-        shift_request.employee_id,
-        shift_request.reallocate_to,
-    ):
-        return True
-    return any(
-        can_act_on_employee(user, target, "base.view_shiftrequest")
-        for target in (shift_request.employee_id, shift_request.reallocate_to)
-        if target is not None
-    )
+    return can_view_shift_request(request.user, shift_request)
 
 
 @login_required
