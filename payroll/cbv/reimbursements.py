@@ -8,7 +8,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import filter_own_records
 from horilla.methods import handle_no_permission
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -18,7 +18,7 @@ from horilla_views.generic.cbv.views import (
     HorillaTabView,
     TemplateView,
 )
-from payroll.methods.access import can_edit_reimbursement
+from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
 from payroll.decorators import is_leave_encashment_enabled, leave_encashment_visible_to
 from payroll.filters import ReimbursementFilter
 from payroll.forms.component_forms import ReimbursementForm
@@ -440,10 +440,12 @@ class BonusEncashTabShell(HorillaTabContentShell):
 
 
 @method_decorator(login_required, name="dispatch")
-class ReimbursementsDetailView(HorillaDetailedView):
+class ReimbursementsDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of reimbursements
     """
+
+    record_rule = staticmethod(can_view_reimbursement)
 
     body = [
         (_("Allowance On"), "allowance_on"),
