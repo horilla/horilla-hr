@@ -115,8 +115,12 @@ from recruitment.forms import (
 )
 from horilla.methods import handle_no_permission
 from recruitment.methods import (
+    can_manage_candidate,
     can_manage_candidate_notes,
     can_manage_note_file,
+    can_manage_recruitment,
+    can_move_candidate,
+    manageable_candidates,
     recruitment_manages,
 )
 from recruitment.models import (
@@ -641,9 +645,11 @@ def update_candidate_stage_and_sequence(request):
     context = {}
 
     for index, cand_id in enumerate(order_list):
-        pipeline_cache["candidates"].filter(id=cand_id).update(
-            sequence=index, stage_id=stage
-        )
+        for candidate in pipeline_cache["candidates"].filter(id=cand_id):
+            if can_move_candidate(request, candidate, stage):
+                pipeline_cache["candidates"].filter(id=candidate.id).update(
+                    sequence=index, stage_id=stage
+                )
     messages.success(request, _("Sequence updated"))
 
     if stage.stage_type == "shortlisted" and stage.recruitment_id.is_vacancy_filled():
@@ -670,11 +676,13 @@ def update_candidate_sequence(request):
         return JsonResponse({"message": _("Stage not found.")})
 
     for index, cand_id in enumerate(order_list):
-        pipeline_cache["candidates"].filter(id=cand_id).update(
-            sequence=index,
-            stage_id=stage,
-            hired=(stage.stage_type == "shortlisted"),
-        )
+        for candidate in pipeline_cache["candidates"].filter(id=cand_id):
+            if can_move_candidate(request, candidate, stage):
+                pipeline_cache["candidates"].filter(id=candidate.id).update(
+                    sequence=index,
+                    stage_id=stage,
+                    hired=(stage.stage_type == "shortlisted"),
+                )
 
     return JsonResponse({})
 
@@ -747,7 +755,9 @@ def change_candidate_stage(request):
                     stage = Stage.objects.filter(
                         recruitment_id=candidate.recruitment_id, id=stage_id
                     ).first()
-                    if stage:
+                    if stage and not can_move_candidate(request, candidate, stage):
+                        messages.error(request, _("You don't have permission."))
+                    elif stage:
                         candidate.stage_id = stage
                         candidate.save()
                         if stage.stage_type == "shortlisted":
@@ -763,7 +773,9 @@ def change_candidate_stage(request):
                 stage = Stage.objects.filter(
                     recruitment_id=candidate.recruitment_id, id=stage_id
                 ).first()
-                if stage:
+                if stage and not can_move_candidate(request, candidate, stage):
+                    messages.error(request, _("You don't have permission."))
+                elif stage:
                     candidate.stage_id = stage
                     candidate.save()
                     if stage.stage_type == "shortlisted":
@@ -787,6 +799,8 @@ def change_candidate_stage(request):
     stage = Stage.objects.filter(
         recruitment_id=candidate.recruitment_id, id=stage_id
     ).first()
+    if stage and not can_move_candidate(request, candidate, stage):
+        return handle_no_permission(request)
     if stage:
         candidate.stage_id = stage
         candidate.save()
@@ -921,6 +935,8 @@ def recruitment_close_pipeline(request, rec_id):
     """
     try:
         recruitment_obj = Recruitment.objects.get(id=rec_id)
+        if not can_manage_recruitment(request, recruitment_obj):
+            return handle_no_permission(request)
         recruitment_obj.closed = True
         recruitment_obj.save()
         messages.success(request, _("Recruitment closed successfully"))
@@ -951,6 +967,8 @@ def recruitment_reopen_pipeline(request, rec_id):
             request, message=_("No Recruitment found matching the query.")
         )
 
+    if not can_manage_recruitment(request, recruitment_obj):
+        return handle_no_permission(request)
     recruitment_obj.closed = False
     recruitment_obj.save()
     messages.success(request, _("Recruitment reopend successfully"))
@@ -978,7 +996,11 @@ def candidate_stage_update(request, cand_id):
         )
 
     history_queryset = candidate_obj.history_set.all().first()
-    stage_obj = Stage.objects.get(id=stage_id)
+    stage_obj = Stage.objects.filter(id=stage_id).first()
+    if stage_obj is None:
+        return JsonResponse(
+            {"type": "error", "message": _("No Stage found matching the query.")}
+        )
     if candidate_obj.stage_id == stage_obj:
         return JsonResponse({"type": "noChange", "message": _("No change detected.")})
     # Here set the last updated schedule date on this stage if schedule exists in history
@@ -988,16 +1010,7 @@ def candidate_stage_update(request, cand_id):
         # this condition is executed when a candidate dropped back to any previous
         # stage, if there any scheduled date then set it back
         schedule_date = history_queryset.first().schedule_date
-    stage_manager_on_this_recruitment = (
-        is_stagemanager(request)[1]
-        .filter(recruitment_id=stage_obj.recruitment_id)
-        .exists()
-    )
-    if (
-        stage_manager_on_this_recruitment
-        or request.user.is_superuser
-        or is_recruitmentmanager(rec_id=stage_obj.recruitment_id.id)[0]
-    ):
+    if can_move_candidate(request, candidate_obj, stage_obj):
         candidate_obj.stage_id = stage_obj
         candidate_obj.hired = stage_obj.stage_type == "shortlisted"
         candidate_obj.canceled = stage_obj.stage_type == "cancelled"
@@ -1432,6 +1445,8 @@ def update_stage_order(request, pk):
         return HorillaRedirect(
             request, message=_("No Recruitment found matching the query.")
         )
+    if not can_manage_recruitment(request, recruitment, "recruitment.change_stage"):
+        return handle_no_permission(request)
 
     if request.method == "POST":
         try:
@@ -2174,6 +2189,12 @@ def candidate_update(request, cand_id, **kwargs):
 @manager_can_enter(perm="recruitment.change_candidate")
 def candidate_conversion(request, cand_id, **kwargs):
     container_request = request.GET.get("container") == "true"
+    # Conversion creates an employee and a login account: an HR action.
+    if not (
+        request.user.has_perm("employee.add_employee")
+        and request.user.has_perm("recruitment.change_candidate")
+    ):
+        return handle_no_permission(request)
     candidate_obj = Candidate.find(cand_id)
 
     if not candidate_obj:
@@ -2191,7 +2212,7 @@ def candidate_conversion(request, cand_id, **kwargs):
     if (
         not candidate_obj.is_active
         or candidate_obj.canceled
-        or candidate_obj.is_offer_rejected
+        or candidate_obj.is_offer_rejected()
     ):
         messages.error(
             request, _("Only active, non-rejected candidates can be converted.")
@@ -2324,7 +2345,9 @@ def form_send_mail(request, cand_id=None):
         candidate_obj = Candidate.objects.filter(id=cand_id).first()
         if not candidate_obj:
             return HttpResponse()
-    candidates = Candidate.objects.all()
+    candidates = manageable_candidates(request)
+    if candidate_obj is not None and not can_manage_candidate(request, candidate_obj):
+        return handle_no_permission(request)
     if stage_id and isinstance(stage_id, int):
         candidates = candidates.filter(stage_id__id=stage_id)
     else:
@@ -2625,12 +2648,13 @@ def send_acknowledgement(request):
     subject = request.POST.get("subject")
     bdy = request.POST.get("body")
     candidate_ids = request.POST.getlist("candidates")
-    candidates = Candidate.objects.filter(id__in=candidate_ids)
+    allowed = manageable_candidates(request)
+    candidates = allowed.filter(id__in=candidate_ids)
 
     other_attachments = request.FILES.getlist("other_attachments")
 
     if candidate_id:
-        candidate_obj = Candidate.objects.filter(id=candidate_id)
+        candidate_obj = allowed.filter(id=candidate_id)
     else:
         candidate_obj = Candidate.objects.none()
     candidates = (candidates | candidate_obj).distinct()
@@ -2700,6 +2724,8 @@ def candidate_sequence_update(request):
     sequence_data = json.loads(request.POST.get("sequenceData", "{}"))
     for cand_id, seq in sequence_data.items():
         cand = Candidate.objects.get(id=cand_id)
+        if not can_move_candidate(request, cand):
+            continue
         cand.sequence = seq
         cand.save()
 
@@ -2719,6 +2745,10 @@ def stage_sequence_update(request):
 
     for stage_id, seq in sequence_data.items():
         stage = Stage.objects.get(id=stage_id)
+        if not can_manage_recruitment(
+            request, stage.recruitment_id, "recruitment.change_stage"
+        ):
+            continue
         stage.sequence = seq
         stage.save()
     messages.success(request, _("Stage sequence updated"))

@@ -912,9 +912,16 @@ def activity_single_view(request, obj_id):
     request_copy = request.GET.copy()
     request_copy.pop("instances_ids", None)
     previous_data = request_copy.urlencode()
-    activity = AttendanceActivity.objects.filter(id=obj_id).first()
+    # Not routed today; scoped like the activity list in case it is wired back.
+    activity = filtersubordinates(
+        request,
+        AttendanceActivity.objects.filter(id=obj_id),
+        "attendance.view_attendanceactivity",
+    ).first()
+    if activity is None:
+        return handle_no_permission(request)
 
-    instance_ids_json = request.GET["instances_ids"]
+    instance_ids_json = request.GET.get("instances_ids", "")
     instance_ids = json.loads(instance_ids_json) if instance_ids_json else []
     previous_instance, next_instance = closest_numbers(instance_ids, obj_id)
     context = {

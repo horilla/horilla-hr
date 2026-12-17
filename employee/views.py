@@ -1072,6 +1072,27 @@ def view_file(request, id):
     return render(request, "tabs/htmx/view_file.html", context)
 
 
+def decidable_documents(request, ids=None):
+    """
+    The documents the caller may approve or reject.
+
+    Holders of the document permissions decide on every document. Anyone else
+    (a reporting manager) decides only on documents of their own reports, never
+    on their own.
+    """
+    documents = Document.objects.all()
+    if ids is not None:
+        documents = documents.filter(id__in=ids)
+    user = request.user
+    if user.has_perm("horilla_documents.change_document") or user.has_perm(
+        "horilla_documents.add_document"
+    ):
+        return documents
+    documents = filtersubordinates(request, documents, "horilla_documents.change_document")
+    employee = getattr(user, "employee_get", None)
+    return documents.exclude(employee_id=employee) if employee else documents.none()
+
+
 @login_required
 @hx_request_required
 @manager_can_enter("horilla_documents.add_document")
@@ -1086,7 +1107,7 @@ def document_approve(request, id):
     Returns:
     """
 
-    document_obj = get_object_or_404(Document, id=id)
+    document_obj = get_object_or_404(decidable_documents(request), id=id)
     refresh_url = request.GET.get("refresh_url") or request.POST.get("refresh_url")
     if document_obj.document:
         document_obj.status = "approved"
@@ -1128,7 +1149,7 @@ def document_reject(request, id):
 
     Returns:
     """
-    document_obj = get_object_or_404(Document, id=id)
+    document_obj = get_object_or_404(decidable_documents(request), id=id)
     if not document_obj.document_request_id:
         messages.error(request, _("Only document requests can be rejected"))
         return HorillaRedirect(request)
@@ -1170,8 +1191,8 @@ def document_bulk_approve(request):
         ids = request.POST.getlist("ids")
 
         # Documents with uploaded files
-        approved_docs = Document.objects.filter(
-            id__in=ids, document_request_id__isnull=False
+        approved_docs = decidable_documents(request, ids).filter(
+            document_request_id__isnull=False
         ).exclude(document="")
         count_approved = approved_docs.update(status="approved")
 
@@ -1220,6 +1241,9 @@ def document_bulk_reject(request):
     # ValueError ("has no field named 'title'") since title isn't one of
     # them. Binding to any one of the actual target documents gives clean()
     # a real, already-valid title instead.
+    ids = list(decidable_documents(request, ids).values_list("id", flat=True))
+    if not ids:
+        return handle_no_permission(request)
     form = DocumentRejectForm(
         request.POST or None, instance=Document.objects.filter(id__in=ids).first()
     )
@@ -1227,7 +1251,8 @@ def document_bulk_reject(request):
     if request.method == "POST" and form.is_valid():
         reject_reason = form.cleaned_data["reject_reason"]
         updated_count = (
-            Document.objects.filter(id__in=ids, document_request_id__isnull=False)
+            decidable_documents(request, ids)
+            .filter(document_request_id__isnull=False)
             .exclude(status="rejected")
             .update(status="rejected", reject_reason=reject_reason)
         )
@@ -2307,6 +2332,8 @@ def employee_update(request, obj_id):
     args:
         obj_id : employee id
     """
+    if not employees_in_scope(request, [obj_id], "employee.view_employee"):
+        return handle_no_permission(request)
     employee = Employee.objects.filter(id=obj_id).first()
     if not employee:
         messages.error(request, _("Employee not found."))

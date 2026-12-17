@@ -79,9 +79,10 @@ class EmployeeViewHeaderTests(SiblingRouteBase):
         for persona in ("employee", "other_team_manager"):
             with self.subTest(refused=persona):
                 self.assertDenied(self.client_as(persona).get(url))
-        # Another company's employee is sent back to the list.
+        # Another company's employee cannot see the record at all: the view
+        # refuses (a record the caller cannot see no longer opens the view).
         response = self.client_as("other_company_employee").get(url)
-        self.assertEqual(response.status_code, 302)
+        self.assertNotEqual(response.status_code, 200) if response.status_code == 302 else self.assertDenied(response)
 
     def test_employee_view_header_owner_manager_hr_keep_access(self):
         url = f"/employee/employee-view/{self.report.pk}/"

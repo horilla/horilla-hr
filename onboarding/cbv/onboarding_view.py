@@ -17,6 +17,7 @@ from django.utils.translation import gettext_noop
 from employee.models import Employee
 from horilla.decorators import hx_request_required
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaFormView
 from notifications.signals import notify
@@ -24,13 +25,14 @@ from onboarding.cbv_decorators import (
     recruitment_manager_can_enter,
     stage_manager_can_enter,
 )
+from onboarding.access import manages_recruitment, manages_stage, manages_task
 from onboarding.forms import (
     OnboardingTaskForm,
     OnboardingViewStageForm,
     OnboardingViewTaskForm,
 )
 from onboarding.models import CandidateTask, OnboardingStage, OnboardingTask
-from recruitment.models import Candidate
+from recruitment.models import Candidate, Recruitment
 
 
 @method_decorator(login_required, name="dispatch")
@@ -46,6 +48,26 @@ class StageCreateForm(HorillaFormView):
     model = OnboardingStage
     new_display_title = _("Create Stage")
 
+    def dispatch(self, request, *args, **kwargs):
+        # obj_id is the recruitment; the caller must manage it (and the stage
+        # being edited must be one of its stages).
+        recruitment = Recruitment.objects.filter(pk=kwargs.get("obj_id")).first()
+        perm = (
+            "onboarding.change_onboardingstage"
+            if kwargs.get("pk")
+            else "onboarding.add_onboardingstage"
+        )
+        if not manages_recruitment(request.user, recruitment, perm):
+            return handle_no_permission(request)
+        if (
+            kwargs.get("pk")
+            and not OnboardingStage.objects.filter(
+                pk=kwargs["pk"], recruitment_id=recruitment
+            ).exists()
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         obj_id = self.kwargs.get("obj_id")
@@ -56,6 +78,9 @@ class StageCreateForm(HorillaFormView):
         return context
 
     def form_valid(self, form: OnboardingViewStageForm) -> HttpResponse:
+        recruitment = form.cleaned_data.get("recruitment_id")
+        if recruitment is not None and recruitment.pk != self.kwargs.get("obj_id"):
+            return handle_no_permission(self.request)
         if form.is_valid():
             if form.instance.pk:
                 message = _("Stage Updated Successfully")
@@ -95,8 +120,11 @@ class TaskCreateForm(HorillaFormView):
     new_display_title = _("Create Task")
 
     def dispatch(self, request, *args, **kwargs):
-        if not OnboardingStage.objects.filter(id=kwargs.get("obj_id")).exists():
+        stage = OnboardingStage.objects.filter(id=kwargs.get("obj_id")).first()
+        if stage is None:
             return HttpResponse()
+        if not manages_stage(request.user, stage, "onboarding.add_onboardingtask"):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -177,6 +205,12 @@ class TaskUpdateFormView(HorillaFormView):
     form_class = OnboardingTaskForm
     new_display_title = _("Update Task")
 
+    def dispatch(self, request, *args, **kwargs):
+        task = OnboardingTask.objects.filter(pk=kwargs.get("pk")).first()
+        if not manages_task(request.user, task, "onboarding.change_onboardingtask"):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         self.form.fields["stage_id"].widget = forms.HiddenInput()
@@ -185,6 +219,11 @@ class TaskUpdateFormView(HorillaFormView):
         return context
 
     def form_valid(self, form: OnboardingTaskForm) -> HttpResponse:
+        stage = form.cleaned_data.get("stage_id")
+        if stage is not None and not manages_stage(
+            self.request.user, stage, "onboarding.change_onboardingtask"
+        ):
+            return handle_no_permission(self.request)
         if form.is_valid():
             if form.instance.pk:
                 onboarding_task = OnboardingTask.objects.get(id=self.form.instance.pk)

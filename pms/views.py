@@ -61,6 +61,10 @@ from pms.access import (
     can_archive_employee_objective,
     can_archive_feedback,
     can_archive_objective,
+    can_delete_employee_objective,
+    can_delete_feedback,
+    can_read_meeting_answers,
+    can_respond_to_meeting,
     can_comment_on_objective,
     can_update_key_result_progress,
     can_view,
@@ -3192,7 +3196,9 @@ def objective_bulk_delete(request):
     for objective_id in ids:
         try:
             objective = EmployeeObjective.objects.get(id=objective_id)
-            if objective.status == "Not Started" or objective.status == "Closed":
+            if not can_delete_employee_objective(request.user, objective):
+                messages.error(request, _("You don't have permission."))
+            elif objective.status == "Not Started" or objective.status == "Closed":
                 objective.delete()
                 messages.success(
                     request,
@@ -3320,7 +3326,9 @@ def feedback_bulk_delete(request):
     for feedback_id in ids:
         try:
             feedback = Feedback.objects.get(id=feedback_id)
-            if feedback.status == "Closed" or feedback.status == "Not Started":
+            if not can_delete_feedback(request.user, feedback):
+                messages.error(request, _("You don't have permission."))
+            elif feedback.status == "Closed" or feedback.status == "Not Started":
                 feedback.delete()
                 messages.success(
                     request,
@@ -3342,7 +3350,12 @@ def feedback_bulk_delete(request):
         except Feedback.DoesNotExist:
             messages.error(request, _("Feedback not found."))
     for feedback_id in announy_ids:
-        feedback_id = AnonymousFeedback.objects.get(id=feedback_id)
+        feedback_id = AnonymousFeedback.objects.filter(id=feedback_id).first()
+        if feedback_id is None or not request.user.has_perm(
+            "pms.delete_anonymousfeedback"
+        ):
+            messages.error(request, _("You don't have permission."))
+            continue
         message = _("Deleted")
         # feedback_id.archive = is_active
         feedback_id.delete()
@@ -4111,6 +4124,8 @@ def add_response(request, obj_id):
         it will redirect to view_meetings.html .
     """
     meeting = Meetings.find(obj_id)
+    if not meeting or not can_respond_to_meeting(request.user, meeting):
+        return handle_no_permission(request)
     if request.method == "POST":
         response = request.POST.get("response")
         meeting.response = response
@@ -4139,6 +4154,14 @@ def meeting_answer_get(request, id, **kwargs):
     meeting = Meetings.objects.filter(id=id).first()
     if not meeting:
         return HttpResponse()
+    if request.GET.get("emp_id"):
+        allowed = employee is not None and can_read_meeting_answers(
+            request.user, meeting, employee
+        )
+    else:
+        allowed = can_respond_to_meeting(request.user, meeting)
+    if not allowed:
+        return handle_no_permission(request)
     answer = MeetingsAnswer.objects.filter(meeting_id=meeting, employee_id=employee)
     questions = meeting.question_template.question.all()
     options = QuestionOptions.objects.all()
@@ -4176,6 +4199,8 @@ def meeting_answer_post(request, id):
         return HorillaRedirect(
             request, message=_("No Meetings found matching the query.")
         )
+    if not can_respond_to_meeting(request.user, meeting):
+        return handle_no_permission(request)
 
     employee = request.user.employee_get
     question_template = meeting.question_template.question.all()
@@ -4219,6 +4244,9 @@ def meeting_answer_view(request, id, emp_id, **kwargs):
             % {"class_name": "Meetings" if not meeting else "Employee"},
         )
 
+    if not can_read_meeting_answers(request.user, meeting, employee):
+        return handle_no_permission(request)
+
     answers = MeetingsAnswer.objects.filter(meeting_id=meeting, employee_id=employee)
 
     context = {
@@ -4243,6 +4271,8 @@ def meeting_question_template_view(request, meet_id):
     meeting = Meetings.objects.filter(id=meet_id).first()
     if not meeting:
         return HttpResponse()
+    if not can_respond_to_meeting(request.user, meeting):
+        return handle_no_permission(request)
     answer = MeetingsAnswer.objects.filter(meeting_id=meeting, employee_id=employee)
     is_answered = False
     if answer:

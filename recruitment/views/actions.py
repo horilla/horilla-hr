@@ -38,6 +38,8 @@ from recruitment.decorators import (
 )
 from recruitment.filters import StageFilter
 from recruitment.forms import StageCreationForm
+from horilla.methods import handle_no_permission
+from recruitment.methods import can_manage_recruitment
 from recruitment.models import Candidate, Recruitment, Stage, StageNote
 from recruitment.views.linkedin import delete_post
 from recruitment.views.paginator_qry import paginator_qry
@@ -195,6 +197,10 @@ def stage_delete(request, stage_id):
         except Stage.DoesNotExist:
             messages.error(request, _("Stage not found."))
             return HorillaRedirect(request)
+        if not can_manage_recruitment(
+            request, stage_obj.recruitment_id, "recruitment.delete_stage"
+        ):
+            return handle_no_permission(request)
 
         try:
             stage_managers = stage_obj.stage_managers.all()
@@ -372,6 +378,7 @@ def candidate_bulk_archive(request):
 
 @login_required
 @manager_can_enter(perm="recruitment.change_stage")
+@require_http_methods(["POST"])
 def remove_stage_manager(request, mid, sid):
     """
     This method is used to remove selected stage manager and also removing the  given
@@ -388,6 +395,10 @@ def remove_stage_manager(request, mid, sid):
             message=_("No %(model_name)s found matching the query.")
             % {"model_name": "Stage" if not stage_obj else "Employee"},
         )
+    if not can_manage_recruitment(
+        request, stage_obj.recruitment_id, "recruitment.change_stage"
+    ):
+        return handle_no_permission(request)
 
     notify.send(
         request.user.employee_get,
@@ -438,6 +449,8 @@ def remove_recruitment_manager(request, mid, rid):
         rid : recruitment_id
     """
     recruitment_obj = Recruitment.objects.get(id=rid)
+    if not can_manage_recruitment(request, recruitment_obj):
+        return handle_no_permission(request)
     manager = Employee.objects.get(id=mid)
     recruitment_obj.recruitment_managers.remove(manager)
     messages.success(request, _("Recruitment manager removed successfully."))

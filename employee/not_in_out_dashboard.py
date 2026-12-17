@@ -20,7 +20,9 @@ from base.backends import ConfiguredEmailBackend
 from base.forms import MailTemplateForm
 from base.methods import (
     build_safe_template_request,
+    employees_in_scope,
     export_data,
+    filtersubordinatesemployeemodel,
     generate_pdf,
     sanitize_mail_template_body,
     sanitize_mail_template_placeholders,
@@ -31,6 +33,7 @@ from employee.models import Employee
 from horilla import settings
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 
 
 def paginator_qry(qryset, page_number):
@@ -116,8 +119,18 @@ def send_mail(request, emp_id=None):
             return HorillaRedirect(
                 request, message=_("No Employee found matching the query.")
             )
-    employees = Employee.objects.all()
-    templates = HorillaMailTemplate.objects.all()
+    if employee is not None and not employees_in_scope(
+        request, [employee.id], "employee.change_employee"
+    ):
+        return handle_no_permission(request)
+    employees = filtersubordinatesemployeemodel(
+        request, Employee.objects.all(), "employee.change_employee"
+    )
+    templates = (
+        HorillaMailTemplate.objects.all()
+        if request.user.has_perm("base.view_horillamailtemplate")
+        else HorillaMailTemplate.objects.none()
+    )
     return render(
         request,
         "employee/send_mail.html",
@@ -210,6 +223,8 @@ def get_template(request, emp_id):
     """
     This method is used to return the mail template
     """
+    if not request.user.has_perm("base.view_horillamailtemplate"):
+        return handle_no_permission(request)
     body = (
         HorillaMailTemplate.find(emp_id).body
         if HorillaMailTemplate.find(emp_id)
@@ -248,6 +263,8 @@ def get_mail_preview(request):
         ids = parse_numeric_ids([emp_id] if emp_id else employee_ids)
         if ids is None:
             return HttpResponse("Invalid employee id", status=400)
+        if not employees_in_scope(request, ids, "employee.change_employee"):
+            return handle_no_permission(request)
         employee_obj = Employee.objects.filter(id__in=ids).first()
         if not employee_obj:
             return HttpResponse("Employee not found", status=404)
@@ -299,6 +316,14 @@ def send_mail_to_employee(request):
     if None in (employee_ids, template_attachment_ids, single_ids):
         messages.error(request, _("Invalid employee selection."))
         return HorillaRedirect(request)
+
+    if not employees_in_scope(
+        request, set(employee_ids) | set(single_ids), "employee.change_employee"
+    ) or (
+        template_attachment_ids
+        and not request.user.has_perm("base.view_horillamailtemplate")
+    ):
+        return handle_no_permission(request)
 
     employees = Employee.objects.filter(id__in=employee_ids)
 

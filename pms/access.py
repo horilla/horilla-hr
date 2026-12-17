@@ -190,6 +190,36 @@ def can_archive_feedback(user, feedback):
     )
 
 
+def can_delete_employee_objective(user, employee_objective):
+    """The rule of the single delete view: a holder of the delete permission, a
+    manager of the objective or the owner."""
+    if user.is_superuser or user.has_perm("pms.delete_employeeobjective"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    return bool(
+        employee
+        and (
+            employee_objective.employee_id_id == employee.pk
+            or employee_objective.objective_id.managers.filter(pk=employee.pk).exists()
+        )
+    )
+
+
+def can_delete_feedback(user, feedback):
+    """A holder of the delete permission, the feedback's manager or the
+    reviewee's reporting manager."""
+    if user.is_superuser or user.has_perm("pms.delete_feedback"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return False
+    return (
+        Feedback.objects.filter(pk=feedback.pk)
+        .filter(Q(manager_id=employee) | Q(**{f"employee_id__{REPORTS_TO}": employee}))
+        .exists()
+    )
+
+
 def can_archive_anonymous_feedback(user, feedback):
     """Its author, or a holder of the change permission."""
     return bool(
@@ -224,6 +254,17 @@ def can_respond_to_meeting(user, meeting):
         or _is_meeting_manager(user, meeting)
         or (employee and meeting.answer_employees.filter(pk=employee.pk).exists())
     )
+
+
+def can_read_meeting_answers(user, meeting, employee):
+    """The answers ``employee`` gave to a meeting: that employee, a manager of
+    the meeting or a holder of the view permission."""
+    if user.is_superuser or user.has_perm("pms.view_meetings"):
+        return True
+    if _is_meeting_manager(user, meeting):
+        return True
+    own = getattr(user, "employee_get", None)
+    return bool(own and own == employee and can_respond_to_meeting(user, meeting))
 
 
 def can_share_feedback(user, feedback):
@@ -341,9 +382,15 @@ def refuse_out_of_scope(attrs):
         else:
             yield value
 
+    from employee.models import Employee
+
     for value in flatten(list(attrs.values())):
         if not isinstance(value, Model):
             continue
         companies = _companies_of(value)
         if companies and not any(company.pk in allowed for company in companies):
+            raise PermissionDenied(_("You do not have permission to perform this action."))
+        # An employee with no company shows in every company's lists, so a
+        # caller who has a company may not re-point a record at one.
+        if isinstance(value, Employee) and not companies and allowed:
             raise PermissionDenied(_("You do not have permission to perform this action."))

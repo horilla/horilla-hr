@@ -29,6 +29,8 @@ from base.methods import has_export_access
 from employee.forms import BulkUpdateFieldForm
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
+from recruitment.methods import can_manage_candidate
 from horilla_views.cbv_methods import (
     export_xlsx,
     hx_request_required,
@@ -1018,9 +1020,7 @@ class TalentPoolDynamicCreateFormView(HorillaFormView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
-@method_decorator(
-    all_manager_can_enter(perm="recruitment.change_candidate"), name="dispatch"
-)
+@method_decorator(manager_can_enter(perm="recruitment.change_candidate"), name="dispatch")
 class ToSkillZoneFormView(HorillaFormView):
     """
     Form View
@@ -1032,8 +1032,11 @@ class ToSkillZoneFormView(HorillaFormView):
     dynamic_create_fields = [("skill_zone_ids", TalentPoolDynamicCreateFormView)]
 
     def dispatch(self, request, *args, **kwargs):
-        if not Candidate.objects.filter(id=kwargs.get("cand_id")).exists():
+        candidate = Candidate.objects.filter(id=kwargs.get("cand_id")).first()
+        if candidate is None:
             return HttpResponse()
+        if not can_manage_candidate(request, candidate):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def get_initial(self) -> dict:
@@ -1093,13 +1096,25 @@ class ToSkillZoneFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(
-    all_manager_can_enter(perm="recruitment.change_candidate"), name="dispatch"
-)
+@method_decorator(manager_can_enter(perm="recruitment.change_candidate"), name="dispatch")
 class RejectReasonFormView(HorillaFormView):
     """
     Form View
     """
+
+    def dispatch(self, request, *args, **kwargs):
+        # The candidate comes from the query string and from the posted form:
+        # the caller must manage every one named.
+        named = {request.GET.get("candidate_id"), request.POST.get("candidate_id")}
+        for candidate_id in named - {None, ""}:
+            candidate = (
+                Candidate.objects.filter(id=candidate_id).first()
+                if str(candidate_id).isdigit()
+                else None
+            )
+            if candidate is None or not can_manage_candidate(request, candidate):
+                return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     model = RejectedCandidate
     form_class = RejectedCandidateForm

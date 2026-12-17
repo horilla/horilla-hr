@@ -1132,6 +1132,13 @@ def payslip_pending_attendance_action(request):
     except (Attendance.DoesNotExist, ValueError, TypeError):
         return HttpResponse("")
 
+    from horilla.decorators import can_act_on_employee
+
+    if not can_act_on_employee(
+        request.user, attendance.employee_id, "attendance.change_attendance"
+    ):
+        return handle_no_permission(request)
+
     if action == "validate":
         attendance.attendance_validated = True
         attendance.save()

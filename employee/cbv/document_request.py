@@ -209,6 +209,13 @@ class DocumentRejectCbvForm(HorillaFormView):
     form_class = RejectForm
     hx_confirm = _("Do you want to reject this request")
 
+    def dispatch(self, request, *args, **kwargs):
+        from employee.views import decidable_documents
+
+        if not decidable_documents(request, [kwargs.get("pk")]).exists():
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if self.form.instance.pk:

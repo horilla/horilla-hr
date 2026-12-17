@@ -800,9 +800,13 @@ def create_leave_report(request):
     else:
         company = Company.objects.filter(id=company_id).first()
 
-    leave_requests = LeaveRequest.objects.filter(
-        status__in=["approved", "cancel_requested"]
-    ).select_related("employee_id", "leave_type_id")
+    leave_requests = filtersubordinates(
+        request,
+        LeaveRequest.objects.filter(
+            status__in=["approved", "cancel_requested"]
+        ).select_related("employee_id", "leave_type_id"),
+        "leave.view_leaverequest",
+    )
     used_days_map = defaultdict(float)
     leave_request_map = defaultdict(list)
 
@@ -814,7 +818,9 @@ def create_leave_report(request):
         used_days_map[key] += lreq.requested_days
         leave_request_map[lreq.employee_id.id].append(lreq)
 
-    employees = Employee.objects.all()
+    employees = filtersubordinatesemployeemodel(
+        request, Employee.objects.all(), "leave.view_leaverequest"
+    )
 
     for employee in employees:
         employee_id = employee.id
