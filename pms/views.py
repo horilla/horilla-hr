@@ -2122,7 +2122,7 @@ def feedback_answer_post(request, id):
         with transaction.atomic():
             # Lock the feedback so two posts from one person cannot both pass
             # the "not answered yet" check below.
-            Feedback.objects.select_for_update().filter(pk=feedback.pk).first()
+            Feedback.objects.select_for_update(of=("self",)).filter(pk=feedback.pk).first()
             if Answer.objects.filter(
                 feedback_id=feedback, employee_id=employee
             ).exists():

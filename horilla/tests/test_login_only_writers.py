@@ -173,7 +173,7 @@ class TicketClaimTests(Base):
         self.assertFalse(self.ticket.assigned_to.filter(pk=self.attacker.pk).exists())
 
     def test_an_employee_in_the_department_it_was_raised_on_can(self):
-        self.as_user(self.hr_user).get(
+        self.as_user(self.hr_user).post(
             reverse("claim-ticket", kwargs={"id": self.ticket.pk})
         )
         self.assertTrue(self.ticket.assigned_to.filter(pk=self.hr.pk).exists())

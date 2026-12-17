@@ -368,7 +368,9 @@ class BaseStreamD(SecurityProofCase):
         from base.models import DynamicEmailConfiguration
 
         old, new = self._mail_servers()
-        grant_app_permissions(self.hr_user, ["base"])
+        # Replacing the primary mail server is for superusers only.
+        self.hr_user.is_superuser = True
+        self.hr_user.save()
         self.client_as("hr_manager").post("/replace-primary-mail/", {"replace_mail": new.pk})
         self.assertFalse(DynamicEmailConfiguration.objects.filter(pk=old.pk).exists())
         new.refresh_from_db()
