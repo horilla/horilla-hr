@@ -2163,16 +2163,18 @@ def leave_assign(request):
     page_reload = AvailableLeave.objects.count() == 0
 
     if request.method == "POST":
+        # manager_can_enter admits any manager of anybody; the employees named
+        # here must be the caller's own reports unless they hold the permission.
+        # Checked before the form so a refusal does not depend on the rest of the
+        # payload being valid.
+        if not employees_in_scope(
+            request, request.POST.getlist("employee_id"), "leave.add_availableleave"
+        ):
+            return handle_no_permission(request)
         form = AssignLeaveForm(request.POST)
         if form.is_valid():
             leave_type_ids = request.POST.getlist("leave_type_id")
             employee_ids = request.POST.getlist("employee_id")
-            # manager_can_enter admits any manager of anybody; the employees named
-            # here must be the caller's own reports unless they hold the permission.
-            if not employees_in_scope(
-                request, employee_ids, "leave.add_availableleave"
-            ):
-                return handle_no_permission(request)
 
             if leave_type_ids and employee_ids:
                 leave_types = LeaveType.objects.filter(id__in=leave_type_ids)

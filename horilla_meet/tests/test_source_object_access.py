@@ -180,7 +180,7 @@ class InterviewGoogleMeetingAccessTests(SourceAccessBase):
 
     def test_error_response_hides_exception_text(self):
         with mock.patch(
-            "horilla_meet.views.GoogleMeeting.objects.update_or_create",
+            "horilla_meet.views.save_google_meeting",
             side_effect=RuntimeError("secret-internal-detail"),
         ):
             response = self._get(self.url_name, self.owner_user, self.interview.pk)
