@@ -28,6 +28,7 @@ from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, EmailMultiAlternatives
@@ -1225,6 +1226,33 @@ def change_username(request):
     return render(request, "base/auth/username_change.html", {"form": form})
 
 
+OTP_MAX_MISSES = 5
+OTP_LOCK_SECONDS = 600
+
+
+def _otp_key(user):
+    return f"otp-misses:{getattr(user, 'pk', None)}"
+
+
+def _otp_miss(user):
+    """Count one wrong code for ``user``; atomic across requests and sessions."""
+    key = _otp_key(user)
+    cache.add(key, 0, OTP_LOCK_SECONDS)
+    try:
+        return cache.incr(key)
+    except ValueError:
+        cache.set(key, 1, OTP_LOCK_SECONDS)
+        return 1
+
+
+def _otp_locked(user):
+    return (cache.get(_otp_key(user)) or 0) >= OTP_MAX_MISSES
+
+
+def _otp_reset(user):
+    cache.delete(_otp_key(user))
+
+
 def two_factor_auth(request):
     """
     function to handle two-factor authentication for users.
@@ -1244,7 +1272,11 @@ def two_factor_auth(request):
 
     if request.method == "POST":
         user_otp = request.POST.get("otp") or ""
+        if _otp_locked(request.user):
+            messages.error(request, _("Too many incorrect attempts. Request a new OTP."))
+            return render(request, "base/auth/two_factor_auth.html")
         if otp is not None and hmac.compare_digest(str(user_otp), str(otp)):
+            _otp_reset(request.user)
             request.session["otp_code"] = None
             request.session["otp_code_timestamp"] = None
             request.session["otp_attempts"] = 0
@@ -1258,12 +1290,13 @@ def two_factor_auth(request):
         else:
             # A six-digit code with a ten-minute life is guessable at network
             # speed; a handful of misses burns the code and forces a resend.
-            attempts = request.session.get("otp_attempts", 0) + 1
-            request.session["otp_attempts"] = attempts
+            # The count lives in the cache, keyed by user, and is bumped
+            # atomically: a counter in the session lets parallel requests all
+            # read the same value, and a fresh session or a resend reset it.
+            attempts = _otp_miss(request.user)
             if attempts >= 5:
                 request.session["otp_code"] = None
                 request.session["otp_code_timestamp"] = None
-                request.session["otp_attempts"] = 0
                 request.session.save()
                 messages.error(
                     request, _("Too many incorrect attempts. Request a new OTP.")
@@ -2290,6 +2323,7 @@ def mail_server_test_email(request):
 
 
 @login_required
+@superuser_required
 @permission_required("base.delete_dynamicemailconfiguration")
 def mail_server_delete(request):
     """
@@ -2334,6 +2368,7 @@ def mail_server_delete(request):
 
 
 @login_required
+@superuser_required
 def replace_primary_mail(request):
     """
     This method is used to replace primary mail server
@@ -2352,6 +2387,7 @@ def replace_primary_mail(request):
 
 
 @login_required
+@superuser_required
 @hx_request_required
 @permission_required("base.add_dynamicemailconfiguration")
 def mail_server_create_or_update(request):
@@ -9070,18 +9106,16 @@ def protected_media(request, path):
     # doing so would turn any file upload into stored XSS (CWE-79). Such files
     # are forced to download instead. See GHSA-p68r-g665-5cm9.
     content_type, _encoding = mimetypes.guess_type(media_path)
-    renderable_active_types = {
-        "text/html",
-        "application/xhtml+xml",
-        "image/svg+xml",
-        "application/xml",
-        "text/xml",
-        "application/xslt+xml",
-        "text/javascript",
-        "application/javascript",
-        "application/x-javascript",
+    # Allowlist, not denylist: only types that cannot run script in this
+    # origin render inline; every other type downloads.
+    inline_types = {
+        "image/png",
+        "image/jpeg",
+        "image/gif",
+        "image/webp",
+        "application/pdf",
     }
-    force_download = content_type is None or content_type in renderable_active_types
+    force_download = content_type not in inline_types
 
     response = FileResponse(open(media_path, "rb"))
     # Always send a content type so the browser does not sniff one of its own.
@@ -9089,6 +9123,11 @@ def protected_media(request, path):
     # Block MIME sniffing -- a browser must honour the declared type and not
     # re-interpret e.g. an octet-stream as HTML.
     response["X-Content-Type-Options"] = "nosniff"
+    # Whatever a file turns out to be, it gets no script, no network and no
+    # same-origin access in this origin. (Browsers' built-in PDF viewers do not
+    # work inside a CSP sandbox, and a PDF cannot run script here.)
+    if content_type != "application/pdf":
+        response["Content-Security-Policy"] = "sandbox; default-src 'none'"
     if force_download:
         filename = os.path.basename(media_path)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'

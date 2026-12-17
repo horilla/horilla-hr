@@ -2,6 +2,7 @@
 middleware.py
 """
 
+import logging
 from urllib.parse import urlparse
 
 from django.apps import apps
@@ -487,6 +488,26 @@ class ForcePasswordChangeMiddleware:
         return self.get_response(request)
 
 
+logger = logging.getLogger(__name__)
+
+
+def two_factor_is_enforced():
+    """Whether a second factor is required at sign-in on this install.
+
+    It needs the setting on and a mail configuration to send the code by; the
+    web middleware and the API login both ask this one question.
+    """
+    if not settings.TWO_FACTORS_AUTHENTICATION:
+        return False
+    try:
+        return ConfiguredEmailBackend().configuration is not None
+    except Exception:
+        # Fail closed: an error while checking must not switch the second
+        # factor off.
+        logger.exception("could not read the mail configuration for two-factor")
+        return True
+
+
 class TwoFactorAuthMiddleware:
     """
     Middleware to enforce two-factor authentication for specific users.
@@ -496,8 +517,9 @@ class TwoFactorAuthMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        # /change-password is deliberately not listed: a password alone must
+        # not let someone change the account's password past the second factor.
         excluded_paths = [
-            "/change-password",
             "/login",
             "/logout",
             "/two-factor",
@@ -511,15 +533,9 @@ class TwoFactorAuthMiddleware:
         if request.path.rstrip("/") in excluded_paths:
             return self.get_response(request)
 
-        if settings.TWO_FACTORS_AUTHENTICATION:
-            try:
-                if ConfiguredEmailBackend().configuration is not None:
-                    if hasattr(request, "user") and request.user.is_authenticated:
-                        if not request.session.get("otp_code_verified", False):
-                            return redirect("/two-factor")
-                else:
-                    return self.get_response(request)
-            except Exception as e:
-                return self.get_response(request)
+        if two_factor_is_enforced():
+            if hasattr(request, "user") and request.user.is_authenticated:
+                if not request.session.get("otp_code_verified", False):
+                    return redirect("/two-factor")
 
         return self.get_response(request)

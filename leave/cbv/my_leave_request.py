@@ -563,7 +563,13 @@ class MyLeaveRequestSingleForm(HorillaFormView):
         resolved = resolve(self.request.path_info)
         leave_id = resolved.kwargs.get("leave")
         leave_type = LeaveType.objects.get(id=leave_id)
-        form = self.form_class(self.request.POST, self.request.FILES, employee=employee)
+        # Validate the type the URL names: the form checks balance, restricted
+        # days and attachments for whatever type it is bound to, and the save
+        # below uses the URL's type.
+        data = self.request.POST.copy()
+        data["leave_type_id"] = str(leave_type.pk)
+        data["employee_id"] = str(employee.pk)
+        form = self.form_class(data, self.request.FILES, employee=employee)
         start_date = datetime.strptime(self.request.POST.get("start_date"), "%Y-%m-%d")
         end_date = datetime.strptime(self.request.POST.get("end_date"), "%Y-%m-%d")
         start_date_breakdown = self.request.POST.get("start_date_breakdown")
@@ -590,9 +596,7 @@ class MyLeaveRequestSingleForm(HorillaFormView):
                 None, _("There is already a leave request for this date range")
             )
             return self.form_invalid(form)
-        elif requested_days <= available_total_leave or form.instance.status not in [
-            "approved"
-        ]:
+        else:
             if form.is_valid():
                 leave_request = form.save(commit=False)
                 save = True

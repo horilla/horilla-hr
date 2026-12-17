@@ -534,9 +534,14 @@ class LeaveAllocationBulkFormView(EmployeeScopeMixin, HorillaFormView):
         reporting manager of every chosen employee.
         """
         user = self.request.user
-        if user.has_perm("leave.delete_leaveallocationrequest"):
-            return True
         manager = getattr(user, "employee_get", None)
+        # Never for yourself: approving credits the balance.
+        if manager is not None and str(manager.pk) in {
+            str(employee_id) for employee_id in employee_ids
+        }:
+            return False
+        if user.has_perm("leave.change_leaveallocationrequest"):
+            return True
         if manager is None:
             return False
         return not (

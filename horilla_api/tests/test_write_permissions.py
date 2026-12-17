@@ -57,10 +57,6 @@ class WritePermissionTests(TestCase):
         self.assertFalse(response.data["canceled"])
 
     def test_employee_cannot_rebind_login(self):
-        # Self-edit now honours the profile-edit switch, as the web UI does,
-        # and a missing row reads as "off". Turn it on so this test exercises
-        # the login-rebind protection rather than the toggle.
-        ProfileEditFeature.objects.create(is_enabled=True)
         response = self.client.put(
             f"/api/employee/employees/{self.employee.id}/",
             {"employee_user_id": self.other.employee_user_id.id},

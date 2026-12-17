@@ -86,8 +86,11 @@ def leave_allocation_reject_permission(function=None, *args, **kwargs):
         """
         try:
             leave_allocation_request = LeaveAllocationRequest.objects.get(id=req_id)
+            # Nobody decides their own request: approving credits the balance.
+            if request.user.employee_get == leave_allocation_request.employee_id:
+                return handle_no_permission(request)
             if (
-                request.user.has_perm("leave.delete_leaveallocationrequest")
+                request.user.has_perm("leave.change_leaveallocationrequest")
                 or request.user.employee_get
                 == leave_allocation_request.employee_id.employee_work_info.reporting_manager_id
             ):

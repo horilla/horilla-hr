@@ -14,6 +14,7 @@ from django.shortcuts import render
 from django.utils.translation import gettext as _
 
 from base.templatetags.horillafilters import is_check_in_enabled
+from horilla.date_range import clamp_date_range
 from horilla.decorators import login_required
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -39,7 +40,7 @@ def _parse_period(request):
         to_date = today
     if to_date < from_date:
         to_date = from_date
-    return from_date, to_date
+    return clamp_date_range(from_date, to_date)
 
 
 def _parse_month(request):
@@ -352,6 +353,8 @@ def ess_monthly_summary(request):
     # Days that haven't happened yet would all read as "Absent"; stop at today.
     # Approved leave booked ahead is still drawn on the grid (not counted).
     to_date = max(from_date, min(to_date, date.today()))
+    # One calendar card per month is drawn, so this view takes a shorter span.
+    from_date, to_date = clamp_date_range(from_date, to_date, max_days=62)
     context = _build_calendar_context(
         employee, from_date, to_date, show_future_leave=True
     )

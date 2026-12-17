@@ -565,6 +565,17 @@ class AttendanceRequestView(APIView):
     def post(self, request):
         from attendance.forms import NewRequestForm
 
+        # The web view offers only yourself and your reports (everyone with the
+        # permission); the API must not accept a colleague's id either.
+        target = _payload_employee(request.data)
+        if target is not None and target != request.user.employee_get:
+            if not can_act_on_employee(
+                request.user, target, "attendance.change_attendance"
+            ):
+                return Response(
+                    {"error": _("You do not have permission to perform this action.")},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
         form = NewRequestForm(data=request.data)
         if form.is_valid():
             work_type = form.cleaned_data.get("work_type_id")
@@ -853,7 +864,13 @@ class LateComeEarlyOutView(APIView):
 
     def get(self, request, pk=None):
         data = LateComeEarlyOutFilter(request.GET)
-        serializer = AttendanceLateComeEarlyOutSerializer(data.qs, many=True)
+        # Same scope as the web page: own rows, reports' rows, or the permission.
+        records = filtersubordinates(
+            request, data.qs, "attendance.view_attendancelatecomeearlyout"
+        ) | data.qs.filter(employee_id__employee_user_id=request.user)
+        serializer = AttendanceLateComeEarlyOutSerializer(
+            records.distinct(), many=True
+        )
         return Response(serializer.data, status=200)
 
     @method_decorator(
@@ -876,9 +893,18 @@ class AttendanceActivityView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        data = AttendanceActivity.objects.all()
-        serializer = AttendanceActivitySerializer(data, many=True)
-        return Response(serializer.data, status=200)
+        activities = AttendanceActivity.objects.all()
+        # Same scope as the web page: own rows, reports' rows, or the permission.
+        data = (
+            filtersubordinates(
+                request, activities, "attendance.view_attendanceovertime"
+            )
+            | activities.filter(employee_id__employee_user_id=request.user)
+        ).distinct().order_by("-pk")
+        paginator = HorillaPageNumberPagination()
+        page = paginator.paginate_queryset(data, request)
+        serializer = AttendanceActivitySerializer(page, many=True)
+        return paginator.get_paginated_response(serializer.data)
 
 
 class TodayAttendance(APIView):

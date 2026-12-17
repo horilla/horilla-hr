@@ -368,30 +368,33 @@ def export_results(request, pk):
     response["Content-Disposition"] = f'attachment; filename="survey-{survey.pk}.csv"'
     response.write("﻿")
     writer = csv.writer(response)
-    header = ["#", _("Submitted at")]
-    if not survey.is_anonymous:
+    anonymous = survey.is_anonymous
+    # An anonymous export carries no row number and no time of day, and its rows
+    # come in random order: any of them would line the answers up with the
+    # Audience list again.
+    header = [_("Submitted on")] if anonymous else ["#", _("Submitted at")]
+    if not anonymous:
         header += [_("Employee"), _("Department")]
     # Answers are free text typed by respondents: guard every cell so none
     # runs as a formula when the file is opened.
     writer.writerow(
         [safe_cell(cell) for cell in header + [q.question for q in questions]]
     )
-    rows = (
-        SurveyResponse.objects.filter(survey=survey, is_draft=False)
-        .select_related("invitation__employee__employee_work_info__department_id")
-        .order_by("submitted_at")
+    rows = SurveyResponse.objects.filter(survey=survey, is_draft=False).select_related(
+        "invitation__employee__employee_work_info__department_id"
     )
+    rows = rows.order_by("?") if anonymous else rows.order_by("submitted_at")
     for index, row in enumerate(rows, start=1):
         values = row.answers_by_question()
-        line = [
-            index,
-            (
-                timezone.localtime(row.submitted_at).strftime("%Y-%m-%d %H:%M")
-                if row.submitted_at
-                else ""
-            ),
-        ]
-        if not survey.is_anonymous:
+        moment = (
+            timezone.localtime(row.submitted_at).strftime(
+                "%Y-%m-%d" if anonymous else "%Y-%m-%d %H:%M"
+            )
+            if row.submitted_at
+            else ""
+        )
+        line = [moment] if anonymous else [index, moment]
+        if not anonymous:
             employee = row.invitation.employee if row.invitation else None
             line += [
                 employee.get_full_name() if employee else "",

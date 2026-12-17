@@ -1472,6 +1472,7 @@ def get_raised_on(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 def claim_ticket(request, id):
     """
     This is a function for an employee to claim an unassigned ticket -

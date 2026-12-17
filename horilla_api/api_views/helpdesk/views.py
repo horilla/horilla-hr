@@ -541,7 +541,12 @@ class CommentGetUpdateDeleteAPIView(APIView):
         # Check if user owns the comment
         if comment.employee_id != request.user.employee_get:
             return Response({"error": _("Permission denied")}, status=403)
-        serializer = CommentSerializer(comment, data=request.data, partial=True)
+        # Only the text is the author's to change: the ticket and the author
+        # are fixed when the comment is made.
+        data = request.data.copy()
+        data.pop("ticket_id", None)
+        data.pop("employee_id_write", None)
+        serializer = CommentSerializer(comment, data=data, partial=True)
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=200)

@@ -89,7 +89,47 @@ def _moves_record_to_other_employee(request, record):
     return any(value != str(current) for value in _payload_employee_ids(request))
 
 
-def manager_or_owner_permission_required(model_class, perm):
+def manager_or_perm_for_target(perm):
+    """
+    Gate a create handler: the caller must hold ``perm`` or be the reporting
+    manager of every employee the body names, and never the caller themselves.
+
+    ``manager_permission_required`` asks only whether the caller manages anyone
+    at all, so a manager of one person could create records for the whole
+    company. A create names its target in the body, so the body is the target
+    to check; no target, an unknown one, or one the caller does not manage
+    denies.
+    """
+
+    def decorator(func):
+        @wraps(func)
+        def wrapper(self, request, *args, **kwargs):
+            if request.user.has_perm(perm):
+                return func(self, request, *args, **kwargs)
+            employee = request.user.employee_get
+            ids = _payload_employee_ids(request)
+            targets = Employee.objects.filter(pk__in=ids) if ids else []
+            allowed = (
+                bool(ids)
+                and len(targets) == len(set(ids))
+                and all(
+                    target != employee and check_manager(employee, target)
+                    for target in targets
+                )
+            )
+            if allowed:
+                return func(self, request, *args, **kwargs)
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        return wrapper
+
+    return decorator
+
+
+def manager_or_owner_permission_required(model_class, perm, allow_owner=True):
     """
     Allow the owner of the record, a user holding ``perm``, or the reporting
     manager *of the specific employee the record belongs to*.
@@ -142,14 +182,21 @@ def manager_or_owner_permission_required(model_class, perm):
                         {"error": _("The employee of this record cannot be changed.")},
                         status=status.HTTP_403_FORBIDDEN,
                     )
-                if target.employee_id == employee:
+                if allow_owner and target.employee_id == employee:
                     return func(self, request, pk, *args, **kwargs)
             else:
                 # Nothing exists yet, so the target is whoever the payload names.
                 # Compare as text: a form-encoded body delivers the id as a
                 # string and JSON as an int, and an owner whose own id failed to
                 # match would previously fall through to the manager branch.
-                data = request.data if hasattr(request.data, "get") else {}
+                # A body on a safe method is not a statement about who is
+                # asking; only a write names its own target.
+                data = (
+                    request.data
+                    if hasattr(request.data, "get")
+                    and request.method not in ("GET", "HEAD", "OPTIONS")
+                    else {}
+                )
                 target_id = data.get("employee_id")
                 if target_id is not None and str(target_id) == str(employee.id):
                     return func(self, request, *args, **kwargs)

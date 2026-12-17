@@ -15,7 +15,7 @@ from base.cbv.shift_request import ShiftRequestList
 from base.cbv.work_type_request import WorkRequestListView
 from base.decorators import manager_can_enter
 from base.filters import AnnouncementFilter, AnnouncementViewFilter
-from base.methods import filtersubordinates
+from base.methods import filtersubordinates, visible_announcements
 from base.models import Announcement, AnnouncementView
 from employee.filters import EmployeeWorkInformationFilter
 from employee.forms import EmployeeWorkInformationUpdateForm
@@ -210,7 +210,7 @@ class DashboardAnnouncementView(HorillaListView):
         self.search_url = reverse("dashboard-announcement-list")
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        queryset = visible_announcements(self.request.user, super().get_queryset())
         queryset = queryset.exclude(expire_date__lt=datetime.today().date()).order_by(
             "-created_at"
         )

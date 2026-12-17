@@ -131,8 +131,9 @@ class WriteTargetScopingTests(TestCase):
 
     def test_cannot_read_or_delete_a_stranger_rotating_assignment(self):
         assignment = self._rotating_assignment(self.victim, "Rotate A")
+        # A read of a record outside your scope looks like a missing record.
         self.assertEqual(
-            self.client.get(ROTATING_ASSIGN.format(assignment.pk)).status_code, 403
+            self.client.get(ROTATING_ASSIGN.format(assignment.pk)).status_code, 404
         )
         self.assertEqual(
             self.client.delete(ROTATING_ASSIGN.format(assignment.pk)).status_code, 403

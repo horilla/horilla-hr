@@ -99,10 +99,21 @@ def answer(request, token):
                 )
             if not errors:
                 now = timezone.now()
+                # An anonymous answer keeps only the day it came in: a precise
+                # time on both the answer and the invitation would let the two
+                # be matched up again.
+                answered_at = (
+                    timezone.localtime(now).replace(
+                        hour=0, minute=0, second=0, microsecond=0
+                    )
+                    if survey.is_anonymous
+                    else now
+                )
                 SurveyResponse.objects.filter(pk=response.pk).update(
                     is_draft=False,
-                    submitted_at=now,
+                    submitted_at=answered_at,
                     invitation=None if survey.is_anonymous else invitation,
+                    **({"started_at": answered_at} if survey.is_anonymous else {}),
                 )
                 SurveyInvitation._base_manager.filter(pk=invitation.pk).update(
                     status=SurveyInvitation.STATUS_SUBMITTED, submitted_at=now

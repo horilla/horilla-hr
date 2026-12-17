@@ -12,7 +12,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
 from base.forms import AnnouncementForm
-from base.methods import closest_numbers
+from base.methods import closest_numbers, visible_announcements
 from base.models import Announcement, AnnouncementView, Attachment
 from employee.models import Employee
 from horilla.http.response import HorillaRedirect
@@ -153,6 +153,13 @@ class AnnouncementDetailView(HorillaDetailedView):
 
     model = Announcement
     template_name = "announcement/announcement_one.html"
+
+    def get_object(self, queryset=None):
+        # Only an announcement the viewer is an audience of: an id outside it
+        # reads as "no record", not as the announcement.
+        if queryset is None:
+            queryset = visible_announcements(self.request.user)
+        return super().get_object(queryset)
 
     def get_context_data(self, **kwargs):
         import ast

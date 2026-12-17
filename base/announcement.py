@@ -14,7 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
 from base.forms import AnnouncementCommentForm, AnnouncementForm
-from base.methods import closest_numbers, filter_own_records
+from base.methods import closest_numbers, filter_own_records, visible_announcements
 from base.models import (
     Announcement,
     AnnouncementComment,
@@ -318,7 +318,12 @@ def create_announcement_comment(request, anoun_id):
     """
     This method renders form and template to create Announcement comments
     """
-    anoun = Announcement.objects.filter(id=anoun_id).first()
+    anoun = visible_announcements(
+        request.user, Announcement.objects.filter(id=anoun_id)
+    ).first()
+    if anoun is None or anoun.disable_comments:
+        messages.error(request, _("You can't comment on this announcement."))
+        return HorillaRedirect(request)
     emp = request.user.employee_get
     form = AnnouncementCommentForm(
         initial={"employee_id": emp.id, "request_id": anoun_id}
@@ -363,7 +368,9 @@ def comment_view(request, anoun_id):
     """
     This method is used to view all comments in the announcements
     """
-    announcement = Announcement.objects.filter(id=anoun_id).first()
+    announcement = visible_announcements(
+        request.user, Announcement.objects.filter(id=anoun_id)
+    ).first()
     if not announcement:
         messages.error(request, _("Announcement not found."))
         return HorillaRedirect(request)

@@ -1473,6 +1473,18 @@ if apps.is_installed("attendance"):
             instance_id = None
             if self.instance:
                 instance_id = self.instance.id
+            # The field itself accepts any attendance id; only this employee's
+            # own attendance on days off may be converted.
+            if employee is not None:
+                allowed = set(
+                    get_leave_day_attendance(
+                        employee, comp_id=instance_id
+                    ).values_list("pk", flat=True)
+                )
+                if any(attendance.pk not in allowed for attendance in attendance_id):
+                    raise forms.ValidationError(
+                        {"attendance_id": _("Select valid attendance records.")}
+                    )
             for attendance in attendance_id:
                 if (
                     CompensatoryLeaveRequest.objects.filter(

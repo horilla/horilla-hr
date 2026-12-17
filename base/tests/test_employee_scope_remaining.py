@@ -107,7 +107,7 @@ class LeaveAllocationBulkTests(Base):
 
     def test_the_approve_permission_may_approve_for_anyone(self):
         _grant(self.manager_user, "leave.add_leaveallocationrequest")
-        _grant(self.manager_user, "leave.delete_leaveallocationrequest")
+        _grant(self.manager_user, "leave.change_leaveallocationrequest")
         self._post([self.stranger], approve=True)
         self.assertEqual(
             AvailableLeave.objects.get(employee_id=self.stranger).available_days, 5

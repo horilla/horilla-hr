@@ -24,6 +24,7 @@ from base.forms import (
 )
 from base.methods import (
     choosesubordinates,
+    decided_request_locked,
     filtersubordinates,
     has_export_access,
     is_reportingmanager,
@@ -534,6 +535,11 @@ class ShiftRequestFormView(EmployeeScopeMixin, HorillaFormView):
 
     def form_valid(self, form: ShiftRequestForm) -> HttpResponse:
         if form.is_valid():
+            if form.instance.pk and decided_request_locked(
+                self.request.user, ShiftRequest, form.instance.pk, "base.change_shiftrequest"
+            ):
+                messages.info(self.request, _("Can't edit a decided request"))
+                return self.HttpResponse()
             if form.instance.pk:
                 message = _("Shift request updated Successfully")
                 form.save()
@@ -669,6 +675,11 @@ class ShiftAllocationFormView(EmployeeScopeMixin, HorillaFormView):
 
     def form_valid(self, form: ShiftAllocationForm) -> HttpResponse:
         if form.is_valid():
+            if form.instance.pk and decided_request_locked(
+                self.request.user, ShiftRequest, form.instance.pk, "base.change_shiftrequest"
+            ):
+                messages.info(self.request, _("Can't edit a decided request"))
+                return HorillaRedirect(self.request)
             if form.instance.pk:
                 message = _("Shift request updated Successfully")
                 form.save()

@@ -455,7 +455,11 @@ def daywise_import(request):
         return redirect(target)
     dates, cells = parsed
     days = sorted(dates.values())
-    if len(days) > DAILY_VIEW_MAX_DAYS:
+    # The span matters, not the number of columns: two date columns a century
+    # apart are two columns but a hundred years of rows to build.
+    if len(days) > DAILY_VIEW_MAX_DAYS or (
+        days and (days[-1] - days[0]).days >= DAILY_VIEW_MAX_DAYS
+    ):
         messages.error(
             request,
             _("The Day-Wise Sheet Covers Up To %(days)s Days.")

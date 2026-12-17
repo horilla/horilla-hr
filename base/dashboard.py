@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
+from horilla.date_range import clamp_date_range
 from horilla.decorators import login_required
 
 
@@ -272,7 +273,7 @@ def _parse_period(request):
         to_date = date.fromisoformat(to_str) if to_str else today
     except (ValueError, TypeError):
         to_date = today
-    return from_date, to_date
+    return clamp_date_range(from_date, to_date)
 
 
 def _current_month_bounds():
@@ -841,6 +842,7 @@ def dashboard_gender_split(request):
 @login_required
 def dashboard_announcements(request):
     """Active announcements for the current user."""
+    from base.methods import visible_announcements
     from base.models import Announcement
 
     today = date.today()
@@ -849,8 +851,11 @@ def dashboard_announcements(request):
     try:
         from django.db.models import Q
 
-        qs = Announcement.objects.filter(
-            Q(expire_date__gte=today) | Q(expire_date__isnull=True),
+        qs = visible_announcements(
+            request.user,
+            Announcement.objects.filter(
+                Q(expire_date__gte=today) | Q(expire_date__isnull=True),
+            ),
         ).order_by("-created_at")[:20]
 
         for ann in qs:
