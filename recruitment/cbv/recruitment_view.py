@@ -726,7 +726,7 @@ class RecruitmentForm(HorillaFormView):
                     for pk in instance.recruitment_managers.values_list("pk", flat=True)
                 ],
             )
-            data["company_id"] = instance.company_id_id or ""
+            data["company_id"] = str(instance.company_id_id or "")
         return data
 
     def init_form(self, *args, data={}, files={}, instance=None, **kwargs):

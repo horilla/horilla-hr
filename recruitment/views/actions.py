@@ -180,18 +180,22 @@ def note_delete_individual(request, note_id):
         return handle_no_permission(request)
     user = request.user
     employee = getattr(user, "employee_get", None) if user.is_authenticated else None
-    if employee is not None and (
-        user.has_perm("recruitment.delete_stagenote")
-        or note.updated_by_id == employee.pk
-        or note.stage_id.stage_managers.filter(pk=employee.pk).exists()
-        or note.candidate_id.recruitment_id.recruitment_managers.filter(
-            pk=employee.pk
-        ).exists()
-    ):
-        allowed = True
+    if employee is not None:
+        # An authenticated employee is judged as staff only.
+        allowed = bool(
+            user.has_perm("recruitment.delete_stagenote")
+            or note.updated_by_id == employee.pk
+            or note.stage_id.stage_managers.filter(pk=employee.pk).exists()
+            or note.candidate_id.recruitment_id.recruitment_managers.filter(
+                pk=employee.pk
+            ).exists()
+        )
     else:
-        # A candidate session deletes only a note the candidate wrote.
-        allowed = note.updated_by_id is None
+        # A candidate session deletes only a note the candidate wrote, on
+        # their own record.
+        allowed = note.updated_by_id is None and str(
+            request.session.get("candidate_id")
+        ) == str(note.candidate_id_id)
     if not allowed:
         return handle_no_permission(request)
     note.delete()

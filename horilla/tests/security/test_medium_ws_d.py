@@ -901,6 +901,19 @@ class PayrollStreamD(SecurityProofCase):
         )
         self.assertTrue(LoanAccount.objects.filter(title="Laptop advance").exists())
 
+    def test_pay_07_a_manager_of_someone_else_cannot_delete_attachments(self):
+        from django.urls import reverse
+
+        from payroll.models.models import ReimbursementMultipleAttachment as Att
+
+        theirs, their_file = self._reimbursement(self.colleague, "theirs")
+        self.client_as("manager_of_one").get(
+            reverse("delete-attachments", kwargs={"_reimbursement_id": theirs.pk}),
+            {"ids": [their_file.pk]},
+            **self.HTMX,
+        )
+        self.assertTrue(Att.objects.filter(pk=their_file.pk).exists())
+
 
 class PmsHelpdeskStreamD(SecurityProofCase):
     def _objective(self):
@@ -1422,18 +1435,21 @@ class RecruitmentStreamD(SecurityProofCase):
         posted.setlist("recruitment_managers", [str(self.manager.pk), str(self.employee.pk)])
         posted["company_id"] = str(self.company_b.pk)
         posted["title"] = "Edited"
-        view = RecruitmentForm()
         request = RequestFactory().post("/")
         request.user = self.manager_user
-        view.request = request
-        locked = view.locked_post_data(posted, rec)
+        view = SimpleNamespace(request=request)
+        locked = RecruitmentForm.locked_post_data(view, posted, rec)
         self.assertEqual(locked.getlist("recruitment_managers"), [str(self.manager.pk)])
         self.assertEqual(locked["company_id"], str(self.company_a.pk))
         self.assertEqual(locked["title"], "Edited")
         # a holder of change_recruitment may reassign them
         request.user = self.hr_user
-        self.assertEqual(view.locked_post_data(posted, rec).getlist("recruitment_managers"),
-                         [str(self.manager.pk), str(self.employee.pk)])
+        self.assertEqual(
+            RecruitmentForm.locked_post_data(view, posted, rec).getlist(
+                "recruitment_managers"
+            ),
+            [str(self.manager.pk), str(self.employee.pk)],
+        )
 
     def test_rec_15_a_stranger_cannot_edit_and_hr_keeps_access(self):
         from django.urls import reverse
@@ -1502,3 +1518,39 @@ class RecruitmentStreamD(SecurityProofCase):
         rec.recruitment_managers.add(self.manager)
         self.assertIn("Onboardee Dee", self.client_as("manager_of_one").get(url, **self.HTMX).content.decode())
         self.assertIn("Onboardee Dee", self.client_as("hr_manager").get(url, **self.HTMX).content.decode())
+
+    def test_rec_06_staff_employee_with_a_candidate_session_is_judged_as_staff(self):
+        from django.urls import reverse
+
+        from recruitment.models import StageNote
+
+        rec = self._rec()
+        candidate = self._candidate(rec, "both@test.horilla")
+        note = self._note(candidate)  # a candidate-written note
+        client = self.client_as("employee")
+        session = client.session
+        session["candidate_id"] = candidate.pk
+        session.save()
+        client.get(reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX)
+        self.assertTrue(StageNote.objects.filter(pk=note.pk).exists())
+
+    def test_fw_08_recruitment_board_move_cannot_cross_recruitments(self):
+        from django.urls import reverse
+
+        from recruitment.models import Candidate, Stage
+
+        rec_a = self._rec("Board A")
+        rec_b = self._rec("Board B")
+        candidate = self._candidate(rec_a, "mover@test.horilla")
+        candidate.stage_id.stage_managers.add(self.manager)
+        target = Stage.objects.filter(recruitment_id=rec_b).first()
+        self.client_as("manager_of_one").post(
+            reverse("candidate-card-cbv", kwargs={"pk": rec_b.pk}),
+            {
+                "kanban_action": "move-item",
+                "groupId": target.pk,
+                "order": json.dumps([candidate.pk]),
+            },
+            **self.HTMX,
+        )
+        self.assertEqual(Candidate.objects.get(pk=candidate.pk).stage_id.recruitment_id, rec_a)

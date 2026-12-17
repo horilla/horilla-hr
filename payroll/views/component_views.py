@@ -2139,7 +2139,7 @@ def reimbursement_attachments(request, instance_id):
 
 @login_required
 @owner_can_enter(
-    "payroll.delete_reimbursement", Reimbursement, True, require_object=True
+    "payroll.delete_reimbursement", Reimbursement, require_object=True
 )
 def delete_attachments(request, _reimbursement_id):
     """

@@ -996,10 +996,24 @@ class CandidateCard(HorillaKanbanView):
         if user.has_perm("recruitment.change_candidate"):
             return queryset
         employee = user.employee_get
-        return queryset.filter(
+        queryset = queryset.filter(
             Q(recruitment_id__recruitment_managers=employee)
             | Q(stage_id__stage_managers=employee)
-        ).distinct()
+        )
+        # A move stays inside one recruitment, and the caller must manage the
+        # target stage (or its recruitment).
+        if self.request.method == "POST":
+            stage = self.resolve_kanban_group(self.request.POST.get("groupId"))
+            if stage is not None:
+                if not (
+                    stage.stage_managers.filter(pk=employee.pk).exists()
+                    or stage.recruitment_id.recruitment_managers.filter(
+                        pk=employee.pk
+                    ).exists()
+                ):
+                    return queryset.none()
+                queryset = queryset.filter(recruitment_id=stage.recruitment_id)
+        return queryset.distinct()
 
     def kanban_move_item(self):
         """
