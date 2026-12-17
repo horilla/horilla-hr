@@ -42,8 +42,19 @@ class HorillaKanbanView(HorillaCardView):
         return related_groups
 
     def has_kanban_change_permission(self) -> bool:
-        """Whether the requesting user may regroup or reorder this board's records."""
-        return True
+        """Whether the requesting user may regroup or reorder this board's records.
+
+        Defaults to the model's change permission. A board whose records are
+        moved by people who hold no such permission (managers, assignees)
+        returns True here and narrows ``get_kanban_writable_queryset`` instead.
+        """
+        opts = self.model._meta
+        return self.request.user.has_perm(f"{opts.app_label}.change_{opts.model_name}")
+
+    def get_kanban_writable_queryset(self):
+        """The records the requesting user may move; a board with record-level
+        rules narrows this (it is never wider than the board's own queryset)."""
+        return self.get_queryset()
 
     def get_kanban_group_field(self):
         """The field this board groups by, resolved from the view's own group_key."""
@@ -118,7 +129,7 @@ class HorillaKanbanView(HorillaCardView):
         if not order:
             messages.error(self.request, _("Missing order."))
             return JsonResponse({"error": "Missing order."}, status=400)
-        records = self.get_queryset().filter(pk__in=order)
+        records = self.get_kanban_writable_queryset().filter(pk__in=order)
         updated = self.assign_kanban_values(records, order, group=group)
         messages.success(self.request, _("Stage updated"))
         return JsonResponse({"status": "success", "updated": updated})
@@ -129,7 +140,7 @@ class HorillaKanbanView(HorillaCardView):
         if not order:
             messages.error(self.request, _("Missing order."))
             return JsonResponse({"error": "Missing order."}, status=400)
-        records = self.get_queryset().filter(pk__in=order)
+        records = self.get_kanban_writable_queryset().filter(pk__in=order)
         updated = self.assign_kanban_values(records, order)
         messages.success(self.request, _("Sequence updated"))
         return JsonResponse({"status": "success", "updated": updated})
@@ -140,6 +151,10 @@ class HorillaKanbanView(HorillaCardView):
         if groups is None:
             messages.info(self.request, _("This board's groups cannot be reordered."))
             return JsonResponse({"info": "This board's groups cannot be reordered."})
+        opts = groups.model._meta
+        if not self.request.user.has_perm(f"{opts.app_label}.change_{opts.model_name}"):
+            messages.info(self.request, _("You don't have permission."))
+            return JsonResponse({"error": "Permission denied."}, status=403)
         order = self.get_kanban_order("sequence")
         if not order:
             messages.error(self.request, _("Missing sequence."))

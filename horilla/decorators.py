@@ -454,12 +454,15 @@ def owner_can_enter(
     model: object,
     manager_access=False,
     employee_field="employee_id",
+    require_object=False,
 ):
     from employee.models import Employee, EmployeeWorkInformation
 
     """
     Only the users with permission, or the owner, or employees manager can enter,
     If manager_access:True then all the managers can enter
+    If require_object:True a request for a record that does not exist is refused
+    instead of being passed through to the view.
     """
 
     def _function(request, *args, **kwargs):
@@ -490,7 +493,7 @@ def owner_can_enter(
                 else False
             )
         )
-        if can_enter or not employee:
+        if can_enter or (not employee and not require_object):
             return function(request, *args, **kwargs)
         return render(request, "no_perm.html")
 

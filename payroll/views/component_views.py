@@ -2138,13 +2138,18 @@ def reimbursement_attachments(request, instance_id):
 
 
 @login_required
-@owner_can_enter("payroll.delete_reimbursement", Reimbursement, True)
+@owner_can_enter(
+    "payroll.delete_reimbursement", Reimbursement, True, require_object=True
+)
 def delete_attachments(request, _reimbursement_id):
     """
     This mehtod is used to delete the attachements
     """
-    ids = request.GET.getlist("ids")
-    ReimbursementMultipleAttachment.objects.filter(id__in=ids).delete()
+    ids = [i for i in request.GET.getlist("ids") if i.isdigit()]
+    # Only attachments of the reimbursement the caller was cleared for.
+    reimbursement = Reimbursement.objects.filter(id=_reimbursement_id).first()
+    if reimbursement is not None:
+        reimbursement.other_attachments.filter(id__in=ids).delete()
     messages.success(request, _("Attachment deleted"))
     return redirect("view-reimbursement")
 

@@ -625,6 +625,26 @@ class TaskCardView(HorillaKanbanView):
     show_quick_date_filters = True
     quick_date_fields = ("end_date", "end_from", "end_till")
 
+    def has_kanban_change_permission(self):
+        # Same rule as drag_and_drop_task, applied per task below.
+        return True
+
+    def get_kanban_writable_queryset(self):
+        """Tasks the user holds change_task / change_project for, or manages or
+        is a member of (directly or through the project)."""
+        queryset = self.get_queryset()
+        user = self.request.user
+        if user.has_perm("project.change_task") or user.has_perm(
+            "project.change_project"
+        ):
+            return queryset
+        employee = user.employee_get
+        return queryset.filter(
+            Q(task_managers=employee)
+            | Q(task_members=employee)
+            | Q(project__managers=employee)
+        ).distinct()
+
     def get_queryset(self):
         self.queryset = super().get_queryset()
         active = (

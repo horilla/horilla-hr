@@ -30,14 +30,27 @@ def ticket_owner_can_enter(function, perm: str, model: object, manager_access=Fa
             # the instance id as a GET param instead, following the
             # <model>_id naming convention.
             instance_id = request.GET.get(f"{model.__name__.lower()}_id")
+        ticket = None
         if model == Employee:
             employee = Employee.objects.get(id=instance_id)
         else:
             try:
-                employee = model.objects.get(id=instance_id).employee_id
+                instance = model.objects.get(id=instance_id)
+                employee = instance.employee_id
             except:
                 messages.error(request, _("Sorry, something went wrong!"))
                 return HorillaRedirect(request)
+            # The assignee and creator rules are about a ticket: the instance
+            # itself, or the ticket a comment or claim belongs to. ``instance_id``
+            # is only a ticket id when the instance is a ticket.
+            if isinstance(instance, Ticket):
+                ticket = instance
+            else:
+                ticket = getattr(instance, "ticket", None) or getattr(
+                    instance, "ticket_id", None
+                )
+                if not isinstance(ticket, Ticket):
+                    ticket = None
         can_enter = (
             request.user.employee_get == employee
             or request.user.has_perm(perm)
@@ -49,10 +62,13 @@ def ticket_owner_can_enter(function, perm: str, model: object, manager_access=Fa
                 if manager_access
                 else False
             )
-            or Ticket.objects.filter(
-                id=instance_id, assigned_to__in=[request.user.employee_get]
+            or (
+                ticket is not None
+                and (
+                    ticket.assigned_to.filter(id=request.user.employee_get.id).exists()
+                    or ticket.created_by == request.user
+                )
             )
-            or Ticket.objects.filter(id=instance_id, created_by=request.user)
         )
         if can_enter:
             return function(request, *args, **kwargs)

@@ -539,9 +539,16 @@ class CommentGetUpdateDeleteAPIView(APIView):
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
         # Check if user owns the comment
-        if comment.employee_id != request.user.employee_get:
+        if comment.employee_id != request.user.employee_get or not can_access_ticket(
+            request, comment.ticket
+        ):
             return Response({"error": _("Permission denied")}, status=403)
-        serializer = CommentSerializer(comment, data=request.data, partial=True)
+        # Only the text of a comment can change: not the ticket it belongs to,
+        # nor who wrote it.
+        data = request.data.copy()
+        for key in ("ticket_id", "ticket", "employee_id_write", "employee_id"):
+            data.pop(key, None)
+        serializer = CommentSerializer(comment, data=data, partial=True)
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=200)
@@ -556,7 +563,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
         if (
             comment.employee_id != request.user.employee_get
             and not request.user.has_perm("helpdesk.delete_comment")
-        ):
+        ) or not can_access_ticket(request, comment.ticket):
             return Response({"error": _("Permission denied")}, status=403)
         try:
             comment.delete()

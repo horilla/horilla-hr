@@ -1809,6 +1809,10 @@ class LoanAccountForm(ModelForm):
                 raise forms.ValidationError(
                     _("Installments needs to be a positive integer")
                 )
+        for amount_field in ("loan_amount", "installment_amount"):
+            amount = cleaned_data.get(amount_field)
+            if amount is not None and amount < 0:
+                self.add_error(amount_field, _("The amount cannot be negative."))
 
         return cleaned_data
 

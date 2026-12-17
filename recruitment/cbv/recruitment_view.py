@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.models import IntegrationApps
 from horilla.decorators import hx_request_required
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
@@ -686,6 +687,57 @@ class RecruitmentForm(HorillaFormView):
     reload_targets = ()
     # template_name = "cbv/recruitment/recruitment_form.html"
 
+    def may_open(self, request, pk):
+        """Creating needs ``add_recruitment``. Editing needs ``change_recruitment``
+        or being a manager of that recruitment."""
+        user = request.user
+        if not pk:
+            return user.has_perm("recruitment.add_recruitment")
+        if user.has_perm("recruitment.change_recruitment"):
+            return True
+        employee = getattr(user, "employee_get", None)
+        return bool(
+            employee
+            and Recruitment.objects.filter(
+                pk=pk, recruitment_managers=employee
+            ).exists()
+        )
+
+    def dispatch(self, request, *args, **kwargs):
+        if not self.may_open(request, kwargs.get("pk")):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
+    def locked_post_data(self, data, instance):
+        """A manager without ``change_recruitment`` edits the recruitment but
+        cannot hand it to other managers or move it to another company: those
+        two posted values are replaced by the saved ones."""
+        if (
+            instance is not None
+            and instance.pk
+            and hasattr(data, "setlist")
+            and not self.request.user.has_perm("recruitment.change_recruitment")
+        ):
+            data = data.copy()
+            data.setlist(
+                "recruitment_managers",
+                [
+                    str(pk)
+                    for pk in instance.recruitment_managers.values_list("pk", flat=True)
+                ],
+            )
+            data["company_id"] = instance.company_id_id or ""
+        return data
+
+    def init_form(self, *args, data={}, files={}, instance=None, **kwargs):
+        return super().init_form(
+            *args,
+            data=self.locked_post_data(data, instance),
+            files=files,
+            instance=instance,
+            **kwargs,
+        )
+
     def get_context_data(self, **kwargs):
         """
         Return context data with optional verbose name for form based on instance state.
@@ -723,7 +775,9 @@ class RecruitmentForm(HorillaFormView):
                 )
                 return self.form_invalid(form)
             recruitment_managers = self.request.POST.getlist("recruitment_managers")
-            if recruitment_managers:
+            if recruitment_managers and self.request.user.has_perm(
+                "recruitment.change_recruitment"
+            ):
                 recruitment.recruitment_managers.set(recruitment_managers)
             if recruitment.publish_in_linkedin and recruitment.linkedin_account_id:
                 delete_post(recruitment)
@@ -786,7 +840,37 @@ class AddCandidateFormView(HorillaFormView):
             and not request.GET.get("rec_id")
         ):
             return HttpResponse()
+        if not self.may_add(request):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
+
+    @staticmethod
+    def may_add(request):
+        """``add_candidate``, or a manager of the target stage or of its
+        recruitment (the rule the pipeline's "Add Candidate" action shows by)."""
+        from recruitment.cbv.accessibility import _manages_stage
+
+        if request.user.has_perm("recruitment.add_candidate"):
+            return True
+        stage_id = request.GET.get("stage_id")
+        if request.method == "POST":
+            stage_id = request.POST.get("stage_id") or stage_id
+        stage = (
+            Stage.objects.filter(pk=stage_id).first()
+            if str(stage_id or "").isdigit()
+            else None
+        )
+        if stage is not None:
+            return _manages_stage(request, stage)
+        rec_id = request.GET.get("rec_id")
+        employee = getattr(request.user, "employee_get", None)
+        return bool(
+            employee
+            and str(rec_id or "").isdigit()
+            and Recruitment.objects.filter(
+                pk=rec_id, recruitment_managers=employee
+            ).exists()
+        )
 
     def get_initial(self) -> dict:
         initial = super().get_initial()
@@ -817,6 +901,10 @@ class RecruitmentFormDuplicate(RecruitmentForm):
 
     new_display_title = _("Duplicate Recruitment")
     reload_targets = ("#applyFilter",)
+
+    def may_open(self, request, pk):
+        # The pk names the original; what is created is a new recruitment.
+        return request.user.has_perm("recruitment.add_recruitment")
 
     def init_form(self, *args, data={}, files={}, instance=None, **kwargs):
         """No instance: the copy is a new recruitment, the original only fills the form in (see get_initial)."""

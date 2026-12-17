@@ -100,6 +100,7 @@ from recruitment.forms import (
     CandidateDocumentRejectForm,
     CandidateDocumentRequestForm,
     CandidateDocumentUpdateForm,
+    CandidateDocumentUploadForm,
     CandidateExportForm,
     RecruitmentCreationForm,
     RejectReasonForm,
@@ -4757,6 +4758,10 @@ def document_create(request, id):
     candidate_id = Candidate.objects.filter(id=id).first()
     if not candidate_id:
         return HttpResponse()
+    if not can_manage_candidate_notes(
+        request, candidate_id, "recruitment.add_candidatedocument"
+    ):
+        return handle_no_permission(request)
     form = CandidateDocumentForm(initial={"candidate_id": candidate_id})
     form.fields["candidate_id"].queryset = Candidate.objects.filter(id=id)
     if request.method == "POST":
@@ -4789,6 +4794,10 @@ def update_document_title(request, id):
     Returns: return document_tab template
     """
     document = get_object_or_404(CandidateDocument, id=id)
+    if not can_manage_candidate_notes(
+        request, document.candidate_id, "recruitment.change_candidatedocument"
+    ):
+        return handle_no_permission(request)
     name = request.POST.get("title")
     if request.method == "POST":
         document.title = name
@@ -4805,7 +4814,6 @@ def update_document_title(request, id):
 
 @login_required
 @hx_request_required
-@manager_can_enter("recruitment.delete_candidatedocument")
 def document_delete(request, id):
     """
     Handle the deletion of a document, with permissions and error handling.
@@ -4818,13 +4826,17 @@ def document_delete(request, id):
     """
     try:
         document = CandidateDocument.objects.filter(id=id)
+        if document and not can_manage_candidate_notes(
+            request, document.first().candidate_id, "recruitment.delete_candidatedocument"
+        ):
+            return handle_no_permission(request)
         if document:
+            label = str(document.first())
             document.delete()
             messages.success(
                 request,
-                _(
-                    f"Document request {document.first()} for {document.first().employee_id} deleted successfully"
-                ),
+                _("Document request %(document)s deleted successfully")
+                % {"document": label},
             )
         else:
             messages.error(request, _("Document not found"))
@@ -4929,13 +4941,16 @@ def file_upload(request, id):
     document_item = candidate_documents_visible_to(request).filter(id=id).first()
     if not document_item:
         return HttpResponse()
-    form = CandidateDocumentUpdateForm(instance=document_item)
+    form = CandidateDocumentUploadForm(instance=document_item)
     if request.method == "POST":
-        form = CandidateDocumentUpdateForm(
+        form = CandidateDocumentUploadForm(
             request.POST, request.FILES, instance=document_item
         )
         if form.is_valid():
-            form.save()
+            document = form.save(commit=False)
+            # A new upload always waits for the recruiter's review.
+            document.status = "requested"
+            document.save()
             messages.success(request, _("Document uploaded successfully"))
             return HorillaRedirect(request)
 
