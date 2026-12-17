@@ -593,6 +593,17 @@ def action_type_name(request):
     return JsonResponse({"action_type": action_type})
 
 
+def _visible_disciplinary_actions(request):
+    """The disciplinary actions the caller may see: all with the view
+    permission, otherwise those naming the caller or one of their reports."""
+    return filtersubordinates(
+        request,
+        DisciplinaryAction.objects.all(),
+        "employee.view_disciplinaryaction",
+        field="employee_id",
+    ).distinct()
+
+
 @login_required
 @hx_request_required
 def disciplinary_filter_view(request):
@@ -602,7 +613,9 @@ def disciplinary_filter_view(request):
 
     previous_data = request.GET.urlencode()
     action_id = request.GET.get("click_id") if request.GET.get("click_id") else None
-    dis_filter = DisciplinaryActionFilter(request.GET).qs
+    dis_filter = DisciplinaryActionFilter(
+        request.GET, queryset=_visible_disciplinary_actions(request)
+    ).qs
     page_number = request.GET.get("page")
     page_obj = paginator_qry(dis_filter, page_number)
     data_dict = parse_qs(previous_data)
@@ -626,7 +639,9 @@ def search_disciplinary(request):
     """
     This method is used to search in Disciplinary Actions
     """
-    disciplinary = DisciplinaryActionFilter(request.GET).qs
+    disciplinary = DisciplinaryActionFilter(
+        request.GET, queryset=_visible_disciplinary_actions(request)
+    ).qs
     return render(
         request,
         "disciplinary_actions/disciplinary_records.html",

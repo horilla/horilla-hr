@@ -126,6 +126,7 @@ from horilla.decorators import (
     manager_can_enter,
     owner_can_enter,
     permission_required,
+    scoped_manager_can_enter,
 )
 from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
@@ -3849,7 +3850,7 @@ def employee_select_filter(request):
 
 @login_required
 @hx_request_required
-@manager_can_enter(perm="employee.view_employeenote")
+@scoped_manager_can_enter("employee.view_employeenote", Employee)
 def note_tab(request, pk):
     """
     This function is used to view note tab of an employee in employee individual

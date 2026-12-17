@@ -383,7 +383,13 @@ class SearchInIds(View):
         cache_key = f"{self.request.session.session_key}search_in_instance_ids"
         context: dict = CACHE.get(cache_key)
         if context:
-            context["instances"] = context["filter_class"](self.request.GET).qs
+            # Search inside the records the caller's own list produced (the
+            # cached ``instances``), never the whole table.
+            context["instances"] = context["filter_class"](
+                self.request.GET,
+                queryset=context["instances"],
+                request=self.request,
+            ).qs
         return render(self.request, "generic/filter_result.html", context)
 
 
