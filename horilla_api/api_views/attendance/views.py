@@ -897,7 +897,7 @@ class AttendanceActivityView(APIView):
         # Same scope as the web page: own rows, reports' rows, or the permission.
         data = (
             filtersubordinates(
-                request, activities, "attendance.view_attendanceovertime"
+                request, activities, "attendance.view_attendanceactivity"
             )
             | activities.filter(employee_id__employee_user_id=request.user)
         ).distinct().order_by("-pk")
