@@ -13,11 +13,11 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from base.decorators import manager_can_enter
 from base.methods import is_reportingmanager
 from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_auth.models import HorillaUser
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
@@ -36,8 +36,8 @@ from horilla_views.generic.cbv.views import (
 from notifications.signals import notify
 from pms.filters import AnonymousFilter, FeedbackFilter
 from pms.forms import AnonymousFeedbackForm, FeedbackForm
-from pms.access import can_archive_anonymous_feedback, can_view
-from pms.models import AnonymousFeedback, EmployeeKeyResult, Feedback
+from pms.access import can_archive_anonymous_feedback, can_archive_feedback, can_view
+from pms.models import AnonymousFeedback, Answer, EmployeeKeyResult, Feedback
 from pms.views import send_feedback_notifications
 
 
@@ -755,15 +755,35 @@ EmployeeProfileView.add_tab(
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("pms.change_feedback"), name="dispatch")
 class FeedbackUpdateFormView(HorillaFormView):
     """
     Form View for update feedback
+
+    Only a holder of ``pms.change_feedback``, the feedback's manager or the
+    reviewee's reporting manager may edit it, never one that has answers, and
+    the reviewee cannot be changed.
     """
 
     form_class = FeedbackForm
     model = Feedback
     template_name = "cbv/360_feedback/form/form_inherit.html"
+
+    def dispatch(self, request, *args, **kwargs):
+        feedback = Feedback.objects.filter(pk=kwargs.get("pk")).first()
+        if feedback is None or not can_archive_feedback(request.user, feedback):
+            return handle_no_permission(request)
+        if Answer.objects.filter(feedback_id=feedback).exists():
+            return HorillaRedirect(
+                request, message=_("Ongoing feedback is not editable!.")
+            )
+        return super().dispatch(request, *args, **kwargs)
+
+    def init_form(self, *args, **kwargs):
+        form = super().init_form(*args, **kwargs)
+        if "employee_id" in form.fields:
+            form.fields["employee_id"].disabled = True
+            form.fields["employee_id"].required = False
+        return form
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

@@ -99,3 +99,66 @@ def can_manage_note_file(request, stage_file, perm="recruitment.change_stagenote
     return any(
         can_manage_candidate_notes(request, note.candidate_id, perm) for note in notes
     )
+
+
+def can_manage_recruitment(request, recruitment, perm="recruitment.change_recruitment"):
+    """
+    May the user change this recruitment? The permission holder or one of its
+    recruitment managers.
+    """
+    if recruitment is None:
+        return False
+    if request.user.has_perm(perm):
+        return True
+    return recruitment_manages(request, recruitment)
+
+
+def can_manage_candidate(request, candidate, perm="recruitment.change_candidate"):
+    """
+    May the user act on this candidate (reject, mail, convert)? The permission
+    holder, a manager of the candidate's recruitment, or a stage manager in it.
+    """
+    return can_manage_candidate_notes(request, candidate, perm)
+
+
+def can_move_candidate(request, candidate, stage=None):
+    """
+    May the user move this candidate to ``stage`` (or reorder it when no stage
+    is given)? The target stage must belong to the candidate's recruitment.
+    The mover holds ``recruitment.change_candidate``, manages the
+    recruitment, or manages the stage the candidate is in now.
+    """
+    if candidate is None:
+        return False
+    if stage is not None and stage.recruitment_id_id != candidate.recruitment_id_id:
+        return False
+    if request.user.has_perm("recruitment.change_candidate"):
+        return True
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None or candidate.recruitment_id is None:
+        return False
+    if recruitment_manages(request, candidate.recruitment_id):
+        return True
+    current = candidate.stage_id
+    return bool(current and current.stage_managers.filter(pk=employee.pk).exists())
+
+
+def manageable_candidates(request, perm="recruitment.change_candidate"):
+    """
+    The candidates the user may act on: all of them for the permission holder,
+    otherwise those of the recruitments the user manages or has a stage in.
+    """
+    from django.db.models import Q
+
+    from recruitment.models import Candidate
+
+    candidates = Candidate.objects.all()
+    if request.user.has_perm(perm):
+        return candidates
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None:
+        return candidates.none()
+    return candidates.filter(
+        Q(recruitment_id__recruitment_managers=employee)
+        | Q(recruitment_id__stage_set__stage_managers=employee)
+    ).distinct()

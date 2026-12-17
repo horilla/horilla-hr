@@ -478,19 +478,24 @@ def owner_can_enter(
             except:
                 messages.error(request, _("Sorry, something went wrong!"))
                 return HorillaRedirect(request)
-        can_enter = (
-            request.user.employee_get == employee
-            or request.user.has_perm(perm)
-            or check_manager(request.user.employee_get, employee)
-            or (
-                EmployeeWorkInformation.objects.filter(
-                    reporting_manager_id__employee_user_id=request.user
-                ).exists()
-                if manager_access
-                else False
+        if employee is None:
+            # No such record, or one that belongs to nobody: only a holder of
+            # the permission reaches the view, which answers "not found".
+            can_enter = request.user.has_perm(perm)
+        else:
+            can_enter = (
+                request.user.employee_get == employee
+                or request.user.has_perm(perm)
+                or check_manager(request.user.employee_get, employee)
+                or (
+                    EmployeeWorkInformation.objects.filter(
+                        reporting_manager_id__employee_user_id=request.user
+                    ).exists()
+                    if manager_access
+                    else False
+                )
             )
-        )
-        if can_enter or not employee:
+        if can_enter:
             return function(request, *args, **kwargs)
         return render(request, "no_perm.html")
 

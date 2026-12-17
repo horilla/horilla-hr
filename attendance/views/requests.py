@@ -626,6 +626,7 @@ def cancel_attendance_request(request, attendance_id):
             "attendance.change_attendance",
             allow_self=True,
         ):
+            was_create = attendance.request_type == "create_request"
             attendance.is_validate_request_approved = False
             attendance.is_validate_request = False
             attendance.request_description = None
@@ -633,7 +634,7 @@ def cancel_attendance_request(request, attendance_id):
             attendance.request_type = None
 
             attendance.save()
-            if attendance.request_type == "create_request":
+            if was_create:
                 attendance.delete()
                 messages.success(request, _("The requested attendance is removed."))
             else:
@@ -879,13 +880,14 @@ def bulk_reject_attendance_request(request):
                 "attendance.change_attendance",
                 allow_self=True,
             ):
+                was_create = attendance.request_type == "create_request"
                 attendance.is_validate_request_approved = False
                 attendance.is_validate_request = False
                 attendance.request_description = None
                 attendance.requested_data = None
                 attendance.request_type = None
                 attendance.save()
-                if attendance.request_type == "create_request":
+                if was_create:
                     attendance.delete()
                     messages.success(request, _("The requested attendance is removed."))
                 else:

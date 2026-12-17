@@ -53,7 +53,7 @@ from horilla import settings
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_session_key
+from horilla.methods import get_session_key, handle_no_permission
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
@@ -61,6 +61,12 @@ from onboarding.decorators import (
     all_manager_can_enter,
     recruitment_manager_can_enter,
     stage_manager_can_enter,
+)
+from onboarding.access import (
+    manages_candidate,
+    manages_recruitment,
+    manages_stage,
+    manages_task,
 )
 from onboarding.filters import OnboardingCandidateFilter, OnboardingStageFilter
 from onboarding.forms import (
@@ -218,6 +224,10 @@ def update_stage_order(request, pk):
     recruitment = Recruitment.find(pk)
     if not recruitment:
         return HorillaRedirect(request, message=_("Recruitment not found."))
+    if not manages_recruitment(
+        request.user, recruitment, "onboarding.change_onboardingstage"
+    ):
+        return handle_no_permission(request)
 
     if request.method == "POST":
         try:
@@ -823,6 +833,15 @@ def email_send(request):
     if not candidates:
         messages.info(request, _("Please choose candidates"))
         return HorillaRedirect(request)
+
+    # Only the candidates the caller manages get the mail and the portal reset.
+    candidates = [
+        candidate.pk
+        for candidate in Candidate.objects.filter(id__in=candidates)
+        if manages_candidate(request.user, candidate, "recruitment.change_candidate")
+    ]
+    if not candidates:
+        return handle_no_permission(request)
 
     # Fetch PDF templates
     bodys = list(
@@ -1510,6 +1529,12 @@ def candidate_task_update(request, taskId):
         candidate_task = CandidateTask.objects.filter(
             candidate_id=candidate, onboarding_task_id=onboarding_task
         ).first()
+    if candidate_task is None or status not in dict(CandidateTask.choice):
+        return JsonResponse({"message": _("Invalid request"), "type": "danger"})
+    if not manages_task(
+        request.user, candidate_task.onboarding_task_id, "onboarding.change_candidatetask"
+    ):
+        return handle_no_permission(request)
     candidate_task.status = status
     candidate_task.save()
     users = [
@@ -1603,6 +1628,16 @@ def assign_task(request, task_id):
         or not onboarding_stage
     ):
         return HorillaRedirect(request, message=_("Object not found."))
+    if (
+        onboarding_task.stage_id_id != onboarding_stage.pk
+        or not manages_task(
+            request.user, onboarding_task, "onboarding.change_candidatetask"
+        )
+        or not manages_candidate(
+            request.user, candidate, "onboarding.change_candidatetask"
+        )
+    ):
+        return handle_no_permission(request)
 
     cand_task, created = CandidateTask.objects.get_or_create(
         candidate_id=candidate,
@@ -1643,6 +1678,10 @@ def candidate_stage_update(request, candidate_id, recruitment_id):
     recruitments = Recruitment.objects.filter(id=recruitment_id)
     stage = OnboardingStage.objects.get(id=stage_id)
     candidate = Candidate.objects.get(id=candidate_id)
+    if stage.recruitment_id_id != candidate.recruitment_id_id or not manages_candidate(
+        request.user, candidate, "onboarding.change_candidatestage"
+    ):
+        return handle_no_permission(request)
     candidate_stage = CandidateStage.objects.get(candidate_id=candidate)
     candidate_stage.onboarding_stage_id = stage
     candidate_stage.save()
@@ -1696,6 +1735,17 @@ def candidate_stage_bulk_update(request):
 
     choices = CandidateTask.choice
 
+    target_stage = OnboardingStage.objects.filter(pk=stage).first()
+    allowed = [
+        candidate.pk
+        for candidate in Candidate.objects.filter(id__in=candidate_id_list)
+        if target_stage is not None
+        and target_stage.recruitment_id_id == candidate.recruitment_id_id
+        and manages_candidate(
+            request.user, candidate, "onboarding.change_candidatestage"
+        )
+    ]
+    candidate_id_list = allowed
     CandidateStage.objects.filter(candidate_id__id__in=candidate_id_list).update(
         onboarding_stage_id=stage
     )
@@ -1732,6 +1782,11 @@ def candidate_task_bulk_update(request):
     task = request.POST["task"]
     status = request.POST["status"]
 
+    onboarding_task = OnboardingTask.objects.filter(pk=task).first()
+    if status not in dict(CandidateTask.choice) or not manages_task(
+        request.user, onboarding_task, "onboarding.change_candidatetask"
+    ):
+        return JsonResponse({"message": _("Invalid request"), "type": "danger"})
     count = CandidateTask.objects.filter(
         candidate_id__id__in=candidate_id_list, onboarding_task_id=task
     ).update(status=status)
@@ -1897,7 +1952,9 @@ def candidate_sequence_update(request):
     updated = False
     for cand_id, seq in sequence_data.items():
         cand = CandidateStage.find(cand_id)
-        if not cand:
+        if not cand or not manages_candidate(
+            request.user, cand.candidate_id, "recruitment.change_candidate"
+        ):
             continue
         if cand.sequence != seq:
             cand.sequence = seq
@@ -1927,7 +1984,9 @@ def stage_sequence_update(request):
 
     for stage_id, seq in sequence_data.items():
         stage = OnboardingStage.find(stage_id)
-        if not stage:
+        if not stage or not manages_stage(
+            request.user, stage, "recruitment.change_stage"
+        ):
             continue
         if stage.sequence != seq:
             stage.sequence = seq
@@ -1947,6 +2006,8 @@ def stage_name_update(request, stage_id):
     This method is used to update the name of recruitment stage
     """
     stage_obj = OnboardingStage.objects.get(id=stage_id)
+    if not manages_stage(request.user, stage_obj, "onboarding.change_onboardingstage"):
+        return handle_no_permission(request)
     stage_obj.stage_title = request.POST["stage"]
     stage_obj.save()
     message = _("The stage title has been updated successfully")
@@ -1965,6 +2026,8 @@ def onboarding_send_mail(request, candidate_id):
     candidate = Candidate.objects.filter(id=candidate_id).first()
     if not candidate:
         return HttpResponse()
+    if not manages_candidate(request.user, candidate, "recruitment.change_candidate"):
+        return handle_no_permission(request)
     candidate_mail = candidate.email
     response = render(
         request, "onboarding/send_mail_form.html", {"candidate": candidate}
@@ -2020,6 +2083,8 @@ def update_probation_end(request):
     except Candidate.DoesNotExist:
         messages.error(request, _("Candidate not found."))
         return JsonResponse({"type": "danger"}, status=404)
+    if not manages_candidate(request.user, candidate, "recruitment.change_stage"):
+        return handle_no_permission(request)
 
     if probation_end == "":
         probation_end = None

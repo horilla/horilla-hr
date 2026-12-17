@@ -12,10 +12,10 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 
-from base.decorators import manager_can_enter
 from base.models import RotatingShift, RotatingShiftAssign
 from base.rotation_wizard import RotationCycleForm, forecast
 from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
     hx_request_required,
     login_required,
     permission_required,
@@ -26,12 +26,14 @@ IGNORED_IN_PREVIEW = ("name",)
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("base.add_rotatingshift"), name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
-class RotationCycleCreateView(View):
+class RotationCycleCreateView(AddOrChangePermissionMixin, View):
     """
     Create a rotating shift cycle.
     """
+
+    add_perm = "base.add_rotatingshift"
+    change_perm = "base.change_rotatingshift"
 
     template_name = "cbv/rotating_shift/rotation_cycle_form.html"
 
@@ -80,9 +82,6 @@ class RotationCycleCreateView(View):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(
-    permission_required(perm="base.change_rotatingshift"), name="dispatch"
-)
 @method_decorator(hx_request_required, name="dispatch")
 class RotationCycleUpdateView(RotationCycleCreateView):
     """
@@ -115,7 +114,7 @@ class RotationCycleUpdateView(RotationCycleCreateView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("base.add_rotatingshift"), name="dispatch")
+@method_decorator(permission_required(perm="base.add_rotatingshift"), name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
 class RotationCycleForecastView(View):
     """

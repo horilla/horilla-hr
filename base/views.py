@@ -134,7 +134,6 @@ from base.methods import (
     generate_otp,
     get_key_instances,
     get_session_company,
-    is_reportingmanager,
     paginator_qry,
     parse_id_list,
     sortby,
@@ -4990,6 +4989,10 @@ def work_type_request_single_view(request, obj_id):
     This method is used to view details of an work type request
     """
     work_type_request = WorkTypeRequest.objects.filter(id=obj_id).first()
+    if work_type_request is None or not _may_see_work_type_request(
+        request, work_type_request
+    ):
+        return handle_no_permission(request)
     context = {
         "work_type_request": work_type_request,
         "dashboard": request.GET.get("dashboard"),
@@ -5417,6 +5420,28 @@ def _may_see_shift_request(request, shift_request):
         for target in (shift_request.employee_id, shift_request.reallocate_to)
         if target is not None
     )
+
+
+def _may_see_work_type_request(request, work_type_request):
+    """The requester, a holder of the view permission, or the requester's
+    reporting manager."""
+    return can_act_on_employee(
+        request.user,
+        work_type_request.employee_id,
+        "base.view_worktyperequest",
+        allow_self=True,
+    )
+
+
+def _may_delete_request_comment(request, comment):
+    """The comment's author, a holder of the delete permission, or the
+    reporting manager of the employee the request belongs to."""
+    return can_act_on_employee(
+        request.user,
+        comment.request_id.employee_id,
+        "base.delete_baserequestfile",
+        allow_self=False,
+    ) or (request.user.employee_get == comment.employee_id)
 
 
 @login_required
@@ -7631,12 +7656,8 @@ def delete_shift_comment_file(request):
 
     script = ""
 
-    if (
-        request.user.employee_get == comment.employee_id
-        or request.user.has_perm("base.delete_baserequestfile")
-        or is_reportingmanager(request)
-    ):
-        BaserequestFile.objects.filter(id__in=ids).delete()
+    if _may_delete_request_comment(request, comment):
+        comment.files.filter(id__in=ids).delete()
         messages.success(request, _("File deleted successfully"))
     else:
         messages.warning(request, _("You don't have permission"))
@@ -7658,6 +7679,10 @@ def view_work_type_comment(request, work_type_id):
     This method is used to render all the notes of the employee
     """
     work_type_request = WorkTypeRequest.find(work_type_id)
+    if work_type_request is None or not _may_see_work_type_request(
+        request, work_type_request
+    ):
+        return handle_no_permission(request)
     comments = WorkTypeRequestComment.objects.filter(request_id=work_type_id).order_by(
         "-created_at"
     )
@@ -7667,7 +7692,9 @@ def view_work_type_comment(request, work_type_id):
     if request.FILES:
         files = request.FILES.getlist("files")
         comment_id = request.GET["comment_id"]
-        comment = WorkTypeRequestComment.objects.get(id=comment_id)
+        comment = WorkTypeRequestComment.objects.get(
+            id=comment_id, request_id=work_type_request
+        )
         attachments = []
         for file in files:
             file_instance = BaserequestFile()
@@ -7713,12 +7740,8 @@ def delete_work_type_comment_file(request):
 
     script = ""
 
-    if (
-        request.user.employee_get == comment.employee_id
-        or request.user.has_perm("base.delete_baserequestfile")
-        or is_reportingmanager(request)
-    ):
-        BaserequestFile.objects.filter(id__in=ids).delete()
+    if _may_delete_request_comment(request, comment):
+        comment.files.filter(id__in=ids).delete()
         messages.success(request, _("File deleted successfully"))
     else:
         messages.warning(request, _("You don't have permission"))
@@ -7745,11 +7768,7 @@ def delete_shiftrequest_comment(request, comment_id):
 
     request_id = comment.request_id.id
     script = ""
-    if (
-        request.user.employee_get == comment.employee_id
-        or request.user.has_perm("base.delete_baserequestfile")
-        or is_reportingmanager(request)
-    ):
+    if _may_delete_request_comment(request, comment):
         comment.delete()
         messages.success(request, _("Comment deleted successfully!"))
     else:
@@ -7765,6 +7784,8 @@ def create_worktyperequest_comment(request, worktype_id):
     This method renders form and template to create Work type request comments
     """
     work_type = WorkTypeRequest.objects.filter(id=worktype_id).first()
+    if work_type is None or not _may_see_work_type_request(request, work_type):
+        return handle_no_permission(request)
     emp = request.user.employee_get
     form = WorkTypeRequestCommentForm(
         initial={"employee_id": emp.id, "request_id": worktype_id}
@@ -7882,11 +7903,7 @@ def delete_worktyperequest_comment(request, comment_id):
 
     script = ""
     request_id = comment.request_id.id
-    if (
-        request.user.employee_get == comment.employee_id
-        or request.user.has_perm("base.delete_baserequestfile")
-        or is_reportingmanager(request)
-    ):
+    if _may_delete_request_comment(request, comment):
         comment.delete()
         messages.success(request, _("Comment deleted successfully!"))
     else:

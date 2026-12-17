@@ -33,7 +33,9 @@ def _is_eligible_candidate(instance):
     Active, non-rejected candidate check
     """
     return (
-        instance.is_active and not instance.canceled and not instance.is_offer_rejected
+        instance.is_active
+        and not instance.canceled
+        and not instance.is_offer_rejected()
     )
 
 

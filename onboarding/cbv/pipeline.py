@@ -19,6 +19,7 @@ from django.views.generic import TemplateView
 
 from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -37,6 +38,7 @@ from horilla_views.models import ActiveView
 from onboarding import filters as onboarding_filters
 from onboarding import forms
 from onboarding import models as onboarding_models
+from onboarding.access import manages_candidate, manages_task
 from onboarding.cbv_decorators import all_manager_can_enter, stage_manager_can_enter
 from onboarding.templatetags.onboardingfilters import stage_manages
 from recruitment import models as recruitment_models
@@ -606,17 +608,34 @@ class CandidateList(HorillaListView):
         return form
 
     def handle_bulk_submission(self, request):
+        if not self.bulk_update_accessibility():
+            return super().handle_bulk_submission(request)
+        # Only the candidates of the stage the caller was authorised on are
+        # touched, whatever ids were posted.
+        instance_ids = eval_validate(request.POST.get("instance_ids", "[]"))
+        instance_ids = list(
+            onboarding_models.CandidateStage.objects.filter(
+                pk__in=instance_ids,
+                onboarding_stage_id=request.GET.get("onboarding_stage_id"),
+            ).values_list("pk", flat=True)
+        )
+        post = request.POST.copy()
+        post["instance_ids"] = json.dumps(instance_ids)
+        request.POST = post
         response = super().handle_bulk_submission(request)
         mapped_data = {
             int(re.search(r"bulk_task_status_(\d+)", key).group(1)): value
             for key, value in request.POST.items()
             if re.search(r"bulk_task_status_(\d+)", key)
         }
-        instance_ids = request.POST.get("instance_ids", "[]")
-        instance_ids = eval_validate(instance_ids)
+        valid_status = dict(onboarding_models.CandidateTask.choice)
         for pk, status in mapped_data.items():
+            if status not in valid_status:
+                continue
             onboarding_models.CandidateTask.objects.filter(
-                candidate_id__onboarding_stage__in=instance_ids, onboarding_task_id=pk
+                candidate_id__onboarding_stage__in=instance_ids,
+                onboarding_task_id=pk,
+                onboarding_task_id__stage_id=request.GET.get("onboarding_stage_id"),
             ).update(status=status)
         return response
 
@@ -894,7 +913,23 @@ class ChangeStage(HorillaFormView):
     model = onboarding_models.CandidateStage
     form_class = forms.StageChangeForm
 
+    def dispatch(self, request, *args, **kwargs):
+        candidate_stage = onboarding_models.CandidateStage.objects.filter(
+            pk=kwargs.get("pk")
+        ).first()
+        if candidate_stage is None or not manages_candidate(
+            request.user, candidate_stage.candidate_id, "onboarding.change_candidatestage"
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def form_valid(self, form):
+        new_stage = form.cleaned_data.get("onboarding_stage_id")
+        if new_stage is not None and (
+            new_stage.recruitment_id_id != form.instance.candidate_id.recruitment_id_id
+        ):
+            messages.info(self.request, _("Stage not updated"))
+            return self.HttpResponse()
         if form.is_valid():
             messages.success(self.request, _("Stage Updated"))
             form.save()
@@ -967,6 +1002,25 @@ class AssignTask(View):
     """
 
     def dispatch(self, request, *args, **kwargs):
+        task = onboarding_models.OnboardingTask.objects.filter(
+            pk=kwargs.get("task_id")
+        ).first()
+        candidate = recruitment_models.Candidate.objects.filter(
+            pk=kwargs.get("cand_id")
+        ).first()
+        if task is not None and candidate is not None:
+            if not (
+                manages_task(request.user, task, "onboarding.change_candidatetask")
+                and manages_candidate(
+                    request.user, candidate, "onboarding.change_candidatetask"
+                )
+            ):
+                return handle_no_permission(request)
+            cand_task_id = kwargs.get("cand_task_id")
+            if cand_task_id and not onboarding_models.CandidateTask.objects.filter(
+                pk=cand_task_id, candidate_id=candidate, onboarding_task_id=task
+            ).exists():
+                return handle_no_permission(request)
         try:
             return super().dispatch(request, *args, **kwargs)
         except ObjectDoesNotExist:
@@ -1010,6 +1064,8 @@ class AssignTask(View):
             pk=kwargs["cand_task_id"]
         )
         status = self.request.POST["status"]
+        if status not in dict(onboarding_models.CandidateTask.choice):
+            return HttpResponse(status=400)
         candidate_task.status = status
         candidate_task.save()
 

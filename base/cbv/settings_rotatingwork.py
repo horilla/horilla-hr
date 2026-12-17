@@ -11,7 +11,6 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
-from base.decorators import manager_can_enter
 from base.filters import RotatingWorkTypeFilter
 from base.forms import RotatingWorkTypeForm
 from base.models import RotatingWorkType
@@ -116,7 +115,7 @@ class RotatingWorkTypeNav(HorillaNavView):
     filter_instance = RotatingWorkTypeFilter()
 
 
-@method_decorator(manager_can_enter("base.add_rotatingworktype"), name="dispatch")
+@method_decorator(permission_required("base.add_rotatingworktype"), name="dispatch")
 @method_decorator(login_required, name="dispatch")
 class DynamicRotatingWorkTypeCreate(HorillaFormView):
     """

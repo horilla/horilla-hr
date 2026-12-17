@@ -18,6 +18,7 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.decorators import hx_request_required
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.kanban import HorillaKanbanView
 from horilla_views.generic.cbv.views import (
@@ -31,6 +32,7 @@ from horilla_views.generic.cbv.views import (
 from horilla_views.models import ActiveView
 from recruitment import filters, forms, models
 from recruitment.cbv_decorators import manager_can_enter
+from recruitment.methods import can_move_candidate, is_stagemanager
 from recruitment.templatetags.recruitmentfilters import (
     recruitment_manages,
     stage_manages,
@@ -683,6 +685,25 @@ class CandidateList(HorillaListView):
         )
         return form
 
+    def handle_bulk_submission(self, request):
+        """
+        Update only the selected candidates the caller may move, and only into
+        a stage of the candidate's own recruitment.
+        """
+        from base.methods import eval_validate
+
+        ids = eval_validate(request.POST.get("instance_ids", "[]"))
+        stage = models.Stage.objects.filter(pk=request.POST.get("stage_id")).first()
+        allowed = [
+            candidate.pk
+            for candidate in models.Candidate.objects.filter(pk__in=ids)
+            if can_move_candidate(request, candidate, stage)
+        ]
+        post = request.POST.copy()
+        post["instance_ids"] = json.dumps(allowed)
+        request.POST = post
+        return super().handle_bulk_submission(request)
+
     def bulk_update_accessibility(self):
         """
         Bulk Update accessiblity
@@ -817,6 +838,20 @@ class CandidateCard(HorillaKanbanView):
         onclick="window.location.href = '{get_profile_url}?next=' + encodeURIComponent(window.location.pathname + window.location.search)"
         style="cursor: grab;"
     """
+
+    def has_kanban_change_permission(self) -> bool:
+        return self.request.user.has_perm(
+            "recruitment.change_candidate"
+        ) or is_stagemanager(self.request)
+
+    def assign_kanban_values(self, records, order, group=None):
+        """Only the candidates the caller may move are moved or reordered."""
+        records = [
+            record
+            for record in records
+            if can_move_candidate(self.request, record, group)
+        ]
+        return super().assign_kanban_values(records, order, group=group)
 
     details = {
         "image_src": "{get_avatar}",
@@ -1094,9 +1129,20 @@ class ChangeStage(HorillaFormView):
     model = models.Candidate
     form_class = forms.StageChangeForm
 
+    def dispatch(self, request, *args, **kwargs):
+        candidate = models.Candidate.objects.filter(pk=kwargs.get("pk")).first()
+        if not can_move_candidate(request, candidate):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def form_valid(self, form):
         if not form.is_valid():
             messages.info(self.request, _("Stage not updated"))
+            return self.HttpResponse()
+        if not can_move_candidate(
+            self.request, form.instance, form.cleaned_data["stage_id"]
+        ):
+            messages.error(self.request, _("You don't have permission."))
             return self.HttpResponse()
 
         previous_stage_id = (

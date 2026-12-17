@@ -10,11 +10,14 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
-from base.decorators import manager_can_enter
 from base.filters import RotatingShiftFilter
 from base.forms import RotatingShiftForm
 from base.models import RotatingShift
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
     HorillaListView,
@@ -114,11 +117,13 @@ class RotatingShiftTypeNav(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("base.add_rotatingshift"), name="dispatch")
-class DynamicRotatingShiftTypeFormView(HorillaFormView):
+class DynamicRotatingShiftTypeFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     form view
     """
+
+    add_perm = "base.add_rotatingshift"
+    change_perm = "base.change_rotatingshift"
 
     model = RotatingShift
     form_class = RotatingShiftForm
@@ -136,7 +141,6 @@ class DynamicRotatingShiftTypeFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("base.add_rotatingshift"), name="dispatch")
 class RotatingShiftTypeCreateFormView(DynamicRotatingShiftTypeFormView):
     """
     form view
