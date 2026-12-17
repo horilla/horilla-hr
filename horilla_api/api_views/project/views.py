@@ -22,6 +22,7 @@ from horilla_api.api_serializers.project.serializers import (
     TimeSheetSerializer,
 )
 from project.filters import ProjectFilter, TaskAllFilter, TaskFilter, TimeSheetFilter
+from project.methods import can_view_project, can_view_timesheet, visible_projects
 from project.models import Project, ProjectStage, Task, TimeSheet
 
 from ...api_decorators.base.decorators import (
@@ -152,6 +153,8 @@ class ProjectStageGetCreateAPIView(APIView):
             stages = self.get_queryset(project_id)
         else:
             stages = self.get_queryset()
+        # only the stages of projects the caller manages, works on or may view
+        stages = stages.filter(project__in=visible_projects(request.user))
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(stages, request)
         serializer = ProjectStageSerializer(page, many=True)
@@ -178,7 +181,7 @@ class ProjectStageGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         stage = object_check(ProjectStage, pk)
-        if stage is None:
+        if stage is None or not can_view_project(request.user, stage.project):
             return Response({"error": _("ProjectStage not found")}, status=404)
         serializer = ProjectStageSerializer(stage)
         return Response(serializer.data, status=200)
@@ -323,7 +326,7 @@ class TimeSheetGetCreateAPIView(APIView):
     def get(self, request, pk=None, project_id=None, task_id=None):
         if pk:
             timesheet = object_check(TimeSheet, pk)
-            if timesheet is None:
+            if timesheet is None or not can_view_timesheet(request.user, timesheet):
                 return Response({"error": _("TimeSheet not found")}, status=404)
             serializer = TimeSheetSerializer(timesheet)
             return Response(serializer.data, status=200)
@@ -366,7 +369,7 @@ class TimeSheetGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         timesheet = object_check(TimeSheet, pk)
-        if timesheet is None:
+        if timesheet is None or not can_view_timesheet(request.user, timesheet):
             return Response({"error": _("TimeSheet not found")}, status=404)
         serializer = TimeSheetSerializer(timesheet)
         return Response(serializer.data, status=200)
