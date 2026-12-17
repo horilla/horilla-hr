@@ -39,8 +39,7 @@ class EmployeeSelfEditTests(TestCase):
             first_name="Sam",
             user=self.user,
         )
-        # Self-service editing on, unless a test says otherwise.
-        ProfileEditFeature.objects.create(is_enabled=True)
+        # Self-service editing is allowed unless the restriction is switched on.
         self.client.force_authenticate(user=self.user)
 
     def test_employee_may_edit_an_allowlisted_field(self):
@@ -79,7 +78,13 @@ class EmployeeSelfEditTests(TestCase):
         self.assertEqual(self.employee.email, "selfedit@test.horilla")
 
     def test_profile_edit_toggle_is_honoured(self):
-        ProfileEditFeature.objects.update(is_enabled=False)
+        # The switch restricts: on, only employees granted profile_edit may edit.
+        from accessibility.models import DefaultAccessibility
+
+        ProfileEditFeature.objects.create(is_enabled=True)
+        DefaultAccessibility.objects.create(
+            feature="profile_edit", is_enabled=True, filter={}
+        )
         response = self.client.put(
             url(self.employee), {"phone": "5559999999"}, format="json"
         )

@@ -394,13 +394,13 @@ class CompensatoryForm(EmployeeScopeMixin, HorillaFormView):
                     )
                 message = _("Compensatory Leave Updated")
             else:
-                comp_req = form.save()
-                comp_req.requested_days = attendance_days(
-                    comp_req.employee_id, comp_req.attendance_id.all()
-                )
-                comp_req.save()
                 message = _("Compensatory Leave Created")
-            form.save()
+            comp_req = form.save()
+            # The days follow the attendance chosen, on an edit as on a create.
+            comp_req.requested_days = attendance_days(
+                comp_req.employee_id, comp_req.attendance_id.all()
+            )
+            comp_req.save()
             messages.success(self.request, message)
             return self.HttpResponse("<script>window.location.reload()</script>")
         return super().form_valid(form)

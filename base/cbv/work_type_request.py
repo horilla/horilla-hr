@@ -18,6 +18,7 @@ from base.filters import WorkTypeRequestFilter
 from base.forms import WorkTypeForm, WorkTypeRequestColumnForm, WorkTypeRequestForm
 from base.methods import (
     choosesubordinates,
+    decided_request_locked,
     filtersubordinates,
     has_export_access,
     is_reportingmanager,
@@ -435,6 +436,11 @@ class WorkTypeFormView(EmployeeScopeMixin, HorillaFormView):
     def form_valid(self, form: WorkTypeRequestForm) -> HttpResponse:
 
         if form.is_valid():
+            if form.instance.pk and decided_request_locked(
+                self.request.user, WorkTypeRequest, form.instance.pk, "base.change_worktyperequest"
+            ):
+                messages.info(self.request, _("Can't edit a decided request"))
+                return self.HttpResponse()
             if form.instance.pk:
                 message = _("Request Updated Successfully")
                 form.save()

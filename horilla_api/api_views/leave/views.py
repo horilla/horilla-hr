@@ -1166,16 +1166,22 @@ class LeaveAllocationRequestRejectAPIView(APIView):
 class LeaveRequestBulkApproveDeleteAPIview(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get_leave_requests(self, request):
+    def get_leave_requests(self, request, approving=False):
         try:
             leave_request_ids = request.data.getlist("leave_request_id")
         except Exception as e:
             raise serializers.ValidationError(
                 {"leave_request_id": [_("This field is required")]}
             )
-        leave_requests = LeaveRequest.objects.filter(id__in=leave_request_ids).exclude(
-            status__in=["reject", "cancelled", "approved"]
-        )
+        leave_requests = LeaveRequest.objects.filter(id__in=leave_request_ids)
+        if approving:
+            # Only a pending request is approved: rejected, cancelled and
+            # cancel-requested ones were charged or refunded already.
+            leave_requests = leave_requests.filter(status="requested")
+        else:
+            leave_requests = leave_requests.exclude(
+                status__in=["reject", "cancelled", "approved"]
+            )
         if leave_requests:
             return leave_requests
         raise serializers.ValidationError(_("Nothing to approve"))
@@ -1216,7 +1222,7 @@ class LeaveRequestBulkApproveDeleteAPIview(APIView):
     @manager_permission_required("leave.change_leaverequest")
     def put(self, request):
         leave_requests = self.scoped_to_caller(
-            request, self.get_leave_requests(request), approving=True
+            request, self.get_leave_requests(request, approving=True), approving=True
         )
         for leave_request in leave_requests:
             employee_id = leave_request.employee_id
@@ -1230,6 +1236,18 @@ class LeaveRequestBulkApproveDeleteAPIview(APIView):
                 leave_request.requested_days,
                 exclude=leave_request,
             ).ok:
+                if leave_request.multiple_approvals():
+                    # A request with an approval chain advances one approver at
+                    # a time, exactly as the single-record endpoint does; only
+                    # the last approver (or a superuser) finishes it.
+                    in_chain = request.user.is_superuser or request.user.employee_get in (
+                        _leave_condition_approvers(leave_request)
+                    )
+                    if in_chain:
+                        LeaveRequestApproveAPIView().leave_multiple_approve(
+                            request, leave_request, available_leave
+                        )
+                    continue
                 self.leave_approve_calculation(leave_request, available_leave)
                 leave_request.status = "approved"
                 leave_request.save()

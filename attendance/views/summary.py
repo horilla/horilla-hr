@@ -71,6 +71,7 @@ from base.models import (
 )
 from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeTag
+from horilla.date_range import clamp_date_range, range_too_wide
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
 from horilla.export_safety import safe_frame
 from horilla.methods import handle_no_permission
@@ -1923,6 +1924,7 @@ def attendance_monthly_summary_table(request):
     default_from, default_to = default_range(request)
     from_date = _parse_date(request.GET.get("from_date"), default_from)
     to_date = _parse_date(request.GET.get("to_date"), default_to)
+    from_date, to_date = clamp_date_range(from_date, to_date)
 
     if from_date > to_date:
         from_date, to_date = to_date, from_date
@@ -2073,6 +2075,7 @@ def attendance_monthly_summary_export(request):
     default_from, default_to = default_range(request)
     from_date = _parse_date(request.GET.get("from_date"), default_from)
     to_date = _parse_date(request.GET.get("to_date"), default_to)
+    from_date, to_date = clamp_date_range(from_date, to_date)
 
     if from_date > to_date:
         from_date, to_date = to_date, from_date
@@ -2259,6 +2262,7 @@ def attendance_monthly_summary_detail(request):
     emp_id = request.GET.get("employee_id")
     from_date = _parse_date(request.GET.get("from_date"), datetime.date.today())
     to_date = _parse_date(request.GET.get("to_date"), datetime.date.today())
+    from_date, to_date = clamp_date_range(from_date, to_date)
     metric = request.GET.get("metric", "present")
 
     # Reading an employee's attendance: themselves, one of their reports, or
@@ -3476,6 +3480,7 @@ def attendance_monthly_summary_calendar(request):
         request.GET.get("from_date"), datetime.date.today().replace(day=1)
     )
     to_date = _parse_date(request.GET.get("to_date"), datetime.date.today())
+    from_date, to_date = clamp_date_range(from_date, to_date)
 
     # Reading an employee's attendance: themselves, one of their reports, or
     # a holder of the view permission.
@@ -3519,6 +3524,7 @@ def attendance_monthly_summary_conflict_resolve(request):
     to_date = _parse_date(
         request.POST.get("to_date") or request.GET.get("to_date"), datetime.date.today()
     )
+    from_date, to_date = clamp_date_range(from_date, to_date)
     date = _parse_date(date_str, None)
 
     # manager_can_enter admits any manager of anybody; the employee named here
@@ -4113,6 +4119,7 @@ def attendance_monthly_summary_conflict_bulk_resolve(request):
     to_date = _parse_date(
         request.POST.get("to_date") or request.GET.get("to_date"), datetime.date.today()
     )
+    from_date, to_date = clamp_date_range(from_date, to_date)
 
     # manager_can_enter admits any manager of anybody; the employee named here
     # must be one of the caller's reports unless they hold the permission.
@@ -4208,6 +4215,8 @@ def attendance_monthly_summary_bulk_override(request):
     emp_ids = request.POST.getlist("employee_ids")
     from_date = _parse_date(request.POST.get("from_date"), None)
     to_date = _parse_date(request.POST.get("to_date"), None)
+    if range_too_wide(from_date, to_date):
+        return JsonResponse({"error": "Date range too wide"}, status=400)
     resolution = request.POST.get("resolution", "")
 
     _valid = {
@@ -4320,6 +4329,7 @@ def attendance_monthly_summary_daily_hours_edit(request):
     to_date = _parse_date(
         request.POST.get("to_date") or request.GET.get("to_date"), datetime.date.today()
     )
+    from_date, to_date = clamp_date_range(from_date, to_date)
     date = _parse_date(date_str, None)
 
     # manager_can_enter admits any manager of anybody; the employee named here

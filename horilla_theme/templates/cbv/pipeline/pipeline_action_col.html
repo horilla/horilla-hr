@@ -20,7 +20,7 @@
         {% else %}
             <a
                 type="submit"
-                href = "{% url 'claim-ticket' ticket.id %}"
+                hx-post="{% url 'claim-ticket' ticket.id %}" hx-swap="none" role="button" style="cursor: pointer;"
                 class="oh-btn oh-btn--success oh-btn--sq-sm"
                 title="{% trans 'Claim' %}"
             >

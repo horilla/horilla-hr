@@ -56,11 +56,16 @@ from notifications.signals import notify
 from ...api_decorators.base.decorators import (
     check_approval_status,
     manager_or_owner_permission_required,
+    manager_or_perm_for_target,
     manager_permission_required,
     permission_required,
 )
 from ...api_methods.base.capabilities import build_capabilities
-from ...api_methods.base.methods import groupby_queryset, permission_based_queryset
+from ...api_methods.base.methods import (
+    groupby_queryset,
+    permission_based_queryset,
+    scoped_object,
+)
 from ...api_serializers.base.serializers import (
     CompanySerializer,
     DepartmentSerializer,
@@ -97,9 +102,16 @@ def object_delete(cls, pk):
 def individual_permssion_check(request):
     employee_id = request.GET.get("employee_id")
     employee = Employee.objects.filter(id=employee_id).first()
+    if employee is None:
+        return False
     if request.user.employee_get == employee:
         return True
-    elif employee.employee_work_info.reporting_manager_id == request.user.employee_get:
+    elif (
+        getattr(
+            getattr(employee, "employee_work_info", None), "reporting_manager_id", None
+        )
+        == request.user.employee_get
+    ):
         return True
     elif request.user.has_perm("base.view_rotatingworktypeassign"):
         return True
@@ -397,7 +409,9 @@ class WorkTypeRequestView(APIView):
     def get(self, request, pk=None):
         # individual object workflow
         if pk:
-            work_type_request = object_check(WorkTypeRequest, pk)
+            work_type_request = scoped_object(
+                request, WorkTypeRequest, "base.view_worktyperequest", pk
+            )
             if work_type_request is None:
                 return Response({"error": _("WorkTypeRequest not found")}, status=404)
             serializer = self.serializer_class(work_type_request)
@@ -597,7 +611,9 @@ class IndividualRotatingWorktypesView(APIView):
         if individual_permssion_check(request) == False:
             return Response({"error": _("you have no permission to view")}, status=400)
         if pk:
-            rotating_work_type_assign = object_check(RotatingWorkTypeAssign, pk)
+            rotating_work_type_assign = scoped_object(
+                request, RotatingWorkTypeAssign, "base.view_rotatingworktypeassign", pk
+            )
             if rotating_work_type_assign is None:
                 return Response(
                     {"error": _("RotatingWorkTypeAssign not found")}, status=404
@@ -620,21 +636,25 @@ class RotatingWorkTypeAssignView(APIView):
     permission_classes = [IsAuthenticated]
     queryset = RotatingWorkTypeAssign.objects.none()  # For drf-yasg schema generation
 
-    @manager_or_owner_permission_required(
-        RotatingWorkTypeAssign, "base.view_rotatingworktypeassign"
-    )
     def get(self, request, pk=None):
 
         if pk:
 
-            rotating_work_type_assign = object_check(RotatingWorkTypeAssign, pk)
+            rotating_work_type_assign = scoped_object(
+                request, RotatingWorkTypeAssign, "base.view_rotatingworktypeassign", pk
+            )
             if rotating_work_type_assign is None:
                 return Response(
                     {"error": _("RotatingWorkTypeAssign not found")}, status=404
                 )
             serializer = self.serializer_class(rotating_work_type_assign)
             return Response(serializer.data, status=200)
-        rotating_work_type_assigns = RotatingWorkTypeAssign.objects.all()
+        rotating_work_type_assigns = permission_based_queryset(
+            request.user,
+            "base.view_rotatingworktypeassign",
+            RotatingWorkTypeAssign.objects.all(),
+            user_obj=True,
+        )
         rotating_work_type_assigns_filter_queryset = self.filterset_class(
             request.GET, queryset=rotating_work_type_assigns
         ).qs
@@ -653,7 +673,7 @@ class RotatingWorkTypeAssignView(APIView):
         serializer = self.serializer_class(page, many=True)
         return pagenation.get_paginated_response(serializer.data)
 
-    @manager_permission_required("base.add_rotatingworktypeassign")
+    @manager_or_perm_for_target("base.add_rotatingworktypeassign")
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
@@ -673,8 +693,9 @@ class RotatingWorkTypeAssignView(APIView):
             return Response(serializer.data, status=201)
         return Response(serializer.errors, status=400)
 
+    # The web admits only managers here; the assignee is not one of them.
     @manager_or_owner_permission_required(
-        RotatingWorkTypeAssign, "base.change_rotatingworktypeassign"
+        RotatingWorkTypeAssign, "base.change_rotatingworktypeassign", allow_owner=False
     )
     def put(self, request, pk):
         rotating_work_type_assign = object_check(RotatingWorkTypeAssign, pk)
@@ -688,8 +709,9 @@ class RotatingWorkTypeAssignView(APIView):
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 
+    # The web admits only managers here; the assignee is not one of them.
     @manager_or_owner_permission_required(
-        RotatingWorkTypeAssign, "base.delete_rotatingworktypeassign"
+        RotatingWorkTypeAssign, "base.delete_rotatingworktypeassign", allow_owner=False
     )
     def delete(self, request, pk):
         rotating_work_type_assign = object_check(RotatingWorkTypeAssign, pk)
@@ -711,7 +733,9 @@ class IndividualWorkTypeRequestView(APIView):
 
         # individual object workflow
         if pk:
-            work_type_request = object_check(WorkTypeRequest, pk)
+            work_type_request = scoped_object(
+                request, WorkTypeRequest, "base.view_worktyperequest", pk
+            )
             if work_type_request is None:
                 return Response({"error": _("WorkTypeRequest not found")}, status=404)
             serializer = self.serializer_class(work_type_request)
@@ -886,7 +910,9 @@ class IndividualRotatingShiftView(APIView):
             return Response({"error": _("you have no permission to view")}, status=400)
 
         if pk:
-            rotating_shift_assign = object_check(RotatingShiftAssign, pk)
+            rotating_shift_assign = scoped_object(
+                request, RotatingShiftAssign, "base.view_rotatingshiftassign", pk
+            )
             if rotating_shift_assign is None:
                 return Response(
                     {"error": _("RotatingShiftAssign not found")}, status=404
@@ -910,12 +936,11 @@ class RotatingShiftAssignView(APIView):
     permission_classes = [IsAuthenticated]
     queryset = RotatingShiftAssign.objects.none()  # For drf-yasg schema generation
 
-    @manager_or_owner_permission_required(
-        RotatingShiftAssign, "base.view_rotatingshiftassign"
-    )
     def get(self, request, pk=None):
         if pk:
-            rotating_shift_assign = object_check(RotatingShiftAssign, pk)
+            rotating_shift_assign = scoped_object(
+                request, RotatingShiftAssign, "base.view_rotatingshiftassign", pk
+            )
             if rotating_shift_assign is None:
                 return Response(
                     {"error": _("RotatingShiftAssign not found")}, status=404
@@ -923,7 +948,12 @@ class RotatingShiftAssignView(APIView):
             serializer = self.serializer_class(rotating_shift_assign)
             return Response(serializer.data, status=200)
 
-        rotating_shift_assigns = RotatingShiftAssign.objects.all()
+        rotating_shift_assigns = permission_based_queryset(
+            request.user,
+            "base.view_rotatingshiftassign",
+            RotatingShiftAssign.objects.all(),
+            user_obj=True,
+        )
         rotating_shift_assigns_filter_queryset = self.filterset_class(
             request.GET, queryset=rotating_shift_assigns
         ).qs
@@ -942,7 +972,7 @@ class RotatingShiftAssignView(APIView):
         serializer = self.serializer_class(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
-    @manager_permission_required("base.add_rotatingshiftassign")
+    @manager_or_perm_for_target("base.add_rotatingshiftassign")
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
@@ -950,8 +980,9 @@ class RotatingShiftAssignView(APIView):
             return Response(serializer.data, status=201)
         return Response(serializer.errors, status=400)
 
+    # The web admits only managers here; the assignee is not one of them.
     @manager_or_owner_permission_required(
-        RotatingShiftAssign, "base.change_rotatingshiftassign"
+        RotatingShiftAssign, "base.change_rotatingshiftassign", allow_owner=False
     )
     def put(self, request, pk):
         rotating_shift_assign = object_check(RotatingShiftAssign, pk)
@@ -963,8 +994,9 @@ class RotatingShiftAssignView(APIView):
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 
+    # The web admits only managers here; the assignee is not one of them.
     @manager_or_owner_permission_required(
-        RotatingShiftAssign, "base.delete_rotatingshiftassign"
+        RotatingShiftAssign, "base.delete_rotatingshiftassign", allow_owner=False
     )
     def delete(self, request, pk):
         rotating_shift_assign = object_check(RotatingShiftAssign, pk)
@@ -983,7 +1015,9 @@ class IndividualShiftRequestView(APIView):
             return Response({"error": _("you have no permission to view")}, status=400)
 
         if pk:
-            shift_request = object_check(ShiftRequest, pk)
+            shift_request = scoped_object(
+                request, ShiftRequest, "base.view_shiftrequest", pk
+            )
             if shift_request is None:
                 return Response({"error": _("EmployeeShift not found")}, status=404)
             serializer = self.serializer_class(shift_request)
@@ -1017,7 +1051,9 @@ class ShiftRequestView(APIView):
     def get(self, request, pk=None):
         # individual section
         if pk:
-            shift_request = object_check(ShiftRequest, pk)
+            shift_request = scoped_object(
+                request, ShiftRequest, "base.view_shiftrequest", pk
+            )
             if shift_request is None:
                 return Response({"error": _("ShiftRequest not found")}, status=404)
             serializer = self.serializer_class(shift_request)

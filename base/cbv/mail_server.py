@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import MailServerFilter
 from base.forms import DynamicMailConfForm
 from base.models import DynamicEmailConfiguration
+from horilla.decorators import superuser_required
 from horilla_views.cbv_methods import (
     AddOrChangePermissionMixin,
     login_required,
@@ -96,7 +97,10 @@ class MailServerNav(HorillaNavView):
     template_name = "generic/inline_nav.html"
 
 
+# Where mail (password resets included) is sent from is a server-level choice,
+# so changing it is not left to every holder of the HR permissions.
 @method_decorator(login_required, name="dispatch")
+@method_decorator(superuser_required, name="dispatch")
 class MailServerFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     Create and edit form

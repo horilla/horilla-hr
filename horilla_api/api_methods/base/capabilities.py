@@ -74,8 +74,9 @@ class _FakeRequest:
 
 def build_capabilities(user):
     """Return the capability payload for ``user``."""
-    profile_edit = apps.get_model("employee", "ProfileEditFeature")
-    edit_own_profile = profile_edit.objects.filter(is_enabled=True).exists()
+    from accessibility.methods import can_edit_own_profile
+
+    edit_own_profile = can_edit_own_profile(user)
 
     return {
         "version": __version__,

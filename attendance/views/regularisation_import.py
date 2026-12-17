@@ -34,6 +34,7 @@ from base.import_template_data import write_import_xlsx
 from base.methods import filtersubordinatesemployeemodel
 from employee.filters import EmployeeFilter
 from employee.models import Employee
+from horilla.date_range import range_too_wide
 from horilla.decorators import login_required, manager_can_enter
 from horilla.export_safety import safe_frame
 
@@ -415,6 +416,10 @@ def regularisation_import(request):
     period_to = _parse_date(request.POST.get("to_date"), None)
     if not period_from or not period_to:
         messages.error(request, _("The period this sheet covers was not given."))
+        return back
+
+    if range_too_wide(period_from, period_to):
+        messages.error(request, _("The period this sheet covers is too wide."))
         return back
 
     period_days = (period_to - period_from).days + 1

@@ -298,6 +298,10 @@ class DynamicBulkUpdateForm(forms.Form):
                         models.models.ImageField,
                     ),
                 ):
+                    # The model field's own rules (extension, size) apply here
+                    # too: this path writes the file itself.
+                    for validator in model_field.validators:
+                        validator(files[0])
                     file_path = os.path.join(model_field.upload_to, files[0].name)
 
                     data_mapp[val.model][key] = file_path
@@ -307,6 +311,9 @@ class DynamicBulkUpdateForm(forms.Form):
                 if bulk_setters and key in bulk_setters:
                     setter_mapp[val.model][key] = value[0]
                     continue
+                # ``update()`` skips the field's validation; run it here so a
+                # value the form would refuse is refused in bulk as well.
+                model_field.clean(value[0], None)
                 data_mapp[val.model][key] = value[0]
 
         for model in set(data_mapp) | set(setter_mapp):

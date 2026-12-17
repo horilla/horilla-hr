@@ -105,3 +105,14 @@ def reject_reason_from(request):
         return None
     reason = reason.strip()
     return reason[:1000] or None
+
+
+def scoped_object(request, model, perm, pk):
+    """The record ``pk`` if the caller may see it (own, a report's, or ``perm``
+    holder), else None. Same scope as the list built by
+    ``permission_based_queryset``, so a detail route cannot read what the list
+    hides."""
+    queryset = permission_based_queryset(
+        request.user, perm, model.objects.all(), user_obj=True
+    )
+    return queryset.filter(pk=pk).first()

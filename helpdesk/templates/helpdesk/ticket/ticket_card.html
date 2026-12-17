@@ -493,7 +493,7 @@
                                                                             <li class="oh-dropdown__item">
                                                                                 <a
                                                                                     style="color: inherit; text-decoration: none"
-                                                                                    href="{% url 'claim-ticket' ticket.id %}"
+                                                                                    hx-post="{% url 'claim-ticket' ticket.id %}" hx-swap="none" role="button" style="cursor: pointer;"
                                                                                     onclick="event.stopPropagation()"
                                                                                     class="oh-dropdown__link"
                                                                                 >{% trans "Claim" %}</a>

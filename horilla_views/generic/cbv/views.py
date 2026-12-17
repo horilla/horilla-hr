@@ -917,7 +917,7 @@ class HorillaListView(ListView):
             return HttpResponse("You don't have permission")
 
         instance_ids = request.POST.get("instance_ids", "[]")
-        instance_ids = eval_validate(instance_ids)
+        instance_ids = self.bulk_scoped_ids(eval_validate(instance_ids))
         reload_state = self.bulk_reload_state(instance_ids)
         form = DynamicBulkUpdateForm(
             request.POST,
@@ -960,6 +960,36 @@ class HorillaListView(ListView):
                 "instance_ids": instance_ids,
             },
         )
+
+    def bulk_scoped_ids(self, instance_ids):
+        """
+        The posted ids this view would list for the caller.
+
+        The ids come from the browser, so they are not trusted to be rows the
+        caller may change: they are intersected with the view's own queryset
+        (its scoping, without the search filters that happen to be saved).
+        """
+        if not isinstance(instance_ids, (list, tuple)) or not instance_ids:
+            return []
+        saved_queryset = self.queryset
+        had_filter = "filter_class" in self.__dict__
+        saved_filter = self.__dict__.get("filter_class")
+        self.queryset = None
+        self.filter_class = None
+        try:
+            scoped = self.get_queryset()
+            return list(
+                scoped.filter(pk__in=instance_ids).values_list("pk", flat=True)
+            )
+        except Exception:
+            logger.exception("bulk update: could not scope the posted ids")
+            return []
+        finally:
+            self.queryset = saved_queryset
+            if had_filter:
+                self.filter_class = saved_filter
+            else:
+                del self.filter_class
 
     def bulk_reload_state(self, instance_ids):
         """

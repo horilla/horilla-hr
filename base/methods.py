@@ -2891,3 +2891,58 @@ def off_employee_ids(employee_ids, day):
     employee_ids = list(employee_ids)
     roster = resolve_days(employee_ids, day, day)
     return {pk for pk in employee_ids if not roster.day(pk, day).is_working}
+
+
+def decided_request_locked(user, model, pk, perm):
+    """True when the stored request ``pk`` is already approved or cancelled and
+    ``user`` does not hold ``perm``.
+
+    An approved request is a decision. Letting its owner edit the dates or the
+    shift afterwards would turn one approval into a blank cheque, so only a
+    holder of the change permission may reopen it.
+    """
+    if not pk or user.has_perm(perm):
+        return False
+    return (
+        model.objects.filter(pk=pk)
+        .filter(Q(approved=True) | Q(canceled=True))
+        .exists()
+    )
+
+
+def visible_announcements(user, queryset=None):
+    """The announcements ``user`` is an audience of.
+
+    A holder of ``base.view_announcement`` sees all of them. Everyone else sees
+    the ones addressed to them, to their department or job position, and the
+    ones addressed to nobody in particular (everyone), and not expired ones.
+    One rule for the list, the detail, the dashboard widgets and the comments.
+    """
+    from base.models import Announcement
+
+    if queryset is None:
+        queryset = Announcement.objects.all()
+    if user.has_perm("base.view_announcement"):
+        return queryset
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return queryset.none()
+    work_info = getattr(employee, "employee_work_info", None)
+    audience = Q(employees=employee) | Q(filtered_employees=employee)
+    department = getattr(work_info, "department_id", None)
+    position = getattr(work_info, "job_position_id", None)
+    if department:
+        audience |= Q(department=department)
+    if position:
+        audience |= Q(job_position=position)
+    broadcast = (
+        Q(employees__isnull=True)
+        & Q(department__isnull=True)
+        & Q(job_position__isnull=True)
+    )
+    today = datetime.today().date()
+    return (
+        queryset.filter(audience | broadcast)
+        .filter(Q(expire_date__gte=today) | Q(expire_date__isnull=True))
+        .distinct()
+    )

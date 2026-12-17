@@ -40,6 +40,7 @@ from base.models import (
     RotatingShiftAssign,
 )
 from employee.models import Employee
+from horilla.date_range import clamp_date_range
 from horilla.decorators import hx_request_required, manager_can_enter
 from horilla.filters import filter_name_or_badge_terms
 from horilla.methods import handle_no_permission
@@ -387,6 +388,8 @@ class RosterGridView(HorillaCardView):
         # Yesterday first: a night shift that began then is still running this morning.
         from_date = _parse_date(params.get("from_date"), today - timedelta(days=1))
         to_date = _parse_date(params.get("to_date"), from_date + timedelta(days=6))
+        # A column is drawn for every day, so the grid takes six weeks at most.
+        from_date, to_date = clamp_date_range(from_date, to_date, max_days=41)
         date_range = [
             from_date + timedelta(days=i) for i in range((to_date - from_date).days + 1)
         ]

@@ -6,7 +6,7 @@
                 class="w-full text-left px-3 py-1 hover:text-primary-600 font-semibold"
             >
                 <a
-                    href = "{% url 'claim-ticket' ticket.id %}"
+                    hx-post="{% url 'claim-ticket' ticket.id %}" hx-swap="none" role="button" style="cursor: pointer;"
                 >
                     {% trans "Claim" %}
                 </a>

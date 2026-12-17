@@ -13,6 +13,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.utils import get_md5_hash_password
 from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 
+from base.middleware import two_factor_is_enforced
 from horilla_api.docs import document_api
 
 from ...api_methods.base.capabilities import build_capabilities
@@ -85,6 +86,19 @@ class LoginAPIView(APIView):
             # exempt from the brute-force protection the HTML login has --
             # and axes raises rather than silently allowing it.
             user = authenticate(request, username=username, password=password)
+            if user and two_factor_is_enforced():
+                # The second factor is a web-session step; the API cannot ask
+                # for it. Handing out tokens on the password alone would
+                # bypass it, so password login is refused while it is on.
+                return Response(
+                    {
+                        "error": _(
+                            "Two-factor authentication is enabled; "
+                            "password sign-in is not available through the API."
+                        )
+                    },
+                    status=403,
+                )
             if user:
                 employee = user.employee_get
                 if employee is None or not employee.is_active:
@@ -142,6 +156,10 @@ class LoginAPIView(APIView):
                     "geo_fencing": geo_fencing,
                     "company_id": company_id,
                 }
+                if getattr(user, "is_new_employee", False):
+                    # The web forces a password change before anything else;
+                    # tell the client so it can do the same.
+                    result["password_change_required"] = True
                 return Response(result, status=200)
             else:
                 # A locked-out caller must be told so, not handed another 401.
@@ -193,6 +211,7 @@ class PasswordResetAPIView(APIView):
 
         user = request.user
         user.set_password(serializer.validated_data["new_password"])
+        user.is_new_employee = False
         user.save()
         return Response({"message": _("Password updated successfully.")}, status=200)
 

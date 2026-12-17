@@ -4816,11 +4816,14 @@ def leave_allocation_request_delete(request, req_id):
 
 def _can_decide_leave_allocation(request, leave_allocation_request):
     """Approve / reject right, same rule as leave_allocation_reject_permission."""
+    # Never your own request: approving credits the balance.
+    if request.user.employee_get == leave_allocation_request.employee_id:
+        return False
     work_info = getattr(
         leave_allocation_request.employee_id, "employee_work_info", None
     )
     manager = work_info.reporting_manager_id if work_info else None
-    return request.user.has_perm("leave.delete_leaveallocationrequest") or (
+    return request.user.has_perm("leave.change_leaveallocationrequest") or (
         manager is not None and request.user.employee_get == manager
     )
 

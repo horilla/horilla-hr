@@ -15,6 +15,7 @@ from django.utils.translation import gettext as _
 
 from base.decorators import manager_can_enter
 from base.models import Department, EmployeeShift, WorkType
+from horilla.date_range import clamp_date_range
 from horilla.decorators import login_required
 from horilla.week import week_start as _calendar_week_start
 
@@ -37,7 +38,7 @@ def _parse_period(request):
         to_date = month_end
     if to_date < from_date:
         from_date, to_date = to_date, from_date
-    return from_date, to_date
+    return clamp_date_range(from_date, to_date)
 
 
 def _period_label(from_date, to_date):

@@ -3223,6 +3223,7 @@ def employee_import(request):
 
 
 @login_required
+@permission_required("employee.view_employee")
 def employee_export(request):
     """
     This method is used to export employee data to xlsx. If the caller
@@ -3428,6 +3429,29 @@ def work_info_import(request):
     )
 
 
+# Columns of the work-info export that only holders of ``employee.view_employee``
+# may read; the bank and salary columns are gated by ``_export_part_allowed``.
+_PERSONAL_EXPORT_COLUMNS = frozenset(
+    {
+        "dob",
+        "address",
+        "zip",
+        "emergency_contact",
+        "emergency_contact_name",
+        "emergency_contact_relation",
+    }
+)
+
+
+def work_info_column_allowed(user, column):
+    """May ``user`` export this column of the work-info export?"""
+    from horilla_views.views import _export_part_allowed
+
+    if column in _PERSONAL_EXPORT_COLUMNS:
+        return user.is_superuser or user.has_perm("employee.view_employee")
+    return all(_export_part_allowed(user, part) for part in column.split("__"))
+
+
 @login_required
 @manager_can_enter("employee.view_employee")
 def work_info_export(request):
@@ -3470,6 +3494,13 @@ def work_info_export(request):
         employees = filtersubordinatesemployeemodel(
             request, Employee.objects.all(), "employee.view_employee"
         ).filter(id__in=id_list)
+    # Bank, salary and personal-contact columns are for those who may see that
+    # data, not for every manager who may export their team's names.
+    selected_fields = [
+        field
+        for field in selected_fields
+        if work_info_column_allowed(request.user, field)
+    ]
 
     # Rows ticked in the employee list (the Export modal's instance_ids):
     # export exactly those, on top of whatever filter was applied.

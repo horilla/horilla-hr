@@ -15,6 +15,7 @@ from dateutil.relativedelta import relativedelta
 from django import forms
 from django.contrib import messages
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import ProtectedError, Q
 from django.db.utils import IntegrityError
 from django.forms import modelformset_factory
@@ -2118,26 +2119,35 @@ def feedback_answer_post(request, id):
     questions = question_template.question.all()
 
     if request.method == "POST":
-        for question in questions:
-            if request.POST.get(f"answer{question.id}"):
-                answer = request.POST.get(f"answer{question.id}")
-                Answer.objects.get_or_create(
-                    answer={"answer": answer},
-                    question_id=question,
-                    feedback_id=feedback,
-                    employee_id=employee,
-                )
-                feedback.status = "On Track"
-                feedback.save()
-        for key_result in feedback.employee_key_results_id.all():
-            if request.POST.get(f"key_result{key_result.id}"):
-                answer = request.POST.get(f"key_result{key_result.id}")
-                keyresult, create = KeyResultFeedback.objects.get_or_create(
-                    answer={"answer": answer},
-                    key_result_id=key_result,
-                    feedback_id=feedback,
-                    employee_id=request.user.employee_get,
-                )
+        with transaction.atomic():
+            # Lock the feedback so two posts from one person cannot both pass
+            # the "not answered yet" check below.
+            Feedback.objects.select_for_update().filter(pk=feedback.pk).first()
+            if Answer.objects.filter(
+                feedback_id=feedback, employee_id=employee
+            ).exists():
+                messages.info(request, _("Feedback already answered"))
+                return redirect(reverse("feedback-view"))
+            for question in questions:
+                if request.POST.get(f"answer{question.id}"):
+                    answer = request.POST.get(f"answer{question.id}")
+                    Answer.objects.get_or_create(
+                        answer={"answer": answer},
+                        question_id=question,
+                        feedback_id=feedback,
+                        employee_id=employee,
+                    )
+                    feedback.status = "On Track"
+                    feedback.save()
+            for key_result in feedback.employee_key_results_id.all():
+                if request.POST.get(f"key_result{key_result.id}"):
+                    answer = request.POST.get(f"key_result{key_result.id}")
+                    keyresult, create = KeyResultFeedback.objects.get_or_create(
+                        answer={"answer": answer},
+                        key_result_id=key_result,
+                        feedback_id=feedback,
+                        employee_id=request.user.employee_get,
+                    )
         messages.success(
             request,
             _("Feedback %(review_cycle)s has been answered successfully!.")

@@ -41,8 +41,12 @@ from ...api_decorators.base.decorators import (
     _moves_record_to_other_employee,
     approver_permission_required,
     manager_or_owner_permission_required,
+    manager_or_perm_for_target,
     manager_permission_required,
 )
+from accessibility.methods import can_edit_own_profile
+from employee.policies import _visible_policies
+
 from ...api_decorators.employee.decorators import or_condition
 from ...api_methods.base.methods import groupby_queryset, permission_based_queryset
 from ...api_serializers.employee.serializers import (
@@ -194,15 +198,10 @@ class EmployeeAPIView(APIView):
         that view changes, the change is a manager allowlist alongside
         ``EmployeeSelfSerializer``, not a tweak to this branch.
 
-        **Self-edit checks the global switch only.** The web additionally
-        requires the employee to be in the per-employee ``DefaultAccessibility``
-        grant for ``profile_edit``, so this endpoint stays more permissive than
-        the UI it mirrors. Also deliberate, and deferred rather than dismissed:
-        the toggle that is supposed to populate that grant creates the row with
-        an empty employee list (reported in #1243), so adding the check today
-        would disable self-service editing for every install whose admin has
-        not separately configured Accessibility. Add it once that is fixed, and
-        the two surfaces agree.
+        **Self-edit follows the web rule.** The profile-edit switch is a
+        restriction: off (the default) every employee may edit their own
+        profile; on, only employees granted ``profile_edit`` accessibility may
+        (``accessibility.methods.can_edit_own_profile``).
         """
         user = request.user
         employee = get_object_or_404(Employee, pk=pk)
@@ -219,7 +218,7 @@ class EmployeeAPIView(APIView):
             # off. base/views.py and the context processor both read a missing
             # row as "off"; the API ignored the toggle altogether, so it was
             # more permissive than the UI it mirrors.
-            if not ProfileEditFeature.objects.filter(is_enabled=True).exists():
+            if not can_edit_own_profile(user):
                 return Response(
                     {"error": _("Profile editing is disabled.")},
                     status=status.HTTP_403_FORBIDDEN,
@@ -481,7 +480,7 @@ class EmployeeWorkInformationAPIView(APIView):
         serializer = EmployeeWorkInformationSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
-    @manager_permission_required("employee.add_employeeworkinformation")
+    @manager_or_perm_for_target("employee.add_employeeworkinformation")
     def post(self, request):
         serializer = EmployeeWorkInformationSerializer(data=request.data)
         if serializer.is_valid():
@@ -780,16 +779,20 @@ class PolicyAPIView(APIView):
             raise Http404
 
     def get(self, request, pk=None):
+        # The web hides policies not published to all and not aimed at the caller.
+        visible = _visible_policies(request, Policy.objects.all())
         if pk:
-            policy = self.get_object(pk)
+            policy = visible.filter(pk=pk).first()
+            if policy is None:
+                raise Http404
             serializer = PolicySerializer(policy)
             return Response(serializer.data)
         else:
             search = request.GET.get("search", None)
             if search:
-                policies = Policy.objects.filter(title__icontains=search)
+                policies = visible.filter(title__icontains=search)
             else:
-                policies = Policy.objects.all()
+                policies = visible
             serializer = PolicySerializer(policies, many=True)
             paginator = HorillaPageNumberPagination()
             page = paginator.paginate_queryset(policies, request)
@@ -884,7 +887,7 @@ class DocumentRequestAPIView(APIView):
             serializer = DocumentRequestSerializer(page, many=True)
             return pagination.get_paginated_response(serializer.data)
 
-    @manager_permission_required("horilla_documents.add_documentrequest")
+    @manager_or_perm_for_target("horilla_documents.add_documentrequest")
     def post(self, request):
         serializer = DocumentRequestSerializer(data=request.data)
         if serializer.is_valid():
@@ -986,7 +989,11 @@ class DocumentAPIView(APIView):
     def post(self, request):
         serializer = DocumentSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            if request.user.has_perm("horilla_documents.add_document"):
+                serializer.save()
+            else:
+                # The approval state is the reviewer's to set, never the uploader's.
+                serializer.save(status="requested", reject_reason=None)
             try:
                 notify.send(
                     request.user.employee_get,
@@ -1016,7 +1023,13 @@ class DocumentAPIView(APIView):
             )
         serializer = DocumentSerializer(document, data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            if request.user.has_perm("horilla_documents.change_document"):
+                serializer.save()
+            else:
+                # An owner may edit the file, not approve it.
+                serializer.save(
+                    status=document.status, reject_reason=document.reject_reason
+                )
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

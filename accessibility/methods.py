@@ -49,3 +49,19 @@ def update_employee_accessibility_cache(cache_key, employee):
             accessibility, cache_key, employee
         )
     cache.set(cache_key, feature_accessible)
+
+
+def can_edit_own_profile(user):
+    """May ``user`` edit their own profile details?
+
+    The "profile edit" switch is a restriction: with it off (the default) every
+    employee may edit their own profile; with it on, only the employees granted
+    ``profile_edit`` accessibility may. The web views and the API share this.
+    """
+    from employee.models import ProfileEditFeature
+
+    if not ProfileEditFeature.objects.filter(is_enabled=True).exists():
+        return True
+    employee = getattr(user, "employee_get", None)
+    # A key nothing populates, so the grant list is read fresh.
+    return check_is_accessible("profile_edit", f"api-profile-edit-{user.pk}", employee)
