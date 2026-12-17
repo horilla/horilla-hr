@@ -1103,7 +1103,12 @@ def filter_pagination_asset_request_allocation(request):
     if asset_request_allocation_search is None:
         asset_request_allocation_search = ""
     employee = request.user.employee_get
-    asset_assignment = AssetAssignment.objects.all()
+    asset_assignment = filtersubordinates(
+        request,
+        AssetAssignment.objects.all(),
+        "asset.view_assetassignment",
+        field="assigned_to_employee_id",
+    )
     asset_request = filtersubordinates(
         request=request,
         perm="asset.view_assetrequest",

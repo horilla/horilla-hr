@@ -179,6 +179,17 @@ class AssetAllocationList(AllocationList):
             self.action_method = "allocation_action"
             self.option_method = "allocation_option"
 
+    def get_queryset(self, *args, **kwargs):
+        # Who holds which asset: everyone with the view permission, otherwise
+        # the caller's own and their reports' allocations.
+        queryset = super().get_queryset(*args, **kwargs)
+        return filtersubordinates(
+            self.request,
+            queryset,
+            "asset.view_assetassignment",
+            field="assigned_to_employee_id",
+        )
+
     header_attrs = {
         "option": """ style = "width:110px !important" """,
         "action": """ style = "width:140px !important" """,
@@ -524,7 +535,13 @@ class RequestAndAllocationTab(HorillaTabView):
         ).qs.count()
 
         allocation_count = AssetAllocationFilter(
-            self.request.GET, queryset=AssetAssignment.objects.all()
+            self.request.GET,
+            queryset=filtersubordinates(
+                self.request,
+                AssetAssignment.objects.all(),
+                "asset.view_assetassignment",
+                field="assigned_to_employee_id",
+            ),
         ).qs.count()
 
         service_request_count = AssetServiceRequestFilter(
