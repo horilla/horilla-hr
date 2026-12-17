@@ -15,6 +15,8 @@ functions here narrow each action to the offboarding it touches:
   (``horilla.privilege.can_modify_account``).
 """
 
+from django.db.models import Q
+
 from horilla.privilege import can_modify_employee_account
 from offboarding.models import Offboarding, OffboardingStage, OffboardingTask
 
@@ -77,6 +79,26 @@ def scope_stage_move(user, employees, stage):
             # Moving someone out of the archived stage restores their login.
             employees = employees.exclude(stage_id__type="archived")
     return employees, employees.count() != total
+
+
+def visible_offboarding_employees(user, queryset):
+    """The part of ``queryset`` (OffboardingEmployee) ``user`` may see: all of it
+    with the view permission, otherwise the caller's own record and the records
+    of the offboardings they manage (directly, through a stage or a task)."""
+    if user.has_perm("offboarding.view_offboarding"):
+        return queryset
+    employee = _employee(user)
+    if employee is None:
+        return queryset.none()
+    ids = managed_offboarding_ids(user)
+    ids.update(
+        OffboardingTask.objects.filter(managers=employee).values_list(
+            "stage_id__offboarding_id", flat=True
+        )
+    )
+    return queryset.filter(
+        Q(stage_id__offboarding_id__in=ids) | Q(employee_id=employee)
+    )
 
 
 def can_view_offboarding_employee(user, offboarding_employee):

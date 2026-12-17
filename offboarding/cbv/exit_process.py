@@ -74,6 +74,7 @@ from offboarding.scope import (
     can_add_to_offboarding,
     can_offboard_employee,
     can_view_offboarding_employee,
+    visible_offboarding_employees,
 )
 from offboarding.templatetags.offboarding_filter import (
     any_manager,
@@ -1056,6 +1057,8 @@ class OffboardingKanbanRequiredTaskCheck(View):
         target_stage = OffboardingStage.objects.filter(pk=target_stage_id).first()
         if not offboarding_employee or not target_stage:
             return JsonResponse({"blocked": False})
+        if not can_view_offboarding_employee(request.user, offboarding_employee):
+            return handle_no_permission(request)
 
         current_stage = offboarding_employee.stage_id
         if (
@@ -1139,14 +1142,12 @@ class OffboardingEmployeeList(HorillaListView):
 
     def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
         if not getattr(self, "queryset", None):
-            qs = OffboardingEmployee.objects.entire()
-            queryset = super().get_queryset(qs, filtered, *args, **kwargs)
-            if not (
-                self.request.user.has_perm("offboarding.view_offboarding")
-                or any_manager(self.request.user.employee_get)
-            ):
-                queryset = queryset.filter(employee_id=self.request.user.employee_get)
-            self.queryset = queryset
+            # The caller's company only, and only the offboardings they may see
+            # (not every offboarding once they manage any one of them).
+            qs = visible_offboarding_employees(
+                self.request.user, OffboardingEmployee.objects.all()
+            )
+            self.queryset = super().get_queryset(qs, filtered, *args, **kwargs)
         return self.queryset
 
     def __init__(self, **kwargs):
@@ -1322,7 +1323,9 @@ class DashboardTaskListview(HorillaListView):
         Returns a filtered queryset of records assigned to a specific employee
         """
 
-        qs = OffboardingEmployee.objects.entire()
+        qs = visible_offboarding_employees(
+            self.request.user, OffboardingEmployee.objects.all()
+        )
         queryset = super().get_queryset(queryset=qs)
         return queryset
 

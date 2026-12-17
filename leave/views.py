@@ -3833,6 +3833,12 @@ def employee_leave_chart(request):
     Returns:
     GET : return Json response of labels, dataset, message.
     """
+    # Names and leave types of the whole company: the same rule as the
+    # department chart next to it.
+    if not (
+        request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
+    ):
+        return JsonResponse({"no_permission": True})
 
     day = date.today()
     if request.GET.get("date"):
