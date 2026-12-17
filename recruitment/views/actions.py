@@ -28,6 +28,7 @@ from base.models import HorillaMailTemplate
 from employee.models import Employee
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.group_by import group_by_queryset
+from horilla.methods import handle_no_permission
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
 from notifications.signals import notify
@@ -39,6 +40,7 @@ from recruitment.decorators import (
 from recruitment.filters import StageFilter
 from recruitment.forms import StageCreationForm
 from recruitment.models import Candidate, Recruitment, Stage, StageNote
+from recruitment.methods import visible_candidates
 from recruitment.views.linkedin import delete_post
 from recruitment.views.paginator_qry import paginator_qry
 
@@ -466,6 +468,7 @@ def remove_recruitment_manager(request, mid, rid):
 
 
 @login_required
+@manager_can_enter(perms=["base.view_horillamailtemplate", "recruitment.view_candidate"])
 def get_template(request, obj_id=None):
     """
     This method is used to return the mail template
@@ -550,13 +553,19 @@ def get_mail_preview(request):
     candidate_id = request.GET.get("candidate_id")
     candidate_ids = request.POST.getlist("candidates")  # 875
 
-    # Fetch one candidate for preview if provided
+    # Fetch one candidate for preview if provided; the preview renders that
+    # candidate's name, e-mail and interviews, so it is limited to candidates the
+    # caller may read.
     candidate_obj = None
     if candidate_id or candidate_ids:
         ids = [candidate_id] if candidate_id else candidate_ids
-        candidate_obj = Candidate.objects.filter(id__in=ids).first()
-        if not candidate_obj:
+        candidates = Candidate.objects.filter(id__in=ids)
+        if not candidates.exists():
             return HttpResponse("Candidate not found", status=404)
+        candidates = visible_candidates(request.user, candidates)
+        candidate_obj = candidates.first()
+        if not candidate_obj or candidates.count() != len(set(map(str, ids))):
+            return handle_no_permission(request)
 
     # Keep `request` in context, but only as a sanitized proxy.
     context = {

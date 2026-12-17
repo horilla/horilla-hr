@@ -30,6 +30,7 @@ from employee.forms import BulkUpdateFieldForm
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
+    RecordAccessMixin,
     export_xlsx,
     hx_request_required,
     login_required,
@@ -48,6 +49,7 @@ from horilla_views.templatetags.generic_template_filters import getattribute
 from recruitment.cbv.candidate_reject_reason import DynamicRejectReasonFormView
 from recruitment.cbv_decorators import all_manager_can_enter, manager_can_enter
 from recruitment.filters import CandidateFilter
+from recruitment.methods import can_view_candidate, visible_candidates
 from recruitment.forms import (
     CandidateExportForm,
     RejectedCandidateForm,
@@ -174,7 +176,10 @@ class ListCandidates(HorillaListView):
     def get_queryset(self, *args, **kwargs):
         # row_status_class reads stage_id.stage_type per row (for the
         # left-border color) -- select_related avoids an N+1 query for it.
-        return super().get_queryset(*args, **kwargs).select_related("stage_id")
+        queryset = super().get_queryset(*args, **kwargs).select_related("stage_id")
+        # a manager of one recruitment reads that recruitment's candidates only
+        self.queryset = visible_candidates(self.request.user, queryset)
+        return self.queryset
 
     columns = [
         (_("Candidates"), "name", "get_avatar"),
@@ -564,7 +569,9 @@ class CardCandidates(HorillaCardView):
         self.search_url = reverse("card-candidate")
 
     def get_queryset(self, *args, **kwargs):
-        return super().get_queryset(*args, **kwargs).select_related("stage_id")
+        queryset = super().get_queryset(*args, **kwargs).select_related("stage_id")
+        self.queryset = visible_candidates(self.request.user, queryset)
+        return self.queryset
 
     details = {
         "image_src": "get_avatar",
@@ -963,10 +970,12 @@ class AddToRejectedCandidatesView(View):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_candidate"), name="dispatch"
 )
-class CandidateDetail(HorillaDetailedView):
+class CandidateDetail(RecordAccessMixin, HorillaDetailedView):
     """
     Candidate detail
     """
+
+    record_rule = staticmethod(can_view_candidate)
 
     title = "Candidate Details"
 

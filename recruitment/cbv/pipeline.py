@@ -31,6 +31,7 @@ from horilla_views.generic.cbv.views import (
 from horilla_views.models import ActiveView
 from recruitment import filters, forms, models
 from recruitment.cbv_decorators import manager_can_enter
+from recruitment.methods import visible_candidates
 from recruitment.templatetags.recruitmentfilters import (
     recruitment_manages,
     stage_manages,
@@ -782,7 +783,7 @@ class CandidateList(HorillaListView):
             CACHE.set(cache_key, cache, timeout=600)
 
             queryset = (
-                cache["candidates"]
+                visible_candidates(self.request.user, cache["candidates"])
                 .filter(stage_id=self.kwargs["stage_id"])
                 .select_related(
                     "stage_id",

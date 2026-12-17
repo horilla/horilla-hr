@@ -10,13 +10,18 @@ from django.utils.translation import gettext_lazy as _
 
 from employee.cbv.employee_profile import EmployeeProfileView
 from horilla import settings
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    hx_request_required,
+    login_required,
+)
 from horilla_views.generic.cbv.views import HorillaListView, HorillaProfileView
 from recruitment.cbv import skill_zone
 from recruitment.cbv.candidate_document import CandidateDocumentListView
 from recruitment.cbv.candidate_mail_log import CandidateMailLogTabList
 from recruitment.cbv_decorators import all_manager_can_enter
 from recruitment.filters import CandidateFilter
+from recruitment.methods import can_view_candidate
 from recruitment.models import Candidate
 from recruitment.views import views
 
@@ -25,10 +30,12 @@ from recruitment.views import views
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_candidate"), name="dispatch"
 )
-class CandidateProfileView(HorillaProfileView):
+class CandidateProfileView(RecordAccessMixin, HorillaProfileView):
     """
     Candidate ProfileView
     """
+
+    record_rule = staticmethod(can_view_candidate)
 
     model = Candidate
     filter_class = CandidateFilter

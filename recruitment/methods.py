@@ -66,6 +66,33 @@ def in_all_managers(request):
     )
 
 
+def visible_candidates(user, queryset=None):
+    """The candidates ``user`` may read: all of them with the view permission,
+    otherwise those of the recruitments they manage (as recruitment manager or as
+    a stage manager of that recruitment)."""
+    from django.db.models import Q
+
+    from recruitment.models import Candidate
+
+    queryset = Candidate.objects.all() if queryset is None else queryset
+    if user.has_perm("recruitment.view_candidate"):
+        return queryset
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return queryset.none()
+    return queryset.filter(
+        Q(recruitment_id__recruitment_managers=employee)
+        | Q(recruitment_id__stage_set__stage_managers=employee)
+    ).distinct()
+
+
+def can_view_candidate(user, candidate):
+    """The single-record form of ``visible_candidates``."""
+    if candidate is None:
+        return False
+    return visible_candidates(user, type(candidate).objects.filter(pk=candidate.pk)).exists()
+
+
 def can_manage_candidate_notes(request, candidate, perm="recruitment.change_stagenote"):
     """
     May the user change the notes (and their files) of this candidate? The

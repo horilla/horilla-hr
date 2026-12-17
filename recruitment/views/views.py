@@ -117,7 +117,9 @@ from horilla.methods import handle_no_permission
 from recruitment.methods import (
     can_manage_candidate_notes,
     can_manage_note_file,
+    can_view_candidate,
     recruitment_manages,
+    visible_candidates,
 )
 from recruitment.models import (
     Candidate,
@@ -1037,6 +1039,8 @@ def view_note(request, cand_id):
     if not candidate_obj:
         messages.error(request, _("Candidate not found."))
         return HorillaRedirect(request)
+    if not can_view_candidate(request.user, candidate_obj):
+        return handle_no_permission(request)
     notes = candidate_obj.stagenote_set.all().order_by("-id")
     return render(
         request,
@@ -2565,6 +2569,8 @@ def get_interview_managers(request):
     cand_id = request.GET.get("candidate_id")
     form = ScheduleInterviewForm()
     candidate_obj = Candidate.find(cand_id) if cand_id else None
+    if candidate_obj and not can_view_candidate(request.user, candidate_obj):
+        candidate_obj = None
     if candidate_obj:
         recruitment_managers = candidate_obj.recruitment_id.recruitment_managers.all()
         stage_managers = (
@@ -2594,7 +2600,7 @@ def get_interview_managers(request):
 def get_managers(request):
     cand_id = request.GET.get("cand_id")
     candidate_obj = Candidate.find(cand_id)
-    if not candidate_obj:
+    if not candidate_obj or not can_view_candidate(request.user, candidate_obj):
         return JsonResponse({"employees": {}})
 
     stage_obj = Stage.objects.filter(recruitment_id=candidate_obj.recruitment_id.id)
@@ -2736,6 +2742,7 @@ def candidate_select(request):
         employees = Candidate.objects.filter(is_active=True)
     else:
         employees = Candidate.objects.all()
+    employees = visible_candidates(request.user, employees)
 
     employee_ids = [str(emp.id) for emp in employees]
     total_count = employees.count()
@@ -2756,7 +2763,9 @@ def candidate_select_filter(request):
     context = {}
 
     if page_number == "all":
-        candidate_filter = CandidateFilter(filters, queryset=Candidate.objects.all())
+        candidate_filter = CandidateFilter(
+            filters, queryset=visible_candidates(request.user)
+        )
 
         # Get the filtered queryset
         filtered_candidates = candidate_filter.qs
@@ -4586,12 +4595,18 @@ def matching_resumes(request, rec_id):
         rec_id: Recruitment ID
 
     """
+    # the company-scoped recruitment first, before anything cached for it is read
+    recruitment = Recruitment.objects.filter(id=rec_id).first()
+    if not recruitment:
+        return HttpResponse()
+    if not (
+        request.user.has_perm("recruitment.add_candidate")
+        or recruitment_manages(request, recruitment)
+    ):
+        return handle_no_permission(request)
     cache_key = f"matching_resumes_{rec_id}"
     ranked_resumes = CACHE.get(cache_key)
     if ranked_resumes is None:
-        recruitment = Recruitment.objects.filter(id=rec_id).first()
-        if not recruitment:
-            return HttpResponse()
         skills = recruitment.skills.values_list("title", flat=True)
         resumes = recruitment.resume.all()
         is_candidate = resumes.filter(is_candidate=True)
@@ -4652,6 +4667,14 @@ def matching_resume_completion(request):
     """
     resume_id = request.GET.get("resume_id")
     resume_obj = get_object_or_404(Resume, id=resume_id)
+    # the resume must belong to a recruitment of the caller's company that they
+    # may work on (Resume itself has no company scope)
+    recruitment = Recruitment.objects.filter(id=resume_obj.recruitment_id_id).first()
+    if recruitment is None or not (
+        request.user.has_perm("recruitment.add_candidate")
+        or recruitment_manages(request, recruitment)
+    ):
+        return handle_no_permission(request)
     resume_file = resume_obj.file
     contact_info = extract_info(resume_file)
 

@@ -147,14 +147,19 @@ class MyOnboardingCandidatesSingleView(HorillaListView):
     def get_context_data(self, **kwargs: Any):
         context = super().get_context_data(**kwargs)
         task_id = self.request.GET.get("task_id")
-        candidate_tasks = CandidateTask.objects.filter(onboarding_task_id__id=task_id)
+        candidate_tasks = visible_candidate_tasks(self.request).filter(
+            onboarding_task_id__id=task_id
+        )
         context["candidate_tasks"] = candidate_tasks
         return context
 
     def get_queryset(self):
         queryset = super().get_queryset()
         task_id = self.request.GET.get("task_id")
-        queryset = queryset.filter(onboarding_task_id__id=task_id)
+        queryset = queryset.filter(
+            onboarding_task_id__id=task_id,
+            pk__in=visible_candidate_tasks(self.request).values("pk"),
+        )
         return queryset
 
 

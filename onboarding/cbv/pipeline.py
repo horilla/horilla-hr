@@ -20,6 +20,7 @@ from django.views.generic import TemplateView
 from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
+    RecordAccessMixin,
     hx_request_required,
     login_required,
     render_template,
@@ -37,6 +38,7 @@ from horilla_views.models import ActiveView
 from onboarding import filters as onboarding_filters
 from onboarding import forms
 from onboarding import models as onboarding_models
+from onboarding.access import can_view_onboarding_candidate, visible_onboarding_candidates
 from onboarding.cbv_decorators import all_manager_can_enter, stage_manager_can_enter
 from onboarding.templatetags.onboardingfilters import stage_manages
 from recruitment import models as recruitment_models
@@ -375,10 +377,12 @@ class CandidatePipeline(Pipeline):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class CandidateOnboardingDetail(HorillaDetailedView):
+class CandidateOnboardingDetail(RecordAccessMixin, HorillaDetailedView):
     """
     Candidate detail view of the onboarding pipeline
     """
+
+    record_rule = staticmethod(can_view_onboarding_candidate)
 
     title = _("Candidate Details")
     model = onboarding_models.OnboardingCandidate
@@ -554,8 +558,14 @@ class CandidateList(HorillaListView):
         return super().get(request, *args, **kwargs)
 
     def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
-        queryset = super().get_queryset(queryset, filtered, *args, **kwargs)
-        return queryset
+        if queryset is None and self.queryset is None:
+            # only the candidates of the recruitments the caller may see
+            queryset = visible_onboarding_candidates(
+                self.request.user,
+                onboarding_models.CandidateStage.objects.all(),
+                prefix="candidate_id__",
+            )
+        return super().get_queryset(queryset, filtered, *args, **kwargs)
 
     def bulk_update_accessibility(self):
         """
@@ -784,6 +794,12 @@ class CandidateKanbanView(HorillaKanbanView):
     filter_class = onboarding_filters.KanbanCandidateFilter
     group_filter_class = onboarding_filters.OnboardingStageFilter
     instance_order_by = "onboarding_stage__sequence"
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        self.queryset = visible_onboarding_candidates(self.request.user, queryset)
+        return self.queryset
+
     group_label_key = "stage_title"
     empty_group_label = _("stages")
     pre_move_check_url = reverse_lazy("onboarding-kanban-required-task-check")
