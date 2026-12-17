@@ -1,5 +1,6 @@
 from typing import Any
 
+from django.db.models import Q
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
@@ -524,6 +525,18 @@ class TicketCardBase(HorillaKanbanView):
     kanban_attrs = """ onclick="window.location.href = `{get_ticket_detail_url}`" """
 
     action_method = "kanban_action_method"
+
+    def has_kanban_change_permission(self):
+        # Same rule as change_ticket_status, applied per ticket below.
+        return True
+
+    def get_kanban_writable_queryset(self):
+        """The ticket's owner or assignee, or a holder of change_ticket."""
+        queryset = self.get_queryset()
+        if self.request.user.has_perm("helpdesk.change_ticket"):
+            return queryset
+        employee = self.request.user.employee_get
+        return queryset.filter(Q(employee_id=employee) | Q(assigned_to=employee)).distinct()
 
     def get_queryset(self):
         self.queryset = super().get_queryset()

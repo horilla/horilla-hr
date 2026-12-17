@@ -32,7 +32,7 @@ from horilla.decorators import (
 )
 from horilla.group_by import group_by_queryset as group_by
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_horilla_model_class
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.privilege import can_modify_account
 from horilla_auth.models import HorillaUser
 from horilla_views.generic.cbv.views import HorillaFormView
@@ -65,7 +65,11 @@ from offboarding.methods import (
     decide_resignation_cancellation,
     request_resignation_cancellation,
 )
-from offboarding.scope import scope_stage_move
+from offboarding.scope import (
+    can_manage_offboarding_employee,
+    can_update_employee_task,
+    scope_stage_move,
+)
 from offboarding.models import (
     EmployeeTask,
     Offboarding,
@@ -686,18 +690,22 @@ def change_offboarding_stage(request):
 
 @login_required
 @hx_request_required
-@owner_can_enter("view_offboardingnote", OffboardingNote)
-@any_manager_can_enter(
-    "offboarding.view_offboardingnote", offboarding_employee_can_enter=True
-)
 def view_notes(request, employee_id=None):
     """
     This method is used to render all the notes of the employee
     """
+    offboarding_employee = OffboardingEmployee.objects.filter(id=employee_id).first()
+    if offboarding_employee is not None and not can_manage_offboarding_employee(
+        request.user, offboarding_employee, "offboarding.view_offboardingnote"
+    ):
+        return handle_no_permission(request)
     if request.FILES:
         files = request.FILES.getlist("files")
-        note_id = request.GET["note_id"]
-        note = OffboardingNote.objects.get(id=note_id)
+        note = OffboardingNote.objects.filter(
+            id=request.GET.get("note_id") or 0, employee_id=offboarding_employee
+        ).first()
+        if note is None:
+            return handle_no_permission(request)
         attachments = []
         for file in files:
             attachment = OffboardingStageMultipleFile()
@@ -720,8 +728,6 @@ def view_notes(request, employee_id=None):
 
 
 @login_required
-@owner_can_enter("add_offboardingnote", OffboardingNote)
-# @any_manager_can_enter("offboarding.add_offboardingnote")
 def add_note(request):
     """
     This method is used to create note for the offboarding employee
@@ -732,6 +738,10 @@ def add_note(request):
     employee = OffboardingEmployee.find(employee_id)
     if not employee:
         return HorillaRedirect(request, message=_("Employee not found."))
+    if not can_manage_offboarding_employee(
+        request.user, employee, "offboarding.add_offboardingnote"
+    ):
+        return handle_no_permission(request)
     form = NoteForm()
     if request.method == "POST":
         form = NoteForm(request.POST, request.FILES)
@@ -751,7 +761,6 @@ def add_note(request):
 
 
 @login_required
-@manager_can_enter(perm="offboarding.delete_offboardingnote")
 def offboarding_note_delete(request, note_id):
     """
     This method is used to delete the offboarding note
@@ -759,6 +768,10 @@ def offboarding_note_delete(request, note_id):
     script = ""
     try:
         note = OffboardingNote.objects.get(id=note_id)
+        if not can_manage_offboarding_employee(
+            request.user, note.employee_id, "offboarding.delete_offboardingnote"
+        ):
+            return handle_no_permission(request)
         note.delete()
         messages.success(request, _("The note has been successfully deleted."))
     except OffboardingNote.DoesNotExist:
@@ -833,9 +846,22 @@ def update_task_status(request, *args, **kwargs):
     status = request.GET.get("task_status")
     if not task_id or not status or not stage_id or not employee_ids:
         return HorillaRedirect(request, message=_("Missing required parameters."))
+    if status not in dict(EmployeeTask.statuses):
+        return HorillaRedirect(request, message=_("Invalid task status."))
+    # Each assigned task is checked: the caller must hold the permission, be
+    # the leaver it is assigned to, or manage its task, stage or offboarding.
     employee_task = EmployeeTask.objects.filter(
         employee_id__id__in=employee_ids, task_id__id=task_id
     )
+    allowed = [
+        task.pk
+        for task in employee_task.select_related(
+            "employee_id", "task_id__stage_id__offboarding_id"
+        )
+        if can_update_employee_task(request.user, task)
+    ]
+    if len(allowed) != employee_task.count():
+        return handle_no_permission(request)
     employee_task.update(status=status)
     messages.success(request, _("Task status updated successfully..."))
     notify.send(

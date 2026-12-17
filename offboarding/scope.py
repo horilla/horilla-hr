@@ -103,3 +103,53 @@ def can_view_offboarding_employee(user, offboarding_employee):
             stage_id__offboarding_id=offboarding_id, managers=employee
         ).exists()
     )
+
+
+def can_manage_offboarding_employee(user, offboarding_employee, perm):
+    """May ``user`` work on the staff-side records (notes) of a leaver? The
+    permission ``perm``, or being a manager of that leaver's offboarding, of one
+    of its stages or of one of its tasks. The leaver is not included."""
+    if offboarding_employee is None:
+        return False
+    if user.has_perm(perm):
+        return True
+    employee = _employee(user)
+    stage = offboarding_employee.stage_id
+    if employee is None or stage is None:
+        return False
+    offboarding_id = stage.offboarding_id_id
+    return (
+        Offboarding.objects.filter(pk=offboarding_id, managers=employee).exists()
+        or OffboardingStage.objects.filter(
+            offboarding_id=offboarding_id, managers=employee
+        ).exists()
+        or OffboardingTask.objects.filter(
+            stage_id__offboarding_id=offboarding_id, managers=employee
+        ).exists()
+    )
+
+
+def can_update_employee_task(user, employee_task):
+    """May ``user`` change the status of one assigned task? The permission, the
+    leaver the task is assigned to, or a manager of the task, its stage or its
+    offboarding."""
+    if user.has_perm("offboarding.change_employeetask"):
+        return True
+    employee = _employee(user)
+    if employee is None:
+        return False
+    leaver = employee_task.employee_id
+    if leaver is not None and leaver.employee_id_id == employee.pk:
+        return True
+    task = employee_task.task_id
+    stage = task.stage_id
+    return (
+        task.managers.filter(pk=employee.pk).exists()
+        or (
+            stage is not None
+            and (
+                stage.managers.filter(pk=employee.pk).exists()
+                or stage.offboarding_id.managers.filter(pk=employee.pk).exists()
+            )
+        )
+    )

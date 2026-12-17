@@ -5040,7 +5040,10 @@ def user_request_bulk_delete(request):
     ids = parse_id_list(request.POST.get("ids"))
     for leave_request_id in ids:
         try:
-            leave_request = LeaveRequest.objects.get(id=leave_request_id)
+            # Only the caller's own requests: the ids come from the client.
+            leave_request = LeaveRequest.objects.get(
+                id=leave_request_id, employee_id=request.user.employee_get
+            )
             status = leave_request.status
             if leave_request.status == "requested":
                 leave_request.delete()

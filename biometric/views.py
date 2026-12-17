@@ -16,6 +16,7 @@ import pytz
 from apscheduler.schedulers.background import BackgroundScheduler
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -1632,7 +1633,11 @@ def bio_users_bulk_delete(request):
         for user_id in ids:
             user_id = int(user_id)
             conn.delete_user(user_id=user_id)
-            employee_bio = BiometricEmployees.objects.filter(user_id=user_id).first()
+            employee_bio = BiometricEmployees.objects.filter(
+                user_id=user_id, device_id=device
+            ).first()
+            if employee_bio is None:
+                continue
             employee_bio.delete()
             conn.refresh_data()
             messages.success(
@@ -1953,9 +1958,22 @@ def find_employee_badge_id(request):
     return HttpResponse(input_field)
 
 
+def _device_mappings(request, device_id):
+    """The user mappings of one device, or None when the device is not one the
+    caller can reach (BiometricDevices is company scoped)."""
+    try:
+        device = BiometricDevices.objects.filter(id=device_id).first()
+    except (ValueError, TypeError, ValidationError):
+        device = None
+    if device is None:
+        return None
+    return BiometricEmployees.objects.filter(device_id=device)
+
+
 @login_required
 @hx_request_required
 @install_required
+@permission_required("biometric.delete_biometricemployees")
 def delete_dahua_user(request, obj_id=None):
     """
     Deletes a Dahua biometric user or multiple users from a device.
@@ -1963,7 +1981,14 @@ def delete_dahua_user(request, obj_id=None):
     script = "<script>window.location.reload();</script>"
     try:
         if request.method == "POST" and obj_id:
-            user = BiometricEmployees.objects.get(id=obj_id)
+            user = BiometricEmployees.objects.filter(id=obj_id).first()
+            mappings = (
+                _device_mappings(request, user.device_id_id)
+                if user is not None and user.device_id_id
+                else None
+            )
+            if mappings is None:
+                return HttpResponse(status=404)
             user.delete()
             messages.success(
                 request, _("{} successfully deleted!").format(user.employee_id)
@@ -1972,18 +1997,20 @@ def delete_dahua_user(request, obj_id=None):
         if request.method == "DELETE":
             user_ids = request.GET.getlist("ids")
             device_id = request.GET.get("device_id")
-            if device_id:
-                # device_id is request-controlled and interpolated into
-                # hand-built HTML, where autoescaping does not apply.
-                script = format_html(
-                    '<span hx-get="/biometric/biometric-device-employees/{}/" '
-                    'hx-target="#dahuUsersList" hx-select="#dahuUsersList" '
-                    'hx-trigger="load delay:200ms" hx-swap="outerHTML" '
-                    'hx-on-htmx-before-request="reloadMessage();"></span>',
-                    device_id,
-                )
+            mappings = _device_mappings(request, device_id)
+            if mappings is None:
+                return HttpResponse(status=404)
+            # device_id is request-controlled and interpolated into
+            # hand-built HTML, where autoescaping does not apply.
+            script = format_html(
+                '<span hx-get="/biometric/biometric-device-employees/{}/" '
+                'hx-target="#dahuUsersList" hx-select="#dahuUsersList" '
+                'hx-trigger="load delay:200ms" hx-swap="outerHTML" '
+                'hx-on-htmx-before-request="reloadMessage();"></span>',
+                device_id,
+            )
             if user_ids:
-                users = BiometricEmployees.objects.filter(user_id__in=user_ids)
+                users = mappings.filter(user_id__in=user_ids)
                 if users:
                     count = users.count()
                     users.delete()
@@ -2010,7 +2037,13 @@ def delete_etimeoffice_user(request, obj_id=None):
     """
     script = "<script>window.location.href = '/';</script>"
     if request.method == "POST":
-        user = BiometricEmployees.objects.get(id=obj_id)
+        user = BiometricEmployees.objects.filter(id=obj_id).first()
+        if (
+            user is None
+            or not user.device_id_id
+            or _device_mappings(request, user.device_id_id) is None
+        ):
+            return HttpResponse(status=404)
         device_id = user.device_id.id
         user.delete()
         messages.success(
@@ -2020,6 +2053,9 @@ def delete_etimeoffice_user(request, obj_id=None):
     if request.method == "DELETE":
         user_ids = request.GET.getlist("ids")
         device_id = request.GET.get("device_id")
+        mappings = _device_mappings(request, device_id)
+        if mappings is None:
+            return HttpResponse(status=404)
         if device_id:
             # device_id is request-controlled and interpolated into
             # hand-built HTML, where autoescaping does not apply.
@@ -2031,7 +2067,7 @@ def delete_etimeoffice_user(request, obj_id=None):
                 device_id,
             )
         if user_ids:
-            users = BiometricEmployees.objects.filter(user_id__in=user_ids)
+            users = mappings.filter(user_id__in=user_ids)
             if users:
                 count = users.count()
                 users.delete()

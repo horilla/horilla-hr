@@ -71,9 +71,12 @@ from offboarding.models import (
     OffboardingTask,
 )
 from offboarding.scope import (
+    CHANGE_PERM,
     can_add_to_offboarding,
     can_offboard_employee,
     can_view_offboarding_employee,
+    managed_offboarding_ids,
+    scope_stage_move,
 )
 from offboarding.templatetags.offboarding_filter import (
     any_manager,
@@ -1037,6 +1040,62 @@ class OffboardingKanbanView(HorillaKanbanView):
             related_groups = related_groups.filter(offboarding_id=off_id)
 
         return related_groups
+
+    def get_queryset(self):
+        """Everybody for holders of the view permission and managers; anyone
+        else sees only their own offboarding record (as the list view does)."""
+        queryset = super().get_queryset()
+        user = self.request.user
+        if not (
+            user.has_perm("offboarding.view_offboarding")
+            or any_manager(user.employee_get)
+        ):
+            queryset = queryset.filter(employee_id=user.employee_get)
+        self.queryset = queryset
+        return queryset
+
+    def has_kanban_change_permission(self):
+        # Scoped per offboarding in kanban_move_item (scope_stage_move).
+        return True
+
+    def get_kanban_writable_queryset(self):
+        queryset = self.get_queryset()
+        if self.request.user.has_perm(CHANGE_PERM):
+            return queryset
+        return queryset.filter(
+            stage_id__offboarding_id__in=managed_offboarding_ids(self.request.user)
+        )
+
+    def kanban_move_item(self):
+        """Move leavers between the stages of their offboarding. Same rules as
+        the pipeline's stage change: the caller must manage that offboarding
+        (or hold change_offboarding), archiving needs the permission and an
+        account not above the caller's, and required tasks block a forward move."""
+        from offboarding.views import _blocked_required_tasks_message, _movable_to_stage
+
+        stage = self.resolve_kanban_group(self.request.POST.get("groupId"))
+        if stage is None:
+            messages.error(self.request, _("Invalid group."))
+            return JsonResponse({"error": "Invalid group."}, status=400)
+        order = self.get_kanban_order()
+        if not order:
+            messages.error(self.request, _("Missing order."))
+            return JsonResponse({"error": "Missing order."}, status=400)
+        employees = self.get_queryset().filter(pk__in=order)
+        employees, refused = scope_stage_move(self.request.user, employees, stage)
+        employees = _movable_to_stage(self.request, employees, stage)
+        if refused or employees.count() != len(set(order)):
+            messages.warning(
+                self.request,
+                _("Some employees were not moved: you do not manage that change."),
+            )
+        blocked = _blocked_required_tasks_message(employees, stage)
+        if blocked:
+            messages.error(self.request, blocked)
+            return JsonResponse({"error": blocked}, status=409)
+        updated = self.assign_kanban_values(employees, order, group=stage)
+        messages.success(self.request, _("Stage updated"))
+        return JsonResponse({"status": "success", "updated": updated})
 
 
 @method_decorator(login_required, name="dispatch")

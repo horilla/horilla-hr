@@ -21,6 +21,7 @@ from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
+    RecordAccessMixin,
     hx_request_required,
     login_required,
     render_template,
@@ -39,7 +40,11 @@ from onboarding import filters as onboarding_filters
 from onboarding import forms
 from onboarding import models as onboarding_models
 from onboarding.access import manages_candidate, manages_task
-from onboarding.cbv_decorators import all_manager_can_enter, stage_manager_can_enter
+from onboarding.cbv_decorators import (
+    all_manager_can_enter,
+    can_view_onboarding_candidate,
+    stage_manager_can_enter,
+)
 from onboarding.templatetags.onboardingfilters import stage_manages
 from recruitment import models as recruitment_models
 from recruitment.methods import recruitment_manages
@@ -377,10 +382,12 @@ class CandidatePipeline(Pipeline):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class CandidateOnboardingDetail(HorillaDetailedView):
+class CandidateOnboardingDetail(RecordAccessMixin, HorillaDetailedView):
     """
     Candidate detail view of the onboarding pipeline
     """
+
+    record_rule = staticmethod(can_view_onboarding_candidate)
 
     title = _("Candidate Details")
     model = onboarding_models.OnboardingCandidate
@@ -788,6 +795,9 @@ class CandidateList(HorillaListView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(
+    all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
+)
 class CandidateKanbanView(HorillaKanbanView):
     """
     CandidateKanbanView
@@ -899,6 +909,79 @@ class CandidateKanbanView(HorillaKanbanView):
             related_groups = related_groups.filter(recruitment_id=onboarding_id)
 
         return related_groups
+
+    def get_queryset(self):
+        """Candidates of the recruitments, onboarding stages or tasks the user
+        manages; holders of the view permission see every candidate."""
+        queryset = super().get_queryset()
+        user = self.request.user
+        if not user.has_perm("recruitment.view_recruitment"):
+            employee = user.employee_get
+            queryset = queryset.filter(
+                Q(recruitment_id__recruitment_managers=employee)
+                | Q(onboarding_stage__onboarding_stage_id__employee_id=employee)
+                | Q(candidate_task__onboarding_task_id__employee_id=employee)
+            ).distinct()
+        self.queryset = queryset
+        return queryset
+
+    def has_kanban_change_permission(self):
+        # Applied per candidate in get_kanban_writable_queryset.
+        return True
+
+    def get_kanban_writable_queryset(self):
+        """Candidates the user may move: every one with the change permission,
+        otherwise those of a recruitment or current stage they manage."""
+        queryset = self.get_queryset()
+        user = self.request.user
+        if user.has_perm("recruitment.change_candidate"):
+            return self._within_target_recruitment(queryset)
+        employee = user.employee_get
+        queryset = queryset.filter(
+            Q(recruitment_id__recruitment_managers=employee)
+            | Q(onboarding_stage__onboarding_stage_id__employee_id=employee)
+        ).distinct()
+        return self._within_target_recruitment(queryset)
+
+    def _within_target_recruitment(self, queryset):
+        """A candidate only moves to a stage of their own recruitment."""
+        stage = (
+            self.resolve_kanban_group(self.request.POST.get("groupId"))
+            if self.request.method == "POST"
+            else None
+        )
+        if stage is not None:
+            queryset = queryset.filter(recruitment_id=stage.recruitment_id)
+        return queryset
+
+    def kanban_move_item(self):
+        """Hold a candidate back while the stage they leave has required tasks
+        open (the same rule the stage-change form applies)."""
+        stage = self.resolve_kanban_group(self.request.POST.get("groupId"))
+        if stage is not None:
+            for candidate in self.get_kanban_writable_queryset().filter(
+                pk__in=self.get_kanban_order()
+            ):
+                candidate_stage = onboarding_models.CandidateStage.objects.filter(
+                    candidate_id=candidate
+                ).first()
+                current = candidate_stage.onboarding_stage_id if candidate_stage else None
+                if (
+                    current is None
+                    or current.pk == stage.pk
+                    or current.sequence is None
+                    or stage.sequence is None
+                ):
+                    continue
+                if candidate_stage.pending_required_tasks(current).exists():
+                    messages.error(
+                        self.request,
+                        _("Complete the required tasks before moving to the next stage."),
+                    )
+                    return JsonResponse(
+                        {"error": "Required tasks are not complete."}, status=409
+                    )
+        return super().kanban_move_item()
 
 
 @method_decorator(login_required, name="dispatch")

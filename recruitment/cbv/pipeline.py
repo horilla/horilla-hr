@@ -1019,6 +1019,37 @@ class CandidateCard(HorillaKanbanView):
 
         return related_groups
 
+    def has_kanban_change_permission(self):
+        # Applied per candidate in get_kanban_writable_queryset.
+        return True
+
+    def get_kanban_writable_queryset(self):
+        """Candidates the user holds change_candidate for, or whose recruitment
+        or current stage they manage."""
+        queryset = self.get_queryset()
+        user = self.request.user
+        if user.has_perm("recruitment.change_candidate"):
+            return queryset
+        employee = user.employee_get
+        queryset = queryset.filter(
+            Q(recruitment_id__recruitment_managers=employee)
+            | Q(stage_id__stage_managers=employee)
+        )
+        # A move stays inside one recruitment, and the caller must manage the
+        # target stage (or its recruitment).
+        if self.request.method == "POST":
+            stage = self.resolve_kanban_group(self.request.POST.get("groupId"))
+            if stage is not None:
+                if not (
+                    stage.stage_managers.filter(pk=employee.pk).exists()
+                    or stage.recruitment_id.recruitment_managers.filter(
+                        pk=employee.pk
+                    ).exists()
+                ):
+                    return queryset.none()
+                queryset = queryset.filter(recruitment_id=stage.recruitment_id)
+        return queryset.distinct()
+
     def kanban_move_item(self):
         """
         Move the dragged candidate. Shortlisting into a recruitment whose

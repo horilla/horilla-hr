@@ -74,3 +74,26 @@ def all_manager_can_enter(function, perm):
         return handle_no_permission(request)
 
     return _function
+
+
+def can_view_onboarding_candidate(user, candidate):
+    """The view permission, or a manager of the candidate's recruitment, of the
+    onboarding stage they are in, or of one of their onboarding tasks."""
+    if user.has_perm("recruitment.view_recruitment") or user.has_perm(
+        "recruitment.view_candidate"
+    ):
+        return True
+    employee = Employee.objects.filter(employee_user_id=user).first()
+    if employee is None:
+        return False
+    return (
+        Recruitment.objects.filter(
+            pk=candidate.recruitment_id_id, recruitment_managers=employee
+        ).exists()
+        or OnboardingStage.objects.filter(
+            employee_id=employee, candidate__candidate_id=candidate
+        ).exists()
+        or OnboardingTask.objects.filter(
+            employee_id=employee, candidatetask__candidate_id=candidate
+        ).exists()
+    )

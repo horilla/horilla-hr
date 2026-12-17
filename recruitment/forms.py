@@ -592,18 +592,27 @@ class ApplicationForm(RegistrationForm):
         """
 
         model = Candidate
-        exclude = (
-            "stage_id",
-            "schedule_date",
-            "referral",
-            "start_onboard",
-            "hired",
-            "is_active",
-            "canceled",
-            "joining_date",
-            "sequence",
-            "offerletter_status",
-            "source",
+        # An allow-list: this form is posted by anonymous visitors, so fields
+        # that tie the candidate to an employee or mark it converted must not
+        # be bindable from the request.
+        fields = (
+            "name",
+            "profile",
+            "portfolio",
+            "recruitment_id",
+            "job_position_id",
+            "email",
+            "mobile",
+            "resume",
+            "address",
+            "country",
+            "dob",
+            "state",
+            "city",
+            "zip",
+            "gender",
+            "referral_source",
+            "referral_source_other",
         )
         widgets = {
             "recruitment_id": forms.TextInput(
@@ -1523,6 +1532,17 @@ class CandidateDocumentUpdateForm(ModelForm):
         model = CandidateDocument
         fields = "__all__"
         exclude = ["is_active", "document_request_id"]
+
+
+class CandidateDocumentUploadForm(ModelForm):
+    """What a candidate (or the recruiter on their behalf) may change when
+    uploading a requested file: the file itself, nothing else."""
+
+    verbose_name = "CandidateDocument"
+
+    class Meta:
+        model = CandidateDocument
+        fields = ["document"]
 
 
 class CandidateDocumentRejectForm(ModelForm):

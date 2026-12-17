@@ -388,10 +388,10 @@ class WebWriteRuleTests(PmsRecordWriteCase):
             "colleague",
             "objective-detailed-view-key-result-status",
             {"obj_id": self.emp_obj.pk, "kr_id": self.ekr.pk},
-            {"key_result_status": "In Progress"},
+            {"key_result_status": "On Track"},
         )
         self.ekr.refresh_from_db()
-        self.assertEqual(self.ekr.status, "In Progress")
+        self.assertEqual(self.ekr.status, "On Track")
 
     def test_key_result_must_belong_to_the_objective_named(self):
         self.web(

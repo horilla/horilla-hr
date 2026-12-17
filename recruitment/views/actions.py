@@ -30,6 +30,7 @@ from horilla.decorators import hx_request_required, login_required, permission_r
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
+from horilla.methods import handle_no_permission
 from notifications.signals import notify
 from recruitment.decorators import (
     candidate_login_required,
@@ -171,13 +172,36 @@ def note_delete_individual(request, note_id):
     """
     This method is used to delete the stage note
     """
+    from recruitment.views.views import candidate_reachable_by
+
     note = StageNote.find(note_id)
-    note.delete() if note else None
-    (
-        messages.success(request, _("Note deleted."))
-        if note
-        else messages.error(request, _("No Stage Note found matching the query."))
-    )
+    if note is None:
+        messages.error(request, _("No Stage Note found matching the query."))
+        return HttpResponse("")
+    if candidate_reachable_by(request, note.candidate_id_id) is None:
+        return handle_no_permission(request)
+    user = request.user
+    employee = getattr(user, "employee_get", None) if user.is_authenticated else None
+    if employee is not None:
+        # An authenticated employee is judged as staff only.
+        allowed = bool(
+            user.has_perm("recruitment.delete_stagenote")
+            or note.updated_by_id == employee.pk
+            or note.stage_id.stage_managers.filter(pk=employee.pk).exists()
+            or note.candidate_id.recruitment_id.recruitment_managers.filter(
+                pk=employee.pk
+            ).exists()
+        )
+    else:
+        # A candidate session deletes only a note the candidate wrote, on
+        # their own record.
+        allowed = note.updated_by_id is None and str(
+            request.session.get("candidate_id")
+        ) == str(note.candidate_id_id)
+    if not allowed:
+        return handle_no_permission(request)
+    note.delete()
+    messages.success(request, _("Note deleted."))
     return HttpResponse("")
 
 

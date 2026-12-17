@@ -996,7 +996,9 @@ def kr_table_view(request, emp_objective_id):
 
 @login_required
 @hx_request_required
-@owner_can_enter("pms.change_employeeobjective", EmployeeObjective)
+@owner_can_enter(
+    "pms.change_employeeobjective", EmployeeObjective, require_object=True
+)
 def objective_detailed_view_objective_status(request, id):
     """
     This view is used to  update status of objective in objective detailed view,
@@ -1012,6 +1014,9 @@ def objective_detailed_view_objective_status(request, id):
         messages.error(request, _("Objective not found."))
         return HorillaRedirect(request)
     status = request.POST.get("objective_status")
+    if status not in dict(EmployeeObjective.STATUS_CHOICES):
+        messages.error(request, _("Invalid status."))
+        return HorillaRedirect(request)
     objective.status = status
     objective.save()
     messages.info(
@@ -1046,6 +1051,9 @@ def objective_detailed_view_key_result_status(request, obj_id, kr_id):
         request.user, employee_key_result.employee_objective_id
     ):
         return handle_no_permission(request)
+    if status not in dict(EmployeeKeyResult.STATUS_CHOICES):
+        messages.error(request, _("Invalid status."))
+        return HorillaRedirect(request)
 
     current_value = employee_key_result.current_value
     target_value = employee_key_result.target_value

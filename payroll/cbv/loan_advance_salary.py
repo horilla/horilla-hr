@@ -10,6 +10,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
@@ -371,7 +372,6 @@ class LoanDetailView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required("payroll.view_loanaccount"), name="dispatch")
 class LoanFormView(HorillaFormView):
     """
     Form view for creating and editing loans. Also the base class for
@@ -386,6 +386,18 @@ class LoanFormView(HorillaFormView):
     model = LoanAccount
     new_display_title = _("Loan")
     loan_type = "loan"
+
+    def dispatch(self, request, *args, **kwargs):
+        """Creating a loan, advance or fine needs ``add_loanaccount``; editing
+        one needs ``change_loanaccount``."""
+        perm = (
+            "payroll.change_loanaccount"
+            if kwargs.get("pk")
+            else "payroll.add_loanaccount"
+        )
+        if not request.user.has_perm(perm):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_form(self, form_class=None):
         form = super().get_form(form_class)
@@ -417,7 +429,6 @@ class LoanFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required("payroll.view_loanaccount"), name="dispatch")
 class AdvancedSalaryFormView(LoanFormView):
     """
     Create form view scoped to the Salary Advance tab.
@@ -428,7 +439,6 @@ class AdvancedSalaryFormView(LoanFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required("payroll.view_loanaccount"), name="dispatch")
 class FineFormView(LoanFormView):
     """
     Create form view scoped to the Fine tab.

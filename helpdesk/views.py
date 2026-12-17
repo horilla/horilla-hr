@@ -1428,6 +1428,10 @@ def comment_delete(request, comment_id):
             request, message=_("No Comment found matching the query.")
         )
 
+    # Whoever may delete it must also be able to see its ticket.
+    if not can_view_ticket(request, comment.ticket):
+        return handle_no_permission(request)
+
     employee = comment.employee_id
     comment.delete()
     messages.success(
