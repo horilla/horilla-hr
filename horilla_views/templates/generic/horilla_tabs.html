@@ -112,7 +112,7 @@
       });
     });
     {% if active_target %}
-    $("div.oh-tabs").find(`{{active_target|safe}}`).click();
+    $("div.oh-tabs").find("{{ active_target|escapejs }}").click();
     if (!$(".oh-tabs__tab--active").length) {
       $("#{{view_id}}").find(".oh-tabs__tab").first().click()
     }else{

@@ -309,6 +309,38 @@ def get_item(dictionary: dict, key: str):
     return ""
 
 
+# Characters that can end a <script> block or a JS string early. Written as
+# \u escapes they stay valid JSON and valid JavaScript.
+_SCRIPT_ESCAPES = {
+    ord("<"): "\\u003c",
+    ord(">"): "\\u003e",
+    ord("&"): "\\u0026",
+    0x2028: "\\u2028",
+    0x2029: "\\u2029",
+}
+
+
+@register.filter(name="js_literal")
+def js_literal(value):
+    """
+    A Python value as a JavaScript literal that is safe inside <script>.
+
+    Replaces ``{{ value|safe }}`` where a script needs data: ``|safe`` printed
+    the value's Python repr, so any text in it could close the script or break
+    out of a string.
+    """
+    return mark_safe(json.dumps(value, default=str).translate(_SCRIPT_ESCAPES))
+
+
+@register.filter(name="js_json_text")
+def js_json_text(text):
+    """
+    Text that is already JSON (``json.dumps`` in the view), made safe to print
+    inside <script>. Same guarantee as ``js_literal`` for a pre-encoded value.
+    """
+    return mark_safe(str(text).translate(_SCRIPT_ESCAPES))
+
+
 @register.filter("id_list_json")
 def id_list_json(queryset):
     """

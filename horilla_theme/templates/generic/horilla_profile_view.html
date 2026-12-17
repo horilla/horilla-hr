@@ -503,7 +503,7 @@
         var attempts = 0;
         function openTab() {
             if (!root.length || content.children().length || attempts++ > 20) return;
-            var btn = {% if active_target %}root.find(`{{active_target|safe}}`).first(){% else %}$(){% endif %};
+            var btn = {% if active_target %}root.find("{{ active_target|escapejs }}").first(){% else %}$(){% endif %};
             if (!btn.length) btn = root.find("ul.usertablist li button[data-url]").first();
             btn.click();
             btn.parent().find("span").click();

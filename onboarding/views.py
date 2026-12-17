@@ -29,7 +29,7 @@ from django.core.mail import EmailMessage, send_mail
 from django.core.paginator import Paginator
 from django.db.models import ProtectedError
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext as __
@@ -2005,9 +2005,24 @@ def stage_name_update(request, stage_id):
     """
     This method is used to update the name of recruitment stage
     """
-    stage_obj = OnboardingStage.objects.get(id=stage_id)
-    if not manages_stage(request.user, stage_obj, "onboarding.change_onboardingstage"):
-        return handle_no_permission(request)
+    stage_obj = get_object_or_404(OnboardingStage, id=stage_id)
+    employee = getattr(request.user, "employee_get", None)
+    if not (
+        request.user.has_perm("onboarding.change_onboardingstage")
+        or (
+            employee
+            and (
+                stage_obj.employee_id.filter(pk=employee.pk).exists()
+                or (
+                    stage_obj.recruitment_id
+                    and stage_obj.recruitment_id.recruitment_managers.filter(
+                        pk=employee.pk
+                    ).exists()
+                )
+            )
+        )
+    ):
+        return HttpResponse(status=403)
     stage_obj.stage_title = request.POST["stage"]
     stage_obj.save()
     message = _("The stage title has been updated successfully")

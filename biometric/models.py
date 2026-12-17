@@ -11,6 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.urls import reverse, reverse_lazy
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
@@ -129,11 +130,15 @@ class BiometricDevices(HorillaModel):
         """
 
         if self.machine_type in ["zk", "cosec"]:
-            return (
-                f"{_('Machine IP')} : {self.machine_ip}<br>{_('Port No')} : {self.port}"
+            return format_html(
+                "{} : {}<br>{} : {}",
+                _("Machine IP"),
+                self.machine_ip,
+                _("Port No"),
+                self.port,
             )
         elif self.machine_type == "anviz":
-            return f"{_('API Url')} : {self.api_url}"
+            return format_html("{} : {}", _("API Url"), self.api_url)
         else:
             return ""
 

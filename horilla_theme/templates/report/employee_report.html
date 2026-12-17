@@ -277,7 +277,21 @@
         });
     }
 
+    // A stored template may only carry the pivot arrangement; anything else
+    // (localeStrings, dataClass, renderers...) would be merged into the
+    // PivotTable options and can inject markup.
+    function pickPivotTemplateConfig(config) {
+        var allowed = ["rows", "cols", "vals", "aggregatorName", "rendererName", "filters",
+            "exclusions", "inclusions", "rowOrder", "colOrder"];
+        var picked = {};
+        allowed.forEach(function (k) {
+            if (config && Object.prototype.hasOwnProperty.call(config, k)) { picked[k] = config[k]; }
+        });
+        return picked;
+    }
+
     function applyTemplateConfig(config) {
+        config = pickPivotTemplateConfig(config);
         var templateFilters = config.filters || [];
         $.getJSON("/report/employee-pivot", { dynamic_filters: JSON.stringify(templateFilters) }, function (data) {
             if (isEmptyPivotData(data)) {

@@ -17,7 +17,12 @@ from django.db.models.query import QuerySet
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
-from base.methods import build_safe_template_request, sanitize_mail_template_body
+from base.methods import (
+    _strip_all_template_syntax,
+    build_safe_template_request,
+    sanitize_mail_template_body,
+)
+from base.templatetags.basefilters import sanitize_html
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import has_xss
 from horilla.signals import post_bulk_update, pre_bulk_update
@@ -549,13 +554,22 @@ def send_mail(request, automation, instance):
                 sanitize_mail_template_body(mail_template.body)
             )
         else:
-            template_bdy = template.Template(sanitize_mail_template_body(pk_or_text))
+            # A record field's own text is data, not template source: anyone
+            # who can write the field would otherwise control the template.
+            # Keep its HTML (cleaned to the rich-text allow-list) and drop any
+            # template syntax.
+            template_bdy = template.Template(
+                "{{ record_text }}"
+            )
         context = template.Context(
             {
                 "instance": context_instance,
                 "self": sender,
                 "model_instance": instance,
                 "request": safe_request,
+                "record_text": sanitize_html(
+                    _strip_all_template_syntax(str(pk_or_text))
+                ),
             }
         )
         render_bdy = template_bdy.render(context)

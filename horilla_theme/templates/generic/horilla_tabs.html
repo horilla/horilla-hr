@@ -212,7 +212,7 @@
 
     		var $preferred = $();
     		{% if active_target %}
-    			$preferred = $scope.find(`{{active_target|safe}}`).first();
+    			$preferred = $scope.find("{{ active_target|escapejs }}").first();
     		{% endif %}
     		if (!$preferred.length) {
     			$preferred = $tabs.filter(".oh-tabs__tab--active").first();

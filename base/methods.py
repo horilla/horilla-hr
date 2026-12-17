@@ -177,6 +177,9 @@ _FORBIDDEN_TEMPLATE_ATTRS = frozenset(
         "token",
         "secret",
         "api_key",
+        # Manager methods that dump every column of a related table.
+        "values",
+        "values_list",
     }
 )
 

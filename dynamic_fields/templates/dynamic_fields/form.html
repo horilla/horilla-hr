@@ -20,7 +20,7 @@
   <div >
   <script class="dynamic_{{field_tuple.0}}_scripts">
     {{form.initial|get_item:field_tuple.0}}
-    $("#{{view_id}}Form [name={{field_tuple.0}}]").val({{form.initial|get_item:field_tuple.0|safe}}).change()
+    $("#{{view_id}}Form [name={{field_tuple.0}}]").val({{form.initial|get_item:field_tuple.0|js_literal}}).change()
   </script>
 
   <form

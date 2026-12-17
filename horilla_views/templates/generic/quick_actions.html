@@ -1,7 +1,7 @@
 {% load i18n generic_template_filters %}
 {% if request.actual_ids and request.session.prev_path == request.path and request.session.hlv_selected_ids %}
 <script>
-  var ids =  {{request.session.hlv_selected_ids|safe}};
+  var ids =  {{request.session.hlv_selected_ids|js_literal}};
   $("#{{selected_instances_key_id}}").attr("data-ids", JSON.stringify(ids));
 </script>
 {% else %}
