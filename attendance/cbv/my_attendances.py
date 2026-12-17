@@ -10,7 +10,11 @@ from django.utils.translation import gettext_lazy as _
 
 from attendance.filters import AttendanceFilters
 from attendance.models import Attendance
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    employee_record_rule,
+    login_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaListView,
@@ -225,11 +229,12 @@ class MyAttendancestNav(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-class MyAttendancesDetailView(HorillaDetailedView):
+class MyAttendancesDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Detail View
     """
 
+    record_rule = employee_record_rule("attendance.view_attendance")
     model = Attendance
 
     title = _("Details")

@@ -23,6 +23,8 @@ from base.methods import (
 )
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
+    RecordAccessMixin,
+    employee_record_rule,
     hx_request_required,
     login_required,
 )
@@ -216,11 +218,12 @@ class HourExportView(TemplateView):
 
 
 @method_decorator(login_required, name="dispatch")
-class HourAccountDetailView(HorillaDetailedView):
+class HourAccountDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Detail View
     """
 
+    record_rule = employee_record_rule("attendance.view_attendanceovertime")
     model = AttendanceOverTime
     title = _("Details")
 

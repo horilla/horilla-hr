@@ -150,6 +150,15 @@ class AttendancesListView(HorillaListView):
         "attendance_date__lte",
     )
 
+    def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
+        # Everyone's attendance, unless the caller holds the view permission:
+        # then their own and their reports' (the tab lists narrow it further).
+        if queryset is None and self.queryset is None:
+            queryset = filtersubordinates(
+                self.request, Attendance.objects.all(), "attendance.view_attendance"
+            )
+        return super().get_queryset(queryset, filtered, *args, **kwargs)
+
     # def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
     #     """
     #     Get queryset

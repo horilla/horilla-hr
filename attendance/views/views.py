@@ -1198,7 +1198,12 @@ def on_time_view(request):
     """
     This method render template to view all on come early out entries
     """
-    total_attendances = AttendanceFilters(request.GET).qs
+    total_attendances = AttendanceFilters(
+        request.GET,
+        queryset=filtersubordinates(
+            request, Attendance.objects.all(), "attendance.view_attendance"
+        ),
+    ).qs
     ids_to_exclude = AttendanceLateComeEarlyOut.objects.filter(
         attendance_id__in=total_attendances.values_list("id", flat=True),
         type="late_come",
@@ -2050,6 +2055,13 @@ def user_request_one_view(request, id):
         return HorillaRedirect(
             request, message=_("No Attendance found matching the query.")
         )
+    if not can_act_on_employee(
+        request.user,
+        attendance_request.employee_id,
+        "attendance.view_attendance",
+        allow_self=True,
+    ):
+        return handle_no_permission(request)
 
     at_work_seconds = attendance_request.at_work_second
     hours_at_work = at_work_seconds // 3600
@@ -2082,6 +2094,13 @@ def user_request_one_view(request, id):
 @hx_request_required
 def get_attendance_activities(request, obj_id):
     attendance = Attendance.find(obj_id)
+    if attendance is not None and not can_act_on_employee(
+        request.user,
+        attendance.employee_id,
+        "attendance.view_attendance",
+        allow_self=True,
+    ):
+        return handle_no_permission(request)
     return render(
         request,
         "attendance/attendance/attendance_activites_view.html",

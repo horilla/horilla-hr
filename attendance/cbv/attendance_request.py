@@ -98,10 +98,16 @@ class AttendancesRequestListView(HorillaListView):
         super().__init__(**kwargs)
         self.search_url = reverse("attendance-list-tab")
 
-    def get_queryset(self, *args, **kwargs):
+    def get_queryset(self, queryset=None, *args, **kwargs):
+        if queryset is None and self.queryset is None:
+            # Not everyone's attendance: the caller's own and their reports',
+            # unless they hold the view permission.
+            queryset = filtersubordinates(
+                self.request, Attendance.objects.all(), "attendance.view_attendance"
+            )
         return (
             super()
-            .get_queryset(*args, **kwargs)
+            .get_queryset(queryset, *args, **kwargs)
             .select_related(
                 "employee_id",
                 "shift_id",

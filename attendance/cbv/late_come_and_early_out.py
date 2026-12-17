@@ -15,7 +15,12 @@ from base.decorators import manager_can_enter
 from base.filters import PenaltyFilter
 from base.methods import filtersubordinates, has_export_access, is_reportingmanager
 from base.models import PenaltyAccounts
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    employee_record_rule,
+    hx_request_required,
+    login_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaListView,
@@ -289,11 +294,12 @@ class LateEarlyExportView(TemplateView):
 
 
 @method_decorator(login_required, name="dispatch")
-class LateComeEarlyOutDetailView(HorillaDetailedView):
+class LateComeEarlyOutDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Detail View
     """
 
+    record_rule = employee_record_rule("attendance.view_attendancelatecomeearlyout")
     model = AttendanceLateComeEarlyOut
     title = _("Details")
 
