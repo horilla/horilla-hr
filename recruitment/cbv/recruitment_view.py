@@ -880,7 +880,30 @@ class AddCandidateFormView(HorillaFormView):
         initial["rec_id"] = rec_id
         return initial
 
+    def may_save(self, form) -> bool:
+        """The check in ``may_add`` ran on the URL; what is saved is what the
+        form carries, so a caller without ``add_candidate`` must manage that
+        recruitment, and the stage must belong to it."""
+        user = self.request.user
+        if user.has_perm("recruitment.add_candidate"):
+            return True
+        from recruitment.cbv.accessibility import _manages_stage
+
+        # The form fixes the recruitment from the URL it was opened with.
+        recruitment = getattr(form.instance, "recruitment_id", None)
+        stage = form.cleaned_data.get("stage_id")
+        if recruitment is None or stage is None:
+            return False
+        if stage.recruitment_id_id != recruitment.pk:
+            return False
+        employee = getattr(user, "employee_get", None)
+        return _manages_stage(self.request, stage) or bool(
+            employee and recruitment.recruitment_managers.filter(pk=employee.pk).exists()
+        )
+
     def form_valid(self, form: AddCandidateForm) -> HttpResponse:
+        if not self.may_save(form):
+            return handle_no_permission(self.request)
         if form.is_valid():
             message = _("Candidate Added successfully.")
             form.save()

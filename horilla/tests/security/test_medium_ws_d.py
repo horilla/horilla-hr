@@ -1498,6 +1498,35 @@ class RecruitmentStreamD(SecurityProofCase):
         self.assertEqual(self.client_as("manager_of_one").get(url, **self.HTMX).status_code, 200)
         self.assertEqual(self.client_as("hr_manager").get(url, **self.HTMX).status_code, 200)
 
+    def test_rec_20_saved_recruitment_and_stage_must_be_the_ones_managed(self):
+        from types import SimpleNamespace
+
+        from django.test import RequestFactory
+
+        from recruitment.cbv.recruitment_view import AddCandidateFormView
+        from recruitment.models import Stage
+
+        mine = self._rec()
+        other = self._rec("Not mine D")
+        mine.recruitment_managers.add(self.manager)
+        my_stage = Stage.objects.filter(recruitment_id=mine).first()
+        other_stage = Stage.objects.filter(recruitment_id=other).first()
+        request = RequestFactory().post("/")
+        request.user = self.manager.employee_user_id
+        view = SimpleNamespace(request=request)
+
+        def form(recruitment, stage):
+            return SimpleNamespace(
+                instance=SimpleNamespace(recruitment_id=recruitment),
+                cleaned_data={"stage_id": stage},
+            )
+
+        self.assertTrue(AddCandidateFormView.may_save(view, form(mine, my_stage)))
+        # a stage of a recruitment the caller does not manage
+        self.assertFalse(AddCandidateFormView.may_save(view, form(other, other_stage)))
+        # a stage that does not belong to the recruitment the form was opened for
+        self.assertFalse(AddCandidateFormView.may_save(view, form(mine, other_stage)))
+
     # REC-24
     def test_rec_24_onboarding_candidate_detail_is_scoped(self):
         from django.urls import reverse
