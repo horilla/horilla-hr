@@ -42,6 +42,7 @@ from onboarding import models as onboarding_models
 from onboarding.access import (
     can_view_onboarding_candidate,
     manages_candidate,
+    manages_stage,
     manages_task,
     visible_onboarding_candidates,
 )
@@ -579,21 +580,24 @@ class CandidateList(HorillaListView):
         """
         if self.request.method == "GET":
             return True
+        # Authorise on the stage that will be written to, and require it to
+        # belong to the recruitment the caller named.
+        stage = onboarding_models.OnboardingStage.objects.filter(
+            pk=self.request.GET.get("onboarding_stage_id")
+        ).first()
+        recruitment = onboarding_models.Recruitment.objects.filter(
+            pk=self.request.GET.get("recruitment_id")
+        ).first()
+        if stage is None or recruitment is None:
+            return False
+        if stage.recruitment_id_id != recruitment.pk:
+            return False
+        user = self.request.user
         return (
-            self.request.user.has_perm("onboarding.change_candidatestage")
-            or self.request.user.has_perm("recruitment.change_recruitment")
-            or recruitment_manages(
-                self.request,
-                onboarding_models.Recruitment.objects.get(
-                    pk=self.request.GET["recruitment_id"]
-                ),
-            )
-            or stage_manages(
-                self.request.user,
-                onboarding_models.OnboardingStage.objects.get(
-                    pk=self.request.GET["onboarding_stage_id"]
-                ),
-            )
+            manages_stage(user, stage, "onboarding.change_candidatestage")
+            or user.has_perm("recruitment.change_recruitment")
+            or recruitment_manages(self.request, recruitment)
+            or stage_manages(user, stage)
         )
 
     def get_bulk_form(self):
@@ -1104,19 +1108,23 @@ class AssignTask(View):
         candidate = recruitment_models.Candidate.objects.filter(
             pk=kwargs.get("cand_id")
         ).first()
-        if task is not None and candidate is not None:
-            if not (
-                manages_task(request.user, task, "onboarding.change_candidatetask")
-                and manages_candidate(
-                    request.user, candidate, "onboarding.change_candidatetask"
-                )
-            ):
-                return handle_no_permission(request)
-            cand_task_id = kwargs.get("cand_task_id")
-            if cand_task_id and not onboarding_models.CandidateTask.objects.filter(
-                pk=cand_task_id, candidate_id=candidate, onboarding_task_id=task
-            ).exists():
-                return handle_no_permission(request)
+        if task is None or candidate is None:
+            messages.error(request, _("Requested object does not exist"))
+            return HorillaRedirect(
+                request, message=_("Requested object does not exist")
+            )
+        if not (
+            manages_task(request.user, task, "onboarding.change_candidatetask")
+            and manages_candidate(
+                request.user, candidate, "onboarding.change_candidatetask"
+            )
+        ):
+            return handle_no_permission(request)
+        cand_task_id = kwargs.get("cand_task_id")
+        if cand_task_id and not onboarding_models.CandidateTask.objects.filter(
+            pk=cand_task_id, candidate_id=candidate, onboarding_task_id=task
+        ).exists():
+            return handle_no_permission(request)
         try:
             return super().dispatch(request, *args, **kwargs)
         except ObjectDoesNotExist:

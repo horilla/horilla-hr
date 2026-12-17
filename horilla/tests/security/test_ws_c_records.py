@@ -1224,3 +1224,33 @@ class OnboardingTests(RecruitmentBase):
         self.assertEqual(
             CandidateStage.objects.get(candidate_id=self.c2).onboarding_stage_id_id, self.s2.pk
         )
+
+    def test_assign_task_for_a_missing_record_is_refused_not_passed_on(self):
+        from onboarding.models import CandidateTask
+
+        before = CandidateTask.objects.count()
+        response = self.client_as("manager_of_one").get(
+            reverse("assign-task-pipeline", args=[999999, self.c1.pk]), **self.HTMX
+        )
+        self.assertNotEqual(response.status_code, 500)
+        self.assertEqual(CandidateTask.objects.count(), before)
+
+    def test_bulk_stage_form_needs_a_stage_of_the_named_recruitment(self):
+        from django.test import RequestFactory
+
+        from onboarding.cbv.pipeline import CandidateList
+
+        request = RequestFactory().post("/")
+        request.GET = request.GET.copy()
+        request.user = self.manager.employee_user_id
+        view = CandidateList()
+        view.request = request
+        # the manager of recruitment 1 names it, but a stage of recruitment 2
+        request.GET.update(
+            {"recruitment_id": self.r1.pk, "onboarding_stage_id": self.s2.pk}
+        )
+        self.assertFalse(view.bulk_update_accessibility())
+        request.GET.update(
+            {"recruitment_id": self.r1.pk, "onboarding_stage_id": self.s1.pk}
+        )
+        self.assertTrue(view.bulk_update_accessibility())
