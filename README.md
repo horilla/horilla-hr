@@ -154,6 +154,10 @@ On a new database the sign-in page shows an **Initialize Database** button. It a
 - 📖 [Complete installation guide](https://docs.horilla.com/technical/v2.0/): platform-specific setup, database and environment configuration, troubleshooting
 - 🚀 [Deployment guide](https://docs.horilla.com/technical/v2.0/doc/deployment/nginx-gunicorn): production deployment with Nginx and Gunicorn
 
+You can also deploy it on your own server with Appdonia:
+
+[![Deploy on Appdonia](https://appdonia.com/images/badges/deploy-on-appdonia.svg)](https://appdonia.com/self-host/horilla-hrms)
+
 ## Which branch do I want?
 
 - **`2.0`** (default): the latest stable v2 snapshot. This is what a plain `git clone` gives you. Use it to run or deploy Horilla.
