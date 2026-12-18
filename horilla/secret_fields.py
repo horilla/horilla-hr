@@ -36,7 +36,9 @@ class KeepSavedSecretsMixin:
 
     def _has_saved_secret(self, name):
         instance = getattr(self, "instance", None)
-        return bool(instance is not None and instance.pk and getattr(instance, name, ""))
+        return bool(
+            instance is not None and instance.pk and getattr(instance, name, "")
+        )
 
     def clean(self):
         cleaned = super().clean()

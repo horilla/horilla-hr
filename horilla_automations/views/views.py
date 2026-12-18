@@ -30,7 +30,10 @@ from horilla_views.generic.cbv.views import HorillaFormView
 
 @login_required
 @any_permission_required(
-    ["horilla_automations.add_mailautomation", "horilla_automations.change_mailautomation"]
+    [
+        "horilla_automations.add_mailautomation",
+        "horilla_automations.change_mailautomation",
+    ]
 )
 def get_to_field(request):
     """

@@ -13,12 +13,7 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import hx_request_required, login_required
 from horilla_views.generic.cbv.views import HorillaFormView
-from horilla_views.history_access import (
-    FULL,
-    NO_SALARY,
-    history_scope,
-    without_salary,
-)
+from horilla_views.history_access import FULL, NO_SALARY, history_scope, without_salary
 from horilla_views.history_methods import get_diff
 
 

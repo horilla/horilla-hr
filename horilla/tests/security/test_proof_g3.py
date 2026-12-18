@@ -118,7 +118,9 @@ class LeaveFamilyProof(SecurityProofCase):
         )
         comp.refresh_from_db()
         self.assertEqual(comp.status, "requested")
-        bal = AvailableLeave.objects.get(employee_id=self.manager, leave_type_id=comp_type)
+        bal = AvailableLeave.objects.get(
+            employee_id=self.manager, leave_type_id=comp_type
+        )
         self.assertEqual(bal.available_days, 0)
 
     def test_exploit_H9_unscoped(self):
@@ -133,7 +135,9 @@ class LeaveFamilyProof(SecurityProofCase):
     # -- H10 / LEAVE-03 -----------------------------------------------------
     def test_exploit_H10(self):
         """Manager of one sets their own leave balance to 999 days."""
-        own = AvailableLeave.objects.get(employee_id=self.manager, leave_type_id=self.annual)
+        own = AvailableLeave.objects.get(
+            employee_id=self.manager, leave_type_id=self.annual
+        )
         self.client_as("manager_of_one").post(
             f"/leave/available-leave-update/{own.pk}/",
             {"available_days": 999, "carryforward_days": 0},
@@ -144,7 +148,9 @@ class LeaveFamilyProof(SecurityProofCase):
 
     def test_exploit_H10_unscoped(self):
         """Manager of one zeroes a non-report colleague's leave balance."""
-        bal = AvailableLeave.objects.get(employee_id=self.colleague, leave_type_id=self.annual)
+        bal = AvailableLeave.objects.get(
+            employee_id=self.colleague, leave_type_id=self.annual
+        )
         self.client_as("manager_of_one").post(
             f"/leave/available-leave-update/{bal.pk}/",
             {"available_days": 0, "carryforward_days": 0},
@@ -169,7 +175,9 @@ class LeaveFamilyProof(SecurityProofCase):
         self.assertFalse(
             PenaltyAccounts.objects.filter(employee_id=self.colleague).exists()
         )
-        bal = AvailableLeave.objects.get(employee_id=self.colleague, leave_type_id=self.annual)
+        bal = AvailableLeave.objects.get(
+            employee_id=self.colleague, leave_type_id=self.annual
+        )
         self.assertEqual(bal.available_days, 10)
         if apps.is_installed("payroll"):
             from payroll.models.models import Deduction
@@ -186,7 +194,9 @@ class AttendanceFamilyProof(SecurityProofCase):
         if not apps.is_installed("attendance"):
             return
         cls.annual = make_leave_type("Annual", total_days=20)
-        make_available_leave(employee=cls.colleague, leave_type=cls.annual, available=10)
+        make_available_leave(
+            employee=cls.colleague, leave_type=cls.annual, available=10
+        )
 
     def setUp(self):
         if not apps.is_installed("attendance"):
@@ -215,7 +225,9 @@ class AttendanceFamilyProof(SecurityProofCase):
         self.assertFalse(
             PenaltyAccounts.objects.filter(employee_id=self.colleague).exists()
         )
-        bal = AvailableLeave.objects.get(employee_id=self.colleague, leave_type_id=self.annual)
+        bal = AvailableLeave.objects.get(
+            employee_id=self.colleague, leave_type_id=self.annual
+        )
         self.assertEqual(bal.available_days, 10)
 
     # -- ATT-02 -------------------------------------------------------------

@@ -30,17 +30,19 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
+from project.cbv.projects import DynamicProjectCreationFormView
+from project.cbv.tasks import DynamicTaskCreateFormView
+from project.filters import TimeSheetFilter
+from project.forms import TimeSheetForm
 from project.methods import (
+    any_project_manager,
+    any_task_manager,
+    any_task_member,
     can_change_timesheet,
     can_log_time,
     can_view_task,
     can_view_timesheet,
 )
-from project.cbv.projects import DynamicProjectCreationFormView
-from project.cbv.tasks import DynamicTaskCreateFormView
-from project.filters import TimeSheetFilter
-from project.forms import TimeSheetForm
-from project.methods import any_project_manager, any_task_manager, any_task_member
 from project.models import Project, Task, TimeSheet
 
 

@@ -57,16 +57,16 @@ from horilla.methods import get_session_key, handle_no_permission
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
-from onboarding.decorators import (
-    all_manager_can_enter,
-    recruitment_manager_can_enter,
-    stage_manager_can_enter,
-)
 from onboarding.access import (
     manages_candidate,
     manages_recruitment,
     manages_stage,
     manages_task,
+)
+from onboarding.decorators import (
+    all_manager_can_enter,
+    recruitment_manager_can_enter,
+    stage_manager_can_enter,
 )
 from onboarding.filters import OnboardingCandidateFilter, OnboardingStageFilter
 from onboarding.forms import (
@@ -1532,7 +1532,9 @@ def candidate_task_update(request, taskId):
     if candidate_task is None or status not in dict(CandidateTask.choice):
         return JsonResponse({"message": _("Invalid request"), "type": "danger"})
     if not manages_task(
-        request.user, candidate_task.onboarding_task_id, "onboarding.change_candidatetask"
+        request.user,
+        candidate_task.onboarding_task_id,
+        "onboarding.change_candidatetask",
     ):
         return handle_no_permission(request)
     candidate_task.status = status

@@ -12,7 +12,6 @@ from rest_framework.test import APIClient
 from attendance.models import Attendance
 from employee.forms import EmployeeWorkInformationUpdateForm
 from employee.models import EmployeeWorkInformation
-
 from horilla.testkit.factories import make_attendance, make_payslip, make_shift
 from horilla.tests.security.base import SecurityProofCase
 from payroll.models.models import LoanAccount, Payslip
@@ -132,8 +131,11 @@ class ProofGroup1(SecurityProofCase):
         )
         self.assertNotEqual(r.status_code, 500, r.content[:500])
         target.refresh_from_db()
-        self.assertEqual(target.reporting_manager_id_id, original_manager,
-                         "manager-of-one became the HR manager's reporting manager")
+        self.assertEqual(
+            target.reporting_manager_id_id,
+            original_manager,
+            "manager-of-one became the HR manager's reporting manager",
+        )
         self.assertEqual(target.basic_salary, original_salary, "salary was rewritten")
 
     # ---- H5 ------------------------------------------------------------
@@ -191,12 +193,17 @@ class ProofGroup1(SecurityProofCase):
         from attendance.forms import AttendanceUpdateForm
 
         day = datetime.date.today() - datetime.timedelta(days=3)
-        att = make_attendance(employee=self.colleague, attendance_date=day,
-                              validated=False)
+        att = make_attendance(
+            employee=self.colleague, attendance_date=day, validated=False
+        )
         Attendance.objects.filter(pk=att.pk).update(shift_id=make_shift("Proof Day"))
         att.refresh_from_db()
-        original = (att.attendance_worked_hour, att.attendance_clock_out,
-                    att.attendance_overtime_approve, att.employee_id_id)
+        original = (
+            att.attendance_worked_hour,
+            att.attendance_clock_out,
+            att.attendance_overtime_approve,
+            att.employee_id_id,
+        )
         data = form_post_data(AttendanceUpdateForm(instance=att))
         data["attendance_clock_out"] = "23:00"
         data["attendance_worked_hour"] = "14:00"
@@ -211,8 +218,12 @@ class ProofGroup1(SecurityProofCase):
         self.assertNotEqual(r.status_code, 500, r.content[:500])
         att.refresh_from_db()
         self.assertEqual(
-            (att.attendance_worked_hour, att.attendance_clock_out,
-             att.attendance_overtime_approve, att.employee_id_id),
+            (
+                att.attendance_worked_hour,
+                att.attendance_clock_out,
+                att.attendance_overtime_approve,
+                att.employee_id_id,
+            ),
             original,
             "attendance of a non-report was edited",
         )

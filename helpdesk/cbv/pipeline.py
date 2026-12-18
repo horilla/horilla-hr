@@ -536,7 +536,9 @@ class TicketCardBase(HorillaKanbanView):
         if self.request.user.has_perm("helpdesk.change_ticket"):
             return queryset
         employee = self.request.user.employee_get
-        return queryset.filter(Q(employee_id=employee) | Q(assigned_to=employee)).distinct()
+        return queryset.filter(
+            Q(employee_id=employee) | Q(assigned_to=employee)
+        ).distinct()
 
     def get_queryset(self):
         self.queryset = super().get_queryset()

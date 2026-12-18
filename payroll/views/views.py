@@ -47,7 +47,6 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from notifications.signals import notify
-from payroll.methods.access import can_view_reimbursement
 from payroll.context_processors import get_active_employees
 from payroll.filters import ContractFilter, ContractReGroup, PayslipFilter
 from payroll.forms.component_forms import (
@@ -55,6 +54,7 @@ from payroll.forms.component_forms import (
     PayrollSettingsForm,
     PayslipAutoGenerateForm,
 )
+from payroll.methods.access import can_view_reimbursement
 from payroll.methods.methods import get_total_calendar_days, paginator_qry
 from payroll.models.models import (
     Contract,

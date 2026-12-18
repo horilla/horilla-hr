@@ -978,9 +978,7 @@ class HorillaListView(ListView):
         self.filter_class = None
         try:
             scoped = self.get_queryset()
-            return list(
-                scoped.filter(pk__in=instance_ids).values_list("pk", flat=True)
-            )
+            return list(scoped.filter(pk__in=instance_ids).values_list("pk", flat=True))
         except Exception:
             logger.exception("bulk update: could not scope the posted ids")
             return []

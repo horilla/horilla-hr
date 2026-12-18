@@ -90,7 +90,9 @@ def can_view_candidate(user, candidate):
     """The single-record form of ``visible_candidates``."""
     if candidate is None:
         return False
-    return visible_candidates(user, type(candidate).objects.filter(pk=candidate.pk)).exists()
+    return visible_candidates(
+        user, type(candidate).objects.filter(pk=candidate.pk)
+    ).exists()
 
 
 def can_manage_candidate_notes(request, candidate, perm="recruitment.change_stagenote"):

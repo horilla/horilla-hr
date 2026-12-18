@@ -58,22 +58,22 @@ from horilla_auth.models import HorillaUser
 from horilla_automations.methods.methods import generate_choices
 from horilla_automations.methods.serialize import serialize_form
 from horilla_views.models import ActiveTab
+from notifications.signals import notify
 from pms.access import (
     can_archive_anonymous_feedback,
     can_archive_employee_objective,
     can_archive_feedback,
     can_archive_objective,
+    can_comment_on_objective,
     can_delete_employee_objective,
     can_delete_feedback,
     can_read_meeting_answers,
     can_respond_to_meeting,
-    can_comment_on_objective,
     can_update_key_result_progress,
     can_view,
     feedback_participants,
     visible_queryset,
 )
-from notifications.signals import notify
 from pms.filters import (
     ActualKeyResultFilter,
     ActualObjectiveFilter,
@@ -1001,9 +1001,7 @@ def kr_table_view(request, emp_objective_id):
 
 @login_required
 @hx_request_required
-@owner_can_enter(
-    "pms.change_employeeobjective", EmployeeObjective, require_object=True
-)
+@owner_can_enter("pms.change_employeeobjective", EmployeeObjective, require_object=True)
 def objective_detailed_view_objective_status(request, id):
     """
     This view is used to  update status of objective in objective detailed view,
@@ -2122,7 +2120,9 @@ def feedback_answer_post(request, id):
         with transaction.atomic():
             # Lock the feedback so two posts from one person cannot both pass
             # the "not answered yet" check below.
-            Feedback.objects.select_for_update(of=("self",)).filter(pk=feedback.pk).first()
+            Feedback.objects.select_for_update(of=("self",)).filter(
+                pk=feedback.pk
+            ).first()
             if Answer.objects.filter(
                 feedback_id=feedback, employee_id=employee
             ).exists():

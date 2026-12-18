@@ -1273,7 +1273,9 @@ def two_factor_auth(request):
     if request.method == "POST":
         user_otp = request.POST.get("otp") or ""
         if _otp_locked(request.user):
-            messages.error(request, _("Too many incorrect attempts. Request a new OTP."))
+            messages.error(
+                request, _("Too many incorrect attempts. Request a new OTP.")
+            )
             return render(request, "base/auth/two_factor_auth.html")
         if otp is not None and hmac.compare_digest(str(user_otp), str(otp)):
             _otp_reset(request.user)

@@ -159,3 +159,51 @@ class DocumentTitleUpdateAccessTests(DocumentAccessBase):
             "No Document found",
             " ".join(str(m) for m in get_messages(response.wsgi_request)),
         )
+
+
+class AdminUploadedDocumentLockTests(DocumentAccessBase):
+    """An employee cannot edit or delete a document someone else uploaded."""
+
+    def setUp(self):
+        super().setUp()
+        self.document.document_request_id = None
+        self.document.save()
+        # Set created_by directly: the thread-local request is absent in tests.
+        Document.objects.filter(pk=self.document.pk).update(created_by=self.hr_user)
+        self.title_url = reverse(
+            "update-document-title", kwargs={"id": self.document.pk}
+        )
+        self.delete_url = reverse("document-delete", kwargs={"id": self.document.pk})
+
+    def test_owner_cannot_rename(self):
+        self.client.force_login(self.owner_user)
+        self.client.post(self.title_url, {"title": "Renamed"}, **HX)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.title, "Passport")
+
+    def test_owner_cannot_delete(self):
+        self.client.force_login(self.owner_user)
+        self.client.post(self.delete_url, **HX)
+        self.assertTrue(Document.objects.filter(pk=self.document.pk).exists())
+
+    def test_owner_cannot_replace_the_file(self):
+        self.client.force_login(self.owner_user)
+        response = self.client.get(self.url, **HX)
+        self.assertIn("have permission", response.content.decode())
+        self.document.refresh_from_db()
+        self.assertFalse(self.document.document)
+
+    def test_hr_can_still_rename_and_delete(self):
+        _grant(self.hr_user, "horilla_documents.delete_document")
+        self.client.force_login(self.hr_user)
+        self.client.post(self.title_url, {"title": "Renamed"}, **HX)
+        self.document.refresh_from_db()
+        self.assertEqual(self.document.title, "Renamed")
+        self.client.post(self.delete_url, **HX)
+        self.assertFalse(Document.objects.filter(pk=self.document.pk).exists())
+
+    def test_owner_keeps_control_of_their_own_upload(self):
+        Document.objects.filter(pk=self.document.pk).update(created_by=self.owner_user)
+        self.client.force_login(self.owner_user)
+        self.client.post(self.delete_url, **HX)
+        self.assertFalse(Document.objects.filter(pk=self.document.pk).exists())

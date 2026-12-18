@@ -65,8 +65,12 @@ class SavedSecretFormTests(SecurityProofCase):
         from base.models import DynamicEmailConfiguration
 
         row = DynamicEmailConfiguration.objects.create(
-            host="smtp.test", port=587, username="u", password=SECRET,
-            from_email="a@test.horilla", company_id=self.company_a,
+            host="smtp.test",
+            port=587,
+            username="u",
+            password=SECRET,
+            from_email="a@test.horilla",
+            company_id=self.company_a,
         )
         self._assert_masked_and_kept(
             DynamicMailConfForm, row, "password", {"host": "smtp.test", "port": 587}
@@ -77,7 +81,10 @@ class SavedSecretFormTests(SecurityProofCase):
         from biometric.models import BiometricDevices
 
         row = BiometricDevices.objects.create(
-            name="d", machine_type="anviz", bio_password=SECRET, api_secret=SECRET,
+            name="d",
+            machine_type="anviz",
+            bio_password=SECRET,
+            api_secret=SECRET,
             api_key=SECRET,
         )
         for field in ("bio_password", "api_secret", "api_key"):
@@ -210,8 +217,11 @@ class MailLogPurgeTests(SecurityProofCase):
 
         def row(subject):
             return EmailLog._base_manager.create(
-                subject=subject, body="b", from_email="a@test.horilla",
-                to="b@test.horilla", status="sent",
+                subject=subject,
+                body="b",
+                from_email="a@test.horilla",
+                to="b@test.horilla",
+                status="sent",
             )
 
         old, fresh = row("old"), row("fresh")

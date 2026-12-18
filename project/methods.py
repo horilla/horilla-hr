@@ -392,9 +392,13 @@ def _timesheet_rule(user, timesheet, perm):
     owner = timesheet.employee_id
     if owner is not None and owner.pk == employee.pk:
         return True
-    if owner is not None and getattr(
-        getattr(owner, "employee_work_info", None), "reporting_manager_id_id", None
-    ) == employee.pk:
+    if (
+        owner is not None
+        and getattr(
+            getattr(owner, "employee_work_info", None), "reporting_manager_id_id", None
+        )
+        == employee.pk
+    ):
         return True
     return _manages_timesheet_task(user, timesheet)
 

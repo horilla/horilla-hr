@@ -17,3 +17,12 @@ def add_days(value, days):
 @register.filter(name="edit_accessibility")
 def edit_accessibility(emp):
     return emp.default_accessibility.filter(feature="profile_edit").exists()
+
+
+@register.simple_tag
+def document_locked(document, user, perm):
+    """
+    True when ``user`` is the document's employee and it was uploaded by
+    someone else, so the edit and delete controls must be hidden.
+    """
+    return document.is_locked_for(user, perm)

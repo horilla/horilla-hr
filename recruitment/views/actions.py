@@ -28,7 +28,6 @@ from base.models import HorillaMailTemplate
 from employee.models import Employee
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.group_by import group_by_queryset
-from horilla.methods import handle_no_permission
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
 from horilla.methods import handle_no_permission
@@ -40,10 +39,8 @@ from recruitment.decorators import (
 )
 from recruitment.filters import StageFilter
 from recruitment.forms import StageCreationForm
-from horilla.methods import handle_no_permission
-from recruitment.methods import can_manage_recruitment
+from recruitment.methods import can_manage_recruitment, visible_candidates
 from recruitment.models import Candidate, Recruitment, Stage, StageNote
-from recruitment.methods import visible_candidates
 from recruitment.views.linkedin import delete_post
 from recruitment.views.paginator_qry import paginator_qry
 
@@ -505,7 +502,9 @@ def remove_recruitment_manager(request, mid, rid):
 
 
 @login_required
-@manager_can_enter(perms=["base.view_horillamailtemplate", "recruitment.view_candidate"])
+@manager_can_enter(
+    perms=["base.view_horillamailtemplate", "recruitment.view_candidate"]
+)
 def get_template(request, obj_id=None):
     """
     This method is used to return the mail template

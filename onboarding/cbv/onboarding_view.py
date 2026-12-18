@@ -21,13 +21,13 @@ from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaFormView
 from notifications.signals import notify
+from onboarding.access import manages_recruitment, manages_stage, manages_task
 from onboarding.cbv_decorators import (
     all_manager_can_enter,
     can_view_onboarding_candidate,
     recruitment_manager_can_enter,
     stage_manager_can_enter,
 )
-from onboarding.access import manages_recruitment, manages_stage, manages_task
 from onboarding.forms import (
     OnboardingTaskForm,
     OnboardingViewStageForm,

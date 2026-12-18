@@ -1240,8 +1240,10 @@ class LeaveRequestBulkApproveDeleteAPIview(APIView):
                     # A request with an approval chain advances one approver at
                     # a time, exactly as the single-record endpoint does; only
                     # the last approver (or a superuser) finishes it.
-                    in_chain = request.user.is_superuser or request.user.employee_get in (
-                        _leave_condition_approvers(leave_request)
+                    in_chain = (
+                        request.user.is_superuser
+                        or request.user.employee_get
+                        in (_leave_condition_approvers(leave_request))
                     )
                     if in_chain:
                         LeaveRequestApproveAPIView().leave_multiple_approve(

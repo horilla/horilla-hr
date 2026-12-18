@@ -73,6 +73,7 @@ from horilla.decorators import (
 )
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
@@ -114,15 +115,14 @@ from recruitment.forms import (
     StageNoteUpdateForm,
     ToSkillZoneForm,
 )
-from horilla.methods import handle_no_permission
 from recruitment.methods import (
     can_manage_candidate,
     can_manage_candidate_notes,
     can_manage_note_file,
     can_manage_recruitment,
     can_move_candidate,
-    manageable_candidates,
     can_view_candidate,
+    manageable_candidates,
     recruitment_manages,
     visible_candidates,
 )
@@ -4894,7 +4894,9 @@ def document_delete(request, id):
     try:
         document = CandidateDocument.objects.filter(id=id)
         if document and not can_manage_candidate_notes(
-            request, document.first().candidate_id, "recruitment.delete_candidatedocument"
+            request,
+            document.first().candidate_id,
+            "recruitment.delete_candidatedocument",
         ):
             return handle_no_permission(request)
         if document:

@@ -40,11 +40,17 @@ class PmsRecordWriteCase(SecurityProofCase):
         )
 
         Objective.objects.create(title="Other", description="d", duration=5)
-        self.kr = KeyResult.objects.create(company_id=self.company_a, 
-            title="KR", description="kr", progress_type="%", duration=30
+        self.kr = KeyResult.objects.create(
+            company_id=self.company_a,
+            title="KR",
+            description="kr",
+            progress_type="%",
+            duration=30,
         )
         self.obj = Objective.objects.create(
-            title="Q1 revenue", description="desc", duration=30,
+            title="Q1 revenue",
+            description="desc",
+            duration=30,
             company_id=self.company_a,
         )
         self.obj.managers.add(self.manager)
@@ -66,7 +72,9 @@ class PmsRecordWriteCase(SecurityProofCase):
             end_date=TODAY + datetime.timedelta(days=30),
         )
         self.comment = Comment.objects.create(
-            comment="note", employee_id=self.colleague, employee_objective_id=self.emp_obj
+            comment="note",
+            employee_id=self.colleague,
+            employee_objective_id=self.emp_obj,
         )
         self.meeting = Meetings.objects.create(title="1:1", response="mom")
         Meetings.objects.filter(pk=self.meeting.pk).update(company_id=self.company_a)
@@ -129,41 +137,153 @@ class WebWriteProbe(PmsRecordWriteCase):
             ("archive-key-result", {"pk": self.kr.pk}, {}),
             ("key-result-delete", {"key_id": self.kr.pk}, {}),
             ("key-result-remove", {"obj_id": o, "kr_id": self.kr.pk}, {}),
-            ("objective-manager-remove", {"obj_id": o, "manager_id": self.manager.pk}, {}),
+            (
+                "objective-manager-remove",
+                {"obj_id": o, "manager_id": self.manager.pk},
+                {},
+            ),
             ("assignees-remove", {"obj_id": o, "emp_id": self.colleague.pk}, {}),
-            ("add-assignees", {"obj_id": o}, {"assignees": [mine], "start_date": str(TODAY)}),
-            ("objective-update", {"pk": o}, {"title": "pwned", "description": "d", "managers": [mine], "assignees": [mine], "key_result_id": [self.kr.pk], "duration": 30, "duration_unit": "days", "start_date": str(TODAY)}),
-            ("update-key-result", {"pk": self.kr.pk}, {"title": "pwned", "description": "d", "progress_type": "%", "duration": 30}),
-            ("objective-detailed-view-objective-status", {"id": e}, {"status": "Closed"}),
-            ("objective-detailed-view-key-result-status", {"obj_id": e, "kr_id": k}, {"status": "Closed"}),
-            ("objective-detailed-view-current-value", {"kr_id": k}, {"current_value": 9}),
+            (
+                "add-assignees",
+                {"obj_id": o},
+                {"assignees": [mine], "start_date": str(TODAY)},
+            ),
+            (
+                "objective-update",
+                {"pk": o},
+                {
+                    "title": "pwned",
+                    "description": "d",
+                    "managers": [mine],
+                    "assignees": [mine],
+                    "key_result_id": [self.kr.pk],
+                    "duration": 30,
+                    "duration_unit": "days",
+                    "start_date": str(TODAY),
+                },
+            ),
+            (
+                "update-key-result",
+                {"pk": self.kr.pk},
+                {
+                    "title": "pwned",
+                    "description": "d",
+                    "progress_type": "%",
+                    "duration": 30,
+                },
+            ),
+            (
+                "objective-detailed-view-objective-status",
+                {"id": e},
+                {"status": "Closed"},
+            ),
+            (
+                "objective-detailed-view-key-result-status",
+                {"obj_id": e, "kr_id": k},
+                {"status": "Closed"},
+            ),
+            (
+                "objective-detailed-view-current-value",
+                {"kr_id": k},
+                {"current_value": 9},
+            ),
             ("objective-detailed-view-comment", {"id": e}, {"comment": "pwned"}),
-            ("change-employee-objective-status", {}, {"emp_obj_id": e, "status": "Closed"}),
+            (
+                "change-employee-objective-status",
+                {},
+                {"emp_obj_id": e, "status": "Closed"},
+            ),
             ("employee-keyresult-update-status", {"kr_id": k}, {"status": "Closed"}),
-            ("key-result-current-value-update", {}, {"emp_kr_id": k, "current_value": 9}),
+            (
+                "key-result-current-value-update",
+                {},
+                {"emp_kr_id": k, "current_value": 9},
+            ),
             ("archive-employee-objective", {"emp_obj_id": e}, {}),
             ("delete-employee-objective", {"emp_obj_id": e}, {}),
             ("delete-employee-keyresult", {"kr_id": k}, {}),
-            ("update-employee-objective", {"pk": e}, {"employee_id": mine, "objective_id": o, "start_date": str(TODAY), "end_date": str(TODAY)}),
-            ("employee-key-result-update", {"pk": k}, {"employee_objective_id": e, "key_result_id": self.kr.pk, "start_value": 0, "current_value": 5, "target_value": 10, "start_date": str(TODAY)}),
+            (
+                "update-employee-objective",
+                {"pk": e},
+                {
+                    "employee_id": mine,
+                    "objective_id": o,
+                    "start_date": str(TODAY),
+                    "end_date": str(TODAY),
+                },
+            ),
+            (
+                "employee-key-result-update",
+                {"pk": k},
+                {
+                    "employee_objective_id": e,
+                    "key_result_id": self.kr.pk,
+                    "start_value": 0,
+                    "current_value": 5,
+                    "target_value": 10,
+                    "start_date": str(TODAY),
+                },
+            ),
             ("feedback-archive", {"id": f}, {}),
             ("feedback-delete", {"id": f}, {}),
             ("feedback-detailed-view-status", {"id": f}, {"status": "Closed"}),
-            ("feedback-update", {"pk": f}, {"review_cycle": "pwned", "employee_id": mine, "manager_id": self.manager.pk, "question_template_id": self.template.pk, "start_date": str(TODAY), "end_date": str(TODAY), "status": "Not Started"}),
+            (
+                "feedback-update",
+                {"pk": f},
+                {
+                    "review_cycle": "pwned",
+                    "employee_id": mine,
+                    "manager_id": self.manager.pk,
+                    "question_template_id": self.template.pk,
+                    "start_date": str(TODAY),
+                    "end_date": str(TODAY),
+                    "status": "Not Started",
+                },
+            ),
             ("share-feedback", {"pk": f}, {"colleague_id": [mine]}),
             ("archive-meeting", {"obj_id": m}, {}),
             ("meetings-delete", {"obj_id": m}, {}),
-            ("meeting-manager-remove", {"meet_id": m, "manager_id": self.manager.pk}, {}),
-            ("meeting-employee-remove", {"meet_id": m, "employee_id": self.colleague.pk}, {}),
+            (
+                "meeting-manager-remove",
+                {"meet_id": m, "manager_id": self.manager.pk},
+                {},
+            ),
+            (
+                "meeting-employee-remove",
+                {"meet_id": m, "employee_id": self.colleague.pk},
+                {},
+            ),
             ("meeting-answer-post", {"id": m}, {"answer": "x"}),
-            ("update-meeting", {"pk": m}, {"title": "pwned", "response": "pwned", "manager": [mine], "employee_id": [mine], "date": str(TODAY)}),
+            (
+                "update-meeting",
+                {"pk": m},
+                {
+                    "title": "pwned",
+                    "response": "pwned",
+                    "manager": [mine],
+                    "employee_id": [mine],
+                    "date": str(TODAY),
+                },
+            ),
             ("add-response", {"id": m}, {"response": "pwned"}),
-            ("update-employee-bonus-point", {"pk": b}, {"employee_id": mine, "bonus_point": 99, "based_on": "x"}),
+            (
+                "update-employee-bonus-point",
+                {"pk": b},
+                {"employee_id": mine, "bonus_point": 99, "based_on": "x"},
+            ),
             ("delete-employee-bonus-point", {"pk": b}, {}),
             ("question-template-delete", {"template_id": self.template.pk}, {}),
-            ("objective-bulk-archive", {}, {"ids": json.dumps([e]), "is_active": "False"}),
+            (
+                "objective-bulk-archive",
+                {},
+                {"ids": json.dumps([e]), "is_active": "False"},
+            ),
             ("objective-bulk-delete", {}, {"ids": json.dumps([e])}),
-            ("feedback-bulk-archive", {}, {"ids": json.dumps([f]), "is_active": "False"}),
+            (
+                "feedback-bulk-archive",
+                {},
+                {"ids": json.dumps([f]), "is_active": "False"},
+            ),
             ("feedback-bulk-delete", {}, {"ids": json.dumps([f])}),
         ]
 
@@ -201,13 +321,21 @@ class ApiWriteTests(PmsRecordWriteCase):
         }
 
     def test_unrelated_callers_cannot_write_or_delete(self):
-        for persona in ("employee", "colleague", "manager_of_one", "other_company_employee"):
+        for persona in (
+            "employee",
+            "colleague",
+            "manager_of_one",
+            "other_company_employee",
+        ):
             client = api_client(self.users[persona])
             for name, (rec, payload) in self.routes().items():
                 url = f"/api/pms/{name}/{rec.pk}/"
                 with self.subTest(persona=persona, url=url):
                     before = snapshot()
-                    self.assertIn(client.put(url, payload, format="json").status_code, (401, 403, 404))
+                    self.assertIn(
+                        client.put(url, payload, format="json").status_code,
+                        (401, 403, 404),
+                    )
                     self.assertIn(client.delete(url).status_code, (401, 403, 404))
                     self.assertEqual(snapshot(), before)
 
@@ -220,7 +348,9 @@ class ApiWriteTests(PmsRecordWriteCase):
             url = f"/api/pms/{name}/{rec.pk}/"
             with self.subTest(url=url):
                 before = snapshot()
-                self.assertIn(client.put(url, payload, format="json").status_code, (401, 403, 404))
+                self.assertIn(
+                    client.put(url, payload, format="json").status_code, (401, 403, 404)
+                )
                 self.assertIn(client.delete(url).status_code, (401, 403, 404))
                 self.assertEqual(snapshot(), before)
 
@@ -244,7 +374,9 @@ class ApiWriteTests(PmsRecordWriteCase):
             ("employee-bonus-point", "employee_id_write"),
         ):
             rec = self.routes()[name][0]
-            r = client.put(f"/api/pms/{name}/{rec.pk}/", {field: self.other.pk}, format="json")
+            r = client.put(
+                f"/api/pms/{name}/{rec.pk}/", {field: self.other.pk}, format="json"
+            )
             rec.refresh_from_db()
             self.assertNotEqual(rec.employee_id_id, self.other.pk, f"{name} repointed")
             self.assertGreaterEqual(r.status_code, 400, name)
@@ -253,9 +385,9 @@ class ApiWriteTests(PmsRecordWriteCase):
         """Run only the field validation (partial) for the given payload."""
         from contextlib import nullcontext
 
-        from pms.access import scope_writes
-
         from django.contrib.auth import get_user_model
+
+        from pms.access import scope_writes
 
         # a fresh user, as a real request has (the cached one may predate its work info)
         user = get_user_model().objects.get(pk=self.hr_user.pk)
@@ -299,7 +431,9 @@ class ApiWriteTests(PmsRecordWriteCase):
             (MeetingsSerializer, {"answer_employees_ids": [self.other.pk]}),
         )
         for serializer_class, data in cases:
-            with self.assertRaises(PermissionDenied, msg=f"{serializer_class.__name__} {data}"):
+            with self.assertRaises(
+                PermissionDenied, msg=f"{serializer_class.__name__} {data}"
+            ):
                 self._resolved(serializer_class, data)
 
     def test_an_employee_of_the_callers_company_is_accepted(self):
@@ -310,7 +444,10 @@ class ApiWriteTests(PmsRecordWriteCase):
         self.assertTrue(
             self._resolved(
                 EmployeeObjectiveSerializer,
-                {"objective_id_write": self.obj.pk, "employee_id_write": self.report.pk},
+                {
+                    "objective_id_write": self.obj.pk,
+                    "employee_id_write": self.report.pk,
+                },
             )
         )
 
@@ -354,7 +491,10 @@ class ApiWriteTests(PmsRecordWriteCase):
             self.assertTrue(
                 self._denied(
                     EmployeeObjectiveSerializer,
-                {"objective_id_write": self.obj.pk, "employee_id_write": self.report.pk},
+                    {
+                        "objective_id_write": self.obj.pk,
+                        "employee_id_write": self.report.pk,
+                    },
                 )
             )
 

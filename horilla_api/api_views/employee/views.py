@@ -11,7 +11,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accessibility.methods import check_is_accessible
+from accessibility.methods import can_edit_own_profile, check_is_accessible
 from employee.filters import (
     DisciplinaryActionFilter,
     DocumentRequestFilter,
@@ -27,6 +27,7 @@ from employee.models import (
     Policy,
     ProfileEditFeature,
 )
+from employee.policies import _visible_policies
 from employee.views import can_access_document, work_info_export, work_info_import
 from horilla.decorators import check_manager
 from horilla.methods import get_accessibility_cache_key
@@ -44,9 +45,6 @@ from ...api_decorators.base.decorators import (
     manager_or_perm_for_target,
     manager_permission_required,
 )
-from accessibility.methods import can_edit_own_profile
-from employee.policies import _visible_policies
-
 from ...api_decorators.employee.decorators import or_condition
 from ...api_methods.base.methods import groupby_queryset, permission_based_queryset
 from ...api_serializers.employee.serializers import (
@@ -946,7 +944,9 @@ class DocumentAPIView(APIView):
     permission_classes = [IsAuthenticated]
     queryset = Document.objects.none()  # For drf-yasg schema generation
 
-    def get_object(self, pk, request, perm="horilla_documents.view_document"):
+    def get_object(
+        self, pk, request, perm="horilla_documents.view_document", restrict_owner=False
+    ):
         """
         Resolve a document and authorize the caller against it. `request` is required
         (not optional) so no handler can silently skip authorization (GHSA-x72c-5gf7-97g3).
@@ -955,7 +955,7 @@ class DocumentAPIView(APIView):
             document = Document.objects.get(pk=pk)
         except Document.DoesNotExist:
             raise Http404
-        if not can_access_document(request, document, perm):
+        if not can_access_document(request, document, perm, restrict_owner):
             raise PermissionDenied
         return document
 
@@ -1012,7 +1012,9 @@ class DocumentAPIView(APIView):
     # The owner_can_enter decorators formerly here resolved an Employee from a Document id
     # (wrong model), so removing them takes away misleading cover, not protection - get_object does the real check.
     def put(self, request, pk):
-        document = self.get_object(pk, request, "horilla_documents.change_document")
+        document = self.get_object(
+            pk, request, "horilla_documents.change_document", restrict_owner=True
+        )
         if _moves_record_to_other_employee(request, document) and not (
             request.user.has_perm("horilla_documents.change_document")
         ):
@@ -1034,7 +1036,9 @@ class DocumentAPIView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        document = self.get_object(pk, request, "horilla_documents.delete_document")
+        document = self.get_object(
+            pk, request, "horilla_documents.delete_document", restrict_owner=True
+        )
         document.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

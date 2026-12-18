@@ -61,7 +61,9 @@ class ValidatorTests(SimpleTestCase):
                 self.assertFalse(is_valid_field_path(Attendance, path))
 
     def test_never_reads_into_the_user_model(self):
-        self.assertFalse(is_valid_field_path(Attendance, f"employee_id__{USER}__username"))
+        self.assertFalse(
+            is_valid_field_path(Attendance, f"employee_id__{USER}__username")
+        )
         self.assertFalse(is_valid_field_path(Attendance, f"employee_id__{USER}__email"))
         # ending on the relation itself is allowed: it shows only the user's name
         self.assertTrue(is_valid_field_path(Employee, USER))
@@ -167,7 +169,6 @@ class ValidatorTests(SimpleTestCase):
 
     def test_a_department_cannot_list_its_employees(self):
         from base.models import Department
-
         from recruitment.models import Candidate as CandidateModel
 
         for path in ("employeeworkinformation__mobile",):
@@ -199,7 +200,9 @@ class EngineTests(TestCase):
     def setUpTestData(cls):
         cls.company = make_company("Fp Co")
         cls.user = make_user("fp_one")
-        cls.me = make_employee(company=cls.company, email="fp1@test.horilla", user=cls.user)
+        cls.me = make_employee(
+            company=cls.company, email="fp1@test.horilla", user=cls.user
+        )
         cls.other = make_employee(
             company=cls.company, email="fp2@test.horilla", user=make_user("fp_two")
         )
@@ -217,14 +220,20 @@ class EngineTests(TestCase):
 
         request = RequestFactory().get("/")
         request.user = self.user
-        with mock.patch("horilla.group_by._thread_locals", SimpleNamespace(request=request)):
+        with mock.patch(
+            "horilla.group_by._thread_locals", SimpleNamespace(request=request)
+        ):
             groups = group_by_queryset(
                 Attendance.objects.all(), "employee_id", records_per_page=10
             )
         self.assertEqual(len(groups), 2)
 
     def test_nested_group_by_refuses_a_password_path_at_any_level(self):
-        for fields in ([self.bad], ["employee_id", self.bad], [self.bad, "employee_id"]):
+        for fields in (
+            [self.bad],
+            ["employee_id", self.bad],
+            [self.bad, "employee_id"],
+        ):
             with self.subTest(fields=fields):
                 with self.assertRaises(FieldPathError):
                     nested_group_by_queryset(Attendance.objects.all(), fields)
@@ -232,13 +241,18 @@ class EngineTests(TestCase):
     def test_api_group_by_answers_400_not_a_hash(self):
         request = RequestFactory().get("/api/x/", {"groupby_field": self.bad})
         with self.assertRaises(ValidationError):
-            groupby_queryset(request, "/api/x/?groupby_field=x", self.bad, Attendance.objects.all())
+            groupby_queryset(
+                request, "/api/x/?groupby_field=x", self.bad, Attendance.objects.all()
+            )
 
     def test_api_group_by_still_works_for_a_normal_field(self):
         request = RequestFactory().get("/api/x/", {"groupby_field": "employee_id"})
         request.query_params = request.GET
         response = groupby_queryset(
-            request, "/api/x/?groupby_field=employee_id", "employee_id", Attendance.objects.all()
+            request,
+            "/api/x/?groupby_field=employee_id",
+            "employee_id",
+            Attendance.objects.all(),
         )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(response.data["results"]), 2)
@@ -252,7 +266,9 @@ class ViewEndpointTests(TestCase):
     def setUpTestData(cls):
         cls.company = make_company("Fbv Co")
         cls.user = make_user("fbv_one")
-        cls.me = make_employee(company=cls.company, email="fbv@test.horilla", user=cls.user)
+        cls.me = make_employee(
+            company=cls.company, email="fbv@test.horilla", user=cls.user
+        )
         make_attendance(employee=cls.me, attendance_date=date(2026, 12, 1))
 
     def test_a_password_path_on_a_view_based_screen_is_a_400(self):

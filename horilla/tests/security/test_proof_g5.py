@@ -17,11 +17,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 from base.models import Holidays
 from employee.models import EmployeeNote
 from horilla.testkit import make_user
-from horilla.testkit.factories import (
-    make_attendance,
-    make_candidate,
-    make_recruitment,
-)
+from horilla.testkit.factories import make_attendance, make_candidate, make_recruitment
 from horilla.tests.security.base import SecurityProofCase
 from horilla_auth.models import HorillaUser
 
@@ -134,7 +130,9 @@ class G5Proofs(SecurityProofCase):
         """Report calls the ticket API with groupby_field=...manager...__password and reads the manager's hash."""
         from helpdesk.models import Ticket, TicketType
 
-        ttype = TicketType.objects.create(title="Proof", type="suggestion", prefix="PRF")
+        ttype = TicketType.objects.create(
+            title="Proof", type="suggestion", prefix="PRF"
+        )
         Ticket.objects.create(
             title="Proof ticket",
             employee_id=self.report,
@@ -205,7 +203,10 @@ class G5Proofs(SecurityProofCase):
             ],
         )
         self.assertNotLeaked(
-            r, "X02-REFRESH-SENTINEL", "X02-CLIENT-SECRET-SENTINEL", "X02-ACCESS-SENTINEL"
+            r,
+            "X02-REFRESH-SENTINEL",
+            "X02-CLIENT-SECRET-SENTINEL",
+            "X02-ACCESS-SENTINEL",
         )
 
     def test_exploit_X02_candidate_portal_password_exportable(self):
@@ -221,7 +222,9 @@ class G5Proofs(SecurityProofCase):
             [cand.pk],
             [["pw", "portal_password"]],
         )
-        self.assertNotLeaked(r, cand.portal_password, cand.portal_password.split("$")[-1])
+        self.assertNotLeaked(
+            r, cand.portal_password, cand.portal_password.split("$")[-1]
+        )
 
     # ------------------------------------------------------------------ FW-05
     def test_exploit_FW05_view_id_reflected(self):
@@ -229,7 +232,9 @@ class G5Proofs(SecurityProofCase):
         payload = '"><script>alert("fw05")</script>'
         for url in ("/attendance/my-attendance-list/",):
             with self.subTest(url=url):
-                r = self.client_as("employee").get(url, {"view_id": payload}, **self.HTMX)
+                r = self.client_as("employee").get(
+                    url, {"view_id": payload}, **self.HTMX
+                )
                 self.assertNotIn('<script>alert("fw05")</script>', r.content.decode())
                 self.assertNotIn('id=""><script>', r.content.decode())
 

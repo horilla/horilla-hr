@@ -65,11 +65,6 @@ from offboarding.methods import (
     decide_resignation_cancellation,
     request_resignation_cancellation,
 )
-from offboarding.scope import (
-    can_manage_offboarding_employee,
-    can_update_employee_task,
-    scope_stage_move,
-)
 from offboarding.models import (
     EmployeeTask,
     Offboarding,
@@ -82,6 +77,11 @@ from offboarding.models import (
     ResignationComment,
     ResignationFile,
     ResignationLetter,
+)
+from offboarding.scope import (
+    can_manage_offboarding_employee,
+    can_update_employee_task,
+    scope_stage_move,
 )
 
 logger = logging.getLogger(__name__)

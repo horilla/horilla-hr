@@ -14,7 +14,6 @@ from types import SimpleNamespace
 from django.core.files.uploadedfile import SimpleUploadedFile
 
 from horilla.horilla_middlewares import _thread_locals
-
 from horilla.testkit.factories import make_attendance, make_shift
 from horilla.tests.security.base import SecurityProofCase, grant_app_permissions
 
@@ -97,9 +96,7 @@ class AttendanceStreamD(SecurityProofCase):
                 f"/attendance/attendance-request-add-comment/{att.pk}/", **self.HTMX
             )
         )
-        client.get(
-            f"/attendance/delete-comment-file/?ids={attachment.pk}", **self.HTMX
-        )
+        client.get(f"/attendance/delete-comment-file/?ids={attachment.pk}", **self.HTMX)
         self.assertTrue(AttendanceRequestFile.objects.filter(pk=attachment.pk).exists())
 
     def test_att_06_owner_and_manager_keep_access(self):
@@ -332,9 +329,7 @@ class BaseStreamD(SecurityProofCase):
             request_id=req, employee_id=self.colleague, comment="private"
         )
         client = self.client_as("employee")
-        self.assertDenied(
-            client.get(f"/view-work-type-comment/{req.pk}/", **self.HTMX)
-        )
+        self.assertDenied(client.get(f"/view-work-type-comment/{req.pk}/", **self.HTMX))
         self.assertDenied(
             client.get(f"/worktype-request-add-comment/{req.pk}/", **self.HTMX)
         )
@@ -346,12 +341,21 @@ class BaseStreamD(SecurityProofCase):
         from base.models import DynamicEmailConfiguration
 
         old = DynamicEmailConfiguration.objects.create(
-            host="old.example", port=25, from_email="old@example.test",
-            username="old", password="x", company_id=self.company_a, is_primary=True,
+            host="old.example",
+            port=25,
+            from_email="old@example.test",
+            username="old",
+            password="x",
+            company_id=self.company_a,
+            is_primary=True,
         )
         new = DynamicEmailConfiguration.objects.create(
-            host="new.example", port=25, from_email="new@example.test",
-            username="new", password="x", company_id=self.company_b,
+            host="new.example",
+            port=25,
+            from_email="new@example.test",
+            username="new",
+            password="x",
+            company_id=self.company_b,
         )
         return old, new
 
@@ -359,7 +363,9 @@ class BaseStreamD(SecurityProofCase):
         from base.models import DynamicEmailConfiguration
 
         old, new = self._mail_servers()
-        self.client_as("employee").post("/replace-primary-mail/", {"replace_mail": new.pk})
+        self.client_as("employee").post(
+            "/replace-primary-mail/", {"replace_mail": new.pk}
+        )
         self.assertTrue(DynamicEmailConfiguration.objects.filter(pk=old.pk).exists())
         old.refresh_from_db()
         self.assertTrue(old.is_primary)
@@ -371,7 +377,9 @@ class BaseStreamD(SecurityProofCase):
         # Replacing the primary mail server is for superusers only.
         self.hr_user.is_superuser = True
         self.hr_user.save()
-        self.client_as("hr_manager").post("/replace-primary-mail/", {"replace_mail": new.pk})
+        self.client_as("hr_manager").post(
+            "/replace-primary-mail/", {"replace_mail": new.pk}
+        )
         self.assertFalse(DynamicEmailConfiguration.objects.filter(pk=old.pk).exists())
         new.refresh_from_db()
         self.assertTrue(new.is_primary)
@@ -380,7 +388,9 @@ class BaseStreamD(SecurityProofCase):
     def test_base_19_employee_cannot_change_history_tracking(self):
         from horilla_audit.models import HistoryTrackingFields
 
-        before = list(HistoryTrackingFields.objects.values_list("pk", "work_info_track"))
+        before = list(
+            HistoryTrackingFields.objects.values_list("pk", "work_info_track")
+        )
         self.client_as("employee").post("/history-field-settings/", {})
         self.assertEqual(
             before,
@@ -549,7 +559,10 @@ class KanbanStreamD(SecurityProofCase):
         from onboarding.models import CandidateTask
 
         CandidateTask.objects.create(
-            candidate_id=candidate, stage_id=first, onboarding_task_id=task, status="done"
+            candidate_id=candidate,
+            stage_id=first,
+            onboarding_task_id=task,
+            status="done",
         )
         self._move("manager_of_one", url, second, [mover])
         self.assertEqual(self._stage_of(candidate), second)
@@ -647,7 +660,9 @@ class LeaveOffboardingStreamD(SecurityProofCase):
         victim = OffboardingEmployee.objects.create(
             employee_id=self.colleague, stage_id=stage
         )
-        own = OffboardingEmployee.objects.create(employee_id=self.employee, stage_id=stage)
+        own = OffboardingEmployee.objects.create(
+            employee_id=self.employee, stage_id=stage
+        )
         with acting_as(self.hr_user):
             victim_task = EmployeeTask.objects.create(
                 employee_id=victim, task_id=task, status="todo"
@@ -709,7 +724,9 @@ class LeaveOffboardingStreamD(SecurityProofCase):
         from offboarding.models import OffboardingNote
 
         return OffboardingNote.objects.create(
-            employee_id=oe, stage_id=stage, description="HR-only remark",
+            employee_id=oe,
+            stage_id=stage,
+            description="HR-only remark",
             note_by=self.hr,
         )
 
@@ -731,8 +748,13 @@ class LeaveOffboardingStreamD(SecurityProofCase):
             {"description": "planted"},
             **self.HTMX,
         )
-        client.get(reverse("offboarding-note-delete", kwargs={"note_id": note.pk}), **self.HTMX)
-        self.assertEqual(list(OffboardingNote.objects.values_list("description", flat=True)), ["HR-only remark"])
+        client.get(
+            reverse("offboarding-note-delete", kwargs={"note_id": note.pk}), **self.HTMX
+        )
+        self.assertEqual(
+            list(OffboardingNote.objects.values_list("description", flat=True)),
+            ["HR-only remark"],
+        )
 
     def test_leave_18_a_manager_of_another_offboarding_cannot_delete(self):
         from django.urls import reverse
@@ -768,7 +790,9 @@ class LeaveOffboardingStreamD(SecurityProofCase):
             {"description": "a manager note"},
             **self.HTMX,
         )
-        self.assertTrue(OffboardingNote.objects.filter(description="a manager note").exists())
+        self.assertTrue(
+            OffboardingNote.objects.filter(description="a manager note").exists()
+        )
         self.client_as("hr_manager").get(
             reverse("offboarding-note-delete", kwargs={"note_id": note.pk}), **self.HTMX
         )
@@ -778,15 +802,15 @@ class LeaveOffboardingStreamD(SecurityProofCase):
 class PayrollStreamD(SecurityProofCase):
     # PAY-07
     def _reimbursement(self, employee, title):
-        from payroll.models.models import (
-            Reimbursement,
-            ReimbursementMultipleAttachment,
-        )
+        from payroll.models.models import Reimbursement, ReimbursementMultipleAttachment
 
         with acting_as(self.payroll_user):
             reimbursement = Reimbursement.objects.create(
-                title=title, type="reimbursement", employee_id=employee,
-                allowance_on=TODAY, amount=10,
+                title=title,
+                type="reimbursement",
+                employee_id=employee,
+                allowance_on=TODAY,
+                amount=10,
                 attachment=txt(f"{title}-main.txt"),
             )
         attachment = ReimbursementMultipleAttachment.objects.create(
@@ -855,8 +879,14 @@ class PayrollStreamD(SecurityProofCase):
         self.employee_user.user_permissions.add(
             Permission.objects.get(codename="view_loanaccount")
         )
-        for name in ("loan-create-form", "advanced-salary-create-form", "fine-create-form"):
-            self.client_as("employee").post(reverse(name), self._loan_data(), **self.HTMX)
+        for name in (
+            "loan-create-form",
+            "advanced-salary-create-form",
+            "fine-create-form",
+        ):
+            self.client_as("employee").post(
+                reverse(name), self._loan_data(), **self.HTMX
+            )
         self.assertFalse(LoanAccount.objects.exists())
 
     def test_pay_11_view_permission_alone_cannot_edit_a_loan(self):
@@ -866,8 +896,12 @@ class PayrollStreamD(SecurityProofCase):
         from payroll.models.models import LoanAccount
 
         loan = LoanAccount.objects.create(
-            title="Existing", employee_id=self.colleague, loan_amount=500,
-            provided_date=TODAY, installments=2, installment_amount=250,
+            title="Existing",
+            employee_id=self.colleague,
+            loan_amount=500,
+            provided_date=TODAY,
+            installments=2,
+            installment_amount=250,
             installment_start_date=TODAY,
         )
         self.employee_user.user_permissions.add(
@@ -927,52 +961,74 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         )
 
         kr = KeyResult.objects.create(
-            company_id=self.company_a, title="KR", description="kr",
-            progress_type="%", duration=30,
+            company_id=self.company_a,
+            title="KR",
+            description="kr",
+            progress_type="%",
+            duration=30,
         )
         obj = Objective.objects.create(
-            title="Q1 revenue", description="desc", duration=30,
+            title="Q1 revenue",
+            description="desc",
+            duration=30,
             company_id=self.company_a,
         )
         obj.managers.add(self.manager)
         obj.assignees.add(self.report)
         obj.key_result_id.add(kr)
         emp_obj = EmployeeObjective.objects.create(
-            objective_id=obj, employee_id=self.report, start_date=TODAY,
+            objective_id=obj,
+            employee_id=self.report,
+            start_date=TODAY,
             end_date=TODAY + datetime.timedelta(days=30),
         )
         ekr = EmployeeKeyResult.objects.create(
-            employee_objective_id=emp_obj, key_result_id=kr, start_value=0,
-            current_value=0, target_value=10, start_date=TODAY,
+            employee_objective_id=emp_obj,
+            key_result_id=kr,
+            start_value=0,
+            current_value=0,
+            target_value=10,
+            start_date=TODAY,
             end_date=TODAY + datetime.timedelta(days=30),
         )
         return emp_obj, ekr
 
     # PMS-08 (anonymous feedback edit): the owner check is in place
-    def test_pms_08_only_the_author_or_a_permission_holder_edits_anonymous_feedback(self):
+    def test_pms_08_only_the_author_or_a_permission_holder_edits_anonymous_feedback(
+        self,
+    ):
         from django.urls import reverse
 
         from pms.models import AnonymousFeedback
 
         feedback = AnonymousFeedback.objects.create(
-            feedback_subject="Original", feedback_description="x",
-            based_on="general", anonymous_feedback_id=self.colleague_user.pk,
+            feedback_subject="Original",
+            feedback_description="x",
+            based_on="general",
+            anonymous_feedback_id=self.colleague_user.pk,
         )
         data = {
-            "feedback_subject": "Rewritten", "feedback_description": "x",
+            "feedback_subject": "Rewritten",
+            "feedback_description": "x",
             "based_on": "general",
         }
         self.client_as("employee").post(
-            reverse("edit-anonymous-feedback", kwargs={"pk": feedback.pk}), data, **self.HTMX
+            reverse("edit-anonymous-feedback", kwargs={"pk": feedback.pk}),
+            data,
+            **self.HTMX,
         )
         feedback.refresh_from_db()
         self.assertEqual(feedback.feedback_subject, "Original")
         self.client_as("colleague").post(
-            reverse("edit-anonymous-feedback", kwargs={"pk": feedback.pk}), data, **self.HTMX
+            reverse("edit-anonymous-feedback", kwargs={"pk": feedback.pk}),
+            data,
+            **self.HTMX,
         )
         feedback.refresh_from_db()
         self.assertEqual(feedback.feedback_subject, "Rewritten")
-        self.assertEqual(str(feedback.anonymous_feedback_id), str(self.colleague_user.pk))
+        self.assertEqual(
+            str(feedback.anonymous_feedback_id), str(self.colleague_user.pk)
+        )
 
     # PMS-11
     def _kr_status(self, persona, emp_obj, ekr, status):
@@ -1012,13 +1068,21 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         from django.urls import reverse
 
         emp_obj, _ekr = self._objective()
-        url = reverse("objective-detailed-view-objective-status", kwargs={"id": emp_obj.pk})
-        self.client_as("report").post(url, {"objective_status": "<i>x</i>"}, **self.HTMX)
+        url = reverse(
+            "objective-detailed-view-objective-status", kwargs={"id": emp_obj.pk}
+        )
+        self.client_as("report").post(
+            url, {"objective_status": "<i>x</i>"}, **self.HTMX
+        )
         emp_obj.refresh_from_db()
         self.assertEqual(emp_obj.status, "Not Started")
-        missing = reverse("objective-detailed-view-objective-status", kwargs={"id": 987654})
+        missing = reverse(
+            "objective-detailed-view-objective-status", kwargs={"id": 987654}
+        )
         self.assertNotEqual(
-            self.client_as("employee").post(missing, {"objective_status": "Closed"}, **self.HTMX).status_code,
+            self.client_as("employee")
+            .post(missing, {"objective_status": "Closed"}, **self.HTMX)
+            .status_code,
             500,
         )
 
@@ -1028,8 +1092,12 @@ class PmsHelpdeskStreamD(SecurityProofCase):
 
         ttype = TicketType.objects.create(title="D", type="suggestion", prefix="DDD")
         ticket = Ticket.objects.create(
-            title="Private", employee_id=owner, ticket_type=ttype,
-            description="d", assigning_type="individual", raised_on=str(owner.pk),
+            title="Private",
+            employee_id=owner,
+            ticket_type=ttype,
+            description="d",
+            assigning_type="individual",
+            raised_on=str(owner.pk),
         )
         ticket.assigned_to.add(*assigned)
         comment = Comment.objects.create(
@@ -1047,8 +1115,12 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         # A ticket whose id equals the comment's id, assigned to the attacker:
         # the old check read the comment id as a ticket id.
         decoy = Ticket.objects.create(
-            pk=comment.pk + 1000, title="Decoy", employee_id=self.report,
-            ticket_type=ttype, description="d", assigning_type="individual",
+            pk=comment.pk + 1000,
+            title="Decoy",
+            employee_id=self.report,
+            ticket_type=ttype,
+            description="d",
+            assigning_type="individual",
             raised_on=str(self.report.pk),
         )
         decoy.assigned_to.add(self.employee)
@@ -1103,14 +1175,16 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         _ticket, comment = self._ticket(self.colleague)
         api = APIClient()
         api.force_authenticate(user=self.employee_user)
-        r = api.put(f"/api/helpdesk/comment/{comment.pk}/", {"comment": "x"}, format="json")
+        r = api.put(
+            f"/api/helpdesk/comment/{comment.pk}/", {"comment": "x"}, format="json"
+        )
         self.assertEqual(r.status_code, 403)
 
     # PMS-54 (timesheet updates are scoped)
     def test_pms_54_unrelated_employee_cannot_edit_or_delete_a_timesheet(self):
         from django.urls import reverse
 
-        from project.models import Project, TimeSheet, Task
+        from project.models import Project, Task, TimeSheet
 
         project = Project.objects.create(
             title="P", status="new", start_date=TODAY, description="d"
@@ -1118,19 +1192,32 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         Project.objects.filter(pk=project.pk).update(company_id=self.company_a)
         project.refresh_from_db()
         task = Task.objects.create(
-            title="T", project=project, stage=project.project_stages.first(), description="d"
+            title="T",
+            project=project,
+            stage=project.project_stages.first(),
+            description="d",
         )
         sheet = TimeSheet.objects.create(
-            project_id=project, task_id=task, employee_id=self.colleague, date=TODAY,
-            time_spent="01:00", description="mine",
+            project_id=project,
+            task_id=task,
+            employee_id=self.colleague,
+            date=TODAY,
+            time_spent="01:00",
+            description="mine",
         )
         self.client_as("employee").post(
             reverse("update-timesheet-task", kwargs={"timesheet_id": sheet.pk}),
-            {"time_spent": "09:00", "description": "hijacked", "date": TODAY.isoformat()},
+            {
+                "time_spent": "09:00",
+                "description": "hijacked",
+                "date": TODAY.isoformat(),
+            },
             **self.HTMX,
         )
         self.client_as("employee").post(
-            reverse("time-sheet-bulk-delete"), {"ids": json.dumps([sheet.pk])}, **self.HTMX
+            reverse("time-sheet-bulk-delete"),
+            {"ids": json.dumps([sheet.pk])},
+            **self.HTMX,
         )
         sheet.refresh_from_db()
         self.assertEqual(sheet.description, "mine")
@@ -1160,7 +1247,6 @@ class RecruitmentStreamD(SecurityProofCase):
 
     def _candidate(self, rec, email, name="Cand D"):
         from horilla.testkit.factories import make_candidate
-
         from recruitment.models import Stage
 
         stage = Stage.objects.filter(recruitment_id=rec).first()
@@ -1179,8 +1265,10 @@ class RecruitmentStreamD(SecurityProofCase):
         from recruitment.models import StageNote
 
         return StageNote.objects.create(
-            candidate_id=candidate, stage_id=candidate.stage_id,
-            description="recruiter note", updated_by=by,
+            candidate_id=candidate,
+            stage_id=candidate.stage_id,
+            description="recruiter note",
+            updated_by=by,
         )
 
     # REC-05
@@ -1199,11 +1287,15 @@ class RecruitmentStreamD(SecurityProofCase):
         response = self.client_as("anonymous").post(
             f"{reverse('application-form')}?recruitmentId={rec.pk}",
             {
-                "name": "Applicant Dee", "email": "dee@test.horilla",
-                "mobile": "9999999999", "recruitment_id": rec.pk,
+                "name": "Applicant Dee",
+                "email": "dee@test.horilla",
+                "mobile": "9999999999",
+                "recruitment_id": rec.pk,
                 "job_position_id": rec.job_position_id.pk,
-                "gender": "female", "referral_source": "job_board",
-                "converted_employee_id": self.colleague.pk, "converted": "on",
+                "gender": "female",
+                "referral_source": "job_board",
+                "converted_employee_id": self.colleague.pk,
+                "converted": "on",
             },
         )
         applicant = Candidate.objects.filter(email="dee@test.horilla").first()
@@ -1222,7 +1314,9 @@ class RecruitmentStreamD(SecurityProofCase):
         self.assertNotIn("converted", ApplicationForm.base_fields)
 
     # REC-06
-    def test_rec_06_a_candidate_cannot_delete_another_candidates_or_recruiter_notes(self):
+    def test_rec_06_a_candidate_cannot_delete_another_candidates_or_recruiter_notes(
+        self,
+    ):
         from django.urls import reverse
 
         from recruitment.models import StageNote
@@ -1234,7 +1328,10 @@ class RecruitmentStreamD(SecurityProofCase):
         recruiter_note = self._note(mine, by=self.hr)
         client = self._candidate_session(mine)
         for note in (theirs_note, recruiter_note):
-            client.get(reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX)
+            client.get(
+                reverse("note-delete-individual", kwargs={"note_id": note.pk}),
+                **self.HTMX,
+            )
         self.assertEqual(StageNote.objects.count(), 2)
 
     def test_rec_06_unrelated_employee_cannot_delete_a_note(self):
@@ -1283,8 +1380,10 @@ class RecruitmentStreamD(SecurityProofCase):
         r = self._candidate_session(mine).post(
             reverse("candidate-file-upload", kwargs={"id": document.pk}),
             {
-                "document": txt("passport.txt"), "status": "approved",
-                "candidate_id": other.pk, "title": "Renamed",
+                "document": txt("passport.txt"),
+                "status": "approved",
+                "candidate_id": other.pk,
+                "title": "Renamed",
             },
             **self.HTMX,
         )
@@ -1316,7 +1415,9 @@ class RecruitmentStreamD(SecurityProofCase):
         candidate.stage_id.stage_managers.add(self.manager)
         note = self._note(candidate, by=self.hr)
         self.client_as("manager_of_one").post(
-            reverse("add-more-files", kwargs={"id": note.pk}), {"files": txt()}, **self.HTMX
+            reverse("add-more-files", kwargs={"id": note.pk}),
+            {"files": txt()},
+            **self.HTMX,
         )
         self.assertEqual(note.stage_files.count(), 1)
 
@@ -1343,7 +1444,8 @@ class RecruitmentStreamD(SecurityProofCase):
             **self.HTMX,
         )
         client.post(
-            reverse("candidate-document-delete", kwargs={"id": document.pk}), **self.HTMX
+            reverse("candidate-document-delete", kwargs={"id": document.pk}),
+            **self.HTMX,
         )
         self.assertEqual(CandidateDocument.objects.count(), 1)
         document.refresh_from_db()
@@ -1368,14 +1470,17 @@ class RecruitmentStreamD(SecurityProofCase):
         document.refresh_from_db()
         self.assertEqual(document.title, "Signed offer")
         client.post(
-            reverse("candidate-document-delete", kwargs={"id": document.pk}), **self.HTMX
+            reverse("candidate-document-delete", kwargs={"id": document.pk}),
+            **self.HTMX,
         )
         self.assertFalse(CandidateDocument.objects.filter(pk=document.pk).exists())
 
     # REC-15
     def _rec_payload(self, rec, **extra):
         data = {
-            "title": rec.title, "description": "d", "vacancy": 2,
+            "title": rec.title,
+            "description": "d",
+            "vacancy": 2,
             "start_date": TODAY.isoformat(),
             "open_positions": [rec.job_position_id.pk],
             "recruitment_managers": [self.manager.pk],
@@ -1412,7 +1517,8 @@ class RecruitmentStreamD(SecurityProofCase):
         self.client_as("manager_of_one").post(
             reverse("recruitment-update", kwargs={"pk": rec.pk}),
             self._rec_payload(
-                rec, title="Edited by manager",
+                rec,
+                title="Edited by manager",
                 recruitment_managers=[self.manager.pk, self.employee.pk],
                 company_id=self.company_b.pk,
             ),
@@ -1434,7 +1540,9 @@ class RecruitmentStreamD(SecurityProofCase):
         rec = self._rec()
         rec.recruitment_managers.add(self.manager)
         posted = QueryDict(mutable=True)
-        posted.setlist("recruitment_managers", [str(self.manager.pk), str(self.employee.pk)])
+        posted.setlist(
+            "recruitment_managers", [str(self.manager.pk), str(self.employee.pk)]
+        )
         posted["company_id"] = str(self.company_b.pk)
         posted["title"] = "Edited"
         request = RequestFactory().post("/")
@@ -1481,12 +1589,19 @@ class RecruitmentStreamD(SecurityProofCase):
         self.assertDenied(self.client_as("employee").get(url, **self.HTMX))
         self.client_as("employee").post(
             url,
-            {"name": "Planted", "email": "planted@test.horilla", "mobile": "9999999999",
-             "gender": "male", "stage_id": stage.pk,
-             "job_position_id": rec.job_position_id.pk},
+            {
+                "name": "Planted",
+                "email": "planted@test.horilla",
+                "mobile": "9999999999",
+                "gender": "male",
+                "stage_id": stage.pk,
+                "job_position_id": rec.job_position_id.pk,
+            },
             **self.HTMX,
         )
-        self.assertFalse(Candidate.objects.filter(email="planted@test.horilla").exists())
+        self.assertFalse(
+            Candidate.objects.filter(email="planted@test.horilla").exists()
+        )
 
     def test_rec_20_stage_manager_and_permission_holder_keep_access(self):
         from django.urls import reverse
@@ -1497,8 +1612,12 @@ class RecruitmentStreamD(SecurityProofCase):
         stage = Stage.objects.filter(recruitment_id=rec).first()
         stage.stage_managers.add(self.manager)
         url = f"{reverse('add-candidate-to-stage')}?stage_id={stage.pk}"
-        self.assertEqual(self.client_as("manager_of_one").get(url, **self.HTMX).status_code, 200)
-        self.assertEqual(self.client_as("hr_manager").get(url, **self.HTMX).status_code, 200)
+        self.assertEqual(
+            self.client_as("manager_of_one").get(url, **self.HTMX).status_code, 200
+        )
+        self.assertEqual(
+            self.client_as("hr_manager").get(url, **self.HTMX).status_code, 200
+        )
 
     def test_rec_20_saved_recruitment_and_stage_must_be_the_ones_managed(self):
         from types import SimpleNamespace
@@ -1536,19 +1655,31 @@ class RecruitmentStreamD(SecurityProofCase):
         from onboarding.models import CandidateStage, OnboardingStage
 
         rec = self._rec("Onboard D2")
-        stage = OnboardingStage.objects.create(stage_title="Docs", recruitment_id=rec, sequence=1)
+        stage = OnboardingStage.objects.create(
+            stage_title="Docs", recruitment_id=rec, sequence=1
+        )
         candidate = self._candidate(rec, "ob@test.horilla", "Onboardee Dee")
         CandidateStage.objects.create(candidate_id=candidate, onboarding_stage_id=stage)
         url = reverse("candidate-single-view", kwargs={"pk": candidate.pk})
-        self.assertNotLeaked(self.client_as("employee").get(url, **self.HTMX), "Onboardee Dee")
+        self.assertNotLeaked(
+            self.client_as("employee").get(url, **self.HTMX), "Onboardee Dee"
+        )
         # a manager of another recruitment's onboarding does not get in either
         other = self._rec("Elsewhere D")
         other.recruitment_managers.add(self.manager)
-        self.assertNotLeaked(self.client_as("manager_of_one").get(url, **self.HTMX), "Onboardee Dee")
+        self.assertNotLeaked(
+            self.client_as("manager_of_one").get(url, **self.HTMX), "Onboardee Dee"
+        )
         # the recruitment's own manager and HR do
         rec.recruitment_managers.add(self.manager)
-        self.assertIn("Onboardee Dee", self.client_as("manager_of_one").get(url, **self.HTMX).content.decode())
-        self.assertIn("Onboardee Dee", self.client_as("hr_manager").get(url, **self.HTMX).content.decode())
+        self.assertIn(
+            "Onboardee Dee",
+            self.client_as("manager_of_one").get(url, **self.HTMX).content.decode(),
+        )
+        self.assertIn(
+            "Onboardee Dee",
+            self.client_as("hr_manager").get(url, **self.HTMX).content.decode(),
+        )
 
     def test_rec_06_staff_employee_with_a_candidate_session_is_judged_as_staff(self):
         from django.urls import reverse
@@ -1562,7 +1693,9 @@ class RecruitmentStreamD(SecurityProofCase):
         session = client.session
         session["candidate_id"] = candidate.pk
         session.save()
-        client.get(reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX)
+        client.get(
+            reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX
+        )
         self.assertTrue(StageNote.objects.filter(pk=note.pk).exists())
 
     def test_fw_08_recruitment_board_move_cannot_cross_recruitments(self):
@@ -1584,4 +1717,6 @@ class RecruitmentStreamD(SecurityProofCase):
             },
             **self.HTMX,
         )
-        self.assertEqual(Candidate.objects.get(pk=candidate.pk).stage_id.recruitment_id, rec_a)
+        self.assertEqual(
+            Candidate.objects.get(pk=candidate.pk).stage_id.recruitment_id, rec_a
+        )

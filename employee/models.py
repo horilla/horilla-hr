@@ -40,12 +40,7 @@ from employee.methods.duration_methods import format_time, strtime_seconds
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
-from horilla.models import (
-    HorillaModel,
-    XssValidatedModelMixin,
-    has_xss,
-    upload_path,
-)
+from horilla.models import HorillaModel, XssValidatedModelMixin, has_xss, upload_path
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_auth.methods import (

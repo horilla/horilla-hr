@@ -111,7 +111,10 @@ class OnboardingStageGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         stage = (
-            OnboardingStageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            OnboardingStageGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if stage is None:
             return Response({"error": _("OnboardingStage not found")}, status=404)
@@ -478,7 +481,10 @@ class OnboardingPortalGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         portal = (
-            OnboardingPortalGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            OnboardingPortalGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if portal is None:
             return Response({"error": _("OnboardingPortal not found")}, status=404)

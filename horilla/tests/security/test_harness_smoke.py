@@ -8,8 +8,16 @@ class HarnessSmoke(SecurityProofCase):
     def test_personas(self):
         self.assertEqual(
             set(self.users),
-            {"employee", "colleague", "report", "manager_of_one", "hr_manager",
-             "payroll_manager", "superuser", "other_company_employee"},
+            {
+                "employee",
+                "colleague",
+                "report",
+                "manager_of_one",
+                "hr_manager",
+                "payroll_manager",
+                "superuser",
+                "other_company_employee",
+            },
         )
         self.assertTrue(self.super_user.is_superuser)
         self.assertFalse(self.employee_user.is_superuser)

@@ -80,7 +80,9 @@ class ProjectFormTests(ProjectBase):
         }
         self.client_as("employee").post(reverse("create-project"), payload, **self.HTMX)
         self.assertFalse(Project.objects.filter(title="Brand new").exists())
-        self.client_as("hr_manager").post(reverse("create-project"), payload, **self.HTMX)
+        self.client_as("hr_manager").post(
+            reverse("create-project"), payload, **self.HTMX
+        )
         self.assertTrue(Project.objects.filter(title="Brand new").exists())
 
 
@@ -179,7 +181,9 @@ class TaskFormTests(ProjectBase):
             },
             **self.HTMX,
         )
-        self.assertTrue(Task.objects.filter(title="Quick honest", project=mine).exists())
+        self.assertTrue(
+            Task.objects.filter(title="Quick honest", project=mine).exists()
+        )
 
 
 class StageBelongsToProjectTests(ProjectBase):
@@ -234,7 +238,9 @@ class TaskBulkRouteTests(ProjectBase):
 
         _p, _s, task = self.make_project(managers=[self.manager])
         client = self.client_as("manager_of_one")
-        client.post(reverse("task-all-archive", kwargs={"task_id": task.pk}), **self.HTMX)
+        client.post(
+            reverse("task-all-archive", kwargs={"task_id": task.pk}), **self.HTMX
+        )
         self.assertFalse(Task.objects.get(pk=task.pk).is_active)
         client.post(reverse("task-all-bulk-delete"), {"ids": json.dumps([task.pk])})
         self.assertFalse(Task.objects.filter(pk=task.pk).exists())
@@ -315,7 +321,9 @@ class StageAndTimesheetRouteTests(ProjectBase):
             "allocated_hours": "00:00",
             "sequence": 0,
         }
-        self.client_as("employee").post(reverse("create-task-time-sheet"), payload, **self.HTMX)
+        self.client_as("employee").post(
+            reverse("create-task-time-sheet"), payload, **self.HTMX
+        )
         self.assertFalse(Task.objects.filter(title="From timesheet").exists())
         self.client_as("manager_of_one").post(
             reverse("create-task-time-sheet"), payload, **self.HTMX
@@ -401,7 +409,9 @@ class PayrollClaimTests(SecurityProofCase):
         from asset.models import Asset, AssetCategory, AssetGeneralSetting
         from payroll.models.models import LoanAccount
 
-        AssetGeneralSetting.objects.create(enable_asset_fine=True, company_id=self.company_a)
+        AssetGeneralSetting.objects.create(
+            enable_asset_fine=True, company_id=self.company_a
+        )
         cat = AssetCategory.objects.create(asset_category_name="Laptops")
         cat.company_id.add(self.company_a)
         asset = Asset.objects.create(
@@ -413,7 +423,10 @@ class PayrollClaimTests(SecurityProofCase):
             asset_category_id=cat,
             asset_status="In use",
         )
-        url = reverse("asset-fine") + f"?asset_id={asset.id}&employee_id={self.colleague.id}"
+        url = (
+            reverse("asset-fine")
+            + f"?asset_id={asset.id}&employee_id={self.colleague.id}"
+        )
         payload = {
             "title": "Fine",
             "loan_amount": 500,
@@ -430,7 +443,9 @@ class PayrollClaimTests(SecurityProofCase):
             session.save()
             client.post(url, payload, **self.HTMX)
             self.assertEqual(
-                LoanAccount.objects.filter(employee_id=self.colleague, type="fine").exists(),
+                LoanAccount.objects.filter(
+                    employee_id=self.colleague, type="fine"
+                ).exists(),
                 expect,
                 persona,
             )

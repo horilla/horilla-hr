@@ -116,9 +116,7 @@ def xss_field_errors(instance, exclude=None) -> dict:
     in `exclude` or in the model's `xss_exempt_fields` are skipped.
     """
     errors = {}
-    total_exclude = set(exclude or []).union(
-        getattr(instance, "xss_exempt_fields", [])
-    )
+    total_exclude = set(exclude or []).union(getattr(instance, "xss_exempt_fields", []))
     for field in instance._meta.get_fields():
         if (
             isinstance(field, (models.CharField, models.TextField))

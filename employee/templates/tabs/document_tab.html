@@ -1,3 +1,4 @@
+{% load employee_filter %}
 {% load i18n %} {% load static %}
 <style>
 
@@ -120,7 +121,8 @@
 								</a>
 								{% endif %}
 							{% endif %}
-						{% if not document.document_request_id or perms.horilla_documents.change_documentrequest %}
+						{% document_locked document request.user "horilla_documents.delete_document" as doc_locked %}
+{% if not doc_locked and not document.document_request_id or perms.horilla_documents.change_documentrequest %}
 							<form hx-confirm="{% trans 'Are you sure you want to delete this Document Request?' %}"
 								hx-post="{% url 'document-delete' document.id %}"
 								hx-target="#document{{document.id}}"

@@ -35,10 +35,7 @@ def can_add_to_offboarding(user, offboarding):
     if user.has_perm(ADD_PERM):
         return True
     employee = _employee(user)
-    return (
-        employee is not None
-        and offboarding.managers.filter(pk=employee.pk).exists()
-    )
+    return employee is not None and offboarding.managers.filter(pk=employee.pk).exists()
 
 
 def can_offboard_employee(user, employee):
@@ -165,13 +162,10 @@ def can_update_employee_task(user, employee_task):
         return True
     task = employee_task.task_id
     stage = task.stage_id
-    return (
-        task.managers.filter(pk=employee.pk).exists()
-        or (
-            stage is not None
-            and (
-                stage.managers.filter(pk=employee.pk).exists()
-                or stage.offboarding_id.managers.filter(pk=employee.pk).exists()
-            )
+    return task.managers.filter(pk=employee.pk).exists() or (
+        stage is not None
+        and (
+            stage.managers.filter(pk=employee.pk).exists()
+            or stage.offboarding_id.managers.filter(pk=employee.pk).exists()
         )
     )

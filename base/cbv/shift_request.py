@@ -539,7 +539,10 @@ class ShiftRequestFormView(EmployeeScopeMixin, HorillaFormView):
     def form_valid(self, form: ShiftRequestForm) -> HttpResponse:
         if form.is_valid():
             if form.instance.pk and decided_request_locked(
-                self.request.user, ShiftRequest, form.instance.pk, "base.change_shiftrequest"
+                self.request.user,
+                ShiftRequest,
+                form.instance.pk,
+                "base.change_shiftrequest",
             ):
                 messages.info(self.request, _("Can't edit a decided request"))
                 return self.HttpResponse()
@@ -679,7 +682,10 @@ class ShiftAllocationFormView(EmployeeScopeMixin, HorillaFormView):
     def form_valid(self, form: ShiftAllocationForm) -> HttpResponse:
         if form.is_valid():
             if form.instance.pk and decided_request_locked(
-                self.request.user, ShiftRequest, form.instance.pk, "base.change_shiftrequest"
+                self.request.user,
+                ShiftRequest,
+                form.instance.pk,
+                "base.change_shiftrequest",
             ):
                 messages.info(self.request, _("Can't edit a decided request"))
                 return HorillaRedirect(self.request)

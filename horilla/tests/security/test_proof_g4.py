@@ -24,6 +24,8 @@ TODAY = datetime.date.today()
 HYPERSCRIPT = '<b _="on load call alert(1)">x</b>'
 HTMX_ON = '<b hx-on::load="alert(1)">x</b>'
 HTMX_TRIGGER = '<div hx-post="/x/" hx-trigger="load">x</div>'
+
+
 def _png_1px():
     import io
 
@@ -105,7 +107,9 @@ class G4ProofTests(SecurityProofCase):
         # Stored: it must at least be neutralised when the recruiter views it.
         r = self.client_as("hr_manager").get(reverse("list-candidate"), **self.HTMX)
         body = r.content.decode(errors="ignore")
-        self.assertIn("Plain Applicant", body, "harness problem: candidate list not rendered")
+        self.assertIn(
+            "Plain Applicant", body, "harness problem: candidate list not rendered"
+        )
         for marker in XSS_MARKERS:
             self.assertNotIn(marker, body, f"applicant name rendered raw: {marker}")
 
@@ -141,7 +145,9 @@ class G4ProofTests(SecurityProofCase):
         from helpdesk.models import Ticket, TicketType
 
         dept = Department.objects.create(department="Legal")
-        ttype = TicketType.objects.create(title="Grievance", type="complaint", prefix="GRV")
+        ttype = TicketType.objects.create(
+            title="Grievance", type="complaint", prefix="GRV"
+        )
         ticket = Ticket.objects.create(
             title="Private grievance",
             employee_id=self.colleague,
@@ -150,10 +156,14 @@ class G4ProofTests(SecurityProofCase):
             assigning_type="department",
             raised_on=str(dept.id),
         )
-        self.client_as("employee").get(reverse("claim-ticket", kwargs={"id": ticket.id}))
+        self.client_as("employee").get(
+            reverse("claim-ticket", kwargs={"id": ticket.id})
+        )
         ticket.refresh_from_db()
         self.assertNotIn(
-            self.employee, ticket.assigned_to.all(), "employee claimed someone else's ticket"
+            self.employee,
+            ticket.assigned_to.all(),
+            "employee claimed someone else's ticket",
         )
 
     # ----------------------------------------------------------- H12 PMS-03
@@ -163,7 +173,9 @@ class G4ProofTests(SecurityProofCase):
         kr = KeyResult.objects.create(
             title="KR", description="kr", progress_type="%", duration=30
         )
-        obj = Objective.objects.create(title="Q1 revenue", description="desc", duration=30)
+        obj = Objective.objects.create(
+            title="Q1 revenue", description="desc", duration=30
+        )
         obj.managers.add(self.manager)
         obj.assignees.add(self.colleague)
         obj.key_result_id.add(kr)
@@ -240,7 +252,9 @@ class G4ProofTests(SecurityProofCase):
         )
         project.refresh_from_db()
         self.assertEqual(project.title, "Secret project", "project rewritten")
-        self.assertNotIn(self.employee, project.managers.all(), "employee became project manager")
+        self.assertNotIn(
+            self.employee, project.managers.all(), "employee became project manager"
+        )
 
     def test_exploit_PMS51(self):
         """Employee posts update-task/<id>/ to rename a task and add himself as task manager."""
@@ -262,7 +276,9 @@ class G4ProofTests(SecurityProofCase):
         )
         task.refresh_from_db()
         self.assertEqual(task.title, "Secret task", "task rewritten")
-        self.assertNotIn(self.employee, task.task_managers.all(), "employee became task manager")
+        self.assertNotIn(
+            self.employee, task.task_managers.all(), "employee became task manager"
+        )
 
     def test_exploit_PMS52(self):
         """Employee bulk-deletes and archives a task he has nothing to do with."""
@@ -271,7 +287,9 @@ class G4ProofTests(SecurityProofCase):
         _project, _stage, task = self._project()
         client = self.client_as("employee")
         with self.subTest("archive toggle"):
-            client.post(reverse("task-all-archive", kwargs={"task_id": task.id}), **self.HTMX)
+            client.post(
+                reverse("task-all-archive", kwargs={"task_id": task.id}), **self.HTMX
+            )
             self.assertTrue(
                 Task.objects.get(pk=task.pk).is_active,
                 "employee archived someone else's task",
@@ -301,13 +319,17 @@ class G4ProofTests(SecurityProofCase):
         ):
             with self.subTest(url=url):
                 r = client.get(url)
-                self.assertIn(r.status_code, (403, 404), f"{url} returned {r.status_code}")
+                self.assertIn(
+                    r.status_code, (403, 404), f"{url} returned {r.status_code}"
+                )
                 self.assertNotLeaked(r, secret)
 
     def _meeting(self):
         from pms.models import Meetings
 
-        meeting = Meetings.objects.create(title="Layoff planning", response="MOM-SECRET")
+        meeting = Meetings.objects.create(
+            title="Layoff planning", response="MOM-SECRET"
+        )
         Meetings.objects.filter(pk=meeting.pk).update(company_id=self.company_a)
         meeting.manager.add(self.manager)
         meeting.employee_id.add(self.colleague)
@@ -318,7 +340,9 @@ class G4ProofTests(SecurityProofCase):
         meeting = self._meeting()
         r = api_client(self.employee_user).get(f"/api/pms/meetings/{meeting.pk}/")
         self.assertIn(
-            r.status_code, (403, 404), f"non-participant meeting detail returned {r.status_code}"
+            r.status_code,
+            (403, 404),
+            f"non-participant meeting detail returned {r.status_code}",
         )
         self.assertNotLeaked(r, "MOM-SECRET")
 
@@ -329,7 +353,9 @@ class G4ProofTests(SecurityProofCase):
         meeting = self._meeting()
         _obj, emp_obj, _kr = self._objective()
         comment = Comment.objects.create(
-            comment="XCO-NOTE", employee_id=self.colleague, employee_objective_id=emp_obj
+            comment="XCO-NOTE",
+            employee_id=self.colleague,
+            employee_objective_id=emp_obj,
         )
         client = api_client(self.other_user)
         for url in (
@@ -339,7 +365,9 @@ class G4ProofTests(SecurityProofCase):
         ):
             with self.subTest(url=url):
                 r = client.get(url)
-                self.assertIn(r.status_code, (403, 404), f"{url} returned {r.status_code}")
+                self.assertIn(
+                    r.status_code, (403, 404), f"{url} returned {r.status_code}"
+                )
                 self.assertNotLeaked(r, "MOM-SECRET", "XCO-NOTE", "Q1 revenue")
 
     # ------------------------------------------------- API2-02 / PMS-01
@@ -360,13 +388,16 @@ class G4ProofTests(SecurityProofCase):
 
         r = api_client(self.employee_user).get("/api/pms/anonymous-feedback/")
         results = r.json().get("results", []) if r.status_code == 200 else []
-        self.assertFalse(any(leaked(i) for i in results), "list exposes the author's user id")
+        self.assertFalse(
+            any(leaked(i) for i in results), "list exposes the author's user id"
+        )
 
         for user in (self.employee_user, self.report_user):
             r = api_client(user).get(f"/api/pms/anonymous-feedback/{fb.pk}/")
             if r.status_code == 200:
                 self.assertFalse(
-                    leaked(r.json()), f"detail exposes the author's user id to {user.username}"
+                    leaked(r.json()),
+                    f"detail exposes the author's user id to {user.username}",
                 )
 
     # -------------------------------------------------------------- PAY-04
@@ -404,7 +435,9 @@ class G4ProofTests(SecurityProofCase):
             **self.HTMX,
         )
         claim.refresh_from_db()
-        self.assertEqual(claim.employee_id, self.colleague, "claim re-owned by attacker")
+        self.assertEqual(
+            claim.employee_id, self.colleague, "claim re-owned by attacker"
+        )
         self.assertEqual(claim.title, "Colleague taxi", "claim title changed")
         self.assertEqual(claim.amount, 100, "claim amount changed")
 
@@ -414,7 +447,9 @@ class G4ProofTests(SecurityProofCase):
         from asset.models import Asset, AssetCategory, AssetGeneralSetting
         from payroll.models.models import LoanAccount
 
-        AssetGeneralSetting.objects.create(enable_asset_fine=True, company_id=self.company_a)
+        AssetGeneralSetting.objects.create(
+            enable_asset_fine=True, company_id=self.company_a
+        )
         cat = AssetCategory.objects.create(asset_category_name="Laptops")
         cat.company_id.add(self.company_a)
         asset = Asset.objects.create(
@@ -431,7 +466,8 @@ class G4ProofTests(SecurityProofCase):
         session["selected_company"] = str(self.company_a.id)
         session.save()
         client.post(
-            reverse("asset-fine") + f"?asset_id={asset.id}&employee_id={self.colleague.id}",
+            reverse("asset-fine")
+            + f"?asset_id={asset.id}&employee_id={self.colleague.id}",
             {
                 "title": "Fine",
                 "loan_amount": 99999,
@@ -444,7 +480,9 @@ class G4ProofTests(SecurityProofCase):
             **self.HTMX,
         )
         self.assertFalse(
-            LoanAccount.objects.filter(employee_id=self.colleague, type="fine").exists(),
+            LoanAccount.objects.filter(
+                employee_id=self.colleague, type="fine"
+            ).exists(),
             "employee created a fine against a colleague",
         )
 
@@ -474,7 +512,9 @@ class G4ProofTests(SecurityProofCase):
             format="json",
         )
         bank.refresh_from_db()
-        self.assertEqual(bank.employee_id, self.employee, "bank record re-pointed to colleague")
+        self.assertEqual(
+            bank.employee_id, self.employee, "bank record re-pointed to colleague"
+        )
         self.assertFalse(
             EmployeeBankDetails.objects.filter(employee_id=self.colleague).exists(),
             "colleague now has the attacker's bank account",

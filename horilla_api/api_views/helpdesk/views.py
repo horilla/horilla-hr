@@ -74,6 +74,27 @@ def can_access_ticket(request, ticket):
     )
 
 
+CLOSING_STATUSES = ("resolved", "canceled")
+
+
+def allowed_statuses(user, ticket):
+    """
+    The statuses ``user`` may move ``ticket`` to. Whoever has the change permission may use any; the person who raised
+    the ticket and the people it is assigned to may resolve or close it, and only while it is still open.
+    """
+    if user.has_perm("helpdesk.change_ticket"):
+        return [value for value, _label in TICKET_STATUS if value != ticket.status]
+    if ticket.status in CLOSING_STATUSES:
+        return []
+    employee = getattr(user, "employee_get", None)
+    if employee is not None and (
+        ticket.employee_id_id == employee.pk
+        or ticket.assigned_to.filter(pk=employee.pk).exists()
+    ):
+        return list(CLOSING_STATUSES)
+    return []
+
+
 # Ticket Type Views
 class TicketTypeGetCreateAPIView(APIView):
     """API view to list and create ticket types."""
@@ -403,7 +424,10 @@ class TicketGetUpdateDeleteAPIView(APIView):
         ):
             return Response({"error": _("Permission denied")}, status=403)
         serializer = TicketSerializer(ticket)
-        return Response(serializer.data, status=200)
+        return Response(
+            {**serializer.data, "allowed_statuses": allowed_statuses(user, ticket)},
+            status=200,
+        )
 
     @permission_required("helpdesk.change_ticket")
     def put(self, request, pk):
@@ -435,9 +459,8 @@ class TicketChangeStatusAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    @permission_required("helpdesk.change_ticket")
     def put(self, request, pk):
-        """Change the status of a ticket."""
+        """Change the status of a ticket; see ``allowed_statuses`` for who may set what."""
         ticket = object_check(Ticket, pk)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
@@ -446,6 +469,13 @@ class TicketChangeStatusAPIView(APIView):
             choice[0] for choice in Ticket._meta.get_field("status").choices
         ]:
             return Response({"error": _("Invalid status")}, status=400)
+        unchanged_by_staff = status_value == ticket.status and request.user.has_perm(
+            "helpdesk.change_ticket"
+        )
+        if not unchanged_by_staff and status_value not in allowed_statuses(
+            request.user, ticket
+        ):
+            return Response({"error": _("Permission denied")}, status=403)
         changed = ticket.status != status_value
         ticket.status = status_value
         if status_value == "resolved":

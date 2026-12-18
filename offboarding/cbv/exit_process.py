@@ -289,16 +289,16 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
                 stages.add(original.stage_id if original else None)
             stages.discard(None)
             if not all(self._may_manage(s) for s in stages):
-                form.add_error(
-                    None, _("You do not manage this offboarding.")
-                )
+                form.add_error(None, _("You do not manage this offboarding."))
                 return self.form_invalid(form)
             if not can_offboard_employee(
                 self.request.user, form.cleaned_data.get("employee_id")
             ):
                 form.add_error(
                     "employee_id",
-                    _("You cannot offboard an account with more privileges than yours."),
+                    _(
+                        "You cannot offboard an account with more privileges than yours."
+                    ),
                 )
                 return self.form_invalid(form)
             if form.instance.pk:

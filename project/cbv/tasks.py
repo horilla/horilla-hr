@@ -321,7 +321,11 @@ class TaskCreateForm(HorillaFormView):
         posted_stage = ProjectStage.objects.filter(
             pk=request.POST.get("stage") or 0
         ).first()
-        if posted_stage and posted_project and posted_stage.project_id != posted_project.pk:
+        if (
+            posted_stage
+            and posted_project
+            and posted_stage.project_id != posted_project.pk
+        ):
             return False  # a stage of some other project
         if pk:
             task = Task.objects.filter(pk=pk).first()

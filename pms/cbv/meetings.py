@@ -24,9 +24,9 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from notifications.signals import notify
+from pms.access import can_change_meeting, can_respond_to_meeting, can_view
 from pms.filters import MeetingsFilter
 from pms.forms import MeetingResponseForm, MeetingsForm
-from pms.access import can_change_meeting, can_respond_to_meeting, can_view
 from pms.models import Meetings
 
 

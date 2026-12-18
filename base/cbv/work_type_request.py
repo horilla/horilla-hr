@@ -437,7 +437,10 @@ class WorkTypeFormView(EmployeeScopeMixin, HorillaFormView):
 
         if form.is_valid():
             if form.instance.pk and decided_request_locked(
-                self.request.user, WorkTypeRequest, form.instance.pk, "base.change_worktyperequest"
+                self.request.user,
+                WorkTypeRequest,
+                form.instance.pk,
+                "base.change_worktyperequest",
             ):
                 messages.info(self.request, _("Can't edit a decided request"))
                 return self.HttpResponse()

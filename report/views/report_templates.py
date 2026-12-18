@@ -9,7 +9,6 @@ from django.views.decorators.http import require_http_methods
 from horilla.decorators import login_required
 from report.models import ReportTemplate
 
-
 # Each explorer's slug (a sub-type suffix is allowed) and the permission that
 # opens that explorer. Saving or reading a layout needs the same permission.
 _SLUG_PERMS = (

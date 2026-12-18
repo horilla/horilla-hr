@@ -29,7 +29,7 @@ from base.models import (
 from employee.models import EmployeeWorkInformation
 from horilla.testkit import make_employee, make_shift, make_user
 from horilla.tests.security.base import PASSWORD, SecurityProofCase
-from horilla.tests.security.test_api_onboarding_scoping import api_client
+from horilla.tests.security.test_records_and_api import api_client
 
 
 def grant(user, *codenames):
@@ -283,7 +283,10 @@ class RestApiScopingTests(SecurityProofCase):
         self.assertEqual(
             client.get(f"/api/employee/policies/{hidden.pk}/").status_code, 404
         )
-        titles = [row["title"] for row in client.get("/api/employee/policies/").json()["results"]]
+        titles = [
+            row["title"]
+            for row in client.get("/api/employee/policies/").json()["results"]
+        ]
         self.assertNotIn("Secret policy", titles)
 
     # --- API1-11 -----------------------------------------------------------
@@ -475,7 +478,9 @@ class AuthAndConfigTests(SecurityProofCase):
             host="b.example", port=25, username="b", company_id=self.company_b
         )
         client.post("/replace-primary-mail/", {"replace_mail": other.pk})
-        self.assertTrue(DynamicEmailConfiguration.objects.filter(pk=primary.pk).exists())
+        self.assertTrue(
+            DynamicEmailConfiguration.objects.filter(pk=primary.pk).exists()
+        )
         other.refresh_from_db()
         self.assertFalse(other.is_primary)
 
@@ -841,7 +846,9 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
         client.post(url, {f"answer{question.pk}": "first"})
         client.post(url, {f"answer{question.pk}": "second"})
         self.assertEqual(
-            Answer.objects.filter(feedback_id=feedback, employee_id=self.employee).count(),
+            Answer.objects.filter(
+                feedback_id=feedback, employee_id=self.employee
+            ).count(),
             1,
         )
 
@@ -900,9 +907,7 @@ class DenialOfServiceTests(SecurityProofCase):
         self.assertEqual(clamp_date_range(*short), short)
 
     def test_base_BASE_11_ess_summary_with_ancient_start_is_bounded(self):
-        with mock.patch(
-            "attendance.views.summary._build_calendar_context"
-        ) as build:
+        with mock.patch("attendance.views.summary._build_calendar_context") as build:
             build.return_value = {}
             self.client_as("employee").get(
                 "/my-dashboard/api/monthly-summary/?from_date=0001-01-01"

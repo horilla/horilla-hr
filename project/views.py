@@ -358,9 +358,7 @@ def project_filter(request):
     """
     For filtering projects
     """
-    projects = ProjectFilter(
-        request.GET, queryset=visible_projects(request.user)
-    ).qs
+    projects = ProjectFilter(request.GET, queryset=visible_projects(request.user)).qs
     templete = "project/new/project_kanban_view.html"
     if request.GET.get("view") == "list":
         templete = "project/new/project_list_view.html"
@@ -1543,7 +1541,9 @@ def create_stage_taskall(request):
         form = ProjectStageForm(request.POST)
         if form.is_valid():
             if not can_manage_project_content(
-                request.user, form.cleaned_data.get("project"), "project.add_projectstage"
+                request.user,
+                form.cleaned_data.get("project"),
+                "project.add_projectstage",
             ):
                 return handle_no_permission(request)
             instance = form.save()
@@ -1850,7 +1850,9 @@ def time_sheet_task_creation(request):
             target = task_form.cleaned_data.get("project")
             stage = task_form.cleaned_data.get("stage")
             if (
-                stage is not None and target is not None and stage.project_id != target.pk
+                stage is not None
+                and target is not None
+                and stage.project_id != target.pk
             ) or not can_manage_project_content(
                 request.user, target, "project.add_task"
             ):
@@ -2016,7 +2018,9 @@ def personal_time_sheet(request):
     if not emp_id or not selected or not year:
         messages.error(request, _("Missing required parameters"))
         return JsonResponse({"error": "Missing required parameters"}, status=400)
-    target = Employee.objects.filter(id=emp_id).first() if str(emp_id).isdigit() else None
+    target = (
+        Employee.objects.filter(id=emp_id).first() if str(emp_id).isdigit() else None
+    )
     if target is None or not can_view_employee_timesheets(request.user, target):
         return JsonResponse({"error": "Permission denied"}, status=403)
 

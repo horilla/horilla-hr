@@ -34,9 +34,9 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from notifications.signals import notify
+from pms.access import can_archive_anonymous_feedback, can_archive_feedback, can_view
 from pms.filters import AnonymousFilter, FeedbackFilter
 from pms.forms import AnonymousFeedbackForm, FeedbackForm
-from pms.access import can_archive_anonymous_feedback, can_archive_feedback, can_view
 from pms.models import AnonymousFeedback, Answer, EmployeeKeyResult, Feedback
 from pms.views import send_feedback_notifications
 

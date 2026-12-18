@@ -14,11 +14,7 @@ import datetime
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
-from attendance.models import (
-    Attendance,
-    AttendanceLateComeEarlyOut,
-    AttendanceOverTime,
-)
+from attendance.models import Attendance, AttendanceLateComeEarlyOut, AttendanceOverTime
 from base.models import (
     PenaltyAccounts,
     RotatingShift,
@@ -29,7 +25,6 @@ from base.models import (
     WorkType,
     WorkTypeRequest,
 )
-from recruitment.models import Recruitment
 from employee.models import (
     Actiontype,
     DisciplinaryAction,
@@ -38,6 +33,7 @@ from employee.models import (
 )
 from horilla.testkit.factories import make_attendance, make_shift
 from horilla.tests.security.test_h3_sibling_routes import NAME, SiblingRouteBase
+from recruitment.models import Recruitment
 
 TODAY = datetime.date.today()
 REFUSED = ("employee", "other_team_manager", "other_company_employee")
@@ -59,7 +55,11 @@ class ReadScopeBase(SiblingRouteBase):
         self.assertNotLeaked(response, needle)
 
     def check(  # noqa: D102 (same name as the base helper, adds the needle)
-        self, url, allowed=("manager_of_one", "hr_manager"), needle=NAME, refused=REFUSED
+        self,
+        url,
+        allowed=("manager_of_one", "hr_manager"),
+        needle=NAME,
+        refused=REFUSED,
     ):
         for persona in allowed:
             with self.subTest(allowed=persona, url=url):
@@ -112,7 +112,9 @@ class AttendanceReadScope(ReadScopeBase):
         self.check("/attendance/on-time-view/")
 
     def test_att05_user_request_one_view(self):
-        url = f"/attendance/user-request-one-view/{self.attendance.pk}/?instances_ids=[]"
+        url = (
+            f"/attendance/user-request-one-view/{self.attendance.pk}/?instances_ids=[]"
+        )
         self.check(url, allowed=("report", "manager_of_one", "hr_manager"))
 
     def test_att05_my_attendance_detail(self):
@@ -308,7 +310,9 @@ class DataEmployeeReadScope(ReadScopeBase):
         )
 
     def test_emp06_note_tab_not_for_a_manager_of_someone_else(self):
-        response = self.get("other_team_manager", f"/employee/note-tab/{self.report.pk}/")
+        response = self.get(
+            "other_team_manager", f"/employee/note-tab/{self.report.pk}/"
+        )
         self.assertNotLeaked(response, "confidential-note-7741")
 
     def test_emp10_disciplinary_detail(self):
@@ -374,7 +378,9 @@ class DataAssetFwReadScope(ReadScopeBase):
         session = client.session
         session["ordered_ids_employee"] = [self.employee.pk]
         session.save()
-        client.get(f"/employee/profile/employee/employee-view/{self.employee.pk}/", **self.HTMX)
+        client.get(
+            f"/employee/profile/employee/employee-view/{self.employee.pk}/", **self.HTMX
+        )
         url = reverse("search-in-instance-ids")
         leaked = client.get(url, {"search": "Colleague"}, **self.HTMX)
         self.assertNotEqual(leaked.status_code, 500)
@@ -387,15 +393,15 @@ class LeaveOffboardingReadScope(ReadScopeBase):
     @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
-        from leave.models import LeaveRequest
         from horilla.testkit.factories import make_leave_type, make_resignation
+        from leave.models import LeaveRequest
         from offboarding.models import (
+            EmployeeTask,
             Offboarding,
             OffboardingEmployee,
             OffboardingGeneralSetting,
             OffboardingStage,
             OffboardingTask,
-            EmployeeTask,
         )
 
         leave_type = make_leave_type("RS Annual")
@@ -413,8 +419,12 @@ class LeaveOffboardingReadScope(ReadScopeBase):
             title="RS exit", description="x", company_id=cls.company_a
         )
         cls.off.managers.add(cls.manager)
-        notice = OffboardingStage.objects.get(offboarding_id=cls.off, type="notice_period")
-        cls.oe = OffboardingEmployee.objects.create(employee_id=cls.report, stage_id=notice)
+        notice = OffboardingStage.objects.get(
+            offboarding_id=cls.off, type="notice_period"
+        )
+        cls.oe = OffboardingEmployee.objects.create(
+            employee_id=cls.report, stage_id=notice
+        )
         task = OffboardingTask.objects.create(
             title="Task Marker 5521", stage_id=notice, is_required=True
         )
@@ -469,7 +479,11 @@ class LeaveOffboardingReadScope(ReadScopeBase):
         )
 
     def test_leave19_dashboard_task_list_stays_in_the_company(self):
-        from offboarding.models import OffboardingEmployee, OffboardingStage, Offboarding
+        from offboarding.models import (
+            Offboarding,
+            OffboardingEmployee,
+            OffboardingStage,
+        )
 
         off = Offboarding.objects.create(
             title="RS B exit", description="x", company_id=self.company_b
@@ -495,9 +509,11 @@ class LeaveOffboardingReadScope(ReadScopeBase):
     def test_leave19_required_task_check(self):
         from offboarding.models import OffboardingStage
 
-        target = OffboardingStage.objects.filter(offboarding_id=self.off).exclude(
-            pk=self.oe.stage_id_id
-        ).first()
+        target = (
+            OffboardingStage.objects.filter(offboarding_id=self.off)
+            .exclude(pk=self.oe.stage_id_id)
+            .first()
+        )
         url = reverse("offboarding-kanban-required-task-check")
         params = {"objectId": self.oe.pk, "groupId": target.pk}
         for persona in REFUSED:
@@ -509,7 +525,9 @@ class LeaveOffboardingReadScope(ReadScopeBase):
 
     def test_leave20_resignation_tab_detail(self):
         self.check(
-            reverse("tab-resignation-requests-detail-view", kwargs={"pk": self.letter.pk}),
+            reverse(
+                "tab-resignation-requests-detail-view", kwargs={"pk": self.letter.pk}
+            ),
             allowed=("report", "manager_of_one", "hr_manager"),
             needle="resign-text-2287",
         )
@@ -562,14 +580,18 @@ class PayrollReadScope(ReadScopeBase):
 
     def test_pay06_individual_view(self):
         self.check(
-            reverse("reimbursement-individual-view", kwargs={"instance_id": self.claim.pk})
+            reverse(
+                "reimbursement-individual-view", kwargs={"instance_id": self.claim.pk}
+            )
             + f"?instances_ids=[{self.claim.pk}]",
             allowed=self.owner,
             needle="RS Taxi 9921",
         )
 
     def test_pay06_attachments(self):
-        url = reverse("reimbursement-attachments", kwargs={"instance_id": self.claim.pk})
+        url = reverse(
+            "reimbursement-attachments", kwargs={"instance_id": self.claim.pk}
+        )
         for persona in self.owner:
             response = self.get(persona, url)
             self.assertEqual(response.status_code, 200, persona)
@@ -590,7 +612,10 @@ class PayrollReadScope(ReadScopeBase):
 
     def test_pay09_select_filters_are_not_a_wage_oracle(self):
         for name in ("contract-select-filter", "payslip-select-filter"):
-            url = reverse(name) + '?page=all&filter={"employee_id":["%d"]}' % self.report.pk
+            url = (
+                reverse(name)
+                + '?page=all&filter={"employee_id":["%d"]}' % self.report.pk
+            )
             for persona in REFUSED + ("manager_of_one",):
                 response = self.get(persona, url)
                 self.assertDenied(response, f"{persona} reached {name}")
@@ -654,7 +679,9 @@ class PmsReadScope(ReadScopeBase):
             start_date=TODAY,
             end_date=TODAY + datetime.timedelta(days=30),
         )
-        cls.meeting = Meetings.objects.create(title="Meeting Marker 5517", response="mom-old")
+        cls.meeting = Meetings.objects.create(
+            title="Meeting Marker 5517", response="mom-old"
+        )
         Meetings.objects.filter(pk=cls.meeting.pk).update(company_id=cls.company_a)
         cls.meeting.refresh_from_db()
         cls.meeting.manager.add(cls.manager)
@@ -702,7 +729,9 @@ class PmsReadScope(ReadScopeBase):
         for persona in REFUSED:
             response = self.get(
                 persona,
-                reverse("individual-performance-tab-list", kwargs={"pk": self.report.pk}),
+                reverse(
+                    "individual-performance-tab-list", kwargs={"pk": self.report.pk}
+                ),
             )
             self.assertNotLeaked(response, "Cycle Marker")
 
@@ -800,7 +829,7 @@ class ProjectReadScope(ReadScopeBase):
             self.check(url, allowed=self.owner, needle="Sheet Marker 7716")
 
     def test_pms55_timesheet_api(self):
-        from horilla.tests.security.test_pms_pay_scoping import api_client
+        from horilla.tests.security.test_records_and_api import api_client
 
         for persona, expected in (
             ("employee", 404),
@@ -810,11 +839,13 @@ class ProjectReadScope(ReadScopeBase):
             ("hr_manager", 200),
         ):
             client = api_client(self.users[persona])
-            for url in (
-                f"/api/project/timesheet/{self.sheet.pk}/",
-            ):
+            for url in (f"/api/project/timesheet/{self.sheet.pk}/",):
                 response = client.get(url)
-                self.assertIn(response.status_code, (expected, 403, 404) if expected == 404 else (200,), (persona, url))
+                self.assertIn(
+                    response.status_code,
+                    (expected, 403, 404) if expected == 404 else (200,),
+                    (persona, url),
+                )
                 if expected == 404:
                     self.assertNotIn("Sheet Marker 7716", response.content.decode())
 
@@ -832,11 +863,13 @@ class ProjectReadScope(ReadScopeBase):
 
     def test_pms56_filters_and_helpers(self):
         self.check(
-            reverse("project-filter"), allowed=("manager_of_one", "hr_manager"),
+            reverse("project-filter"),
+            allowed=("manager_of_one", "hr_manager"),
             needle="Project Marker 7714",
         )
         self.check(
-            reverse("task-all-filter"), allowed=("report", "manager_of_one", "hr_manager"),
+            reverse("task-all-filter"),
+            allowed=("report", "manager_of_one", "hr_manager"),
             needle="Task Marker 7715",
         )
         url = reverse("time-sheet-initial") + f"?project_id={self.project.pk}"
@@ -847,15 +880,20 @@ class ProjectReadScope(ReadScopeBase):
         self.assertIn("Task Marker 7715", response.content.decode())
 
     def test_pms56_project_stage_api(self):
-        from horilla.tests.security.test_pms_pay_scoping import api_client
+        from horilla.tests.security.test_records_and_api import api_client
 
         for persona in ("employee", "other_team_manager"):
             client = api_client(self.users[persona])
             response = client.get(f"/api/project/project-stage/{self.stage.pk}/")
             self.assertEqual(response.status_code, 404, persona)
             listing = client.get("/api/project/project-stage/")
-            self.assertNotIn(f'"id":{self.stage.pk}', listing.content.decode().replace(" ", ""))
-            self.assertNotIn(f'"project_id":{self.project.pk}', listing.content.decode().replace(" ", ""))
+            self.assertNotIn(
+                f'"id":{self.stage.pk}', listing.content.decode().replace(" ", "")
+            )
+            self.assertNotIn(
+                f'"project_id":{self.project.pk}',
+                listing.content.decode().replace(" ", ""),
+            )
         for persona in ("report", "manager_of_one", "hr_manager"):
             client = api_client(self.users[persona])
             response = client.get(f"/api/project/project-stage/{self.stage.pk}/")
@@ -865,7 +903,10 @@ class ProjectReadScope(ReadScopeBase):
         from project.models import Project
 
         other = Project.objects.create(
-            title="Other Project 9931", status="in_progress", start_date=TODAY, description="d"
+            title="Other Project 9931",
+            status="in_progress",
+            start_date=TODAY,
+            description="d",
         )
         Project.objects.filter(pk=other.pk).update(company_id=self.company_a)
         Project.objects.filter(pk=self.project.pk).update(status="in_progress")
@@ -887,7 +928,8 @@ class ProjectReadScope(ReadScopeBase):
     def test_pms57_project_profile_tab(self):
         url = f"/hzp-tab/employeeprofileview-Projects/{self.report.pk}/"
         self.check(
-            url, allowed=("report", "manager_of_one", "hr_manager"),
+            url,
+            allowed=("report", "manager_of_one", "hr_manager"),
             needle="Project Marker 7714",
         )
 
@@ -912,10 +954,14 @@ class RecruitmentReadScope(ReadScopeBase):
         )
         cls.rec_b.recruitment_managers.add(cls.other_manager)
         cls.cand_a = make_candidate(
-            recruitment=cls.rec_a, email="cand_a@test.horilla", name="Candidate Alpha 6601"
+            recruitment=cls.rec_a,
+            email="cand_a@test.horilla",
+            name="Candidate Alpha 6601",
         )
         cls.cand_b = make_candidate(
-            recruitment=cls.rec_b, email="cand_b@test.horilla", name="Candidate Beta 6602"
+            recruitment=cls.rec_b,
+            email="cand_b@test.horilla",
+            name="Candidate Beta 6602",
         )
         cls.rec_other = make_recruitment(
             company=cls.company_b,
@@ -961,7 +1007,9 @@ class RecruitmentReadScope(ReadScopeBase):
             response = self.get(persona, url)
             self.assertIn("Rec B Marker 4471", response.content.decode(), persona)
         # a published one shows its public fields to anyone, not its managers
-        public = self.get("employee", reverse("get-open-position") + f"?recId={self.rec_a.pk}")
+        public = self.get(
+            "employee", reverse("get-open-position") + f"?recId={self.rec_a.pk}"
+        )
         self.assertIn("Rec A Marker", public.content.decode())
         self.assertNotIn("recruitment_managers", public.content.decode())
 
@@ -976,7 +1024,9 @@ class RecruitmentReadScope(ReadScopeBase):
             response = self.get(persona, url)
             self.assertNotLeaked(response, "Body Marker 3391")
 
-    def test_rec17_candidate_detail_and_note_are_scoped_to_the_callers_recruitment(self):
+    def test_rec17_candidate_detail_and_note_are_scoped_to_the_callers_recruitment(
+        self,
+    ):
         for name, kwargs in (
             ("candidate-detail", {"pk": self.cand_b.pk}),
             ("view-note", {"cand_id": self.cand_b.pk}),
@@ -994,7 +1044,9 @@ class RecruitmentReadScope(ReadScopeBase):
             response = self.get("manager_of_one", reverse(name, kwargs=kwargs))
             self.assertEqual(response.status_code, 200, name)
             self.assertNotIn("oh-404__title", response.content.decode(), name)
-        response = self.get("manager_of_one", reverse("candidate-detail", kwargs={"pk": self.cand_a.pk}))
+        response = self.get(
+            "manager_of_one", reverse("candidate-detail", kwargs={"pk": self.cand_a.pk})
+        )
         self.assertIn("Candidate Alpha 6601", response.content.decode())
 
     def test_rec17_lists_hold_only_the_callers_candidates(self):
@@ -1006,7 +1058,10 @@ class RecruitmentReadScope(ReadScopeBase):
             self.assertIn("Candidate Beta 6602", response.content.decode(), name)
 
     def test_rec17_profile_tabs(self):
-        response = self.get("manager_of_one", f"/recruitment/profile/recruitment/candidate-view/{self.cand_b.pk}/")
+        response = self.get(
+            "manager_of_one",
+            f"/recruitment/profile/recruitment/candidate-view/{self.cand_b.pk}/",
+        )
         self.assertNotLeaked(response, "Candidate Beta 6602")
 
     def test_rec18_resume_completion_only_inside_the_callers_company(self):
@@ -1014,7 +1069,8 @@ class RecruitmentReadScope(ReadScopeBase):
 
         url = reverse("matching-resume-completion")
         with mock.patch(
-            "recruitment.views.views.extract_info", return_value={"name": "Resume Marker 1"}
+            "recruitment.views.views.extract_info",
+            return_value={"name": "Resume Marker 1"},
         ):
             for persona in ("manager_of_one", "other_company_employee"):
                 response = self.get(persona, url + f"?resume_id={self.resume_b.pk}")
@@ -1055,7 +1111,10 @@ class RecruitmentReadScope(ReadScopeBase):
         )
         self.assertIn("Candidate Beta 6602", everyone.content.decode())
         detail = lambda c: reverse("onboarding-cand-detail-view", kwargs={"pk": c.pk})
-        self.assertNotLeaked(self.get("manager_of_one", detail(self.cand_b)), "Candidate Beta 6602")
+        self.assertNotLeaked(
+            self.get("manager_of_one", detail(self.cand_b)), "Candidate Beta 6602"
+        )
         self.assertIn(
-            "Candidate Alpha 6601", self.get("manager_of_one", detail(self.cand_a)).content.decode()
+            "Candidate Alpha 6601",
+            self.get("manager_of_one", detail(self.cand_a)).content.decode(),
         )

@@ -558,9 +558,7 @@ def send_mail(request, automation, instance):
             # who can write the field would otherwise control the template.
             # Keep its HTML (cleaned to the rich-text allow-list) and drop any
             # template syntax.
-            template_bdy = template.Template(
-                "{{ record_text }}"
-            )
+            template_bdy = template.Template("{{ record_text }}")
         context = template.Context(
             {
                 "instance": context_instance,

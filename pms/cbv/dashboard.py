@@ -13,9 +13,9 @@ from base.methods import filtersubordinates
 from horilla.decorators import hx_request_required
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
+from pms.access import visible_queryset
 from pms.cbv.feedback import RequestedFeedbackTab
 from pms.filters import EmployeeObjectiveFilter, KeyResultFilter
-from pms.access import visible_queryset
 from pms.models import EmployeeKeyResult, EmployeeObjective
 
 

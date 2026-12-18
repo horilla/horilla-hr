@@ -92,9 +92,7 @@ class ScriptContextTemplateTests(SecurityProofCase):
     def test_triage_org_chart_data_cannot_close_the_script(self):
         node = {"name": "</script><img src=x onerror=alert(1)>", "children": []}
         # the legacy employee template (the theme's own copy uses json_script)
-        source = (
-            ROOT / "employee/templates/organisation_chart/chart.html"
-        ).read_text()
+        source = (ROOT / "employee/templates/organisation_chart/chart.html").read_text()
         html = Template(source).render(Context({"act_datasource": node}))
         self.assertNotIn("</script><img", html)
         self.assertIn("\\u003c/script\\u003e", html)
@@ -103,7 +101,10 @@ class ScriptContextTemplateTests(SecurityProofCase):
         from biometric.models import BiometricDevices
 
         device = BiometricDevices(
-            name="d", machine_type="zk", machine_ip="<img src=x onerror=alert(1)>", port="1"
+            name="d",
+            machine_type="zk",
+            machine_ip="<img src=x onerror=alert(1)>",
+            port="1",
         )
         shown = str(device.get_card_details())
         self.assertNotIn("<img", shown)
@@ -268,7 +269,9 @@ class StageRenameTests(SecurityProofCase):
         self.on_stage.employee_id.add(self.manager)
         for persona in ("manager_of_one", "hr_manager"):
             title = f"By {persona}"
-            response = self.rename(persona, "stage-name-update", self.on_stage.pk, title)
+            response = self.rename(
+                persona, "stage-name-update", self.on_stage.pk, title
+            )
             self.assertEqual(response.status_code, 200, persona)
             self.on_stage.refresh_from_db()
             self.assertEqual(self.on_stage.stage_title, title)
@@ -334,7 +337,11 @@ class TemplateEngineTextTests(SecurityProofCase):
         request = MagicMock()
         request.user = self.employee_user
         sent = []
-        with patch.object(signals, "EmailMessage", side_effect=lambda **kw: sent.append(kw) or MagicMock()), patch.object(signals, "threading"), patch.object(signals, "notify"):
+        with patch.object(
+            signals,
+            "EmailMessage",
+            side_effect=lambda **kw: sent.append(kw) or MagicMock(),
+        ), patch.object(signals, "threading"), patch.object(signals, "notify"):
             signals.send_mail(request, self._automation("description"), leave)
         return sent
 

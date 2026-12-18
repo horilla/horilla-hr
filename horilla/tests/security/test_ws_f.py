@@ -8,6 +8,7 @@ every-registered-tab test lives in test_profile_tabs_access.)
 """
 
 from datetime import date, timedelta
+
 from django.urls import reverse
 
 from employee.models import EmployeeBankDetails, EmployeeWorkInformation
@@ -63,8 +64,11 @@ class HistoryAndPayrollTabTests(SecurityProofCase):
     def test_a_manager_reads_reports_history_but_not_bank_or_pay(self):
         response = self._history("manager_of_one", model="leave.leaverequest")
         self.assertEqual(response.status_code, 200)
-        for model in ("employee.employeebankdetails", "payroll.payslip",
-                      "employee.employeeworkinformation"):
+        for model in (
+            "employee.employeebankdetails",
+            "payroll.payslip",
+            "employee.employeeworkinformation",
+        ):
             with self.subTest(model=model):
                 response = self._history("manager_of_one", model=model)
                 self.assertNotLeaked(response, ACCOUNT, "87531", "87,531", "654321")
@@ -118,9 +122,7 @@ class HistoryAndPayrollTabTests(SecurityProofCase):
         self.assertIn(ACCOUNT, response.content.decode())
 
     def test_hr_with_the_history_permission_sees_work_information(self):
-        response = self._history(
-            "hr_manager", model="employee.employeeworkinformation"
-        )
+        response = self._history("hr_manager", model="employee.employeeworkinformation")
         self.assertEqual(response.status_code, 200)
         self.assertIn("654321", response.content.decode())
 
@@ -176,7 +178,9 @@ class SalaryOracleTests(SecurityProofCase):
         response = self.client_as(persona).get(
             reverse("employee-widget-filter"), params, **self.HTMX
         )
-        return response, set(response.json().get("ids", [])) if response.status_code == 200 else None
+        return response, (
+            set(response.json().get("ids", [])) if response.status_code == 200 else None
+        )
 
     @classmethod
     def setUpTestData(cls):

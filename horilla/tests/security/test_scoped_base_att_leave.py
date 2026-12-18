@@ -357,9 +357,7 @@ class LeaveDetailScoping(SecurityProofCase):
     def test_my_leave_detail_allowed_for_owner_manager_hr(self):
         req = self._leave(self.report, "medical reason beta")
         for persona in ("report", "manager_of_one", "hr_manager"):
-            r = self._detail(
-                persona, f"/leave/my-leave-request-detail-view/{req.pk}/"
-            )
+            r = self._detail(persona, f"/leave/my-leave-request-detail-view/{req.pk}/")
             self.assertIn("medical reason beta", r.content.decode(), persona)
 
     def test_leave_requests_detail_denied_for_unrelated_manager(self):
@@ -382,11 +380,17 @@ class LeaveDetailScoping(SecurityProofCase):
         other = make_available_leave(
             employee=self.colleague, leave_type=self.leave_type
         )
-        r = self._detail("manager_of_one", f"/leave/available-leave-single-view/{other.pk}/")
+        r = self._detail(
+            "manager_of_one", f"/leave/available-leave-single-view/{other.pk}/"
+        )
         self.assertNotLeaked(r, "Colleague Proof")
-        r = self._detail("manager_of_one", f"/leave/available-leave-single-view/{mine.pk}/")
+        r = self._detail(
+            "manager_of_one", f"/leave/available-leave-single-view/{mine.pk}/"
+        )
         self.assertIn("Report Proof", r.content.decode())
-        r = self._detail("hr_manager", f"/leave/available-leave-single-view/{other.pk}/")
+        r = self._detail(
+            "hr_manager", f"/leave/available-leave-single-view/{other.pk}/"
+        )
         self.assertIn("Colleague Proof", r.content.decode())
         self.assertTrue(AvailableLeave.objects.filter(pk=other.pk).exists())
 

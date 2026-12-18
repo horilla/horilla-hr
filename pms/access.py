@@ -405,8 +405,12 @@ def refuse_out_of_scope(attrs):
             continue
         companies = _companies_of(value)
         if companies and not any(company.pk in allowed for company in companies):
-            raise PermissionDenied(_("You do not have permission to perform this action."))
+            raise PermissionDenied(
+                _("You do not have permission to perform this action.")
+            )
         # An employee with no company shows in every company's lists, so a
         # caller who has a company may not re-point a record at one.
         if isinstance(value, Employee) and not companies and allowed:
-            raise PermissionDenied(_("You do not have permission to perform this action."))
+            raise PermissionDenied(
+                _("You do not have permission to perform this action.")
+            )

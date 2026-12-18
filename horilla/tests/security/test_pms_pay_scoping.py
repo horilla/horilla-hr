@@ -269,7 +269,9 @@ class PmsCase(ScopingCase):
             end_date=TODAY + datetime.timedelta(days=30),
         )
         comment = Comment.objects.create(
-            comment="REVIEW-NOTE", employee_id=self.manager, employee_objective_id=emp_obj
+            comment="REVIEW-NOTE",
+            employee_id=self.manager,
+            employee_objective_id=emp_obj,
         )
         return obj, emp_obj, comment
 
@@ -319,7 +321,9 @@ class PmsApiDetailTests(PmsCase):
         _obj, emp_obj, comment = self.objective()
         allowed = (self.colleague_user, self.manager_user, self.hr_user)
         refused = (self.employee_user, self.report_user)
-        self.check(f"/api/pms/employee-objective/{emp_obj.pk}/", "Q1 revenue", allowed, refused)
+        self.check(
+            f"/api/pms/employee-objective/{emp_obj.pk}/", "Q1 revenue", allowed, refused
+        )
         self.check(f"/api/pms/comment/{comment.pk}/", "REVIEW-NOTE", allowed, refused)
 
     def test_meeting(self):
@@ -464,7 +468,9 @@ class PmsWebTests(PmsCase):
         fb.refresh_from_db()
         self.assertEqual(fb.feedback_subject, "ANON-SUBJECT")
         self.assertEqual(fb.anonymous_feedback_id, str(self.colleague_user.id))
-        self.client_as("colleague").post(edit, {**payload, "feedback_subject": "Reworded"}, **self.HTMX)
+        self.client_as("colleague").post(
+            edit, {**payload, "feedback_subject": "Reworded"}, **self.HTMX
+        )
         fb.refresh_from_db()
         self.assertEqual(fb.feedback_subject, "Reworded")
         self.assertEqual(fb.anonymous_feedback_id, str(self.colleague_user.id))
@@ -525,7 +531,9 @@ class PayrollTests(PayrollCase):
         from asset.models import Asset, AssetCategory, AssetGeneralSetting
         from payroll.models.models import LoanAccount
 
-        AssetGeneralSetting.objects.create(enable_asset_fine=True, company_id=self.company_a)
+        AssetGeneralSetting.objects.create(
+            enable_asset_fine=True, company_id=self.company_a
+        )
         cat = AssetCategory.objects.create(asset_category_name="Laptops")
         cat.company_id.add(self.company_a)
         asset = Asset.objects.create(
@@ -537,7 +545,10 @@ class PayrollTests(PayrollCase):
             asset_category_id=cat,
             asset_status="In use",
         )
-        url = reverse("asset-fine") + f"?asset_id={asset.id}&employee_id={self.colleague.id}"
+        url = (
+            reverse("asset-fine")
+            + f"?asset_id={asset.id}&employee_id={self.colleague.id}"
+        )
         payload = {
             "title": "Fine",
             "loan_amount": 500,
@@ -554,7 +565,9 @@ class PayrollTests(PayrollCase):
             session.save()
             client.post(url, payload, **self.HTMX)
             self.assertEqual(
-                LoanAccount.objects.filter(employee_id=self.colleague, type="fine").exists(),
+                LoanAccount.objects.filter(
+                    employee_id=self.colleague, type="fine"
+                ).exists(),
                 expect,
                 persona,
             )
@@ -565,10 +578,16 @@ class PayrollTests(PayrollCase):
         claim = self.claim(self.colleague)
         add = reverse("payroll-request-add-comment", kwargs={"payroll_id": claim.pk})
         self.client_as("employee").post(add, {"comment": "intruder"}, **self.HTMX)
-        self.assertFalse(ReimbursementrequestComment.objects.filter(comment="intruder").exists())
-        self.client_as("colleague").post(add, {"comment": "receipt attached"}, **self.HTMX)
+        self.assertFalse(
+            ReimbursementrequestComment.objects.filter(comment="intruder").exists()
+        )
+        self.client_as("colleague").post(
+            add, {"comment": "receipt attached"}, **self.HTMX
+        )
         self.assertTrue(
-            ReimbursementrequestComment.objects.filter(comment="receipt attached").exists()
+            ReimbursementrequestComment.objects.filter(
+                comment="receipt attached"
+            ).exists()
         )
         view = reverse("payroll-request-view-comment", kwargs={"payroll_id": claim.pk})
         self.assertShows(self.get("colleague", view), "receipt attached")
@@ -578,7 +597,9 @@ class PayrollTests(PayrollCase):
     def test_single_allowance_view(self):
         from payroll.models.models import Allowance
 
-        allowance = Allowance.objects.create(title="Hardship pay", is_fixed=True, amount=1)
+        allowance = Allowance.objects.create(
+            title="Hardship pay", is_fixed=True, amount=1
+        )
         url = reverse("single-allowance-view", kwargs={"allowance_id": allowance.pk})
         self.assertShows(self.get("payroll_manager", url), "Hardship pay")
         self.assertHides(self.get("employee", url), "Hardship pay")

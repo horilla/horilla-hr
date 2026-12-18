@@ -982,7 +982,9 @@ class CandidateKanbanView(HorillaKanbanView):
                 candidate_stage = onboarding_models.CandidateStage.objects.filter(
                     candidate_id=candidate
                 ).first()
-                current = candidate_stage.onboarding_stage_id if candidate_stage else None
+                current = (
+                    candidate_stage.onboarding_stage_id if candidate_stage else None
+                )
                 if (
                     current is None
                     or current.pk == stage.pk
@@ -993,7 +995,9 @@ class CandidateKanbanView(HorillaKanbanView):
                 if candidate_stage.pending_required_tasks(current).exists():
                     messages.error(
                         self.request,
-                        _("Complete the required tasks before moving to the next stage."),
+                        _(
+                            "Complete the required tasks before moving to the next stage."
+                        ),
                     )
                     return JsonResponse(
                         {"error": "Required tasks are not complete."}, status=409
@@ -1018,7 +1022,9 @@ class ChangeStage(HorillaFormView):
             pk=kwargs.get("pk")
         ).first()
         if candidate_stage is None or not manages_candidate(
-            request.user, candidate_stage.candidate_id, "onboarding.change_candidatestage"
+            request.user,
+            candidate_stage.candidate_id,
+            "onboarding.change_candidatestage",
         ):
             return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
@@ -1121,9 +1127,12 @@ class AssignTask(View):
         ):
             return handle_no_permission(request)
         cand_task_id = kwargs.get("cand_task_id")
-        if cand_task_id and not onboarding_models.CandidateTask.objects.filter(
-            pk=cand_task_id, candidate_id=candidate, onboarding_task_id=task
-        ).exists():
+        if (
+            cand_task_id
+            and not onboarding_models.CandidateTask.objects.filter(
+                pk=cand_task_id, candidate_id=candidate, onboarding_task_id=task
+            ).exists()
+        ):
             return handle_no_permission(request)
         try:
             return super().dispatch(request, *args, **kwargs)

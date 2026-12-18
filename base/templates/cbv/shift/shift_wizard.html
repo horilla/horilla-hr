@@ -151,8 +151,8 @@ componentForm.js drives the stepping; every field stays in the DOM and the form 
   var form = document.getElementById("shiftWizardForm");
   if (!form) return;
   var counter = Date.now() % 100000;
-  var OFF = "{% trans 'Off'|escapejs %}";
-  var CLASH = "{% trans 'In Two Schedules'|escapejs %}";
+  var OFF = "{% trans 'Off' %}";
+  var CLASH = "{% trans 'In Two Schedules' %}";
 
   function sync() { if (window.horillaComponentForm) window.horillaComponentForm(); }
   function minutes(value) {
@@ -221,7 +221,7 @@ componentForm.js drives the stepping; every field stays in the DOM and the form 
       line.appendChild(tail);
       target.appendChild(line);
     });
-    form.querySelector("[data-total]").textContent = "{% trans 'Weekly Hours'|escapejs %}: " + clock(state.weekly);
+    form.querySelector("[data-total]").textContent = "{% trans 'Weekly Hours' %}: " + clock(state.weekly);
     var days = dayList();
     var allScheduled = days.length > 0 && days.every(function (day) { return state.byDay[day.pk]; });
     form.querySelector("[data-every-day-tip]").hidden = !allScheduled;
@@ -310,11 +310,11 @@ componentForm.js drives the stepping; every field stays in the DOM and the form 
       lines.push(day.name + ": " + (entry ? entry.slots[0].start + " – " + entry.slots[0].end : OFF));
     });
     var data = [
-      ["{% trans 'Shift'|escapejs %}", form.elements.employee_shift.value],
-      ["{% trans 'Grace Time'|escapejs %}", grace && grace.value ? grace.options[grace.selectedIndex].text : "—"],
-      ["{% trans 'Company'|escapejs %}", companies.length ? companies.join(", ") : "{% trans 'Every Company'|escapejs %}"],
-      ["{% trans 'Schedule'|escapejs %}", lines.join(" · ")],
-      ["{% trans 'Weekly Hours'|escapejs %}", clock(state.weekly)]
+      ["{% trans 'Shift' %}", form.elements.employee_shift.value],
+      ["{% trans 'Grace Time' %}", grace && grace.value ? grace.options[grace.selectedIndex].text : "—"],
+      ["{% trans 'Company' %}", companies.length ? companies.join(", ") : "{% trans 'Every Company' %}"],
+      ["{% trans 'Schedule' %}", lines.join(" · ")],
+      ["{% trans 'Weekly Hours' %}", clock(state.weekly)]
     ];
     target.innerHTML = "";
     data.forEach(function (pair) {

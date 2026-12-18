@@ -832,7 +832,9 @@ def update_document_title(request, id):
     if document is None:
         messages.error(request, _("No Document found matching the query."))
         return HttpResponse("")
-    if not can_access_document(request, document, "horilla_documents.change_document"):
+    if not can_access_document(
+        request, document, "horilla_documents.change_document", restrict_owner=True
+    ):
         messages.error(
             request, _("You do not have permission to update this document.")
         )
@@ -868,6 +870,15 @@ def document_delete(request, id):
             ).exclude(document_request_id__isnull=False)
 
         document = document_qs.first()
+        if document and document.is_locked_for(
+            request.user, "horilla_documents.delete_document"
+        ):
+            messages.error(request, _("You cannot delete a document."))
+            document = None
+            refreshed = htmx_refresh_document_request_container(request)
+            if refreshed is not None:
+                return refreshed
+            return HorillaRedirect(request)
 
         if document:
             document_first = document
@@ -924,13 +935,20 @@ def document_delete(request, id):
     return HorillaRedirect(request)
 
 
-def can_access_document(request, document, perm):
+def can_access_document(request, document, perm, restrict_owner=False):
     """
     Check if the current user is authorized to access the given document.
+
+    With ``restrict_owner`` (use it when the request edits or deletes), the
+    employee no longer gets access through owning a document that someone
+    else uploaded; they still need ``perm`` or to be the reporting manager.
     """
     employee = request.user.employee_get
+    owner_ok = document.employee_id == employee
+    if restrict_owner and document.is_locked_for(request.user, perm):
+        owner_ok = False
     return (
-        document.employee_id == employee
+        owner_ok
         or document.employee_id.get_reporting_manager() == employee
         or request.user.has_perm(perm)
     )
@@ -956,7 +974,10 @@ def file_upload(request, id):
         )
 
     if not can_access_document(
-        request, document_item, "horilla_documents.change_document"
+        request,
+        document_item,
+        "horilla_documents.change_document",
+        restrict_owner=True,
     ):
         return HorillaRedirect(
             request, message=_("You do not have permission to update this document.")
@@ -1089,7 +1110,9 @@ def decidable_documents(request, ids=None):
         "horilla_documents.add_document"
     ):
         return documents
-    documents = filtersubordinates(request, documents, "horilla_documents.change_document")
+    documents = filtersubordinates(
+        request, documents, "horilla_documents.change_document"
+    )
     employee = getattr(user, "employee_get", None)
     return documents.exclude(employee_id=employee) if employee else documents.none()
 
@@ -1192,9 +1215,11 @@ def document_bulk_approve(request):
         ids = request.POST.getlist("ids")
 
         # Documents with uploaded files
-        approved_docs = decidable_documents(request, ids).filter(
-            document_request_id__isnull=False
-        ).exclude(document="")
+        approved_docs = (
+            decidable_documents(request, ids)
+            .filter(document_request_id__isnull=False)
+            .exclude(document="")
+        )
         count_approved = approved_docs.update(status="approved")
 
         # Documents without uploaded files

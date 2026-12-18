@@ -355,12 +355,12 @@ with the same rule engine the roster uses.
         rows.appendChild(row);
       });
     }
-    if (weekoff) weekoff.textContent = found ? "{% trans 'Week Off'|escapejs %}: " + found.weekoff : "";
+    if (weekoff) weekoff.textContent = found ? "{% trans 'Week Off' %}: " + found.weekoff : "";
     if (hint) {
       hint.textContent = found
-        ? "{% trans 'Saved Rotation Selected. Its Shifts Are Used As They Are.'|escapejs %}"
-        : typed ? "{% trans 'New Rotation. Choose Its Shifts In The Next Step.'|escapejs %}"
-                : "{% trans 'Choose A Saved Rotation Or Type A New Name.'|escapejs %}";
+        ? "{% trans 'Saved Rotation Selected. Its Shifts Are Used As They Are.' %}"
+        : typed ? "{% trans 'New Rotation. Choose Its Shifts In The Next Step.' %}"
+                : "{% trans 'Choose A Saved Rotation Or Type A New Name.' %}";
     }
     if (before !== String(savedInput.value)) {
       sync();
@@ -433,12 +433,12 @@ with the same rule engine the roster uses.
     var noticeText = form.querySelector("[data-conflict-notice-text]");
     if (notice) {
       notice.hidden = count === 0;
-      if (noticeText) noticeText.textContent = count + " {% trans 'Chosen People Are Already On A Rotation. Choose What To Do With Them In The Next Step.'|escapejs %}";
+      if (noticeText) noticeText.textContent = count + " {% trans 'Chosen People Are Already On A Rotation. Choose What To Do With Them In The Next Step.' %}";
     }
     var hint = form.querySelector("[data-conflict-hint]");
-    if (hint) hint.textContent = count ? done + " / " + count + " {% trans 'Resolved'|escapejs %}" : "";
+    if (hint) hint.textContent = count ? done + " / " + count + " {% trans 'Resolved' %}" : "";
     var progress = form.querySelector("[data-conflict-progress]");
-    if (progress) progress.textContent = count + " {% trans 'People Are Already On A Rotation.'|escapejs %} " + done + " {% trans 'Resolved.'|escapejs %}";
+    if (progress) progress.textContent = count + " {% trans 'People Are Already On A Rotation.' %} " + done + " {% trans 'Resolved.' %}";
     var search = form.querySelector("[data-conflict-search]");
     var typed = search ? search.value.trim().toLowerCase() : "";
     var shown = 0;
@@ -480,7 +480,7 @@ with the same rule engine the roster uses.
     var label = form.querySelector("[data-conflict-picked]");
     if (label) {
       label.hidden = total === 0;
-      label.textContent = total + " {% trans 'Selected'|escapejs %}";
+      label.textContent = total + " {% trans 'Selected' %}";
     }
     form.querySelectorAll("[data-conflict-bulk]").forEach(function (button) { button.disabled = total === 0; });
   }
@@ -555,16 +555,16 @@ with the same rule engine the roster uses.
     var hasOff = Array.prototype.some.call(form.querySelectorAll("select[name='shifts']"), function (select) {
       return select.value === "off";
     });
-    var weekoff = hasOff ? "{% trans 'From The Week Off Rows Of The Cycle'|escapejs %}" : "{% trans "Follow Each Shift's Weekly Schedule"|escapejs %}";
+    var weekoff = hasOff ? "{% trans 'From The Week Off Rows Of The Cycle' %}" : "{% trans "Follow Each Shift's Weekly Schedule" %}";
     var rows = [
-      ["{% trans 'Rotation'|escapejs %}", form.elements.name.value],
-      ["{% trans 'Members'|escapejs %}", members.length ? members.length + " {% trans 'Selected'|escapejs %}" : "—"],
-      ["{% trans 'Dates'|escapejs %}", form.elements.start_date.value + (form.elements.end_date.value ? " → " + form.elements.end_date.value : "")],
-      ["{% trans 'Shift Cycle'|escapejs %}", form.elements.saved_rotation.value ? savedText : shifts.join(" → ")],
-      ["{% trans 'Week-Off'|escapejs %}", form.elements.saved_rotation.value ? "{% trans 'From The Saved Cycle'|escapejs %}" : weekoff]
+      ["{% trans 'Rotation' %}", form.elements.name.value],
+      ["{% trans 'Members' %}", members.length ? members.length + " {% trans 'Selected' %}" : "—"],
+      ["{% trans 'Dates' %}", form.elements.start_date.value + (form.elements.end_date.value ? " → " + form.elements.end_date.value : "")],
+      ["{% trans 'Shift Cycle' %}", form.elements.saved_rotation.value ? savedText : shifts.join(" → ")],
+      ["{% trans 'Week-Off' %}", form.elements.saved_rotation.value ? "{% trans 'From The Saved Cycle' %}" : weekoff]
     ];
     if (form.elements.unit.value !== "days") {
-      rows.splice(4, 0, ["{% trans 'Changes Every'|escapejs %}", text("unit")]);
+      rows.splice(4, 0, ["{% trans 'Changes Every' %}", text("unit")]);
     }
     target.innerHTML = "";
     rows.forEach(function (pair) {
@@ -585,15 +585,15 @@ with the same rule engine the roster uses.
     if (key === "details") {
       var nameField = form.elements.name;
       if (nameField && !nameField.value.trim()) {
-        return {field: nameField, text: "{% trans 'Enter A Rotation Name Before Going On.'|escapejs %}"};
+        return {field: nameField, text: "{% trans 'Enter A Rotation Name Before Going On.' %}"};
       }
       var people = form.querySelector("select[name='employee_id']");
       if (people && !people.selectedOptions.length) {
-        return {field: null, text: "{% trans 'Choose At Least One Employee Before Going On.'|escapejs %}"};
+        return {field: null, text: "{% trans 'Choose At Least One Employee Before Going On.' %}"};
       }
       var start = form.elements.start_date;
       if (start && !start.value) {
-        return {field: start, text: "{% trans 'Choose A Start Date Before Going On.'|escapejs %}"};
+        return {field: start, text: "{% trans 'Choose A Start Date Before Going On.' %}"};
       }
     }
     if (key === "cycle" && savedInput && !savedInput.value) {
@@ -602,10 +602,10 @@ with the same rule engine the roster uses.
       });
       var working = chosen.filter(function (select) { return select.value !== "off"; });
       if (!working.length) {
-        return {field: form.querySelector("select[name='shifts']"), text: "{% trans 'Choose At Least One Shift For The Cycle.'|escapejs %}"};
+        return {field: form.querySelector("select[name='shifts']"), text: "{% trans 'Choose At Least One Shift For The Cycle.' %}"};
       }
       if (chosen.length < 2) {
-        return {field: form.querySelector("select[name='shifts']"), text: "{% trans 'Add At Least Two Rows: Two Shifts, Or A Shift And A Week Off.'|escapejs %}"};
+        return {field: form.querySelector("select[name='shifts']"), text: "{% trans 'Add At Least Two Rows: Two Shifts, Or A Shift And A Week Off.' %}"};
       }
     }
     return null;

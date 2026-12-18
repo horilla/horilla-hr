@@ -442,9 +442,7 @@ def allocation_edit_accessibility(request, instance=None, *, allow_manager=False
     if not employee or not isinstance(instance, Employee):
         return False
     candidate = (
-        instance.candidate_get.first()
-        if apps.is_installed("recruitment")
-        else None
+        instance.candidate_get.first() if apps.is_installed("recruitment") else None
     )
     if _is_candidate_staff(employee, candidate):
         return True

@@ -82,6 +82,9 @@ class RotationCycleCreateView(AddOrChangePermissionMixin, View):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(
+    permission_required(perm="base.change_rotatingshift"), name="dispatch"
+)
 @method_decorator(hx_request_required, name="dispatch")
 class RotationCycleUpdateView(RotationCycleCreateView):
     """

@@ -65,6 +65,8 @@ SENSITIVE_PARTS = frozenset(
 DENIED_MODELS = frozenset(
     {
         "employee.employeebankdetails",
+        "facedetection.facechallenge",
+        "facedetection.faceregistrationrequest",
         "base.dynamicemailconfiguration",
         "base.horillamailtemplate",
         "base.horillatelemetrysettings",
@@ -98,6 +100,9 @@ SECRET_FIELD_ALLOWED = frozenset(
         "onboarding.onboardingcandidate",
         "recruitment.candidate",
         "axes.accesslog",
+        # a setting, and a bypass window: neither is a credential
+        "facedetection.facedetection",
+        "facedetection.employeefacepolicy",
         "sessions.session",
         "token_blacklist.blacklistedtoken",
         "token_blacklist.outstandingtoken",
@@ -165,7 +170,10 @@ def validate_field_path(model, path, *, max_depth=MAX_DEPTH):
         if related is None or isinstance(related, str):
             raise FieldPathError("A field path crosses an unresolved relation.")
         if (field.one_to_many or field.many_to_many) and index < len(parts) - 1:
-            if _label(related) not in TO_MANY_CONTINUE_ALLOWED or index < len(parts) - 2:
+            if (
+                _label(related) not in TO_MANY_CONTINUE_ALLOWED
+                or index < len(parts) - 2
+            ):
                 raise FieldPathError(
                     "A field path may not go on through a to-many relation."
                 )

@@ -23,7 +23,13 @@ from horilla_auth.models import HorillaUser
 def _employee_post_data(emp, **overrides):
     """Form data for PersonalForm built from the current row."""
     data = {}
-    skip = {"employee_user_id", "additional_info", "is_active", "employee_profile", "id"}
+    skip = {
+        "employee_user_id",
+        "additional_info",
+        "is_active",
+        "employee_profile",
+        "id",
+    }
     for key, value in model_to_dict(emp).items():
         if key in skip or value is None:
             continue
@@ -212,8 +218,11 @@ class OnboardingPortalProof(SecurityProofCase):
         hire_email = "newhire@test.horilla"
         cls.hire_user = make_user(hire_email, password=PASSWORD, email=hire_email)
         cls.hire = make_employee(
-            company=cls.company_a, email=hire_email, user=cls.hire_user,
-            first_name="New", last_name="Hire",
+            company=cls.company_a,
+            email=hire_email,
+            user=cls.hire_user,
+            first_name="New",
+            last_name="Hire",
         )
         rec = make_recruitment(company=cls.company_a, title="H13 opening")
         cls.candidate = make_candidate(
@@ -285,14 +294,18 @@ class ArchiveLoginProof(SecurityProofCase):
         """Archived employee whose user row is still active logs in through the REST API and gets tokens."""
         Employee.objects.entire().filter(pk=self.report.pk).update(is_active=False)
         self.report_user.refresh_from_db()
-        self.assertTrue(self.report_user.is_active)  # state left behind by replace_employee
+        self.assertTrue(
+            self.report_user.is_active
+        )  # state left behind by replace_employee
         resp = self.client_as("anonymous").post(
             "/api/auth/login/",
             {"username": "report", "password": PASSWORD},
             content_type="application/json",
         )
         body = resp.content.decode(errors="ignore")
-        self.assertNotIn('"access"', body, f"API issued tokens (status {resp.status_code})")
+        self.assertNotIn(
+            '"access"', body, f"API issued tokens (status {resp.status_code})"
+        )
         self.assertNotEqual(resp.status_code, 200)
 
 
@@ -378,9 +391,15 @@ class OffboardingArchiveProof(SecurityProofCase):
             **self.HTMX,
         )
         self.assertFalse(
-            OffboardingEmployee.objects.entire().filter(employee_id=self.superuser).exists()
-            if hasattr(OffboardingEmployee.objects, "entire")
-            else OffboardingEmployee.objects.filter(employee_id=self.superuser).exists(),
+            (
+                OffboardingEmployee.objects.entire()
+                .filter(employee_id=self.superuser)
+                .exists()
+                if hasattr(OffboardingEmployee.objects, "entire")
+                else OffboardingEmployee.objects.filter(
+                    employee_id=self.superuser
+                ).exists()
+            ),
             f"task manager put the superuser into offboarding (status {resp.status_code})",
         )
 

@@ -83,7 +83,9 @@ def _may_edit_every_target(request, allow_manager=False):
     if not supplied:
         return False
     for value in supplied:
-        employee = Employee.objects.filter(pk=value).first() if value.isdigit() else None
+        employee = (
+            Employee.objects.filter(pk=value).first() if value.isdigit() else None
+        )
         if not allocation_edit_accessibility(
             request, employee, allow_manager=allow_manager
         ):

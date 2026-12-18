@@ -812,7 +812,9 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
 
     def progress_col(self):
 
-        return format_html('<div class="p-percentage">{}%</div>', self.progress_percentage)
+        return format_html(
+            '<div class="p-percentage">{}%</div>', self.progress_percentage
+        )
 
     def target_value_col(self):
         return format_html(

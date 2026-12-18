@@ -1,3 +1,4 @@
+{% load employee_filter %}
 {% load static i18n generic_template_filters %}
 
 <div id="{{view_id}}" class="hlv-container">
@@ -188,7 +189,8 @@
 									</button>
 								{% endif %}
 
-								{% if not document.document_request_id or perms.horilla_documents.change_documentrequest %}
+								{% document_locked document request.user "horilla_documents.delete_document" as doc_locked %}
+{% if not doc_locked and not document.document_request_id or perms.horilla_documents.change_documentrequest %}
 									<form
 										hx-confirm="{% trans 'Are you sure you want to delete this Document Request?' %}"
 										hx-post="{% url 'document-delete' document.id %}"

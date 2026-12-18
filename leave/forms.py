@@ -1477,9 +1477,9 @@ if apps.is_installed("attendance"):
             # own attendance on days off may be converted.
             if employee is not None:
                 allowed = set(
-                    get_leave_day_attendance(
-                        employee, comp_id=instance_id
-                    ).values_list("pk", flat=True)
+                    get_leave_day_attendance(employee, comp_id=instance_id).values_list(
+                        "pk", flat=True
+                    )
                 )
                 if any(attendance.pk not in allowed for attendance in attendance_id):
                     raise forms.ValidationError(

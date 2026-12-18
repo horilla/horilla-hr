@@ -384,9 +384,13 @@ class BankDetailsExportNeedsViewPermission(SecurityProofCase):
         EmployeeBankDetails.objects.create(
             employee_id=self.colleague, bank_name="B", account_number="123456"
         )
-        self.employee_user.user_permissions.add(
-            Permission.objects.get(codename="export_employeebankdetails")
-        ) if Permission.objects.filter(codename="export_employeebankdetails").exists() else None
+        (
+            self.employee_user.user_permissions.add(
+                Permission.objects.get(codename="export_employeebankdetails")
+            )
+            if Permission.objects.filter(codename="export_employeebankdetails").exists()
+            else None
+        )
         req = RequestFactory().get("/x")
         req.user = type(self.employee_user).objects.get(pk=self.employee_user.pk)
         self.assertEqual(_export_row_scope(req, EmployeeBankDetails).count(), 0)

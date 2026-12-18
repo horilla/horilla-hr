@@ -30,7 +30,6 @@ from employee.forms import BulkUpdateFieldForm
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
-from recruitment.methods import can_manage_candidate
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
     export_xlsx,
@@ -51,12 +50,16 @@ from horilla_views.templatetags.generic_template_filters import getattribute
 from recruitment.cbv.candidate_reject_reason import DynamicRejectReasonFormView
 from recruitment.cbv_decorators import all_manager_can_enter, manager_can_enter
 from recruitment.filters import CandidateFilter
-from recruitment.methods import can_view_candidate, visible_candidates
 from recruitment.forms import (
     CandidateExportForm,
     RejectedCandidateForm,
     SkillZoneCreateForm,
     ToSkillZoneForm,
+)
+from recruitment.methods import (
+    can_manage_candidate,
+    can_view_candidate,
+    visible_candidates,
 )
 from recruitment.models import (
     Candidate,
@@ -1029,7 +1032,9 @@ class TalentPoolDynamicCreateFormView(HorillaFormView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
-@method_decorator(manager_can_enter(perm="recruitment.change_candidate"), name="dispatch")
+@method_decorator(
+    manager_can_enter(perm="recruitment.change_candidate"), name="dispatch"
+)
 class ToSkillZoneFormView(HorillaFormView):
     """
     Form View
@@ -1105,7 +1110,9 @@ class ToSkillZoneFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter(perm="recruitment.change_candidate"), name="dispatch")
+@method_decorator(
+    manager_can_enter(perm="recruitment.change_candidate"), name="dispatch"
+)
 class RejectReasonFormView(HorillaFormView):
     """
     Form View

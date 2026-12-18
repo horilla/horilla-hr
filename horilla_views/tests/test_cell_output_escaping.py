@@ -127,7 +127,9 @@ class FormatFilterEscapesValuesTests(SimpleTestCase):
 
     def test_trusted_markup_value_is_kept(self):
         inst = SimpleNamespace(badge=format_html("<b>{}</b>", "ok"))
-        self.assertEqual(format_filter("<div>{badge}</div>", inst), "<div><b>ok</b></div>")
+        self.assertEqual(
+            format_filter("<div>{badge}</div>", inst), "<div><b>ok</b></div>"
+        )
 
     def test_text_value_with_ampersand(self):
         inst = SimpleNamespace(title="R&D")

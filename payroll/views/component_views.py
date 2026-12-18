@@ -56,7 +56,6 @@ from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
-from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
 
 # from leave.models import AvailableLeave
 from notifications.signals import notify
@@ -69,6 +68,7 @@ from payroll.filters import (
     ReimbursementFilter,
 )
 from payroll.forms import component_forms as forms
+from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
 from payroll.methods.deductions import create_deductions
 from payroll.methods.methods import paginator_qry, payslip_fields, save_payslip
 from payroll.methods.payroll_run import (  # noqa: F401  (re-exported for callers)
@@ -1975,7 +1975,9 @@ def get_assigned_leaves(request):
         )
     from horilla.decorators import can_act_on_employee
 
-    target = Employee.objects.filter(id=emp_id).first() if str(emp_id).isdigit() else None
+    target = (
+        Employee.objects.filter(id=emp_id).first() if str(emp_id).isdigit() else None
+    )
     if target is None or not (
         request.user.has_perm("leave.view_availableleave")
         or can_act_on_employee(
@@ -2147,9 +2149,7 @@ def reimbursement_attachments(request, instance_id):
 
 
 @login_required
-@owner_can_enter(
-    "payroll.delete_reimbursement", Reimbursement, require_object=True
-)
+@owner_can_enter("payroll.delete_reimbursement", Reimbursement, require_object=True)
 def delete_attachments(request, _reimbursement_id):
     """
     This mehtod is used to delete the attachements

@@ -4,7 +4,6 @@ from datetime import datetime
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
-from django.core.exceptions import PermissionDenied
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.translation import gettext as _
@@ -21,36 +20,6 @@ from horilla.decorators import (
 from horilla.http.response import HorillaRedirect
 from horilla_meet.methods import get_google_credentials
 from horilla_meet.models import *
-
-
-def save_google_meeting(meeting_id, defaults):
-    """
-    Update the Google meeting with ``meeting_id`` or create a new one.
-
-    ``update_or_create`` locks the row it reads (``SELECT ... FOR UPDATE``).
-    GoogleMeeting's default manager joins the employee's work information, a
-    nullable relation, and PostgreSQL refuses a row lock across the nullable
-    side of an outer join. So the existing meeting is read through the plain
-    base manager and saved normally.
-
-    The base manager is used only to read the row. Whether the caller may see
-    the meeting is still decided by the scoped default manager, as it was with
-    ``update_or_create``: a meeting outside the caller's companies is refused,
-    not updated.
-
-    Returns ``(meeting, created)`` like ``update_or_create``.
-    """
-    meeting = None
-    if meeting_id:
-        if not GoogleMeeting.objects.filter(id=meeting_id).exists():
-            raise PermissionDenied("Meeting is outside the caller's scope.")
-        meeting = GoogleMeeting._base_manager.filter(id=meeting_id).first()
-    if meeting is None:
-        return GoogleMeeting.objects.create(**defaults), True
-    for field, value in defaults.items():
-        setattr(meeting, field, value)
-    meeting.save()
-    return meeting, False
 
 
 @login_required
@@ -261,9 +230,9 @@ if apps.is_installed("recruitment"):
             meeting_id = None
 
         try:
-            meeting, created = save_google_meeting(
-                meeting_id,
-                {
+            meeting, created = GoogleMeeting.objects.update_or_create(
+                id=meeting_id,
+                defaults={
                     "title": title,
                     "start_time": start_time,
                     "description": description,
@@ -344,9 +313,9 @@ if apps.is_installed("pms"):
             meeting_id = None
 
         try:
-            Gmeeting, created = save_google_meeting(
-                meeting_id,
-                {
+            Gmeeting, created = GoogleMeeting.objects.update_or_create(
+                id=meeting_id,
+                defaults={
                     "title": title,
                     "start_time": start_time,
                     "description": description,

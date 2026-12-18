@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n %} {% load employee_filter %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     {% if instance.document_request_id and not instance.document %}
         <button
@@ -63,7 +63,8 @@
         </button>
     {% endif %}
 
-    {% if not instance.document_request_id or perms.horilla_documents.change_documentrequest %}
+    {% document_locked instance request.user "horilla_documents.delete_document" as doc_locked %}
+    {% if not doc_locked and not instance.document_request_id or perms.horilla_documents.change_documentrequest %}
         <form
             hx-confirm="{% if instance.document_request_id %}{% trans 'Are you sure you want to delete this Document Request?' %}{% else %}{% trans 'Are you sure you want to delete this document?' %}{% endif %}"
             hx-post="{% url 'document-delete' instance.id %}"

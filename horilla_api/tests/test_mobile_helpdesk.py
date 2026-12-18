@@ -206,7 +206,9 @@ class MobileHelpdeskAttachmentTests(HelpdeskTestBase):
         self.assertEqual(b"".join(response.streaming_content), b"hello")
 
 
-class MobileHelpdeskNotificationTests(HelpdeskTestBase):
+class ManagedTicketBase(HelpdeskTestBase):
+    """A department manager with every permission, and a helper that raises a ticket to the department."""
+
     def setUp(self):
         super().setUp()
         self.manager_user = make_user("ticket_manager", is_superuser=True)
@@ -232,6 +234,8 @@ class MobileHelpdeskNotificationTests(HelpdeskTestBase):
         self.assertEqual(response.status_code, 201, response.content)
         return Ticket.objects.get()
 
+
+class MobileHelpdeskNotificationTests(ManagedTicketBase):
     def test_raising_a_ticket_tells_the_department_manager_and_not_the_owner(self):
         ticket = self.raise_ticket()
         tells = Notification.objects.filter(recipient=self.manager_user)
@@ -282,3 +286,86 @@ class MobileHelpdeskNotificationTests(HelpdeskTestBase):
         DepartmentManager.objects.all().delete()
         self.raise_ticket()
         self.assertEqual(Notification.objects.count(), 0)
+
+
+class MobileResolveAndCloseTests(ManagedTicketBase):
+    """Who may resolve or close a ticket from the app, and what the detail says they may do."""
+
+    def url(self, ticket):
+        return f"{BASE}ticket/{ticket.id}/status/"
+
+    def test_the_owner_may_resolve_or_close_their_own_open_ticket(self):
+        ticket = self.raise_ticket()
+        detail = self.client.get(f"{BASE}ticket/{ticket.id}/").json()
+        self.assertEqual(sorted(detail["allowed_statuses"]), ["canceled", "resolved"])
+        self.assertEqual(
+            self.client.put(
+                self.url(ticket), {"status": "resolved"}, format="json"
+            ).status_code,
+            200,
+        )
+        ticket.refresh_from_db()
+        self.assertEqual(ticket.status, "resolved")
+        self.assertIsNotNone(ticket.resolved_date)
+
+    def test_the_owner_cannot_move_it_anywhere_else_or_reopen_it(self):
+        ticket = self.raise_ticket()
+        self.assertEqual(
+            self.client.put(
+                self.url(ticket), {"status": "on_hold"}, format="json"
+            ).status_code,
+            403,
+        )
+        self.client.put(self.url(ticket), {"status": "canceled"}, format="json")
+        self.assertEqual(
+            self.client.put(
+                self.url(ticket), {"status": "new"}, format="json"
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(f"{BASE}ticket/{ticket.id}/").json()["allowed_statuses"], []
+        )
+
+    def test_someone_unrelated_cannot_change_it(self):
+        ticket = self.raise_ticket()
+        other = APIClient()
+        other.force_authenticate(user=self.other_user)
+        self.assertEqual(
+            other.put(
+                self.url(ticket), {"status": "canceled"}, format="json"
+            ).status_code,
+            403,
+        )
+
+    def test_an_assignee_may_resolve_it(self):
+        ticket = self.raise_ticket()
+        ticket.assigned_to.add(self.other)
+        other = APIClient()
+        other.force_authenticate(user=self.other_user)
+        self.assertEqual(
+            other.put(
+                self.url(ticket), {"status": "resolved"}, format="json"
+            ).status_code,
+            200,
+        )
+
+    def test_staff_with_the_change_permission_may_use_any_status(self):
+        ticket = self.raise_ticket()
+        detail = self.manager_client.get(f"{BASE}ticket/{ticket.id}/").json()
+        self.assertIn("on_hold", detail["allowed_statuses"])
+        self.assertNotIn("new", detail["allowed_statuses"])
+        self.assertEqual(
+            self.manager_client.put(
+                self.url(ticket), {"status": "on_hold"}, format="json"
+            ).status_code,
+            200,
+        )
+
+
+class TicketListCellTests(ManagedTicketBase):
+    def test_a_ticket_with_nobody_assigned_shows_nothing_in_the_assigned_cell(self):
+        ticket = self.raise_ticket()
+        self.assertEqual(ticket.get_assigned_to(), "")
+        ticket.assigned_to.add(self.other)
+        self.assertEqual(ticket.get_assigned_to(), self.other.get_full_name())

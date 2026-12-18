@@ -2904,9 +2904,7 @@ def decided_request_locked(user, model, pk, perm):
     if not pk or user.has_perm(perm):
         return False
     return (
-        model.objects.filter(pk=pk)
-        .filter(Q(approved=True) | Q(canceled=True))
-        .exists()
+        model.objects.filter(pk=pk).filter(Q(approved=True) | Q(canceled=True)).exists()
     )
 
 

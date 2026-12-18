@@ -198,8 +198,11 @@ class OnboardingPortalTests(SecurityProofCase):
         email = "portalhire@test.horilla"
         cls.hire_user = make_user(email, password=PASSWORD, email=email)
         cls.hire = make_employee(
-            company=cls.company_a, email=email, user=cls.hire_user,
-            first_name="Portal", last_name="Hire",
+            company=cls.company_a,
+            email=email,
+            user=cls.hire_user,
+            first_name="Portal",
+            last_name="Hire",
         )
         rec = make_recruitment(company=cls.company_a, title="Portal opening")
         cls.candidate = make_candidate(
@@ -251,8 +254,11 @@ class OnboardingPortalTests(SecurityProofCase):
         self.client_as("anonymous").post(
             f"/onboarding/employee-bank-details/{portal.token}/",
             {
-                "bank_name": "X", "account_number": "OTHER-1", "branch": "X",
-                "address": "X", "any_other_code1": "X",
+                "bank_name": "X",
+                "account_number": "OTHER-1",
+                "branch": "X",
+                "address": "X",
+                "any_other_code1": "X",
             },
         )
         self.assertFalse(
@@ -261,8 +267,11 @@ class OnboardingPortalTests(SecurityProofCase):
 
     def test_existing_account_number_is_masked(self):
         EmployeeBankDetails.objects.create(
-            employee_id=self.hire, bank_name="Hire Bank",
-            account_number=self.ACCOUNT, branch="Main", any_other_code1="I",
+            employee_id=self.hire,
+            bank_name="Hire Bank",
+            account_number=self.ACCOUNT,
+            branch="Main",
+            any_other_code1="I",
         )
         portal = self._portal()
         resp = self.client_as("anonymous").get(
@@ -279,7 +288,9 @@ class OnboardingPortalTests(SecurityProofCase):
             created_at=timezone.now() - timedelta(days=15)
         )
         for path in ("employee-bank-details", "user-creation", "profile-view"):
-            resp = self.client_as("anonymous").get(f"/onboarding/{path}/{portal.token}/")
+            resp = self.client_as("anonymous").get(
+                f"/onboarding/{path}/{portal.token}/"
+            )
             self.assertTemplateUsed(resp, "404.html")
         self._bank_post(portal.token)
         self.assertFalse(
@@ -337,18 +348,30 @@ class SalaryFilterTests(SecurityProofCase):
         return set(resp.json()["ids"])
 
     def test_permission_holder_filters_by_salary(self):
-        inside = self._ids("hr_manager", employee_work_info__basic_salary__gte=70000,
-                           employee_work_info__basic_salary__lt=75000)
-        outside = self._ids("hr_manager", employee_work_info__basic_salary__gte=80000,
-                            employee_work_info__basic_salary__lt=90000)
+        inside = self._ids(
+            "hr_manager",
+            employee_work_info__basic_salary__gte=70000,
+            employee_work_info__basic_salary__lt=75000,
+        )
+        outside = self._ids(
+            "hr_manager",
+            employee_work_info__basic_salary__gte=80000,
+            employee_work_info__basic_salary__lt=90000,
+        )
         self.assertIn(self.colleague.pk, inside)
         self.assertNotIn(self.colleague.pk, outside)
 
     def test_salary_filter_ignored_without_permission(self):
-        inside = self._ids("employee", employee_work_info__basic_salary__gte=70000,
-                           employee_work_info__basic_salary__lt=75000)
-        outside = self._ids("employee", employee_work_info__basic_salary__gte=80000,
-                            employee_work_info__basic_salary__lt=90000)
+        inside = self._ids(
+            "employee",
+            employee_work_info__basic_salary__gte=70000,
+            employee_work_info__basic_salary__lt=75000,
+        )
+        outside = self._ids(
+            "employee",
+            employee_work_info__basic_salary__gte=80000,
+            employee_work_info__basic_salary__lt=90000,
+        )
         self.assertEqual(inside, outside)
 
 
@@ -362,11 +385,15 @@ class OffboardingScopeTests(SecurityProofCase):
             title="Team exit", description="x", company_id=cls.company_a
         )
         cls.off.managers.add(cls.manager)
-        cls.notice = OffboardingStage.objects.get(offboarding_id=cls.off, type="notice_period")
+        cls.notice = OffboardingStage.objects.get(
+            offboarding_id=cls.off, type="notice_period"
+        )
         cls.handover = OffboardingStage.objects.create(
             title="Handover", type="handover", offboarding_id=cls.off
         )
-        cls.archived = OffboardingStage.objects.get(offboarding_id=cls.off, type="archived")
+        cls.archived = OffboardingStage.objects.get(
+            offboarding_id=cls.off, type="archived"
+        )
 
     def _add(self, persona, employee):
         today = date.today()
@@ -412,7 +439,9 @@ class OffboardingScopeTests(SecurityProofCase):
     def test_manager_moves_between_ordinary_stages_but_not_to_archived(self):
         from offboarding.models import OffboardingEmployee
 
-        oe = OffboardingEmployee.objects.create(employee_id=self.report, stage_id=self.notice)
+        oe = OffboardingEmployee.objects.create(
+            employee_id=self.report, stage_id=self.notice
+        )
         self._move("manager_of_one", oe, self.handover)
         oe.refresh_from_db()
         self.assertEqual(oe.stage_id, self.handover)
@@ -424,7 +453,9 @@ class OffboardingScopeTests(SecurityProofCase):
     def test_permission_holder_archives(self):
         from offboarding.models import OffboardingEmployee
 
-        oe = OffboardingEmployee.objects.create(employee_id=self.colleague, stage_id=self.notice)
+        oe = OffboardingEmployee.objects.create(
+            employee_id=self.colleague, stage_id=self.notice
+        )
         self._move("hr_manager", oe, self.archived)
         oe.refresh_from_db()
         self.assertEqual(oe.stage_id, self.archived)
@@ -433,7 +464,9 @@ class OffboardingScopeTests(SecurityProofCase):
     def test_unrelated_employee_cannot_move(self):
         from offboarding.models import OffboardingEmployee
 
-        oe = OffboardingEmployee.objects.create(employee_id=self.colleague, stage_id=self.notice)
+        oe = OffboardingEmployee.objects.create(
+            employee_id=self.colleague, stage_id=self.notice
+        )
         self._move("employee", oe, self.handover)
         oe.refresh_from_db()
         self.assertEqual(oe.stage_id, self.notice)

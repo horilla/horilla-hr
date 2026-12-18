@@ -8,7 +8,6 @@ or delete the account and lock the owner out. ``can_modify_account`` is the one
 place that answers the question.
 """
 
-
 # Every employee is given these two when their account is created
 # (employee/models.py), so they say nothing about privilege. Counting them would
 # refuse a narrowly-permissioned administrator (say, one who only holds

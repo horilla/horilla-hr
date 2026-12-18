@@ -7,6 +7,7 @@ from django.forms import ValidationError
 from django.middleware.csrf import get_token
 from django.urls import reverse_lazy
 from django.utils.html import format_html, format_html_join
+from django.utils.safestring import mark_safe
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
@@ -283,11 +284,7 @@ class Ticket(HorillaModel):
         """
         This method is used to get the assigned to
         """
-        assigned_to = self.assigned_to.all()
-        if assigned_to:
-            assigned_to = ", ".join([emp.get_full_name() for emp in assigned_to])
-
-        return assigned_to
+        return ", ".join(emp.get_full_name() for emp in self.assigned_to.all())
 
     @staticmethod
     def clean_tag_color(color):
@@ -398,14 +395,17 @@ class Ticket(HorillaModel):
                 <label for="star{i}{self.id}" title="{title}"></label>
             """
 
+        # built only from ids, translated titles and the CSRF token, so it is trusted markup
         if not editable:
-            return f"""
+            return mark_safe(
+                f"""
                 <div class="d-flex">
                     <div class="oh-rate" style="pointer-events: none" onclick="event.stopPropagation()">
                         {rating_inputs}
                     </div>
                 </div>
             """
+            )
 
         html = f"""
             <form hx-swap="none" hx-post="{reverse_lazy('update-priority', kwargs = {'ticket_id' : self.id})}" method="post">
@@ -418,7 +418,7 @@ class Ticket(HorillaModel):
                 </div>
             </form>
         """
-        return html
+        return mark_safe(html)
 
     def row_colors(self):
         """
@@ -507,6 +507,7 @@ class Ticket(HorillaModel):
                     </select>
                 </div>
             """
+            return mark_safe(col)
         return col
 
     def __str__(self):

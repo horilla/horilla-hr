@@ -182,6 +182,26 @@ class Document(HorillaModel):
                     asset_tracking_id=f"DIG_ID0{self.pk}",
                 )
 
+    def is_admin_uploaded(self):
+        """
+        True for a document someone other than its employee added directly
+        (not through a document request, which the employee fulfils). Records
+        without a creator are treated as the employee's own.
+        """
+        if self.document_request_id_id or not self.created_by_id:
+            return False
+        return self.created_by_id != self.employee_id.employee_user_id_id
+
+    def is_locked_for(self, user, perm):
+        """
+        True when ``user`` is the document's own employee, the document was
+        uploaded by someone else, and ``user`` lacks ``perm``. Such an employee
+        may view the document but not edit or delete it.
+        """
+        if not self.is_admin_uploaded() or user.has_perm(perm):
+            return False
+        return self.employee_id.employee_user_id_id == user.pk
+
     def upload_documents_count(self):
         total_requests = Document.objects.filter(
             document_request_id=self.document_request_id

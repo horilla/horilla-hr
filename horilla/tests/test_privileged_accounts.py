@@ -129,9 +129,7 @@ class RuleTests(Base):
             BASELINE_PERMISSIONS <= ordinary_user.get_all_permissions(),
             "a hire's account should carry the baseline pair",
         )
-        self.assertFalse(
-            BASELINE_PERMISSIONS <= narrow_user.get_all_permissions()
-        )
+        self.assertFalse(BASELINE_PERMISSIONS <= narrow_user.get_all_permissions())
         self.assertTrue(can_modify_account(narrow_user, ordinary_user))
 
     def test_a_real_extra_permission_still_protects_the_account(self):
@@ -206,7 +204,9 @@ class DeleteAndArchiveTests(Base):
 
     def test_hr_can_delete_an_ordinary_employee(self):
         doomed = make_employee(
-            company=self.company, email="pv_doomed@test.horilla", user=make_user("pv_doomed")
+            company=self.company,
+            email="pv_doomed@test.horilla",
+            user=make_user("pv_doomed"),
         )
         drop_contracts(doomed)
         self.as_user(self.hr_user).post(
@@ -223,7 +223,9 @@ class DeleteAndArchiveTests(Base):
 
     def test_hr_cannot_bulk_delete_a_superuser_but_deletes_the_rest(self):
         doomed = make_employee(
-            company=self.company, email="pv_doomed2@test.horilla", user=make_user("pv_doomed2")
+            company=self.company,
+            email="pv_doomed2@test.horilla",
+            user=make_user("pv_doomed2"),
         )
         drop_contracts(doomed, self.owner)
         self.as_user(self.hr_user).post(
@@ -289,16 +291,22 @@ class AllocationEditTests(Base):
     def test_a_read_only_recruitment_permission_may_see_but_not_edit(self):
         request = self._request(self.recruiter_user)
         self.assertFalse(allocation_edit_accessibility(request, self.plain))
-        self.assertFalse(allocation_edit_accessibility(request, self.plain, allow_manager=True))
+        self.assertFalse(
+            allocation_edit_accessibility(request, self.plain, allow_manager=True)
+        )
 
     def test_hr_may_edit_an_ordinary_employee_but_not_a_superuser(self):
         request = self._request(self.hr_user)
         self.assertTrue(allocation_edit_accessibility(request, self.plain))
         self.assertFalse(allocation_edit_accessibility(request, self.owner))
 
-    def test_a_reporting_manager_edits_personal_details_but_not_work_info_or_email(self):
+    def test_a_reporting_manager_edits_personal_details_but_not_work_info_or_email(
+        self,
+    ):
         request = self._request(self.manager_user)
-        self.assertTrue(allocation_edit_accessibility(request, self.plain, allow_manager=True))
+        self.assertTrue(
+            allocation_edit_accessibility(request, self.plain, allow_manager=True)
+        )
         self.assertFalse(allocation_edit_accessibility(request, self.plain))
         self.assertFalse(can_edit_login_email(request, self.plain))
 
@@ -329,7 +337,9 @@ class AllocationEditTests(Base):
         data = self._form_data(
             PersonalForm, self.plain, instance_id=self.plain.pk, address="1 New Road"
         )
-        self.as_user(self.hr_user).post(reverse("personal-form") + f"?instance_id={data['instance_id']}", data, **HX)
+        self.as_user(self.hr_user).post(
+            reverse("personal-form") + f"?instance_id={data['instance_id']}", data, **HX
+        )
         self.assertEqual(Employee.objects.get(pk=self.plain.pk).address, "1 New Road")
 
     def test_a_posted_change_to_the_owner_is_refused(self):
@@ -337,9 +347,14 @@ class AllocationEditTests(Base):
 
         email = Employee.objects.get(pk=self.owner.pk).email
         data = self._form_data(
-            PersonalForm, self.owner, instance_id=self.owner.pk, email="attacker@evil.test"
+            PersonalForm,
+            self.owner,
+            instance_id=self.owner.pk,
+            email="attacker@evil.test",
         )
-        self.as_user(self.hr_user).post(reverse("personal-form") + f"?instance_id={data['instance_id']}", data, **HX)
+        self.as_user(self.hr_user).post(
+            reverse("personal-form") + f"?instance_id={data['instance_id']}", data, **HX
+        )
         self.assertEqual(Employee.objects.get(pk=self.owner.pk).email, email)
 
     def test_a_manager_cannot_change_the_login_email_but_can_change_the_rest(self):
@@ -353,7 +368,9 @@ class AllocationEditTests(Base):
             email="hijack@evil.test",
             address="2 Manager Lane",
         )
-        self.as_user(self.manager_user).post(reverse("personal-form") + f"?instance_id={data['instance_id']}", data, **HX)
+        self.as_user(self.manager_user).post(
+            reverse("personal-form") + f"?instance_id={data['instance_id']}", data, **HX
+        )
         refreshed = Employee.objects.get(pk=self.plain.pk)
         self.assertEqual(refreshed.email, email)
         self.assertEqual(refreshed.address, "2 Manager Lane")
@@ -365,7 +382,9 @@ class AllocationEditTests(Base):
         data = self._form_data(
             WorkInfo, info, instance_id=self.plain.pk, basic_salary=4321
         )
-        self.as_user(self.hr_user).post(reverse("work-form") + f"?instance_id={data['instance_id']}", data, **HX)
+        self.as_user(self.hr_user).post(
+            reverse("work-form") + f"?instance_id={data['instance_id']}", data, **HX
+        )
         self.assertEqual(
             Employee.objects.get(pk=self.plain.pk).employee_work_info.basic_salary, 4321
         )
@@ -378,7 +397,9 @@ class AllocationEditTests(Base):
         data = self._form_data(
             WorkInfo, info, instance_id=self.plain.pk, basic_salary=999999
         )
-        self.as_user(self.manager_user).post(reverse("work-form") + f"?instance_id={data['instance_id']}", data, **HX)
+        self.as_user(self.manager_user).post(
+            reverse("work-form") + f"?instance_id={data['instance_id']}", data, **HX
+        )
         self.assertEqual(
             Employee.objects.get(pk=self.plain.pk).employee_work_info.basic_salary,
             before,
@@ -414,9 +435,9 @@ class InvitationTests(Base):
 
         backend = mock.MagicMock()
         backend.configuration = True
-        with mock.patch("employee.views.ConfiguredEmailBackend", return_value=backend), mock.patch(
-            "employee.views.InvitationMailSendThread"
-        ) as thread:
+        with mock.patch(
+            "employee.views.ConfiguredEmailBackend", return_value=backend
+        ), mock.patch("employee.views.InvitationMailSendThread") as thread:
             self.as_user(user).post(
                 reverse("employee-bulk-send-invitation"),
                 {"ids": json.dumps(ids)},
@@ -483,9 +504,7 @@ class ImportUpdateTests(Base):
         from master_import.tests.test_import import rows_for
 
         Employee.objects.filter(pk=self.owner.pk).update(badge_id="E-OWN")
-        return rows_for(
-            {"Employee ID": "E-OWN", "Work Email": "evil@attacker.test"}
-        )
+        return rows_for({"Employee ID": "E-OWN", "Work Email": "evil@attacker.test"})
 
     def _messages(self, result):
         return " ".join(
@@ -493,8 +512,8 @@ class ImportUpdateTests(Base):
         )
 
     def test_update_mode_refuses_a_row_that_matches_the_owner(self):
-        from master_import.datasets.base import Context
         from master_import.datasets import get_dataset
+        from master_import.datasets.base import Context
 
         EMPLOYEES = get_dataset("employees")
 
@@ -508,8 +527,8 @@ class ImportUpdateTests(Base):
         self.assertEqual(result.valid, [])
 
     def test_a_superuser_importer_is_not_refused(self):
-        from master_import.datasets.base import Context
         from master_import.datasets import get_dataset
+        from master_import.datasets.base import Context
 
         EMPLOYEES = get_dataset("employees")
 
@@ -524,8 +543,8 @@ class ImportUpdateTests(Base):
     def test_the_commit_refuses_too(self):
         from django.core.exceptions import PermissionDenied
 
-        from master_import.datasets.base import Context
         from master_import.datasets import get_dataset
+        from master_import.datasets.base import Context
 
         EMPLOYEES = get_dataset("employees")
 
@@ -540,9 +559,12 @@ class ImportUpdateTests(Base):
             },
         }
         with self.assertRaises(PermissionDenied):
-            EMPLOYEES.commit([row], Context(user=self.hr_user, company=None), mode="update")
+            EMPLOYEES.commit(
+                [row], Context(user=self.hr_user, company=None), mode="update"
+            )
         self.assertNotEqual(
-            HorillaUser.objects.get(pk=self.owner_user.pk).username, "evil@attacker.test"
+            HorillaUser.objects.get(pk=self.owner_user.pk).username,
+            "evil@attacker.test",
         )
 
 
@@ -566,7 +588,11 @@ class SiblingArchivePathTests(Base):
         self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)
 
     def _offboard(self, *employees):
-        from offboarding.models import Offboarding, OffboardingEmployee, OffboardingStage
+        from offboarding.models import (
+            Offboarding,
+            OffboardingEmployee,
+            OffboardingStage,
+        )
 
         offboarding = Offboarding.objects.create(title="Exit", description="x")
         stage = OffboardingStage.objects.create(
@@ -626,7 +652,9 @@ class SiblingArchivePathTests(Base):
         self.assertFalse(HorillaUser.objects.get(pk=self.plain_user.pk).is_active)
         # and the person they managed was handed to the successor
         self.assertEqual(
-            Employee.objects.get(pk=report.pk).employee_work_info.reporting_manager_id_id,
+            Employee.objects.get(
+                pk=report.pk
+            ).employee_work_info.reporting_manager_id_id,
             self.hr.pk,
         )
 

@@ -223,9 +223,7 @@ class StageGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        stage = (
-            StageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
-        )
+        stage = StageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
         if stage is None:
             return Response({"error": _("Stage not found")}, status=404)
         serializer = StageSerializer(stage)
@@ -416,7 +414,10 @@ class InterviewScheduleGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         interview = (
-            InterviewScheduleGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            InterviewScheduleGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if interview is None:
             return Response({"error": _("InterviewSchedule not found")}, status=404)
@@ -491,9 +492,7 @@ class SkillGetUpdateDeleteAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        skill = (
-            SkillGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
-        )
+        skill = SkillGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
         if skill is None:
             return Response({"error": _("Skill not found")}, status=404)
         serializer = SkillSerializer(skill)
@@ -754,7 +753,10 @@ class SkillZoneCandidateGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         skill_zone_candidate = (
-            SkillZoneCandidateGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            SkillZoneCandidateGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if skill_zone_candidate is None:
             return Response({"error": _("SkillZoneCandidate not found")}, status=404)
@@ -839,7 +841,10 @@ class CandidateRatingGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         rating = (
-            CandidateRatingGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            CandidateRatingGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if rating is None:
             return Response({"error": _("CandidateRating not found")}, status=404)
@@ -1001,7 +1006,10 @@ class RejectedCandidateGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         rejected = (
-            RejectedCandidateGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            RejectedCandidateGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if rejected is None:
             return Response({"error": _("RejectedCandidate not found")}, status=404)
@@ -1088,7 +1096,10 @@ class CandidateDocumentRequestGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         doc_request = (
-            CandidateDocumentRequestGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            CandidateDocumentRequestGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if doc_request is None:
             return Response(
@@ -1187,7 +1198,10 @@ class CandidateDocumentGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         document = (
-            CandidateDocumentGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            CandidateDocumentGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if document is None:
             return Response({"error": _("CandidateDocument not found")}, status=404)
@@ -1268,7 +1282,10 @@ class LinkedInAccountGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         account = (
-            LinkedInAccountGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            LinkedInAccountGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if account is None:
             return Response({"error": _("LinkedInAccount not found")}, status=404)

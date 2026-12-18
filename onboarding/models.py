@@ -425,9 +425,7 @@ class OnboardingPortal(HorillaModel):
         if portal is None and len(token) != 64:
             portal = cls.objects.filter(token=token).first()
             if portal is not None:
-                cls.objects.filter(pk=portal.pk).update(
-                    token=cls.hash_token(token)
-                )
+                cls.objects.filter(pk=portal.pk).update(token=cls.hash_token(token))
         return portal
 
     def issue_token(self, token):

@@ -6,13 +6,9 @@ from django.http import HttpResponse
 from django.test import RequestFactory
 
 from attendance.models import Attendance
-from horilla.decorators import (
-    can_act_on_employee,
-    scoped_ids,
-    scoped_manager_can_enter,
-)
-from horilla.tests.security.base import SecurityProofCase
+from horilla.decorators import can_act_on_employee, scoped_ids, scoped_manager_can_enter
 from horilla.testkit.factories import make_attendance
+from horilla.tests.security.base import SecurityProofCase
 
 
 class ScopedManagerTests(SecurityProofCase):
@@ -23,14 +19,18 @@ class ScopedManagerTests(SecurityProofCase):
         self.assertTrue(can_act_on_employee(m, r, self.perm))
         self.assertFalse(can_act_on_employee(m, other, self.perm))
         self.assertFalse(can_act_on_employee(m, self.manager, self.perm))
-        self.assertTrue(can_act_on_employee(m, self.manager, self.perm, allow_self=True))
+        self.assertTrue(
+            can_act_on_employee(m, self.manager, self.perm, allow_self=True)
+        )
         self.assertTrue(can_act_on_employee(self.super_user, other, self.perm))
         self.assertFalse(can_act_on_employee(self.employee_user, other, self.perm))
         self.assertFalse(can_act_on_employee(m, None, self.perm))
 
     def test_decorator_and_ids(self):
         att_r = make_attendance(employee=self.report, attendance_date=date(2026, 1, 5))
-        att_o = make_attendance(employee=self.colleague, attendance_date=date(2026, 1, 5))
+        att_o = make_attendance(
+            employee=self.colleague, attendance_date=date(2026, 1, 5)
+        )
 
         @scoped_manager_can_enter(self.perm, Attendance)
         def view(request, pk):

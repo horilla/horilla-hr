@@ -898,7 +898,8 @@ class AddCandidateFormView(HorillaFormView):
             return False
         employee = getattr(user, "employee_get", None)
         return _manages_stage(self.request, stage) or bool(
-            employee and recruitment.recruitment_managers.filter(pk=employee.pk).exists()
+            employee
+            and recruitment.recruitment_managers.filter(pk=employee.pk).exists()
         )
 
     def form_valid(self, form: AddCandidateForm) -> HttpResponse:

@@ -23,8 +23,7 @@ def manages_recruitment(user, recruitment, perm=None):
         return True
     employee = _employee(user)
     return bool(
-        employee
-        and recruitment.recruitment_managers.filter(pk=employee.pk).exists()
+        employee and recruitment.recruitment_managers.filter(pk=employee.pk).exists()
     )
 
 

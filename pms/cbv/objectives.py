@@ -25,6 +25,7 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from notifications.signals import notify
+from pms.access import can_view, visible_queryset
 from pms.cbv.key_result import KeyResultFormView
 from pms.filters import ActualObjectiveFilter, KeyResultFilter
 from pms.forms import (
@@ -33,7 +34,6 @@ from pms.forms import (
     EmployeeObjectiveCreateForm,
     ObjectiveForm,
 )
-from pms.access import can_view, visible_queryset
 from pms.models import EmployeeKeyResult, EmployeeObjective, Objective
 
 

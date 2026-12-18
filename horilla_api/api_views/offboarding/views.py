@@ -204,7 +204,10 @@ class OffboardingStageGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         stage = (
-            OffboardingStageGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            OffboardingStageGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if stage is None:
             return Response({"error": _("OffboardingStage not found")}, status=404)
@@ -298,7 +301,10 @@ class OffboardingEmployeeGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         employee = (
-            OffboardingEmployeeGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            OffboardingEmployeeGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if employee is None:
             return Response({"error": _("OffboardingEmployee not found")}, status=404)
@@ -394,7 +400,10 @@ class ResignationLetterGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         letter = (
-            ResignationLetterGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            ResignationLetterGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if letter is None:
             return Response({"error": _("ResignationLetter not found")}, status=404)
@@ -475,7 +484,10 @@ class OffboardingTaskGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         task = (
-            OffboardingTaskGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            OffboardingTaskGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if task is None:
             return Response({"error": _("OffboardingTask not found")}, status=404)
@@ -651,7 +663,10 @@ class OffboardingNoteGetUpdateDeleteAPIView(APIView):
 
     def get(self, request, pk):
         note = (
-            OffboardingNoteGetCreateAPIView().get_queryset(request).filter(pk=pk).first()
+            OffboardingNoteGetCreateAPIView()
+            .get_queryset(request)
+            .filter(pk=pk)
+            .first()
         )
         if note is None:
             return Response({"error": _("OffboardingNote not found")}, status=404)

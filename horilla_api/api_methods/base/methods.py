@@ -21,7 +21,9 @@ def groupby_queryset(request, url, field_name, queryset):
     try:
         validate_field_path(queryset.model, field_name)
     except FieldPathError as error:
-        raise ValidationError({"groupby_field": "This field cannot be grouped by."}) from error
+        raise ValidationError(
+            {"groupby_field": "This field cannot be grouped by."}
+        ) from error
     queryset_with_counts = queryset.values(field_name)
 
     counts = Counter(item[field_name] for item in queryset_with_counts)

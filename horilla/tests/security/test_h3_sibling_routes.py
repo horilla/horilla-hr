@@ -12,8 +12,14 @@ import datetime
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 
-from base.models import EmailLog, RotatingShift, RotatingShiftAssign
-from base.models import RotatingWorkType, RotatingWorkTypeAssign, WorkType
+from base.models import (
+    EmailLog,
+    RotatingShift,
+    RotatingShiftAssign,
+    RotatingWorkType,
+    RotatingWorkTypeAssign,
+    WorkType,
+)
 from employee.models import EmployeeWorkInformation
 from horilla.testkit import make_employee, make_user
 from horilla.testkit.factories import (
@@ -82,7 +88,11 @@ class EmployeeViewHeaderTests(SiblingRouteBase):
         # Another company's employee cannot see the record at all: the view
         # refuses (a record the caller cannot see no longer opens the view).
         response = self.client_as("other_company_employee").get(url)
-        self.assertNotEqual(response.status_code, 200) if response.status_code == 302 else self.assertDenied(response)
+        (
+            self.assertNotEqual(response.status_code, 200)
+            if response.status_code == 302
+            else self.assertDenied(response)
+        )
 
     def test_employee_view_header_owner_manager_hr_keep_access(self):
         url = f"/employee/employee-view/{self.report.pk}/"
@@ -246,9 +256,7 @@ class NoteFileRouteTests(SiblingRouteBase):
         )
 
     def _new_file(self):
-        f = self.StageFiles.objects.create(
-            files=SimpleUploadedFile("h3.txt", b"x")
-        )
+        f = self.StageFiles.objects.create(files=SimpleUploadedFile("h3.txt", b"x"))
         self.note.stage_files.add(f)
         return f
 

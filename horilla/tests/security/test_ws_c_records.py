@@ -18,9 +18,9 @@ from horilla.testkit.factories import (
     make_attendance,
     make_available_leave,
     make_candidate,
-    make_leave_request,
     make_employee,
     make_job_position,
+    make_leave_request,
     make_leave_type,
     make_recruitment,
     make_stage,
@@ -229,7 +229,10 @@ class EmployeeRecordTests(SecurityProofCase):
         self.assertNotLeaked(r, self.colleague.email)
 
     def test_emp05_real_manager_and_hr_keep_the_page(self):
-        for persona, target in (("manager_of_one", self.report), ("hr_manager", self.colleague)):
+        for persona, target in (
+            ("manager_of_one", self.report),
+            ("hr_manager", self.colleague),
+        ):
             r = self.client_as(persona).get(
                 reverse("employee-update", args=[target.pk]), **self.HTMX
             )
@@ -330,7 +333,9 @@ class SendMailTests(SecurityProofCase):
         from base.models import HorillaMailTemplate
 
         tpl = HorillaMailTemplate.objects.create(title="WSC t", body="SECRET-BODY")
-        r = self.client_as("employee").get(reverse("get-template-employee", args=[tpl.pk]))
+        r = self.client_as("employee").get(
+            reverse("get-template-employee", args=[tpl.pk])
+        )
         self.assertNotLeaked(r, "SECRET-BODY")
         r = self.client_as("manager_of_one").get(
             reverse("send-mail-employee", args=[self.colleague.pk]), **self.HTMX
@@ -377,7 +382,9 @@ class LeaveTests(SecurityProofCase):
                 employee=emp, leave_type=lt, start_date=TODAY, end_date=TODAY
             )
         with mock.patch("leave.views.generate_leave_request_pdf", side_effect=fake):
-            self.client_as(persona).post(reverse("create-leave-report"), {}, **self.HTMX)
+            self.client_as(persona).post(
+                reverse("create-leave-report"), {}, **self.HTMX
+            )
         return {row["employee"].pk for row in captured.get("employee_data", [])}
 
     def test_leave15_report_only_lists_the_managers_reports(self):
@@ -420,12 +427,11 @@ class PmsRecordRules(pms_writes.PmsRecordWriteCase):
         )
 
     def _post_update(self, persona, feedback, **extra):
-        from horilla.tests.security.test_proof_g1 import form_post_data
-        from pms.forms import FeedbackForm
-
         from django.test import RequestFactory
 
         from horilla.horilla_middlewares import _thread_locals
+        from horilla.tests.security.test_access_control import form_post_data
+        from pms.forms import FeedbackForm
 
         request = RequestFactory().get("/")
         request.user = self.hr_user
@@ -514,7 +520,8 @@ class PmsRecordRules(pms_writes.PmsRecordWriteCase):
         from pms.models import AnonymousFeedback
 
         anon = AnonymousFeedback.objects.create(
-            feedback_subject="s", feedback_description="d",
+            feedback_subject="s",
+            feedback_description="d",
             anonymous_feedback_id=str(self.colleague_user.pk),
         )
         posts(
@@ -603,10 +610,14 @@ class PmsRecordRules(pms_writes.PmsRecordWriteCase):
         )
 
         nobody = Employee.objects.create(
-            employee_first_name="No", employee_last_name="Company",
-            email="nocompany@test.horilla", phone="9999999990",
+            employee_first_name="No",
+            employee_last_name="Company",
+            email="nocompany@test.horilla",
+            phone="9999999990",
         )
-        EmployeeWorkInformation.objects.filter(employee_id=nobody).update(company_id=None)
+        EmployeeWorkInformation.objects.filter(employee_id=nobody).update(
+            company_id=None
+        )
         nobody = Employee.objects.get(pk=nobody.pk)
         with self.assertRaises(PermissionDenied):
             self._resolved(
@@ -698,14 +709,12 @@ class RequestCommentTests(SecurityProofCase):
             reverse("worktype-request-add-comment", args=[req.pk]),
             {"comment": "from owner"},
         )
-        self.assertEqual(WorkTypeRequestComment.objects.filter(request_id=req).count(), 2)
+        self.assertEqual(
+            WorkTypeRequestComment.objects.filter(request_id=req).count(), 2
+        )
 
     def _shift_comment(self, owner, author):
-        from base.models import (
-            BaserequestFile,
-            ShiftRequest,
-            ShiftRequestComment,
-        )
+        from base.models import BaserequestFile, ShiftRequest, ShiftRequestComment
         from horilla.testkit.factories import make_shift
 
         shift = ShiftRequest.objects.create(
@@ -744,7 +753,11 @@ class RequestCommentTests(SecurityProofCase):
             shift, comment, attachment = self._shift_comment(owner, author)
             self.client_as(persona).get(
                 reverse("delete-shift-comment-file"),
-                {"ids": [attachment.pk], "shift_id": shift.pk, "comment_id": comment.pk},
+                {
+                    "ids": [attachment.pk],
+                    "shift_id": shift.pk,
+                    "comment_id": comment.pk,
+                },
                 **self.HTMX,
             )
             self.assertFalse(
@@ -807,7 +820,9 @@ class LegacyActivityViewTests(SecurityProofCase):
             request = RequestFactory().get("/", {"instances_ids": "[]"})
             request.user = user
             request.session = {}
-            with mock.patch.object(attendance_views, "render") as render, mock.patch.object(
+            with mock.patch.object(
+                attendance_views, "render"
+            ) as render, mock.patch.object(
                 attendance_views, "handle_no_permission"
             ) as denied:
                 render.return_value = HttpResponse("rendered")
@@ -839,15 +854,29 @@ class RecruitmentBase(SecurityProofCase):
         )
         self.r1.recruitment_managers.add(self.manager)
         self.r2.recruitment_managers.add(self.colleague)
-        self.r1_initial = make_stage(recruitment=self.r1, stage="WSC Initial", stage_type="initial")
-        self.r1_short = make_stage(recruitment=self.r1, stage="WSC Short", stage_type="shortlisted")
-        self.r2_initial = make_stage(recruitment=self.r2, stage="WSC Initial", stage_type="initial")
-        self.r2_short = make_stage(recruitment=self.r2, stage="WSC Short", stage_type="shortlisted")
+        self.r1_initial = make_stage(
+            recruitment=self.r1, stage="WSC Initial", stage_type="initial"
+        )
+        self.r1_short = make_stage(
+            recruitment=self.r1, stage="WSC Short", stage_type="shortlisted"
+        )
+        self.r2_initial = make_stage(
+            recruitment=self.r2, stage="WSC Initial", stage_type="initial"
+        )
+        self.r2_short = make_stage(
+            recruitment=self.r2, stage="WSC Short", stage_type="shortlisted"
+        )
         self.c1 = make_candidate(
-            recruitment=self.r1, email="c1@wsc.test", stage=self.r1_initial, name="Cand One"
+            recruitment=self.r1,
+            email="c1@wsc.test",
+            stage=self.r1_initial,
+            name="Cand One",
         )
         self.c2 = make_candidate(
-            recruitment=self.r2, email="c2@wsc.test", stage=self.r2_initial, name="Cand Two"
+            recruitment=self.r2,
+            email="c2@wsc.test",
+            stage=self.r2_initial,
+            name="Cand Two",
         )
         from recruitment.models import Candidate
 
@@ -952,7 +981,9 @@ class RecruitmentStructureTests(RecruitmentBase):
     def test_rec12_stage_delete_needs_to_manage_that_recruitment(self):
         from recruitment.models import Stage
 
-        throwaway = make_stage(recruitment=self.r2, stage="WSC throwaway", stage_type="interview")
+        throwaway = make_stage(
+            recruitment=self.r2, stage="WSC throwaway", stage_type="interview"
+        )
         posts(self, "manager_of_one", reverse("rec-stage-delete", args=[throwaway.pk]))
         self.assertTrue(Stage.objects.filter(pk=throwaway.pk).exists())
 
@@ -962,17 +993,25 @@ class RecruitmentStructureTests(RecruitmentBase):
             "manager_of_one",
             reverse("remove-recruitment-manager", args=[self.colleague.pk, self.r2.pk]),
         )
-        self.assertTrue(self.r2.recruitment_managers.filter(pk=self.colleague.pk).exists())
+        self.assertTrue(
+            self.r2.recruitment_managers.filter(pk=self.colleague.pk).exists()
+        )
         self.r2_initial.stage_managers.add(self.colleague)
         posts(
             self,
             "manager_of_one",
-            reverse("rec-remove-stage-manager", args=[self.colleague.pk, self.r2_initial.pk]),
+            reverse(
+                "rec-remove-stage-manager", args=[self.colleague.pk, self.r2_initial.pk]
+            ),
         )
-        self.assertTrue(self.r2_initial.stage_managers.filter(pk=self.colleague.pk).exists())
+        self.assertTrue(
+            self.r2_initial.stage_managers.filter(pk=self.colleague.pk).exists()
+        )
 
     def test_rec12_stage_order_needs_to_manage_that_recruitment(self):
-        before = list(self.r2.stage_set.order_by("id").values_list("sequence", flat=True))
+        before = list(
+            self.r2.stage_set.order_by("id").values_list("sequence", flat=True)
+        )
         order = list(self.r2.stage_set.order_by("-id").values_list("id", flat=True))
         posts(
             self,
@@ -980,7 +1019,9 @@ class RecruitmentStructureTests(RecruitmentBase):
             reverse("rec-update-stage-seq", args=[self.r2.pk]),
             {"order": json.dumps(order)},
         )
-        after = list(self.r2.stage_set.order_by("id").values_list("sequence", flat=True))
+        after = list(
+            self.r2.stage_set.order_by("id").values_list("sequence", flat=True)
+        )
         self.assertEqual(before, after)
 
     def test_rec12_the_recruitment_manager_keeps_close_and_reopen(self):
@@ -1019,9 +1060,7 @@ class CandidateActionTests(RecruitmentBase):
         self.assertEqual(mail.outbox[0].to, ["c1@wsc.test"])
 
     def test_rec14_the_mail_form_lists_only_manageable_candidates(self):
-        r = self.client_as("manager_of_one").get(
-            reverse("send-mail"), **self.HTMX
-        )
+        r = self.client_as("manager_of_one").get(reverse("send-mail"), **self.HTMX)
         body = r.content.decode()
         self.assertNotIn("c2@wsc.test", body)
 
@@ -1043,7 +1082,9 @@ class CandidateActionTests(RecruitmentBase):
         from recruitment.models import RejectedCandidate
 
         self._reject("manager_of_one", self.c2)
-        self.assertFalse(RejectedCandidate.objects.filter(candidate_id=self.c2).exists())
+        self.assertFalse(
+            RejectedCandidate.objects.filter(candidate_id=self.c2).exists()
+        )
         self._reject("manager_of_one", self.c1)
         self.assertTrue(RejectedCandidate.objects.filter(candidate_id=self.c1).exists())
 
@@ -1068,9 +1109,13 @@ class OnboardingTests(RecruitmentBase):
             OnboardingTask,
         )
 
-        self.s1 = OnboardingStage.objects.create(stage_title="WSC S1", recruitment_id=self.r1)
+        self.s1 = OnboardingStage.objects.create(
+            stage_title="WSC S1", recruitment_id=self.r1
+        )
         self.s1.employee_id.add(self.manager)
-        self.s2 = OnboardingStage.objects.create(stage_title="WSC S2", recruitment_id=self.r2)
+        self.s2 = OnboardingStage.objects.create(
+            stage_title="WSC S2", recruitment_id=self.r2
+        )
         self.s2.employee_id.add(self.colleague)
         self.t1 = OnboardingTask.objects.create(task_title="WSC T1", stage_id=self.s1)
         self.t1.employee_id.add(self.manager)
@@ -1151,10 +1196,14 @@ class OnboardingTests(RecruitmentBase):
             "employee_id": [self.manager.pk],
             "recruitment_id": self.r2.pk,
         }
-        posts(self, "manager_of_one", reverse("stage-creation", args=[self.r2.pk]), data)
+        posts(
+            self, "manager_of_one", reverse("stage-creation", args=[self.r2.pk]), data
+        )
         self.assertEqual(OnboardingStage.objects.count(), before)
         data["recruitment_id"] = self.r1.pk
-        posts(self, "manager_of_one", reverse("stage-creation", args=[self.r1.pk]), data)
+        posts(
+            self, "manager_of_one", reverse("stage-creation", args=[self.r1.pk]), data
+        )
         self.assertEqual(OnboardingStage.objects.count(), before + 1)
 
     def test_rec21_stage_update_cannot_move_a_stage_to_another_recruitment(self):
@@ -1189,7 +1238,9 @@ class OnboardingTests(RecruitmentBase):
     def test_rec21_change_stage_is_scoped(self):
         from onboarding.models import CandidateStage, OnboardingStage
 
-        spare = OnboardingStage.objects.create(stage_title="WSC S2b", recruitment_id=self.r2)
+        spare = OnboardingStage.objects.create(
+            stage_title="WSC S2b", recruitment_id=self.r2
+        )
         posts(
             self,
             "manager_of_one",
@@ -1207,7 +1258,9 @@ class OnboardingTests(RecruitmentBase):
     def test_rec21_stage_bulk_update_only_moves_managed_candidates(self):
         from onboarding.models import CandidateStage, OnboardingStage
 
-        spare = OnboardingStage.objects.create(stage_title="WSC S1b", recruitment_id=self.r1)
+        spare = OnboardingStage.objects.create(
+            stage_title="WSC S1b", recruitment_id=self.r1
+        )
         posts(
             self,
             "manager_of_one",
@@ -1219,10 +1272,12 @@ class OnboardingTests(RecruitmentBase):
             },
         )
         self.assertEqual(
-            CandidateStage.objects.get(candidate_id=self.c1).onboarding_stage_id_id, spare.pk
+            CandidateStage.objects.get(candidate_id=self.c1).onboarding_stage_id_id,
+            spare.pk,
         )
         self.assertEqual(
-            CandidateStage.objects.get(candidate_id=self.c2).onboarding_stage_id_id, self.s2.pk
+            CandidateStage.objects.get(candidate_id=self.c2).onboarding_stage_id_id,
+            self.s2.pk,
         )
 
     def test_assign_task_for_a_missing_record_is_refused_not_passed_on(self):

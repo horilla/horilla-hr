@@ -265,7 +265,7 @@ class DocumentAccessMixin:
 
         document = Document.objects.filter(pk=kwargs.get("pk")).first()
         if document is not None and not can_access_document(
-            request, document, self.change_perm
+            request, document, self.change_perm, restrict_owner=True
         ):
             return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
