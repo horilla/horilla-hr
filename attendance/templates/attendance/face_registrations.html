@@ -1,0 +1,264 @@
+{% extends "index.html" %}
+{% load i18n static horillafilters %}
+{% block content %}
+    {% get_company as theme_obj %}
+    <style>
+        .fr-tab { padding: 4px 8px; border-radius: 6px; font-size: 0.75rem; display: flex; align-items: center; gap: 0.5rem; transition: all 300ms; border: 1px solid #f6f6f6; color: #1f2937; background: #fff; cursor: pointer; }
+        .fr-tab--active { background-color: {{ theme_obj.primary_300|default:'#fcedeb' }}; color: {{ theme_obj.primary_600|default:'#E54F38' }}; border-color: {{ theme_obj.primary_600|default:'#E54F38' }}; }
+        .fr-badge { min-width: 24px; height: 24px; padding: 0 4px; border-radius: 9999px; background: {{ theme_obj.primary_600|default:'#E54F38' }}; color: #fff; font-size: 0.75rem; display: flex; align-items: center; justify-content: center; }
+        .fr-content { display: none; }
+        .fr-content--active { display: block; }
+        .fr-photo { width: 28px; height: 28px; border-radius: 6px; object-fit: cover; cursor: zoom-in; border: 1px solid #ebebeb; background: #f2f2f1; display: block; }
+        .fr-photo-big { max-width: 100%; max-height: 70vh; border-radius: 8px; display: block; margin: 0 auto; }
+        .fr-actions { display: flex; gap: 6px; justify-content: center; }
+        .fr-act { width: 28px; height: 28px; border: 0; border-radius: 6px; display: flex; align-items: center; justify-content: center; cursor: pointer; font-size: 16px; }
+        .fr-act--ok { background: #07bd072e; color: #00a800; }
+        .fr-act--no { background: #ff000024; color: #e60000; }
+        .fr-act:hover { filter: brightness(0.93); }
+        .fr-notice { border: 1px solid #f1d9a8; background: #fdf6e3; color: #7a5410; border-radius: 6px; padding: 8px 12px; font-size: 12px; }
+        .fr-pill { display: inline-block; border-radius: 9999px; padding: 1px 10px; font-size: 12px; background: #f3f4f6; color: #374151; }
+        .fr-pill--ok { background: #dcfce7; color: #166534; }
+        .fr-pill--no { background: #fee2e2; color: #991b1b; }
+    </style>
+
+    {% include 'generic/modern_filter_panel.html' %}
+    <div class="oh-wrapper">
+        <form method="get" id="frFilter" autocomplete="off">
+            <input type="hidden" name="tab" id="frTabField" value="{{ tab }}">
+            <div class="oh-filter-backdrop" id="modernFilterBackdrop" onclick="toggleModernFilterPanel(false)"></div>
+                    <div class="oh-filter-panel" id="modernFilterPanel">
+                        <div class="oh-filter-panel__header">
+                            <h3>{% trans "Filter" %} {% trans "Face Registrations" %}</h3>
+                            <button type="button" class="oh-filter-panel__close" onclick="toggleModernFilterPanel(false)" aria-label="{% trans 'Close' %}">
+                                <ion-icon name="close-outline"></ion-icon>
+                            </button>
+                        </div>
+                        <div class="oh-filter-panel__search">
+                            <input type="text" id="modernFilterFieldSearch" placeholder="{% trans 'Find a filter' %}" oninput="filterModernPanelFields(this.value)" autocomplete="off">
+                        </div>
+                        <div class="oh-filter-panel__body">
+                            <div class="oh-filter-modern">
+                                <div class="oh-accordion oh-accordion--show">
+                                    <div class="oh-accordion-header">
+                                        <span class="oh-filter-section-icon"><ion-icon name="people-outline"></ion-icon></span>
+                                        {% trans "Registrations" %}
+                                    </div>
+                                    <div class="oh-accordion-body">
+                                        <div class="row">
+                                            <div class="col-sm-12 col-md-12 col-lg-12">
+                                                <div class="oh-input-group">
+                                                    <label class="oh-label" for="frType">{% trans "Type" %}</label>
+                                                    <select name="type" id="frType" class="oh-select w-100">
+                                                        <option value="">{% trans "All Types" %}</option>
+                                                        <option value="request" {% if kind == "request" %}selected{% endif %}>{% trans "Approval Request" %}</option>
+                                                        <option value="scan" {% if kind == "scan" %}selected{% endif %}>{% trans "Verification On Phone" %}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                            <div class="col-sm-12 col-md-12 col-lg-12">
+                                                <div class="oh-input-group">
+                                                    <label class="oh-label" for="frDecision">{% trans "Decision" %}</label>
+                                                    <select name="decision" id="frDecision" class="oh-select w-100">
+                                                        <option value="">{% trans "All Decisions" %}</option>
+                                                        <option value="approved" {% if decision == "approved" %}selected{% endif %}>{% trans "Approved" %}</option>
+                                                        <option value="declined" {% if decision == "declined" %}selected{% endif %}>{% trans "Declined" %}</option>
+                                                    </select>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="oh-filter-panel__footer">
+                            <a href="{% url 'face-registrations' %}" class="oh-filter-panel__clear">
+                                <ion-icon name="close-outline"></ion-icon>
+                                {% trans "Clear all" %}
+                            </a>
+                            <button type="submit" class="oh-filter-panel__apply filterButton">
+                                <ion-icon name="checkmark-outline"></ion-icon>
+                                {% trans "Apply" %}
+                            </button>
+                        </div>
+                    </div>
+        </form>
+
+        {% if not web_allowed %}
+            <div class="fr-notice mb-3">{% trans "Your Company Has Turned Off Approving From The Web. Approve Registration Requests In The Mobile App." %}</div>
+        {% endif %}
+        <div class="bg-white p-3 rounded-md shadow-card">
+            <div class="flex gap-1 flex-wrap mb-3">
+                <button type="button" class="fr-tab {% if tab != 'decided' %}fr-tab--active{% endif %}" data-target="#fr_waiting" onclick="frTab(this)">
+                    <span class="fr-badge">{{ waiting_count }}</span>{% trans "Waiting For Decision" %}
+                </button>
+                <button type="button" class="fr-tab {% if tab == 'decided' %}fr-tab--active{% endif %}" data-target="#fr_decided" onclick="frTab(this)">
+                    <span class="fr-badge">{{ decided|length }}</span>{% trans "Recent Decisions" %}
+                </button>
+            </div>
+
+            <div class="fr-content {% if tab != 'decided' %}fr-content--active{% endif %}" id="fr_waiting">
+                <div class="text-sm font-semibold bg-[#f3f3f3] px-3 py-3 text-[#333] flex items-center justify-between gap-2 flex-wrap">
+                    <span>{% trans "Waiting For Decision" %}</span>
+                    <div class="flex flex-wrap items-center gap-1">
+                        <div class="relative">
+                            <input
+                                type="text"
+                                form="frFilter"
+                                class="text-color-600 ps-8 p-1.5 pb-2 placeholder:text-xs w-full border border-primary-500 rounded-md focus-visible:outline-0 placeholder:text-dark-100 text-sm font-normal [transition:.3s] focus:border-primary-600"
+                                name="q"
+                                value="{{ search }}"
+                                aria-label="{% trans 'Search Input' %}"
+                                placeholder="{% trans 'Search' %}"
+                                autocomplete="off"
+                            >
+                            <i class="fas fa-search absolute left-3 top-[1px] bottom-0 m-auto flex items-center opacity-50 text-xs"></i>
+                        </div>
+                        <button
+                            type="button"
+                            onclick="toggleModernFilterPanel(true)"
+                            class="px-5 py-2 h-full bg-[white] rounded-md text-xs font-normal flex items-center gap-2 border border-primary-500 hover:border-primary-600 transition duration-300 cursor-pointer"
+                        >
+                            <img src="{% static 'horilla_theme/assets/img/icons/sort.svg' %}" alt="{% trans 'Filter' %}" width="15" class="mt-[-1px]">
+                            {% trans "Filter" %}
+                            <span class="oh-filter-count-badge{% if not filter_count %} oh-filter-count-badge--hidden{% endif %}">{{ filter_count }}</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="px-3 py-2 text-xs text-[#666]">{% if policy and policy.authorization_method == "assisted" %}{% trans "Manager-Assisted: After Scanning, A Manager Or Admin Signs In Or Verifies Their Face On The Employee's Phone. A Scan That Is Still Waiting Can Also Be Verified Here." %}{% else %}{% trans "Approval Request: Employees Scan Their Face In The Mobile App And The Scan Is Sent To You. Review The Face, Then Approve Or Decline." %}{% endif %}</div>
+                {% if waiting_count %}
+                <div class="max-h-[calc(100vh_-_300px)] overflow-hidden overflow-y-auto overflow-x-auto">
+                    <table class="fixed-table w-full border-separate">
+                        <thead class="sticky top-0 bg-[white] z-[1]">
+                            <tr class="border-b border-[#ececec]">
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Employee" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Submitted Face" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Type" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Submitted" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Expires" %}</div></th>
+                                <th class="text-sm font-medium text-center w-[110px]"><div class="px-1.5 py-1.5">{% trans "Actions" %}</div></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in pending %}
+                                {% include "attendance/_face_registration_row.html" with kind="request" decide_url="face-registration-decide" type_label=_("Approval Request") %}
+                            {% endfor %}
+                            {% for item in scans %}
+                                {% include "attendance/_face_registration_row.html" with kind="scan" decide_url="face-scan-decide" type_label=_("Verification On Phone") %}
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                    <div class="flex flex-col items-center justify-center py-10">
+                        <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="200" class="mb-4">
+                        <p class="text-[#666]">{% if filtered %}{% trans "No Registrations Match Your Search." %}{% else %}{% trans "No Registrations Are Waiting." %}{% endif %}</p>
+                    </div>
+                {% endif %}
+            </div>
+
+            <div class="fr-content {% if tab == 'decided' %}fr-content--active{% endif %}" id="fr_decided">
+                <div class="text-sm font-semibold bg-[#f3f3f3] px-3 py-3 text-[#333] flex items-center justify-between gap-2 flex-wrap">
+                    <span>{% trans "Recent Decisions" %}</span>
+                    <div class="flex flex-wrap items-center gap-1">
+                        <div class="relative">
+                            <input
+                                type="text"
+                                form="frFilter"
+                                class="text-color-600 ps-8 p-1.5 pb-2 placeholder:text-xs w-full border border-primary-500 rounded-md focus-visible:outline-0 placeholder:text-dark-100 text-sm font-normal [transition:.3s] focus:border-primary-600"
+                                name="q"
+                                value="{{ search }}"
+                                aria-label="{% trans 'Search Input' %}"
+                                placeholder="{% trans 'Search' %}"
+                                autocomplete="off"
+                            >
+                            <i class="fas fa-search absolute left-3 top-[1px] bottom-0 m-auto flex items-center opacity-50 text-xs"></i>
+                        </div>
+                        <button
+                            type="button"
+                            onclick="toggleModernFilterPanel(true)"
+                            class="px-5 py-2 h-full bg-[white] rounded-md text-xs font-normal flex items-center gap-2 border border-primary-500 hover:border-primary-600 transition duration-300 cursor-pointer"
+                        >
+                            <img src="{% static 'horilla_theme/assets/img/icons/sort.svg' %}" alt="{% trans 'Filter' %}" width="15" class="mt-[-1px]">
+                            {% trans "Filter" %}
+                            <span class="oh-filter-count-badge{% if not filter_count %} oh-filter-count-badge--hidden{% endif %}">{{ filter_count }}</span>
+                        </button>
+                    </div>
+                </div>
+                <div class="px-3 py-2 text-xs text-[#666]">{% trans "The Latest Approval Requests Decided Here Or In The Mobile App." %}</div>
+                {% if decided %}
+                <div class="max-h-[calc(100vh_-_300px)] overflow-hidden overflow-y-auto overflow-x-auto">
+                    <table class="fixed-table w-full border-separate">
+                        <thead class="sticky top-0 bg-[white] z-[1]">
+                            <tr class="border-b border-[#ececec]">
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Employee" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Decision" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Decided By" %}</div></th>
+                                <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Decided On" %}</div></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for item in decided %}
+                                <tr>
+                                    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+                                        <div class="oh-profile oh-profile--md w-full justify-normal">
+                                            <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
+                                                <img src="{{ item.employee_id.get_avatar }}" alt="" class="oh-profile__image oh-table-img avatar-thumb" width="22" />
+                                            </div>
+                                            <span class="truncate flex-1 min-w-0">{{ item.employee_id.get_full_name }}</span>
+                                        </div>
+                                    </td>
+                                    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+                                        {% if item.status == "rejected" %}
+                                            <span class="fr-pill fr-pill--no">{% trans "Declined" %}</span>
+                                        {% elif item.status == "used" %}
+                                            <span class="fr-pill fr-pill--ok">{% trans "Approved And Registered" %}</span>
+                                        {% else %}
+                                            <span class="fr-pill fr-pill--ok">{% trans "Approved" %}</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ item.decided_by|default:"-" }}</td>
+                                    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ item.decided_at|date:"M j, Y, H:i" }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                {% else %}
+                    <div class="flex flex-col items-center justify-center py-10">
+                        <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="200" class="mb-4">
+                        <p class="text-[#666]">{% if filtered %}{% trans "No Decisions Match Your Search." %}{% else %}{% trans "No Decisions Yet." %}{% endif %}</p>
+                    </div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <div class="oh-modal" id="frFaceModal" role="dialog" aria-hidden="true">
+        <div class="oh-modal__dialog">
+            <div class="oh-modal__dialog-header">
+                <span class="oh-modal__dialog-title" id="frFaceTitle">{% trans "Submitted Face" %}</span>
+                <button class="oh-modal__close" aria-label="{% trans 'Close' %}" onclick="document.getElementById('frFaceModal').classList.remove('oh-modal--show')">
+                    <ion-icon name="close-outline"></ion-icon>
+                </button>
+            </div>
+            <div class="oh-modal__dialog-body">
+                <img id="frFaceImage" class="fr-photo-big" src="" alt="">
+            </div>
+        </div>
+    </div>
+
+    <script>
+        function frTab(el) {
+            document.querySelectorAll('.fr-tab').forEach(function (t) { t.classList.remove('fr-tab--active'); });
+            document.querySelectorAll('.fr-content').forEach(function (c) { c.classList.remove('fr-content--active'); });
+            el.classList.add('fr-tab--active');
+            document.getElementById('frTabField').value = el.dataset.target === '#fr_decided' ? 'decided' : '';
+            document.querySelector(el.dataset.target).classList.add('fr-content--active');
+        }
+        function frShowFace(src, name) {
+            document.getElementById("frFaceImage").src = src;
+            document.getElementById("frFaceTitle").textContent = name;
+            document.getElementById("frFaceModal").classList.add("oh-modal--show");
+        }
+    </script>
+{% endblock content %}

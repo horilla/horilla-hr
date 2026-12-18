@@ -3460,6 +3460,23 @@ class PunchTreatment(PunchScopedModel):
             "Off keeps the mobile app as it is: it is checked for location only."
         ),
     )
+    FACE_INHERIT = "inherit"
+    FACE_REQUIRED = "required"
+    FACE_SKIP = "skip"
+    FACE_CHOICES = [
+        (FACE_INHERIT, _("Follow Company Setting")),
+        (FACE_REQUIRED, _("Face Verification Required")),
+        (FACE_SKIP, _("Face Verification Not Required")),
+    ]
+    face_mode = models.CharField(
+        max_length=10,
+        choices=FACE_CHOICES,
+        default=FACE_INHERIT,
+        verbose_name=_("Face Verification On Mobile"),
+        help_text=_(
+            "Mobile Punches Only. Follow Company Setting Uses The Face Detection Page."
+        ),
+    )
     objects = HorillaCompanyManager(related_company_field="company_id")
 
     class Meta:

@@ -2182,7 +2182,9 @@ def activity_attendance_select(request):
 
     if page_number == "all":
         activity = filtersubordinates(
-            request, AttendanceActivity.objects.all(), "attendance.view_attendanceactivity"
+            request,
+            AttendanceActivity.objects.all(),
+            "attendance.view_attendanceactivity",
         )
 
     activity_ids = [str(act.id) for act in activity]

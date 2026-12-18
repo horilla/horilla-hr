@@ -9,6 +9,7 @@ import re
 from datetime import date, datetime, time, timedelta
 
 import pandas as pd
+from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
@@ -277,6 +278,11 @@ def punch_denial_web(request, company, action="Check-In"):
     )
 
     employee = getattr(request.user, "employee_get", None)
+    if employee is not None and apps.is_installed("facedetection"):
+        from facedetection.services import WEB_BLOCKED_MESSAGE, web_checkin_blocked
+
+        if web_checkin_blocked(employee):
+            return f"{_('Check-Out Restricted:') if action == 'Check-Out' else _('Check-In Restricted:')} {WEB_BLOCKED_MESSAGE}"
     fence_company = company
     if fence_company is None and employee is not None:
         fence_company = employee.get_company()

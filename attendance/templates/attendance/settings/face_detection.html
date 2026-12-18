@@ -1,0 +1,345 @@
+{% extends 'settings.html' %}
+{% block settings %}{% load i18n %}
+    <style>
+        /* scoped to this page; the compiled Tailwind snapshot lacks many utility classes, so nothing here depends on it */
+        .fd { padding-right: 12px; color: #333; }
+        .fd * { box-sizing: border-box; }
+        .fd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+        .fd-title { font-size: 16px; font-weight: 600; margin: 0; }
+        .fd-sub { font-size: 12px; color: #6b6b6b; margin-top: 4px; max-width: 760px; }
+        .fd-alert { border: 1px solid #f5c2c7; background: #fdf2f2; color: #842029; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 12px; }
+        .fd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
+        .fd-stat { border: 1px solid #ebebeb; border-radius: 8px; padding: 12px 14px; background: #fff; }
+        .fd-stat b { display: block; font-size: 22px; line-height: 1.2; font-weight: 600; }
+        .fd-stat span { font-size: 12px; color: #6b6b6b; }
+        .fd-stat--good b { color: #1e7a54; }
+        .fd-stat--warn b { color: #9a6b12; }
+        .fd-stat--bad b { color: #8e2e22; }
+        .fd-card { border: 1px solid #ebebeb; border-radius: 8px; background: #fff; margin-bottom: 18px; }
+        .fd-card-head { border-radius: 8px 8px 0 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #f7f7f6; border-bottom: 1px solid #ebebeb; }
+        .fd-card-head h5 { margin: 0; font-size: 14px; font-weight: 600; }
+        .fd-card-head small { font-size: 12px; color: #6b6b6b; font-weight: 400; margin-left: 6px; }
+        .fd-master { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; }
+        .fd-master h3 { margin: 0; font-size: 14px; font-weight: 600; }
+        .fd-master p { margin: 2px 0 0; font-size: 12px; color: #6b6b6b; }
+        .fd-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); border-top: 1px solid #ebebeb; }
+        .fd-group { padding: 6px 16px 10px; }
+        .fd-group + .fd-group { border-left: 1px solid #ebebeb; }
+        .fd-group > h6 { margin: 10px 0 2px; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: #8a8a88; font-weight: 600; }
+        .fd-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid #f0f0ef; }
+        .fd-row:last-child { border-bottom: 0; }
+        .fd-row h3 { margin: 0; font-size: 13px; font-weight: 600; }
+        .fd-row p { margin: 2px 0 0; font-size: 12px; color: #6b6b6b; max-width: 420px; }
+        .fd-row .fd-warn { color: #b54708; }
+        .fd-row--field { align-items: flex-start; flex-direction: column; gap: 6px; }
+        .fd-row--field .fd-field { width: 100%; max-width: 280px; }
+        .fd-row.is-off { opacity: .45; pointer-events: none; }
+        .fd-foot { display: flex; justify-content: flex-end; padding: 12px 16px; border-top: 1px solid #ebebeb; background: #fcfcfb; }
+        .fd-tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .fd-input, .fd-select { height: 32px; border: 1px solid #d9d9d7; border-radius: 6px; padding: 0 10px; font-size: 12px; background: #fff; color: #333; }
+        .fd-input { min-width: 220px; }
+        .fd-input:focus, .fd-select:focus { outline: 2px solid #f1c9c2; border-color: #e54f38; }
+        .fd-select--cell { width: 190px; max-width: 100%; }
+        .fd-card--sticky .fd-card-head { position: sticky; top: 0; left: 0; z-index: 8; height: 58px; border-radius: 0; }
+        .fd-table-wrap { overflow: auto; max-height: calc(100vh - 160px); min-height: 260px; }
+        .fd-card--sticky { border-radius: 8px; overflow: hidden; }
+        .fd-table th { top: 58px; z-index: 3; box-shadow: 0 1px 0 #ebebeb; }
+        .fd-table .fd-sticky-r { position: sticky; right: 0; background: #fff; box-shadow: -1px 0 0 #ebebeb; }
+        .fd-table th.fd-sticky-r { z-index: 5; }
+        .fd-table td.fd-sticky-r { z-index: 2; }
+        .fd-table .fd-sticky-l { position: sticky; left: 0; background: #fff; box-shadow: 1px 0 0 #ebebeb; }
+        .fd-table th.fd-sticky-l { z-index: 5; }
+        .fd-table td.fd-sticky-l { z-index: 2; }
+        .fd-table tbody tr:hover td.fd-sticky-l { background: #fafaf9; }
+        .fd-table tbody td { height: 56px; white-space: nowrap; }
+        .fd-status { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+        .fd-status .fd-chip { margin-left: 0; }
+        .fd-table tbody tr:hover td.fd-sticky-r { background: #fafaf9; }
+        .fd-pager { border-radius: 0 0 8px 8px; }
+        .fd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        .fd-table th { position: sticky; text-align: left; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: #8a8a88; font-weight: 600; padding: 10px 12px; background: #fff; border-bottom: 1px solid #ebebeb; white-space: nowrap; }
+        .fd-table td { padding: 10px 12px; border-bottom: 1px solid #f0f0ef; vertical-align: middle; }
+        .fd-table tbody tr:hover { background: #fafaf9; }
+        .fd-table tbody tr:last-child td { border-bottom: 0; }
+        .fd-person { display: flex; align-items: center; gap: 10px; min-width: 150px; max-width: 230px; }
+        .fd-person > span { min-width: 0; }
+        .fd-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: #f2f2f1; flex: none; }
+        .fd-person b { display: block; font-weight: 600; line-height: 1.25; }
+        .fd-person b, .fd-person small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .fd-person small { display: block; font-size: 11px; color: #8a8a88; }
+        .fd-badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+        .fd-badge::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+        .fd-badge--registered { background: #e6f4ee; color: #1e7a54; }
+        .fd-badge--requested, .fd-badge--in_progress { background: #faf0dc; color: #7a5410; }
+        .fd-badge--failed, .fd-badge--reregistration_required { background: #f7e4e0; color: #8e2e22; }
+        .fd-badge--not_registered { background: #f2f2f1; color: #5e5e5c; }
+        .fd-meta { display: block; font-size: 11px; color: #8a8a88; margin-top: 3px; }
+        .fd-chip { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; background: #faf0dc; color: #7a5410; }
+        .fd-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.fd-iconbar { display: inline-flex; border: 1px solid #e3e3e1; border-radius: 8px; overflow: hidden; background: #fff; }
+        .fd-iconbar button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 32px; border: 0; background: #fff; color: #555; font-size: 17px; cursor: pointer; }
+        .fd-iconbar button + button { border-left: 1px solid #e3e3e1; }
+        .fd-iconbar button:hover { background: #f4f4f3; color: #222; }
+        .fd-iconbar button.is-danger { color: #b42318; }
+        .fd-iconbar button.is-danger:hover { background: #fdecea; }
+        .fd-cell-end { display: flex; justify-content: flex-end; }
+        .fd-btn { height: 28px; padding: 0 10px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid #d9d9d7; background: #fff; color: #333; cursor: pointer; white-space: nowrap; }
+        .fd-btn:hover { background: #f7f7f6; }
+        .fd-btn--good { background: #1e7a54; border-color: #1e7a54; color: #fff; }
+        .fd-btn--good:hover { background: #17633f; }
+        .fd-btn--danger { color: #8e2e22; border-color: #e8bdb4; }
+        .fd-btn--danger:hover { background: #f7e4e0; }
+        .fd-empty { padding: 34px 16px; text-align: center; color: #8a8a88; }
+        .fd-pager { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; border-top: 1px solid #ebebeb; font-size: 12px; color: #6b6b6b; }
+        .fd-pager a { padding: 4px 10px; border: 1px solid #d9d9d7; border-radius: 6px; color: #333; text-decoration: none; margin-left: 6px; }
+        .fd-pager a:hover { background: #f7f7f6; }
+        .fd-count { display: inline-block; margin-left: 8px; padding: 1px 9px; border-radius: 999px; background: #ececea; font-size: 12px; font-weight: 600; color: #5e5e5c; }
+    </style>
+
+    <div class="fd">
+        <div class="fd-head">
+            <div>
+                <h4 class="fd-title">{% trans "Face Detection" %}</h4>
+                <p class="fd-sub">
+                    {% trans "Employees verify their face on the mobile app when they punch. Choose who may register a face, who has to verify it, and who may still punch from the web." %}
+                </p>
+            </div>
+        </div>
+
+        {% if not models_ready %}
+            <div class="fd-alert">
+                {% trans "The Face Matching Models Are Not Installed On This Server, So Registration And Verification Will Be Refused. Run The Command: python manage.py download_face_models" %}
+            </div>
+        {% endif %}
+
+        <div class="fd-stats">
+            <div class="fd-stat"><b>{{ stats.total }}</b><span>{% trans "Active Employees" %}</span></div>
+            <div class="fd-stat fd-stat--good"><b>{{ stats.registered }}</b><span>{% trans "Registered" %}</span></div>
+            <div class="fd-stat"><b>{{ stats.not_registered }}</b><span>{% trans "Not Registered" %}</span></div>
+            <div class="fd-stat fd-stat--warn"><b>{{ stats.pending }}</b><span>{% trans "Requests Waiting" %}</span></div>
+            <div class="fd-stat fd-stat--bad"><b>{{ stats.reregistration }}</b><span>{% trans "Need Re-Registration" %}</span></div>
+        </div>
+
+        <form method="post" action="{% url 'face-detection-policy-save' %}" class="fd-card" id="fd-policy">
+            {% csrf_token %}
+            <div class="fd-card-head"><h5>{% trans "Policy" %}</h5></div>
+            <div class="fd-master">
+                <div>
+                    <h3>{{ form.start.label }}</h3>
+                    <p>{% trans "Master Switch For Face Registration And Verification." %}</p>
+                </div>
+                <label class="toggle-label"><input type="checkbox" class="toggle-input" name="start" {% if form.start.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+            </div>
+            <div class="fd-grid">
+                <div class="fd-group">
+                    <h6>{% trans "Registration" %}</h6>
+                    <div class="fd-row">
+                        <div>
+                            <h3>{{ form.require_authorization.label }}</h3>
+                            <p>{{ form.require_authorization.help_text }}</p>
+                        </div>
+                        <label class="toggle-label"><input type="checkbox" class="toggle-input" name="require_authorization" id="fd-require-auth" {% if form.require_authorization.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+                    </div>
+                    <div class="fd-row fd-row--field fd-needs-auth">
+                        <div>
+                            <h3><label for="{{ form.authorization_method.id_for_label }}">{{ form.authorization_method.label }}</label></h3>
+                            <p>{% trans "Manager-Assisted: The Employee Scans First, Then A Manager Verifies On The Same Phone. Approval Request: The Employee Asks And The Manager Approves Later." %}</p>
+                        </div>
+                        <div class="fd-field">{{ form.authorization_method }}</div>
+                    </div>
+                    <div class="fd-row fd-row--field fd-needs-auth">
+                        <div>
+                            <h3><label for="{{ form.approval_channel.id_for_label }}">{{ form.approval_channel.label }}</label></h3>
+                            <p>{{ form.approval_channel.help_text }} <a href="{% url 'face-registrations' %}">{% trans "Open Face Registrations" %}</a></p>
+                        </div>
+                        <div class="fd-field">{{ form.approval_channel }}</div>
+                    </div>
+                    <div class="fd-row fd-needs-auth">
+                        <div>
+                            <h3>{{ form.authorize_with_password.label }}</h3>
+                            <p>{{ form.authorize_with_password.help_text }}</p>
+                        </div>
+                        <label class="toggle-label"><input type="checkbox" class="toggle-input" name="authorize_with_password" {% if form.authorize_with_password.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+                    </div>
+                    <div class="fd-row fd-needs-auth">
+                        <div>
+                            <h3>{{ form.authorize_with_face.label }}</h3>
+                            <p>{{ form.authorize_with_face.help_text }}</p>
+                        </div>
+                        <label class="toggle-label"><input type="checkbox" class="toggle-input" name="authorize_with_face" {% if form.authorize_with_face.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+                    </div>
+                </div>
+                <div class="fd-group">
+                    <h6>{% trans "Verification And Punching" %}</h6>
+                    <div class="fd-row">
+                        <div>
+                            <h3>{{ form.verify_privileged.label }}</h3>
+                            <p>{{ form.verify_privileged.help_text }}</p>
+                            {% if unregistered_privileged %}
+                                <p class="fd-warn">{% blocktrans %}{{ unregistered_privileged }} Admins Or Managers Have Not Registered A Face Yet.{% endblocktrans %}</p>
+                            {% endif %}
+                        </div>
+                        <label class="toggle-label"><input type="checkbox" class="toggle-input" name="verify_privileged" {% if form.verify_privileged.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+                    </div>
+                    <div class="fd-row">
+                        <div>
+                            <h3>{{ form.block_web_checkin.label }}</h3>
+                            <p>{{ form.block_web_checkin.help_text }}</p>
+                        </div>
+                        <label class="toggle-label"><input type="checkbox" class="toggle-input" name="block_web_checkin" {% if form.block_web_checkin.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+                    </div>
+                    <div class="fd-row fd-row--field">
+                        <div>
+                            <h3><label for="{{ form.max_failed_attempts.id_for_label }}">{{ form.max_failed_attempts.label }}</label></h3>
+                            <p>{{ form.max_failed_attempts.help_text }}</p>
+                        </div>
+                        <div class="fd-field">{{ form.max_failed_attempts }}</div>
+                    </div>
+                </div>
+            </div>
+            <div class="fd-foot">
+                <button type="submit" class="oh-btn oh-btn--secondary">{% trans "Save" %}</button>
+            </div>
+        </form>
+
+        {% if pending %}
+            <div class="fd-card">
+                <div class="fd-card-head"><h5>{% trans "Registration Requests" %}<small>{% trans "Waiting For A Decision" %}</small></h5><span class="fd-count">{{ pending|length }}</span></div>
+                <div class="fd-table-wrap">
+                    <table class="fd-table">
+                        <tbody>
+                        {% for item in pending %}
+                            <tr>
+                                <td>
+                                    <div class="fd-person">
+                                        <img class="fd-avatar" src="{{ item.employee_id.get_avatar }}" alt="">
+                                        <span><b>{{ item.employee_id.get_full_name }}</b><small>{{ item.employee_id.badge_id|default:"" }}</small></span>
+                                    </div>
+                                </td>
+                                <td><span class="fd-meta" style="margin:0">{% trans "Requested" %} {{ item.requested_at|date:"M j, Y, H:i" }}</span></td>
+                                <td style="text-align:right">
+                                    <form method="post" action="{% url 'face-request-decide' item.pk %}" class="fd-actions" style="justify-content:flex-end">
+                                        {% csrf_token %}
+                                        <button name="approve" value="1" class="fd-btn fd-btn--good">{% trans "Approve" %}</button>
+                                        <button name="approve" value="0" class="fd-btn fd-btn--danger">{% trans "Decline" %}</button>
+                                    </form>
+                                </td>
+                            </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
+
+        <div class="fd-card fd-card--sticky">
+            <div class="fd-table-wrap">
+            <div class="fd-card-head">
+                <h5>{% trans "Employees" %}<span class="fd-count">{{ page.paginator.count }}</span></h5>
+                <form method="get" class="fd-tools">
+                    <select name="status" class="fd-select" onchange="this.form.submit()" aria-label="{% trans 'Filter By Registration' %}">
+                        <option value="">{% trans "All Registrations" %}</option>
+                        <option value="registered"{% if status_filter == "registered" %} selected{% endif %}>{% trans "Registered" %}</option>
+                        <option value="not_registered"{% if status_filter == "not_registered" %} selected{% endif %}>{% trans "Not Registered" %}</option>
+                        <option value="requested"{% if status_filter == "requested" %} selected{% endif %}>{% trans "Authorization Pending" %}</option>
+                        <option value="reregistration"{% if status_filter == "reregistration" %} selected{% endif %}>{% trans "Re-Registration Required" %}</option>
+                    </select>
+                    <input type="search" name="q" value="{{ search }}" placeholder="{% trans 'Search Name Or Badge' %}" class="fd-input">
+                </form>
+            </div>
+                <table class="fd-table">
+                    <thead>
+                        <tr>
+                            <th class="fd-sticky-l">{% trans "Employee" %}</th>
+                            <th>{% trans "Registration" %}</th>
+                            <th>{% trans "Face Check" %}</th>
+                            <th>{% trans "Web Check-In" %}</th>
+                            <th class="fd-sticky-r" style="text-align:right">{% trans "Actions" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                    {% for row in rows %}
+                        <tr>
+                            <td class="fd-sticky-l">
+                                <div class="fd-person">
+                                    <img class="fd-avatar" src="{{ row.employee.get_avatar }}" alt="">
+                                    <span>
+                                        <b>{{ row.employee.get_full_name }}</b>
+                                        <small>{% if row.employee.badge_id %}{{ row.employee.badge_id }}{% endif %}{% if row.employee.badge_id and row.department %} · {% endif %}{% if row.department %}{{ row.department }}{% endif %}</small>
+                                    </span>
+                                </div>
+                            </td>
+                            <td>
+                                <div class="fd-status">
+                                <span class="fd-badge fd-badge--{{ row.status }}"{% if row.registered_at %} title="{% trans 'Registered On' %} {{ row.registered_at|date:'M j, Y' }}{% if row.authorized_by %} · {% trans 'Authorized By' %} {{ row.authorized_by }}{% endif %}"{% endif %}>{{ row.status_label }}</span>
+                                {% if row.bypass %}<span class="fd-chip">{% trans "Bypass On" %}</span>{% endif %}
+                                </div>
+                            </td>
+                            <td>
+                                <form method="post" action="{% url 'face-employee-set' row.employee.pk %}">
+                                    {% csrf_token %}
+                                    <select name="face_mode" class="fd-select fd-select--cell" onchange="this.form.submit()"{% if not row.required %} title="{% trans 'No Face Check For This Employee' %}"{% endif %}>
+                                        {% for value, label in face_choices %}<option value="{{ value }}"{% if value == row.face_mode %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                                    </select>
+                                </form>
+                            </td>
+                            <td>
+                                <form method="post" action="{% url 'face-employee-set' row.employee.pk %}">
+                                    {% csrf_token %}
+                                    <select name="web_checkin" class="fd-select fd-select--cell" onchange="this.form.submit()"{% if row.web_blocked %} title="{% trans 'Web Is Off For This Employee' %}"{% endif %}>
+                                        {% for value, label in web_choices %}<option value="{{ value }}"{% if value == row.web_checkin %} selected{% endif %}>{{ label }}</option>{% endfor %}
+                                    </select>
+                                </form>
+                            </td>
+                            <td class="fd-sticky-r">
+                                <form method="post" action="{% url 'face-employee-action' row.employee.pk %}" class="fd-cell-end">
+                                    {% csrf_token %}
+                                    <div class="fd-iconbar">
+                                        {% if row.bypass %}
+                                            <button name="action" value="clear_bypass" title="{% trans 'End Bypass: Require A Face Check Again' %}"><ion-icon name="shield-checkmark-outline"></ion-icon></button>
+                                        {% else %}
+                                            <button name="action" value="bypass" title="{% trans 'Bypass Face Check For 24 Hours' %}"><ion-icon name="timer-outline"></ion-icon></button>
+                                        {% endif %}
+                                        {% if row.status == "registered" %}
+                                            <button name="action" value="flag" title="{% trans 'Require This Employee To Register Their Face Again' %}"><ion-icon name="refresh-outline"></ion-icon></button>
+                                        {% endif %}
+                                        {% if row.status == "registered" or row.status == "reregistration_required" %}
+                                            <button name="action" value="revoke" class="is-danger" title="{% trans 'Remove Face' %}" onclick="return confirm('{% trans 'Remove This Face?' as q %}{{ q|escapejs }}')"><ion-icon name="trash-outline"></ion-icon></button>
+                                        {% endif %}
+                                    </div>
+                                </form>
+                            </td>
+                        </tr>
+                    {% empty %}
+                        <tr><td colspan="5" class="fd-empty">{% trans "No Employees Found." %}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% if page.paginator.num_pages > 1 %}
+                <div class="fd-pager">
+                    <span>{% blocktrans with current=page.number total=page.paginator.num_pages %}Page {{ current }} Of {{ total }}{% endblocktrans %}</span>
+                    <span>
+                        {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if query %}&{{ query }}{% endif %}">{% trans "Previous" %}</a>{% endif %}
+                        {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if query %}&{{ query }}{% endif %}">{% trans "Next" %}</a>{% endif %}
+                    </span>
+                </div>
+            {% endif %}
+        </div>
+    </div>
+
+    <script>
+        // the authorization choices only matter while authorization is required: dim them otherwise
+        (function () {
+            var switchEl = document.getElementById("fd-require-auth");
+            if (!switchEl) return;
+            function sync() {
+                document.querySelectorAll(".fd-needs-auth").forEach(function (row) {
+                    row.classList.toggle("is-off", !switchEl.checked);
+                });
+            }
+            switchEl.addEventListener("change", sync);
+            sync();
+        })();
+    </script>
+{% endblock settings %}

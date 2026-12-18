@@ -250,11 +250,17 @@ class AllowedNetworkForm(_RuleForm):
 class PunchTreatmentForm(_RuleForm):
     class Meta:
         model = PunchTreatment
-        fields = ["company_id", "mode", "check_ip_on_mobile", "is_active"]
+        fields = ["company_id", "mode", "check_ip_on_mobile", "face_mode", "is_active"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["mode"].widget.attrs.update({"class": "oh-select w-100"})
+        self.fields["face_mode"].widget.attrs.update({"class": "oh-select w-100"})
+        # a form that does not mention it keeps the treatment following the company setting
+        self.fields["face_mode"].required = False
+
+    def clean_face_mode(self):
+        return self.cleaned_data.get("face_mode") or PunchTreatment.FACE_INHERIT
 
 
 class DefaultFenceFieldsForm(forms.ModelForm):

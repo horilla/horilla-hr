@@ -59,6 +59,11 @@ SUBMENUS = [
         "match_prefixes": ["/attendance/attendance-activity-single-view/"],
     },
     {
+        "menu": _("Face Registrations"),
+        "redirect": reverse_lazy("face-registrations"),
+        "accessibility": "attendance.sidebar.face_registrations_accessibility",
+    },
+    {
         "menu": _("Late Arrival & Early Departure"),
         "redirect": reverse_lazy("late-come-early-out-view"),
         "accessibility": "attendance.sidebar.tracking_accessibility",
@@ -99,6 +104,18 @@ def dashboard_accessibility(request, submenu, user_perms, *args, **kwargs):
         or request.user.has_perm("attendance.view_attendance")
         or is_reportingmanager(request.user)
     )
+
+
+def face_registrations_accessibility(request, submenu, user_perms, *args, **kwargs):
+    """Face registrations to approve: admins and managers, when face detection is on for their company."""
+    if not apps.is_installed("facedetection"):
+        return False
+    from facedetection import services
+
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None or not services.approvals_enabled(employee):
+        return False
+    return services.is_admin(employee) or services.is_manager(employee)
 
 
 def tracking_accessibility(request, submenu, user_perms, *args, **kwargs):
@@ -159,6 +176,12 @@ def attendance_rule_accessibility(request, submenu, user_perms, *args, **kwargs)
 def geofencing_accessibility(request, submenu, user_perms, *args, **kwargs):
     return apps.is_installed("geofencing") and request.user.has_perm(
         "geofencing.add_geofencing"
+    )
+
+
+def face_detection_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return apps.is_installed("facedetection") and request.user.has_perm(
+        "facedetection.change_facedetection"
     )
 
 
@@ -247,6 +270,31 @@ class AttendanceSettings:
                     "text": _("Allowed Networks"),
                     "description": _(
                         "Add more IP addresses and ranges employees may punch from"
+                    ),
+                },
+            ],
+        },
+        {
+            "label": _("Face Detection"),
+            "url": reverse_lazy("face-detection-settings"),
+            "accessibility": face_detection_accessibility,
+            "search_entries": [
+                {
+                    "text": _("Face Registration Authorization"),
+                    "description": _(
+                        "Require a manager or admin to authorize face registration"
+                    ),
+                },
+                {
+                    "text": _("Face Verification For Admins And Managers"),
+                    "description": _(
+                        "Make admins and managers verify their face before punching"
+                    ),
+                },
+                {
+                    "text": _("Turn Off Web Check-In"),
+                    "description": _(
+                        "Employees who verify their face can only punch from the mobile app"
                     ),
                 },
             ],

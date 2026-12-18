@@ -155,6 +155,18 @@ def _geofence_block(employee, client_ip=None):
     return block
 
 
+def _face_block(employee):
+    """Face detection as it stands for this employee right now; ``{"enabled": false}`` when it is not installed or off."""
+    if not apps.is_installed("facedetection"):
+        return {"enabled": False}
+    from facedetection.services import mobile_block
+
+    try:
+        return mobile_block(employee)
+    except Exception:  # pylint: disable=broad-except
+        return {"enabled": False}
+
+
 def _on_leave_today(employee):
     if not apps.is_installed("leave"):
         return []
@@ -310,6 +322,7 @@ class MobileHomeAPIView(APIView):
                 "capabilities": build_capabilities(request.user),
                 "punch": _punch_block(employee, activities),
                 "geofence": _geofence_block(employee, get_client_ip(request)),
+                "face": _face_block(employee),
                 "today": {
                     "worked": _format_seconds(worked_seconds),
                     "break": _format_seconds(_break_seconds(activities)),

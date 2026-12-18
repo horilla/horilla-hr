@@ -131,6 +131,9 @@ dmypy.json
 
 *.pyc
 
+# migration files
+#**/migrations/**
+#!**/migrations/__init__.py
 
 # media file
 media/
@@ -165,3 +168,4 @@ perm_baseline*.json
 
 # Installation-intelligence scheduler lock (created at runtime)
 .horilla-telemetry/
+facedetection/model_files/

@@ -2160,9 +2160,7 @@ def attendance_monthly_summary_export(request):
 
     output = io.BytesIO()
     with pd.ExcelWriter(output, engine="xlsxwriter") as writer:
-        safe_frame(df).to_excel(
-            writer, index=False, sheet_name="Summary", startrow=6
-        )
+        safe_frame(df).to_excel(writer, index=False, sheet_name="Summary", startrow=6)
         workbook = writer.book
         worksheet = writer.sheets["Summary"]
 

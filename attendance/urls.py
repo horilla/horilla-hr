@@ -27,6 +27,7 @@ from attendance.cbv import punch_restrictions as punch_cbv
 from attendance.views import clock_in_out
 from attendance.views import dashboard as attendance_dashboard
 from attendance.views import (
+    face_settings,
     geofaceconfig,
     penalty,
     punch_restrictions,
@@ -852,6 +853,51 @@ urlpatterns = [
         "settings/attendance-settings-update/<int:obj_id>/",
         views.validation_condition_update,
         name="attendance-settings-update",
+    ),
+    path(
+        "face-detection-settings/",
+        face_settings.face_detection_settings_view,
+        name="face-detection-settings",
+    ),
+    path(
+        "face-detection-settings/save/",
+        face_settings.face_detection_policy_save,
+        name="face-detection-policy-save",
+    ),
+    path(
+        "face-detection-settings/employee/<int:pk>/",
+        face_settings.face_employee_set,
+        name="face-employee-set",
+    ),
+    path(
+        "face-detection-settings/employee/<int:pk>/action/",
+        face_settings.face_employee_action,
+        name="face-employee-action",
+    ),
+    path(
+        "face-registrations/",
+        face_settings.face_registrations_view,
+        name="face-registrations",
+    ),
+    path(
+        "face-registrations/<int:pk>/photo/",
+        face_settings.face_request_photo,
+        name="face-request-photo",
+    ),
+    path(
+        "face-registrations/scan/<int:pk>/decide/",
+        face_settings.face_scan_decide,
+        name="face-scan-decide",
+    ),
+    path(
+        "face-registrations/<int:pk>/decide/",
+        face_settings.face_registration_decide,
+        name="face-registration-decide",
+    ),
+    path(
+        "face-detection-settings/request/<int:pk>/decide/",
+        face_settings.face_request_decide,
+        name="face-request-decide",
     ),
     path(
         "geofencing-settings/",

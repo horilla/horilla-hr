@@ -1,0 +1,30 @@
+{% load i18n %}
+<tr>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+        <div class="oh-profile oh-profile--md w-full justify-normal">
+            <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
+                <img src="{{ item.employee_id.get_avatar }}" alt="" class="oh-profile__image oh-table-img avatar-thumb" width="22" />
+            </div>
+            <span class="truncate flex-1 min-w-0">{{ item.employee_id.get_full_name }}</span>
+        </div>
+    </td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+        {% if item.image %}
+            <img class="fr-photo" src="{% url 'face-request-photo' item.pk %}" alt="{% trans 'Submitted Face' %}" title="{% trans 'View Face' %}" onclick="frShowFace(this.src, '{{ item.employee_id.get_full_name|escapejs }}')">
+        {% else %}-{% endif %}
+    </td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ type_label }}</td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ item.requested_at|date:"M j, Y, H:i" }}</td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{% if item.expires_at %}{% if kind == "scan" %}{{ item.expires_at|date:"H:i" }}{% else %}{{ item.expires_at|date:"M j, Y" }}{% endif %}{% else %}-{% endif %}</td>
+    <td class="text-sm text-center px-1 py-1 text-[#666] h-[30px]">
+        {% if web_allowed %}
+            <form method="post" action="{% url decide_url item.pk %}" class="fr-actions">
+                {% csrf_token %}
+                <button name="approve" value="1" class="fr-act fr-act--ok" title="{% if kind == 'scan' %}{% trans 'Verify' %}{% else %}{% trans 'Approve' %}{% endif %}"><ion-icon name="checkmark-outline"></ion-icon></button>
+                <button name="approve" value="0" class="fr-act fr-act--no" title="{% trans 'Decline' %}"><ion-icon name="close-outline"></ion-icon></button>
+            </form>
+        {% else %}
+            <span class="text-xs">{% trans "Use The Mobile App" %}</span>
+        {% endif %}
+    </td>
+</tr>

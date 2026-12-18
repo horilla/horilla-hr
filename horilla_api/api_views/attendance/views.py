@@ -162,6 +162,55 @@ def _payload_employee(data):
         return None
 
 
+def face_denial(request):
+    """
+    Return a denial ``Response`` when the caller has to verify their face and has not, or ``None`` when the
+    punch may proceed. Decided by ``facedetection.services``; fails closed like the location check.
+    """
+    from django.apps import apps
+
+    if not apps.is_installed("facedetection"):
+        return None
+    from facedetection import services
+
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None:
+        return None
+    try:
+        if not services.face_required_for(employee, services.MOBILE):
+            return None
+        files = request.FILES
+        services.verify_punch(
+            employee,
+            files.get("face_image"),
+            files.get("face_image_turn"),
+            request.data.get("face_challenge"),
+        )
+    except services.FaceError as error:
+        code = (
+            status.HTTP_503_SERVICE_UNAVAILABLE
+            if error.code == "engine_unavailable"
+            else status.HTTP_400_BAD_REQUEST
+        )
+        return Response(
+            {"message": error.message, "error": error.message, "code": error.code},
+            status=code,
+        )
+    except Exception:  # pylint: disable=broad-except
+        logger.exception(
+            "Face check failed for user %s; denying the punch",
+            getattr(request.user, "id", None),
+        )
+        return Response(
+            {
+                "error": _("Could not verify your face. Please try again."),
+                "code": "face_error",
+            },
+            status=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    return None
+
+
 def query_dict(data):
     query_dict = QueryDict("", mutable=True)
     for key, value in data.items():
@@ -186,6 +235,8 @@ class ClockInAPIView(APIView):
     def post(self, request):
         if not is_clocked_in(request.user):
             denial = geofence_denial(request)
+            if denial is None:
+                denial = face_denial(request)
             if denial is not None:
                 return denial
             employee, work_info = employee_exists(request)
@@ -235,6 +286,8 @@ class ClockOutAPIView(APIView):
 
     def post(self, request):
         denial = geofence_denial(request, clock_out=True)
+        if denial is None and is_clocked_in(request.user):
+            denial = face_denial(request)
         if denial is not None:
             return denial
         if is_clocked_in(request.user):
@@ -868,9 +921,7 @@ class LateComeEarlyOutView(APIView):
         records = filtersubordinates(
             request, data.qs, "attendance.view_attendancelatecomeearlyout"
         ) | data.qs.filter(employee_id__employee_user_id=request.user)
-        serializer = AttendanceLateComeEarlyOutSerializer(
-            records.distinct(), many=True
-        )
+        serializer = AttendanceLateComeEarlyOutSerializer(records.distinct(), many=True)
         return Response(serializer.data, status=200)
 
     @method_decorator(
@@ -896,11 +947,15 @@ class AttendanceActivityView(APIView):
         activities = AttendanceActivity.objects.all()
         # Same scope as the web page: own rows, reports' rows, or the permission.
         data = (
-            filtersubordinates(
-                request, activities, "attendance.view_attendanceactivity"
+            (
+                filtersubordinates(
+                    request, activities, "attendance.view_attendanceactivity"
+                )
+                | activities.filter(employee_id__employee_user_id=request.user)
             )
-            | activities.filter(employee_id__employee_user_id=request.user)
-        ).distinct().order_by("-pk")
+            .distinct()
+            .order_by("-pk")
+        )
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(data, request)
         serializer = AttendanceActivitySerializer(page, many=True)

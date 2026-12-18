@@ -10,6 +10,9 @@ class FaceDetectionSerializer(serializers.ModelSerializer):
 
 
 class EmployeeFaceDetectionSerializer(serializers.ModelSerializer):
+    """The reference photo and when it was taken; the template itself is never exposed."""
+
     class Meta:
         model = EmployeeFaceDetection
-        fields = "__all__"
+        fields = ["id", "employee_id", "image", "registered_at", "needs_reregistration"]
+        read_only_fields = fields

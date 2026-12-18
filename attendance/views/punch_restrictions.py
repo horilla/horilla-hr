@@ -120,6 +120,8 @@ def _describe(kind, rule):
     detail = rule.get_mode_display()
     if rule.check_ip_on_mobile:
         detail += " · " + str(_("Network Checked On Mobile"))
+    if rule.face_mode != PunchTreatment.FACE_INHERIT:
+        detail += " · " + str(rule.get_face_mode_display())
     return detail
 
 
