@@ -777,12 +777,27 @@ class Attendance(HorillaModel):
 
     def adjust_minimum_hour(self):
         """
-        Set minimum_hour to 00:00 if the attendance date is not a working day in the roster.
+        Set minimum_hour to the shift's standard minimum instead of 00:00,
+        even if the attendance date is not a working day in the roster,
+        to properly evaluate part-day working hours.
         """
         if Roster.day_info(self.employee_id, self.attendance_date).is_working:
             self.is_holiday = False
         else:
-            self.minimum_hour = "00:00"
+            standard_min_hour = self.minimum_hour
+            if self.shift_id:
+                day_name = self.attendance_date.strftime("%A").lower()
+                # Fall back to the shift's first schedule if the off-day has no day-specific entry (#1223).
+                schedule = (
+                    self.shift_id.employeeshiftschedule_set.filter(
+                        day__day=day_name
+                    ).first()
+                    or self.shift_id.employeeshiftschedule_set.first()
+                )
+                if schedule and schedule.minimum_working_hour:
+                    standard_min_hour = str(schedule.minimum_working_hour)
+
+            self.minimum_hour = standard_min_hour
             self.is_holiday = True
 
     def update_attendance_overtime(self):
