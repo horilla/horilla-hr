@@ -2,6 +2,7 @@
 
 import json
 import os
+from contextlib import ExitStack
 from datetime import timedelta
 from unittest.mock import MagicMock, patch
 
@@ -30,9 +31,39 @@ DETAILS = {
 }
 
 
+class _Active:
+    """Pretend this is a real installation: not a test run, DEBUG off, no CI variable.
+
+    The CI smoke job runs with DEBUG=True and CI set, which also switch registration off, so a
+    test that needs it ON must not depend on the machine it runs on. Works as a context manager
+    or with start()/stop(), like unittest.mock patchers."""
+
+    def __init__(self):
+        self._stack = None
+
+    def start(self):
+        self._stack = ExitStack()
+        self._stack.enter_context(
+            patch("base.registration.client._in_test_run", return_value=False)
+        )
+        env = self._stack.enter_context(patch.dict("os.environ"))
+        os.environ.pop("CI", None)
+        self._stack.enter_context(override_settings(DEBUG=False))
+        return env
+
+    def stop(self):
+        self._stack.close()
+
+    def __enter__(self):
+        self.start()
+        return self
+
+    def __exit__(self, *exc):
+        self.stop()
+
+
 def _active():
-    """Pretend this is a real installation, not a test run."""
-    return patch("base.registration.client._in_test_run", return_value=False)
+    return _Active()
 
 
 class SkipRuleTests(SimpleTestCase):
