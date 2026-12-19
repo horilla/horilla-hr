@@ -339,7 +339,8 @@ def daily_computation(employee, wage, start_date, end_date):
         start_date (obj): start of the pay period
         end_date (obj): end date of the period
     """
-    working_day_data = get_working_days(start_date, end_date)
+    # Pass the employee: other people's specific holidays are working days for them.
+    working_day_data = get_working_days(start_date, end_date, employee)
     total_working_days = working_day_data["total_working_days"]
 
     leave_data = get_leaves(employee, start_date, end_date)
