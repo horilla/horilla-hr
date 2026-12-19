@@ -1,0 +1,11 @@
+{% load i18n registration_tags %}{% registration_applies as reg_on %}
+<div class="oh-onboarding-card__header">
+    {% include "initialize_database/_brand.html" %}
+    <ol class="rg-steps" aria-label="{% trans 'Setup progress' %}">
+        <li class="rg-step{% if step > 1 %} is-done{% elif step == 1 %} is-current{% endif %}"{% if step == 1 %} aria-current="step"{% endif %}><span class="rg-step__n">{% if step > 1 %}&#10003;{% else %}1{% endif %}</span><span class="rg-step__t">{% trans "Sign Up" %}</span></li>
+        <li class="rg-step{% if step > 2 %} is-done{% elif step == 2 %} is-current{% endif %}"{% if step == 2 %} aria-current="step"{% endif %}><span class="rg-step__n">{% if step > 2 %}&#10003;{% else %}2{% endif %}</span><span class="rg-step__t">{% trans "Company" %}</span></li>
+        <li class="rg-step{% if step > 3 %} is-done{% elif step == 3 %} is-current{% endif %}"{% if step == 3 %} aria-current="step"{% endif %}><span class="rg-step__n">{% if step > 3 %}&#10003;{% else %}3{% endif %}</span><span class="rg-step__t">{% trans "Department" %}</span></li>
+        <li class="rg-step{% if step > 4 %} is-done{% elif step == 4 %} is-current{% endif %}"{% if step == 4 %} aria-current="step"{% endif %}><span class="rg-step__n">{% if step > 4 %}&#10003;{% else %}4{% endif %}</span><span class="rg-step__t">{% trans "Job Position" %}</span></li>
+        {% if reg_on %}<li class="rg-step{% if step == 5 %} is-current{% endif %}"{% if step == 5 %} aria-current="step"{% endif %}><span class="rg-step__n">5</span><span class="rg-step__t">{% trans "Register" %}</span></li>{% endif %}
+    </ol>
+</div>

@@ -1,0 +1,84 @@
+{% load i18n %}
+{% if form.errors %}
+<p class="rg-note rg-note--bad" role="alert" id="rg-summary"><strong>{% blocktrans count n=form.errors|length %}Please fix 1 field below.{% plural %}Please fix {{ n }} fields below.{% endblocktrans %}</strong></p>
+{% endif %}
+<section class="rg-section" aria-labelledby="rg-about">
+    <h2 class="rg-section__title" id="rg-about">{% trans "About you" %}</h2>
+    <p class="rg-section__text">{% trans "We use this to send you security notices for this installation." %}</p>
+    <div class="rg-grid">
+        {% trans "Where security notices and upgrade alerts are sent." as email_hint %}
+        {% include "base/registration/_field.html" with field=form.full_name %}
+        {% include "base/registration/_field.html" with field=form.email hint=email_hint %}
+        {% trans "Only used if you ask us to call." as phone_hint %}
+        {% include "base/registration/_field.html" with field=form.phone hint=phone_hint %}
+    </div>
+</section>
+
+<section class="rg-section" aria-labelledby="rg-company">
+    <h2 class="rg-section__title" id="rg-company">{% trans "Your company" %}</h2>
+    <p class="rg-section__text">{% trans "Helps us understand how Horilla is used and what to support next." %}</p>
+    <div class="rg-grid">
+        {% include "base/registration/_field.html" with field=form.company_name %}
+        {% include "base/registration/_field.html" with field=form.country %}
+        {% include "base/registration/_field.html" with field=form.company_size %}
+        {% include "base/registration/_field.html" with field=form.usage %}
+    </div>
+</section>
+
+<section class="rg-section" aria-labelledby="rg-privacy">
+    <h2 class="rg-section__title" id="rg-privacy">{% trans "Privacy and contact" %}</h2>
+    <p class="rg-section__text">{% trans "You decide whether we may get in touch beyond security notices." %}</p>
+
+    <details class="rg-notice"{% if open_notice %} open{% endif %}>
+        <summary>
+            <svg class="rg-notice__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+            {% trans "What is sent to Horilla, and what is not" %}
+            <svg class="rg-notice__chev" viewBox="0 0 12 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m1 1.5 5 5 5-5"/></svg>
+        </summary>
+        <div class="rg-notice__body">
+            <div class="rg-cols">
+                <div>
+                    <p class="rg-subhead">{% trans "Sent" %}</p>
+                    <ul class="rg-list rg-list--yes">{% for item in shared_items %}<li>{{ item }}</li>{% endfor %}</ul>
+                </div>
+                <div>
+                    <p class="rg-subhead">{% trans "Never sent" %}</p>
+                    <ul class="rg-list rg-list--no">{% for item in never_items %}<li>{{ item }}</li>{% endfor %}</ul>
+                </div>
+            </div>
+            <p class="rg-meta">{% trans "Horilla (Cybrosys Technologies Pvt. Ltd.) uses these details to send you security notices and upgrade alerts for this installation and, only if you tick the box below, to contact you about support and services. They are kept until you ask us to delete them: email info@horilla.com or use Talk to Horilla. An address that is never confirmed is deleted after 30 days." %}</p>
+            <p class="rg-meta">
+                {% if registration_notice_url %}<a href="{{ registration_notice_url }}" target="_blank" rel="noopener noreferrer">{% trans "Read the full privacy notice" %}</a> &middot; {% endif %}
+                {% trans "Notice version" %} {{ notice_version }}
+            </p>
+        </div>
+    </details>
+
+    <div style="margin-top: 14px;">
+        <label class="rg-check{% if form.accept_notice.errors %} rg-check--error{% endif %}">
+            {{ form.accept_notice }}
+            <span>
+                <span class="rg-check__label">{{ form.accept_notice.label }} <span class="rg-req" aria-hidden="true">*</span></span>
+                <span class="rg-check__text">{% trans "Required to register this installation." %}</span>
+            </span>
+        </label>
+        {% for error in form.accept_notice.errors %}<p class="rg-error" role="alert">{{ error }}</p>{% endfor %}
+        <label class="rg-check">
+            {{ form.contact_ok }}
+            <span>
+                <span class="rg-check__label">{{ form.contact_ok.label }}</span>
+                <span class="rg-check__text">{% trans "Optional. Without it, we only send security and service notices." %}</span>
+            </span>
+        </label>
+    </div>
+</section>
+{% if form.errors %}
+<script>
+    (function () {
+        var bad = document.querySelector('.rg [aria-invalid="true"]');
+        if (!bad) return;
+        bad.scrollIntoView({ block: "center" });
+        try { bad.focus({ preventScroll: true }); } catch (e) {}
+    })();
+</script>
+{% endif %}

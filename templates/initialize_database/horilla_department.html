@@ -1,26 +1,8 @@
-{% load i18n %} {% load i18n %}
-<div class="oh-onboarding-card__header">
-    <span class="oh-onboarding-card__company-name">{% trans "Horilla HRMS" %}</span>
-    <ul class="oh-onboarding-card__steps">
-        <li class="oh-onboarding-card__step">
-            <div class="oh-onboarding-card__count">1</div>
-            <span class="oh-onboarding-card__text">{% trans "Sign Up" %}</span>
-        </li>
-        <li class="oh-onboarding-card__step">
-            <div class="oh-onboarding-card__count">2</div>
-            <span class="oh-onboarding-card__text">{% trans "Company" %}</span>
-        </li>
-        <li class="oh-onboarding-card__step oh-onboarding-card__step--active">
-            <div class="oh-onboarding-card__count">3</div>
-            <span class="oh-onboarding-card__text">{% trans "Department" %}</span>
-        </li>
-        <li class="oh-onboarding-card__step oh-onboarding-card__step">
-            <div class="oh-onboarding-card__count">4</div>
-            <span class="oh-onboarding-card__text">{% trans "Job Position" %}</span>
-        </li>
-    </ul>
+{% load i18n static registration_tags %}
+<link rel="stylesheet" href="{% registration_css %}">
+{% include "initialize_database/_card_header.html" with step=3 %}
+<div class="rg rg-wz">
+    <h1 class="rg-wz__title">{% trans "Add Your Departments" %}</h1>
+    <p class="rg-wz__lead">{% trans "Departments group your people by team. Add the ones you have today; you can add more later in Configuration." %}</p>
+    {% include "initialize_database/horilla_department_form.html" %}
 </div>
-<h1 class="oh-onboarding-card__title oh-onboarding-card__title--h2 text-center my-3">
-    {% trans "Department" %}
-</h1>
-{% include "initialize_database/horilla_department_form.html" %}

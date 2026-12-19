@@ -1,0 +1,23 @@
+{% load i18n  registration_tags %}
+<section class="rg rg-chat" role="dialog" aria-label="{% trans 'Chat with Horilla' %}">
+    <header class="rg-chat-head">
+        <div>
+            <strong>{% trans "Chat with Horilla" %}</strong>
+            <span class="rg-chat-sub">{% trans "Ask the Horilla assistant, or ask for a person." %}</span>
+        </div>
+        <button type="button" class="rg-chat-close" onclick="window.rgChat && window.rgChat.close()" aria-label="{% trans 'Close chat' %}">&times;</button>
+    </header>
+    <div id="rg-chat-list" class="rg-chat-body" aria-live="polite"
+        hx-get="{% url 'chat-messages' %}" hx-trigger="every {{ poll_seconds }}s" hx-swap="innerHTML">
+        {% include "base/registration/chat_messages.html" %}
+    </div>
+    <form class="rg-chat-form" id="rg-chat-form" hx-post="{% url 'chat-send' %}" hx-target="#rg-chat-list" hx-swap="innerHTML">
+        {% csrf_token %}
+        <textarea name="body" rows="2" maxlength="{{ max_body }}" placeholder="{% trans 'Write a message' %}" aria-label="{% trans 'Your message' %}" required{% if blocking %} disabled{% endif %}></textarea>
+        <button type="submit" class="rg-btn rg-btn--primary rg-btn--sm"{% if blocking %} disabled{% endif %}>{% trans "Send" %}</button>
+    </form>
+    <p class="rg-chat-foot">
+        {% trans "Prefer email?" %} <a href="{% url 'support-page' %}">{% trans "Send a detailed message" %}</a>. {% trans "Never share passwords." %} {% trans "Messages are kept for up to a year." %} <a href="{% privacy_policy_url %}" target="_blank" rel="noopener noreferrer">{% trans "Privacy policy" %}</a>.
+        {% if blocking %}<a href="{% url 'registration-page' %}">{% trans "Registration" %}</a>{% endif %}
+    </p>
+</section>

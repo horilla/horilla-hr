@@ -149,6 +149,7 @@ urlpatterns = [
     path("breadcrumbs-fragment/", breadcrumbs_fragment, name="breadcrumbs-fragment"),
     path("", include("base.urls")),
     path("", include("base.telemetry.urls")),
+    path("", include("base.registration.urls")),
     path("", include("horilla_automations.urls")),
     path("", include("horilla_views.urls")),
     path("", include("horilla_audit.urls")),

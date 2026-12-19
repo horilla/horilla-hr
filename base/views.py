@@ -36,6 +36,7 @@ from django.core.management import call_command
 from django.core.validators import validate_ipv46_address
 from django.db.models import Count, ProtectedError, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
@@ -613,7 +614,9 @@ def initialize_database(request):
     if initialize_database_condition():
         if request.method == "POST":
             password = request.POST.get("password")
-            if settings.DB_INIT_PASSWORD == password:
+            if hmac.compare_digest(
+                str(settings.DB_INIT_PASSWORD).encode(), str(password or "").encode()
+            ):
                 request.session["db_init_verified"] = True
                 return redirect(initialize_database_user)
             else:
@@ -625,6 +628,49 @@ def initialize_database(request):
         return render(request, "initialize_database/horilla_user.html")
     else:
         return redirect("login")
+
+
+def _signup_errors(data) -> dict:
+    """Server-side checks for the setup wizard's first step. The page asks for these too, but a form
+    posted without the browser (or with `novalidate`) must not be able to create an administrator
+    with an empty or weak password."""
+    from django.contrib.auth import password_validation
+    from django.core.exceptions import ValidationError as DjangoValidationError
+    from django.core.validators import validate_email
+
+    errors = {}
+    required = {
+        "firstname": _("Enter the first name."),
+        "lastname": _("Enter the last name."),
+        "email": _("Enter the email address."),
+        "phone": _("Enter the phone number."),
+        "badge_id": _("Enter the badge ID."),
+        "username": _("Choose a username."),
+        "password": _("Choose a password."),
+    }
+    for key, message in required.items():
+        if not (data.get(key) or "").strip():
+            errors[key] = message
+    email = (data.get("email") or "").strip()
+    if email and "email" not in errors:
+        try:
+            validate_email(email)
+        except DjangoValidationError:
+            errors["email"] = _("Enter a valid email address.")
+    username = (data.get("username") or "").strip()
+    if username and "username" not in errors:
+        existing = HorillaUser.objects.filter(username=username).first()
+        if existing and hasattr(existing, "employee_get"):
+            errors["username"] = _("That username is taken.")
+    password = data.get("password") or ""
+    if password and "password" not in errors:
+        try:
+            password_validation.validate_password(password)
+        except DjangoValidationError as exc:
+            errors["password"] = " ".join(exc.messages)
+    if password != (data.get("confirm_password") or ""):
+        errors["confirm_password"] = _("Passwords do not match.")
+    return errors
 
 
 @database_init_required
@@ -644,30 +690,49 @@ def initialize_database_user(request):
         username = form_data.get("username")
         password = form_data.get("password")
         confirm_password = form_data.get("confirm_password")
-        if password != confirm_password:
-            return render(request, "initialize_database/horilla_user_signup.html")
-        first_name = form_data.get("firstname")
-        last_name = form_data.get("lastname")
-        badge_id = form_data.get("badge_id")
-        email = form_data.get("email")
-        phone = form_data.get("phone")
-        user = HorillaUser.objects.filter(username=username).first()
-        if user and not hasattr(user, "employee_get"):
-            user.delete()
-        user = HorillaUser.objects.create_superuser(
-            username=username, email=email, password=password
-        )
-        employee = Employee()
-        employee.employee_user_id = user
-        employee.badge_id = badge_id
-        employee.employee_first_name = first_name
-        employee.employee_last_name = last_name
-        employee.email = email
-        employee.phone = phone
-        employee.save()
+        errors = _signup_errors(form_data)
+        if errors:
+            values = {
+                key: form_data.get(key, "")
+                for key in ("firstname", "lastname", "email", "phone", "badge_id", "username")
+            }
+            return render(
+                request,
+                "initialize_database/horilla_user_signup.html",
+                {
+                    "values": values,
+                    "errors": errors,
+                    "password_error": errors.get("confirm_password", ""),
+                },
+            )
+        first_name = form_data.get("firstname", "").strip()
+        last_name = form_data.get("lastname", "").strip()
+        badge_id = form_data.get("badge_id", "").strip()
+        email = form_data.get("email", "").strip()
+        phone = form_data.get("phone", "").strip()
+        username = username.strip()
+        # All or nothing: an account that exists without an employee, or one nobody can sign in to,
+        # would close the setup (it counts as finished) and leave the installation unusable.
+        with transaction.atomic():
+            user = HorillaUser.objects.filter(username=username).first()
+            if user and not hasattr(user, "employee_get"):
+                user.delete()
+            user = HorillaUser.objects.create_superuser(
+                username=username, email=email, password=password
+            )
+            employee = Employee()
+            employee.employee_user_id = user
+            employee.badge_id = badge_id
+            employee.employee_first_name = first_name
+            employee.employee_last_name = last_name
+            employee.email = email
+            employee.phone = phone
+            employee.save()
+            signed_in = authenticate(request, username=username, password=password)
+            if signed_in is None:
+                raise ValueError("the new administrator cannot sign in")
         request.session.pop("db_init_verified", None)
-        user = authenticate(request, username=username, password=password)
-        login(request, user)
+        login(request, signed_in)
         return render(
             request,
             "initialize_database/horilla_company.html",
@@ -688,11 +753,19 @@ def initialize_database_company(request):
     Returns:
         HttpResponse: The rendered HTML template for department creation or company creation.
     """
-    form = CompanyForm()
+    # Coming back to this step edits the company already created, it never makes a second one.
+    existing = Company.objects.first()
+    form = CompanyForm(instance=existing)
     if request.method == "POST":
-        form = CompanyForm(request.POST, request.FILES)
+        form = CompanyForm(request.POST, request.FILES, instance=existing)
         if form.is_valid():
             company = form.save()
+            try:
+                from base.registration.client import mark_required
+
+                mark_required()
+            except Exception:
+                logger.exception("initialize database: could not mark registration")
             try:
                 employee = request.user.employee_get
                 employee.employee_work_info.company_id = company
@@ -704,7 +777,11 @@ def initialize_database_company(request):
             return render(
                 request,
                 "initialize_database/horilla_department.html",
-                {"form": DepartmentForm(initial={"company_id": company})},
+                {
+                    "form": DepartmentForm(initial={"company_id": company}),
+                    "departments": Department.objects.all(),
+                    "company": company,
+                },
             )
     return render(request, "initialize_database/horilla_company.html", {"form": form})
 
@@ -723,6 +800,17 @@ def initialize_database_department(request):
     """
     departments = Department.objects.all()
     form = DepartmentForm(initial={"company_id": Company.objects.first()})
+    if request.method != "POST" and request.headers.get("HX-Target") == "ohAuthCard":
+        # Back from the Job Position step: the whole step, with its header.
+        return render(
+            request,
+            "initialize_database/horilla_department.html",
+            {
+                "form": form,
+                "departments": departments,
+                "company": Company.objects.first(),
+            },
+        )
     if request.method == "POST":
         form = DepartmentForm(request.POST)
         if form.is_valid():
@@ -732,7 +820,11 @@ def initialize_database_department(request):
     return render(
         request,
         "initialize_database/horilla_department_form.html",
-        {"form": form, "departments": departments},
+        {
+            "form": form,
+            "departments": Department.objects.all(),
+            "company": Company.objects.first(),
+        },
     )
 
 
@@ -762,6 +854,7 @@ def initialize_department_edit(request, obj_id):
                 {
                     "form": DepartmentForm(initial={"company_id": company}),
                     "departments": Department.objects.all(),
+                    "company": Company.objects.first(),
                 },
             )
     return render(
@@ -771,6 +864,7 @@ def initialize_department_edit(request, obj_id):
             "form": form,
             "department": department,
             "departments": Department.objects.all(),
+            "company": Company.objects.first(),
         },
     )
 
@@ -818,13 +912,15 @@ def initialize_database_job_position(request):
             {
                 "form": form,
                 "job_positions": JobPosition.objects.all(),
+                "all_departments": Department.objects.all(),
                 "company": company,
             },
         )
     return render(
         request,
         "initialize_database/horilla_job_position.html",
-        {"form": form, "job_positions": JobPosition.objects.all(), "company": company},
+        {"form": form, "job_positions": JobPosition.objects.all(),
+                "all_departments": Department.objects.all(), "company": company},
     )
 
 
@@ -854,6 +950,7 @@ def initialize_job_position_edit(request, obj_id):
                 {
                     "form": JobPositionMultiForm(initial={"company_id": company}),
                     "job_positions": JobPosition.objects.all(),
+                "all_departments": Department.objects.all(),
                     "company": company,
                 },
             )
@@ -864,6 +961,7 @@ def initialize_job_position_edit(request, obj_id):
             "form": form,
             "job_position": job_position,
             "job_positions": JobPosition.objects.all(),
+                "all_departments": Department.objects.all(),
             "company": company,
         },
     )
@@ -893,6 +991,7 @@ def initialize_job_position_delete(request, obj_id):
                 initial={"company_id": Company.objects.first()}
             ),
             "job_positions": JobPosition.objects.all(),
+                "all_departments": Department.objects.all(),
             "company": company,
         },
     )

@@ -1,0 +1,22 @@
+{% load i18n static registration_tags %}
+<link rel="stylesheet" href="{% registration_css %}">
+{% include "initialize_database/_card_header.html" with step=5 %}
+<div class="rg rg-wz">
+    <h1 class="rg-wz__title">{% trans "Register This Installation" %}</h1>
+    <p class="rg-wz__lead">{% trans "Tell the Horilla team who runs this installation, to receive security release notices and upgrade alerts." %}</p>
+<form hx-post="{% url 'registration-wizard' %}" hx-target="#ohAuthCard" novalidate>
+    {% csrf_token %}
+    {# The card has a fixed maximum height: the details scroll, the actions never move out of reach. #}
+    <div class="rg-scroll" tabindex="0" aria-label="{% trans 'Registration details' %}">
+        {% include "base/registration/_fields.html" %}
+    </div>
+    <div class="rg-actions rg-actions--wizard">
+        <div class="rg-actions__lead">
+            <button type="button" hx-get="{% url 'initialize-database-job-position' %}" hx-target="#ohAuthCard" hx-swap="innerHTML"
+                class="rg-btn rg-btn--ghost"><ion-icon name="arrow-back-outline" aria-hidden="true"></ion-icon> {% trans "Back" %}</button>
+            <p class="rg-fine">{% trans "You can change or delete this later in Settings." %}</p>
+        </div>
+        <button type="submit" class="rg-btn rg-btn--primary">{% trans "Finish Setup" %}</button>
+    </div>
+</form>
+</div>

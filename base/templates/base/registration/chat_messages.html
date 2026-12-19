@@ -1,0 +1,19 @@
+{% load i18n registration_tags %}
+{% if error %}<p class="rg-chat-note{% if blocking %} rg-chat-note--block{% endif %}" role="status">{{ error }}</p>{% endif %}
+{% if not blocking %}
+    {% if messages %}
+    <ol class="rg-chat-thread" aria-label="{% trans 'Conversation' %}">
+        {% for m in messages %}
+        <li class="rg-bubble {% if m.mine %}me{% else %}team{% endif %}{% if m.bot %} bot{% endif %}">
+            <p class="rg-bubble-meta"><b>{% if m.mine %}{% trans "You" %}{% else %}{{ m.author }}{% endif %}</b>{% if m.bot %} <span class="rg-botflag">{% trans "automated" %}</span>{% endif %}{% if m.at %} &middot; {{ m.at|date:"j M, H:i" }}{% endif %}</p>
+            <p>{% if m.mine %}{{ m.body }}{% else %}{{ m.body|chat_links }}{% endif %}</p>
+        </li>
+        {% endfor %}
+    </ol>
+    {% else %}
+    <div class="rg-chat-empty">
+        <strong>{% trans "Say hello" %}</strong>
+        <p>{% trans "Ask a question and the Horilla assistant answers from the help articles. Write \"talk to a person\" at any time and the team takes over and replies here." %}</p>
+    </div>
+    {% endif %}
+{% endif %}

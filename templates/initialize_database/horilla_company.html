@@ -1,92 +1,53 @@
-{% load i18n %}
-<div class="oh-onboarding-card__header">
-    <span class="oh-onboarding-card__company-name">{% trans "Horilla HRMS" %}</span>
-    <ul class="oh-onboarding-card__steps">
-        <li class="oh-onboarding-card__step">
-            <div class="oh-onboarding-card__count">1</div>
-            <span class="oh-onboarding-card__text">{% trans "Sign Up" %}</span>
-        </li>
-        <li class="oh-onboarding-card__step oh-onboarding-card__step--active">
-            <div class="oh-onboarding-card__count">2</div>
-            <span class="oh-onboarding-card__text">{% trans "Company" %}</span>
-        </li>
-        <li class="oh-onboarding-card__step">
-            <div class="oh-onboarding-card__count">3</div>
-            <span class="oh-onboarding-card__text">{% trans "Department" %}</span>
-        </li>
-        <li class="oh-onboarding-card__step oh-onboarding-card__step">
-            <div class="oh-onboarding-card__count">4</div>
-            <span class="oh-onboarding-card__text">{% trans "Job Position" %}</span>
-        </li>
-    </ul>
+{% load i18n static registration_tags %}
+<link rel="stylesheet" href="{% registration_css %}">
+{% include "initialize_database/_card_header.html" with step=2 %}
+<div class="rg rg-wz">
+    <h1 class="rg-wz__title">{% trans "Tell Us About Your Company" %}</h1>
+    <p class="rg-wz__lead">{% trans "The basic details of your organisation. You can change them later in Configuration." %}</p>
+    <form hx-post="{% url 'initialize-database-company' %}" hx-target="#ohAuthCard" hx-encoding="multipart/form-data" novalidate>
+        {% csrf_token %}
+        <div class="rg-scroll" tabindex="0" aria-label="{% trans 'Company details' %}">
+            {% if form.non_field_errors %}<p class="rg-error">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+            <div class="rg-grid">
+                {% trans "Company name" as l %}
+                {% include "initialize_database/_input.html" with id="id_company" name="company" label=l value=form.company.value required=True span=True maxlength="50" error=form.company.errors.0 %}
+                <div class="rg-field rg-span">
+                    <label for="id_address" class="rg-label">{% trans "Address" %} <span class="rg-req" aria-hidden="true">*</span></label>
+                    <textarea id="id_address" name="address" class="rg-input rg-textarea rg-textarea--sm" rows="2" maxlength="255" required{% if form.address.errors %} aria-invalid="true"{% endif %}>{{ form.address.value|default:'' }}</textarea>
+                    {% if form.address.errors %}<p class="rg-error">{{ form.address.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="rg-field">
+                    <label for="id_country" class="rg-label">{% trans "Country" %} <span class="rg-req" aria-hidden="true">*</span></label>
+                    <select name="country" id="id_country" required class="rg-select" data-selected="{{ form.country.value|default:'' }}"></select>
+                    {% if form.country.errors %}<p class="rg-error">{{ form.country.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="rg-field">
+                    <label for="id_state" class="rg-label">{% trans "State" %} <span class="rg-req" aria-hidden="true">*</span></label>
+                    <select name="state" id="id_state" required class="rg-select" data-selected="{{ form.state.value|default:'' }}"></select>
+                    {% if form.state.errors %}<p class="rg-error">{{ form.state.errors.0 }}</p>{% endif %}
+                </div>
+                {% trans "City" as l %}
+                {% include "initialize_database/_input.html" with id="id_city" name="city" label=l value=form.city.value required=True maxlength="50" error=form.city.errors.0 %}
+                {% trans "Zip code" as l %}
+                {% include "initialize_database/_input.html" with id="id_zip" name="zip" label=l value=form.zip.value required=True maxlength="20" error=form.zip.errors.0 %}
+                <div class="rg-field">
+                    <label for="id_icon" class="rg-label">{% trans "Logo" %} <span class="rg-opt">{% trans "Optional" %}</span></label>
+                    <input type="file" id="id_icon" name="icon" class="rg-input rg-file" accept=".jpg,.jpeg,.png,.webp,.svg">
+                    <p class="rg-hint">{% trans "PNG, JPG, WebP or SVG, up to 5 MB." %}</p>
+                    {% if form.icon.errors %}<p class="rg-error">{{ form.icon.errors.0 }}</p>{% endif %}
+                </div>
+                <div class="rg-field">
+                    <span class="rg-label">{% trans "Head office" %}</span>
+                    <label class="rg-check rg-check--inline">
+                        <input type="checkbox" name="hq" {% if form.hq.value or form.hq.value is None %}checked{% endif %}>
+                        <span><span class="rg-check__label">{% trans "This is the head office" %}</span></span>
+                    </label>
+                </div>
+            </div>
+        </div>
+        <div class="rg-actions rg-actions--wizard">
+            <div class="rg-actions__lead"><p class="rg-fine">{% trans "Step 2 of 5." %}</p></div>
+            <button type="submit" class="rg-btn rg-btn--primary">{% trans "Save And Continue" %}</button>
+        </div>
+    </form>
 </div>
-<h1 class="oh-onboarding-card__title oh-onboarding-card__title--h2 text-center my-3">
-    {% trans "Company" %}
-</h1>
-<form hx-post="{% url 'initialize-database-company' %}" hx-target="#ohAuthCard" hx-encoding="multipart/form-data"
-    class="oh-profile-section">
-    {% csrf_token %}
-    <div class="oh-inner-sidebar-content__body">
-        <div class="oh-input-group mb-2">
-            <label for="id_{{form.company.name}}" class="mb-1">{% trans "Company" %}</label>
-            {{form.company}} {{form.company.errors}}
-        </div>
-        <div class="oh-input-group mb-2">
-            <label for="id_{{form.address.name}}" class="mb-1">{% trans "Address" %}</label>
-            {{form.address}} {{form.address.errors}}
-        </div>
-        <div class="row">
-            <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                <div class="oh-input-group mb-2">
-                    <label for="{{ form.country.id_for_label }}" class="mb-1">{% trans "Country" %}</label>
-                    <select name="country" id="{{ form.country.id_for_label }}" required class="oh-select oh-select-2" data-selected="{{ form.country.value|default:'' }}"></select>
-                    {{ form.country.errors }}
-                </div>
-            </div>
-            <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                <div class="oh-input-group mb-2">
-                    <label for="{{ form.state.id_for_label }}" class="mb-1">{% trans "State" %}</label>
-                    <select name="state" id="{{ form.state.id_for_label }}" required class="oh-select oh-select-2" data-selected="{{ form.state.value|default:'' }}"></select>
-                    {{ form.state.errors }}
-                </div>
-            </div>
-        </div>
-        <div class="row">
-            <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                <div class="oh-input-group mb-2">
-                    <label for="id_{{form.city.name}}" class="mb-1">{% trans "City" %}</label>
-                    {{form.city}} {{form.city.errors}}
-                </div>
-            </div>
-            <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                <div class="oh-input-group mb-2">
-                    <label for="id_{{form.zip.name}}" class="mb-1">{% trans "Zip" %}</label>
-                    {{form.zip}} {{form.zip.errors}}
-                </div>
-            </div>
-        </div>
-        <div class="row">
-            <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                <div class="oh-input-group mb-2">
-                    <label for="id_{{form.icon.name}}" class="mb-1">{% trans "Icon" %}</label>
-                    {{form.icon}} {{form.icon.errors}}
-                </div>
-            </div>
-            <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                <div class="oh-input-group mb-2">
-                    <div class="oh-switch" style="display: grid">
-                        <label for="id_{{form.hq.name}}" class="mb-1 mr-3" style="padding-right: 15px">{% trans "Hq" %}</label>
-                        <p class="m-2">{{form.hq}}</p>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
-    <div class="oh-modal__dialog-footer p-0 mt-3">
-        <button type="submit" class="oh-btn oh-onboarding-card__button mt-4 oh-btn--secondary oh-btn--shadow w-100 mb-4"
-            role="button">
-            {% trans "Next Step" %}
-            <ion-icon class="ms-2" name="arrow-forward-outline"></ion-icon>
-        </button>
-    </div>
-</form>

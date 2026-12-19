@@ -1,0 +1,6 @@
+<div class="rg-field{% if span %} rg-span{% endif %}">
+    <label for="{{ id }}" class="rg-label">{{ label }}{% if required %} <span class="rg-req" aria-hidden="true">*</span>{% endif %}{% if optional %} <span class="rg-opt">{{ optional }}</span>{% endif %}</label>
+    <input type="{{ type|default:'text' }}" id="{{ id }}" name="{{ name }}" class="rg-input" value="{{ value|default:'' }}"{% if placeholder %} placeholder="{{ placeholder }}"{% endif %}{% if required %} required{% endif %}{% if autocomplete %} autocomplete="{{ autocomplete }}"{% endif %}{% if maxlength %} maxlength="{{ maxlength }}"{% endif %}{% if error %} aria-invalid="true"{% endif %}>
+    {% if hint %}<p class="rg-hint">{{ hint }}</p>{% endif %}
+    {% if error %}<p class="rg-error">{{ error }}</p>{% endif %}
+</div>
