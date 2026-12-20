@@ -32,6 +32,18 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Added
+
+- **Documentation link in the profile menu.** Every user now sees "Documentation" in the dropdown
+  under their name (top right). It opens https://docs.horilla.com in a new tab, whatever the user's
+  role and whether or not registration is on.
+
+### Changed
+
+- **"Talk to Horilla" is now "Support"** in the profile menu and on its page (and "Contact support"
+  in the Settings menu). Nothing else about it changes: messages still become tickets answered by
+  email.
+
 ## [2.6.1] — 2026-12-21
 
 Patch release for installation registration. It makes registration reach the installations it was

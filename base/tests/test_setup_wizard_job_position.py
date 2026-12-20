@@ -467,7 +467,7 @@ class DeleteRegistrationIsOffByDefault(WizardJobPositionStep):
         with patch("base.registration.client.skip_reason", return_value=""):
             page = self.client.get(reverse("registration-page")).content.decode()
         self.assertNotIn("Delete My Registration", page)
-        self.assertIn("send a request with Talk to Horilla", page)
+        self.assertIn("send a request through Support", page)
 
     def test_the_delete_request_is_refused_by_default(self):
         from unittest.mock import patch

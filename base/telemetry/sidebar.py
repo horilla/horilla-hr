@@ -17,12 +17,12 @@ class SupportSettings:
     order = -1
     items = [
         {
-            "label": _("Talk to Horilla"),
+            "label": _("Contact support"),
             "url": reverse_lazy("support-page"),
             "accessibility": telemetry_settings_accessibility,
             "search_entries": [
                 {
-                    "text": _("Talk to Horilla"),
+                    "text": _("Contact support"),
                     "description": _(
                         "Send a question or a problem to the Horilla team"
                     ),

@@ -917,7 +917,7 @@ class SupportViewTests(WebBase):
         ]
         self.assertEqual(len(groups), 1)
         self.assertEqual(
-            [str(i["label"]) for i in groups[0].items], ["Talk to Horilla"]
+            [str(i["label"]) for i in groups[0].items], ["Contact support"]
         )
 
 
@@ -1195,7 +1195,6 @@ class ChatWindowTests(WebBase):
     def test_the_profile_menu_and_the_window_are_for_administrators_only(self):
         admin_page = self._menu_page(self.admin)
         for text in (
-            "Talk to Horilla",
             "Chat with Horilla",
             'id="rg-chat"',
             "window.rgChat",
@@ -1204,16 +1203,28 @@ class ChatWindowTests(WebBase):
         self.assertIn(reverse("support-page"), admin_page)
         staff_page = self._menu_page(self.staff)
         for text in (
-            "Talk to Horilla",
             "Chat with Horilla",
             'id="rg-chat"',
             "window.rgChat",
         ):
             self.assertNotIn(text, staff_page)
+        self.assertNotIn(reverse("support-page"), staff_page)
         with override_settings(HORILLA_REGISTRATION=False):
             off_page = self._menu_page(self.admin)
-        for text in ("Talk to Horilla", "Chat with Horilla", 'id="rg-chat"'):
+        for text in ("Chat with Horilla", 'id="rg-chat"'):
             self.assertNotIn(text, off_page)
+        self.assertNotIn(reverse("support-page"), off_page)
+
+    def test_every_user_sees_the_documentation_link(self):
+        """Documentation is for everyone: staff, administrators, and installs with registration off."""
+        pages = [self._menu_page(self.admin), self._menu_page(self.staff)]
+        with override_settings(HORILLA_REGISTRATION=False):
+            pages.append(self._menu_page(self.staff))
+            pages.append(self._menu_page(self.admin))
+        for page in pages:
+            self.assertIn('href="https://docs.horilla.com"', page)
+            self.assertIn("Documentation", page)
+            self.assertIn('rel="noopener noreferrer"', page)
 
     def test_the_context_flag_is_for_superusers_only(self):
         def flag(user):
