@@ -1,0 +1,53 @@
+{% load static registration_tags %}
+{% if show_support_chat %}
+<link rel="stylesheet" href="{% registration_css %}">
+<div id="rg-chat" class="rg-chat-root"></div>
+<script>
+    (function () {
+        var KEY = "rg-chat-open";
+        var root = function () { return document.getElementById("rg-chat"); };
+        window.rgChat = {
+            open: function () {
+                if (!window.htmx || !root()) return;
+                window.htmx.ajax("GET", "{% url 'chat-panel' %}", { target: "#rg-chat", swap: "innerHTML" });
+                try { sessionStorage.setItem(KEY, "1"); } catch (e) {}
+            },
+            close: function () {
+                if (root()) root().innerHTML = "";
+                try { sessionStorage.removeItem(KEY); } catch (e) {}
+            }
+        };
+        // Keep the window open while the administrator moves around the app.
+        document.addEventListener("DOMContentLoaded", function () {
+            try { if (sessionStorage.getItem(KEY)) window.rgChat.open(); } catch (e) {}
+        });
+        // Stay at the newest message, unless the reader scrolled up to read older ones.
+        document.body.addEventListener("htmx:beforeSwap", function (e) {
+            var list = document.getElementById("rg-chat-list");
+            if (list && e.detail.target === list) list.dataset.stick = (list.scrollHeight - list.scrollTop - list.clientHeight < 60) ? "1" : "";
+        });
+        document.body.addEventListener("htmx:afterSwap", function (e) {
+            var list = document.getElementById("rg-chat-list");
+            if (!list) return;
+            var target = e.detail.target;
+            var sent = e.detail.requestConfig && e.detail.requestConfig.verb === "post";
+            if (target.id === "rg-chat" || (target === list && (list.dataset.stick === "1" || sent))) list.scrollTop = list.scrollHeight;
+        });
+        // A sent message empties the box (a failed one keeps the text so it is not lost).
+        document.body.addEventListener("htmx:afterRequest", function (e) {
+            if (e.target && e.target.id === "rg-chat-form" && e.detail.successful) {
+                var failed = (e.detail.xhr && e.detail.xhr.status >= 400);
+                if (!failed && !document.querySelector("#rg-chat-list .rg-chat-note")) e.target.reset();
+            }
+        });
+        // Enter sends, Shift+Enter starts a new line.
+        document.addEventListener("keydown", function (e) {
+            if (e.key === "Enter" && !e.shiftKey && e.target && e.target.matches && e.target.matches("#rg-chat-form textarea")) {
+                e.preventDefault();
+                if (e.target.value.trim()) e.target.form.requestSubmit();
+            }
+        });
+        document.addEventListener("keydown", function (e) { if (e.key === "Escape" && root() && root().firstElementChild) window.rgChat.close(); });
+    })();
+</script>
+{% endif %}

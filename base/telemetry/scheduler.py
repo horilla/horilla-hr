@@ -48,6 +48,15 @@ def _heartbeat_job():
         logger.error("telemetry report aborted: payload contract", exc_info=True)
 
 
+def _registration_retry_job():
+    try:
+        from base.registration.client import retry_due
+
+        retry_due()
+    except Exception:
+        logger.error("registration retry aborted", exc_info=True)
+
+
 def _advisory_job():
     fetch_advisories()
 
@@ -219,6 +228,16 @@ def start(force=False) -> bool:
             "date",
             run_date=datetime.now(pytz.utc) + timedelta(minutes=2),
             id="horilla_telemetry_first_advisory",
+            replace_existing=True,
+            misfire_grace_time=3600,
+        )
+        # Registration retry: a registration that could not be sent (offline, server down)
+        # is tried again with a back-off; the job does nothing when there is nothing pending.
+        scheduler.add_job(
+            _registration_retry_job,
+            "interval",
+            minutes=15,
+            id="horilla_registration_retry",
             replace_existing=True,
             misfire_grace_time=3600,
         )

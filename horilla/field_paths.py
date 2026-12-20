@@ -70,6 +70,8 @@ DENIED_MODELS = frozenset(
         "base.dynamicemailconfiguration",
         "base.horillamailtemplate",
         "base.horillatelemetrysettings",
+        # the ownership token and the contact details of whoever registered this installation
+        "base.installregistration",
         "biometric.biometricdevices",
         "horilla_backup.googledrivebackup",
         "horilla_ldap.ldapsettings",

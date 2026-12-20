@@ -1,0 +1,12 @@
+{% comment %}One labelled field: label, optional hint, control and its error messages.{% endcomment %}
+{% load i18n %}
+<div class="rg-field">
+    <label class="rg-label" for="{{ field.id_for_label }}">
+        {{ field.label }}
+        {% if field.field.required %}<span class="rg-req" aria-hidden="true">*</span><span class="sr-only visually-hidden">{% trans "required" %}</span>
+        {% else %}<span class="rg-opt">{% trans "Optional" %}</span>{% endif %}
+    </label>
+    {{ field }}
+    {% if hint and not field.errors %}<p class="rg-hint">{{ hint }}</p>{% endif %}
+    {% for error in field.errors %}<p class="rg-error" role="alert">{{ error }}</p>{% endfor %}
+</div>

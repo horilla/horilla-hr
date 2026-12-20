@@ -11,9 +11,29 @@ def telemetry_settings_accessibility(request, submenu, user_perms, *args, **kwar
 
 
 @settings_menu.register
+class SupportSettings:
+    title = _("Support")
+    # A negative order puts a section after every other one (see horilla/menu/registry.py).
+    order = -1
+    items = [
+        {
+            "label": _("Talk to Horilla"),
+            "url": reverse_lazy("support-page"),
+            "accessibility": telemetry_settings_accessibility,
+            "search_entries": [
+                {
+                    "text": _("Talk to Horilla"),
+                    "description": _("Send a question or a problem to the Horilla team"),
+                },
+            ],
+        },
+    ]
+
+
+@settings_menu.register
 class TelemetrySettings:
     title = _("Privacy")
-    order = 1
+    order = -2
     items = [
         {
             "label": _("Privacy & Product Insights"),
@@ -23,6 +43,17 @@ class TelemetrySettings:
                 {
                     "text": _("Privacy & Product Insights"),
                     "description": _("Choose what installation statistics are shared"),
+                },
+            ],
+        },
+        {
+            "label": _("Register This Installation"),
+            "url": reverse_lazy("registration-page"),
+            "accessibility": telemetry_settings_accessibility,
+            "search_entries": [
+                {
+                    "text": _("Register This Installation"),
+                    "description": _("Tell the Horilla team who runs this installation"),
                 },
             ],
         },

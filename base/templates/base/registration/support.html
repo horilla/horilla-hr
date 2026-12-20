@@ -1,0 +1,65 @@
+{% extends 'settings.html' %}
+{% load i18n static registration_tags %}
+{% block settings %}
+<link rel="stylesheet" href="{% registration_css %}">
+<div class="rg" style="max-width: 780px; padding: 8px 4px 24px;">
+    <div class="rg-head">
+        <div>
+            <h1 class="rg-title">{% trans "Talk to Horilla" %}</h1>
+            <p class="rg-lead">{% trans "Ask a question, report a problem or suggest an idea. The Horilla team replies by email." %}</p>
+        </div>
+    </div>
+
+    {% if state == "inactive" %}
+    <p class="rg-note">{% blocktrans %}Messages to Horilla are not active here: {{ skip_reason }}.{% endblocktrans %}</p>
+    {% elif state == "unregistered" %}
+    <p class="rg-note rg-note--bad">{% trans "Register this installation first, so Horilla knows who to reply to." %}</p>
+    <div class="rg-actions" style="justify-content: flex-start; border-top: 0; margin-top: 0;"><a class="rg-btn rg-btn--primary" href="{% url 'registration-page' %}">{% trans "Register This Installation" %}</a></div>
+    {% elif state == "unsent" %}
+    <p class="rg-note rg-note--wait">{% trans "Your registration has not reached Horilla yet. You can send a message as soon as it has." %} <a href="{% url 'registration-page' %}">{% trans "Check your registration" %}</a></p>
+    {% else %}
+    <p class="rg-note">{% blocktrans with email=row.email %}Replies go to <strong>{{ email }}</strong>, the address you registered. To change it, update your registration.{% endblocktrans %}</p>
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        {% if form.non_field_errors %}
+        <p class="rg-note rg-note--bad" role="alert"><strong>{{ form.non_field_errors.0 }}</strong></p>
+        {% elif form.errors %}
+        <p class="rg-note rg-note--bad" role="alert"><strong>{% blocktrans count n=form.errors|length %}Please fix 1 field below.{% plural %}Please fix {{ n }} fields below.{% endblocktrans %}</strong></p>
+        {% endif %}
+        <section class="rg-section" aria-labelledby="rg-msg">
+            <h2 class="rg-section__title" id="rg-msg">{% trans "Your message" %}</h2>
+            <p class="rg-section__text">{% trans "The more detail you give, the faster we can help." %}</p>
+            <div class="rg-grid">
+                {% include "base/registration/_field.html" with field=form.topic %}
+                <div class="rg-field rg-span">
+                    <label class="rg-label" for="{{ form.subject.id_for_label }}">{{ form.subject.label }}<span class="rg-req" aria-hidden="true">*</span></label>
+                    {{ form.subject }}
+                    {% for error in form.subject.errors %}<p class="rg-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+                <div class="rg-field rg-span">
+                    <label class="rg-label" for="{{ form.message.id_for_label }}">{{ form.message.label }}<span class="rg-req" aria-hidden="true">*</span></label>
+                    {{ form.message }}
+                    {% if not form.message.errors %}<p class="rg-hint">{% trans "Do not include passwords or personal data of your employees." %}</p>{% endif %}
+                    {% for error in form.message.errors %}<p class="rg-error" role="alert">{{ error }}</p>{% endfor %}
+                </div>
+            </div>
+        </section>
+        <div class="rg-note" style="margin-top: 16px;">{% trans "Sent with your message: your name, company and email from your registration, the Horilla version and edition, and this installation's random ID. No HR data is sent." %} {% trans "Messages are kept for up to a year." %} <a href="{% privacy_policy_url %}" target="_blank" rel="noopener noreferrer">{% trans "Privacy policy" %}</a></div>
+        <div class="rg-actions"><button type="submit" class="rg-btn rg-btn--primary">{% trans "Send Message" %}</button></div>
+    </form>
+    {% endif %}
+
+    {% if history %}
+    <section class="rg-section" aria-labelledby="rg-history">
+        <h2 class="rg-section__title" id="rg-history">{% trans "Recent messages" %}</h2>
+        <p class="rg-section__text">{% trans "Quote the reference if you write to us about one of these." %}</p>
+        <ul class="rg-list" style="margin: 0;">
+            {% for item in history %}
+            <li style="padding-left: 0;"><strong>{{ item.reference }}</strong> &middot; {{ item.subject }} <span class="rg-fine">&middot; {{ item.created_at|date:"j M Y" }}</span></li>
+            {% endfor %}
+        </ul>
+    </section>
+    {% endif %}
+</div>
+{% endblock %}

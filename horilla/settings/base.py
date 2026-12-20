@@ -216,6 +216,7 @@ MIDDLEWARE = [
     "base.middleware.CompanyMiddleware",
     "base.middleware.ForcePasswordChangeMiddleware",
     "base.middleware.TwoFactorAuthMiddleware",
+    "base.registration.middleware.RegistrationRequiredMiddleware",
     "accessibility.middlewares.AccessibilityMiddleware",
     "horilla.horilla_middlewares.MethodNotAllowedMiddleware",
     "horilla.horilla_middlewares.SVGSecurityMiddleware",
@@ -361,6 +362,7 @@ TEMPLATES = [
                 "horilla_tour.context_processors.pending_tours_flag",
                 "horilla_crumbs.context_processors.breadcrumbs",
                 "base.telemetry.context_processors.telemetry_banners",
+                "base.registration.context_processors.registration_banner",
             ],
             "loaders": [("django.template.loaders.cached.Loader", _TEMPLATE_LOADERS)],
         },
@@ -531,6 +533,20 @@ HORILLA_TELEMETRY_LOCAL = env.bool("HORILLA_TELEMETRY_LOCAL", default=False)
 HORILLA_TELEMETRY_NOTICE_URL = env("HORILLA_TELEMETRY_NOTICE_URL", default="")
 HORILLA_INSTALLATION_ID = env("HORILLA_INSTALLATION_ID", default="")
 HORILLA_EDITION = env("HORILLA_EDITION", default="community")
+# Installation registration (base/registration): a new installation asks its administrator
+# for contact details at the end of setup. False switches the step off entirely: the wizard has
+# four steps, nothing is required, no reminder, no Talk to Horilla. It never applies in DEBUG,
+# test runs, CI, or any edition other than community.
+HORILLA_REGISTRATION = env.bool("HORILLA_REGISTRATION", default=True)
+# False (the default) hides the self-service "Delete my registration" button and refuses the request.
+# Deletion is then done by the Horilla team on request. True gives administrators the button.
+HORILLA_REGISTRATION_ALLOW_DELETE = env.bool(
+    "HORILLA_REGISTRATION_ALLOW_DELETE", default=False
+)
+# Optional https address of the registration endpoint (staging); empty uses the default host.
+HORILLA_REGISTRATION_URL = env("HORILLA_REGISTRATION_URL", default="")
+# Optional https address of the full privacy notice shown on the registration form.
+HORILLA_REGISTRATION_NOTICE_URL = env("HORILLA_REGISTRATION_NOTICE_URL", default="")
 
 NO_PERMISSION_MODALS = [
     "companygroupassignment",

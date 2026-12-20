@@ -22,6 +22,14 @@
                     <a href="/change-password/" class="oh-dropdown__link">{% trans "Change Password" %}</a>
                 </li>
             {% endif %}
+            {% if show_support_chat %}
+                <li class="oh-dropdown__item">
+                    <a href="/support/" class="oh-dropdown__link">{% trans "Talk to Horilla" %}</a>
+                </li>
+                <li class="oh-dropdown__item">
+                    <a href="#" class="oh-dropdown__link" onclick="window.rgChat && window.rgChat.open(); return false;">{% trans "Chat with Horilla" %}</a>
+                </li>
+            {% endif %}
         </ul>
         <hr />
         <ul class="oh-dropdown__items">

@@ -112,6 +112,26 @@ like a version number and its link is https on `horilla.com`, `docs.horilla.com`
 - One in-process scheduler per machine (file lock). Set `HORILLA_TELEMETRY_SCHEDULER=0` and cron `manage.py telemetry send` / `telemetry advisories` instead if you prefer.
 - If `telemetry.horilla.com` is unreachable, HR keeps working (fail-open)
 
+## Registration (the last setup step)
+
+A new installation created through the setup wizard asks its administrator to register
+(name, work email, company) as the fifth and last step. Two settings control it:
+
+| Setting (environment) | Default | Effect |
+| --- | --- | --- |
+| `HORILLA_REGISTRATION` | `True` | `False` or `0` switches the whole feature off: the wizard has four steps, nothing is required, there is no reminder and no Talk to Horilla. |
+| `HORILLA_REGISTRATION_ALLOW_DELETE` | `False` | `True` shows administrators a "Delete my registration" button. Off, the button is hidden and the request is refused; ask the Horilla team through Talk to Horilla to delete the registration. |
+
+Registration never applies in development mode (`DEBUG`), test runs, CI, or any edition other than community.
+
+### What registration stores, where, for how long
+
+- **Controller:** Horilla (Cybrosys Technologies Pvt. Ltd.), privacy contact info@horilla.com. The full policy is at https://www.horilla.com/privacy-policy/.
+- **Sent:** the administrator's name, work email, optional phone, company name, country, size range, intended use, whether they agree to be contacted about support and services, the Horilla version and edition, and a random installation ID. Never: employee, payroll or leave data, passwords, keys or settings, and the IP address is not stored.
+- **Where:** `telemetry.horilla.com` (AWS Mumbai), then Horilla's own CRM and helpdesk for follow-up. No advertising or analytics vendor receives it.
+- **How long:** an address that is never confirmed is deleted after 30 days. A confirmed registration is kept until the person asks for deletion. Messages sent through Talk to Horilla and chat are kept for up to a year.
+- **Deletion:** the team deletes on request (info@horilla.com or Talk to Horilla); the self-service button is off unless the operator sets `HORILLA_REGISTRATION_ALLOW_DELETE=1`.
+
 ## Process model
 
 The scheduler runs in one process per machine, chosen by a file lock in the temp directory

@@ -1,0 +1,22 @@
+{% load i18n static registration_tags %}
+{% if show_registration_reminder %}
+<link rel="stylesheet" href="{% registration_css %}">
+<div class="rg rg-remind" id="rg-remind" role="status" hidden>
+    <svg class="rg-remind__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+    <p class="rg-remind__text" style="margin: 0;"><strong>{% trans "Register this installation" %}</strong> {% trans "to receive security release notices and upgrade alerts from Horilla." %}</p>
+    <a class="rg-btn rg-btn--primary rg-btn--sm" href="{% url 'registration-page' %}">{% trans "Register" %}</a>
+    <button type="button" class="rg-remind__close" id="rg-remind-close" aria-label="{% trans 'Dismiss for this session' %}">&times;</button>
+</div>
+<script>
+    (function () {
+        var bar = document.getElementById("rg-remind");
+        if (!bar) return;
+        try { if (sessionStorage.getItem("rg-remind-dismissed")) return; } catch (e) {}
+        bar.hidden = false;
+        document.getElementById("rg-remind-close").addEventListener("click", function () {
+            bar.hidden = true;
+            try { sessionStorage.setItem("rg-remind-dismissed", "1"); } catch (e) {}
+        });
+    })();
+</script>
+{% endif %}

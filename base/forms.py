@@ -838,6 +838,7 @@ class JobPositionForm(ModelForm):
     department_id = forms.ModelMultipleChoiceField(
         queryset=Department.objects.all(),
         label="Department",
+        error_messages={"required": _("Choose at least one department.")},
         widget=forms.SelectMultiple(
             attrs={"class": "oh-select oh-select2 w-100", "style": "height:45px;"}
         ),
@@ -854,8 +855,13 @@ class JobPositionForm(ModelForm):
         fields = "__all__"
         exclude = ["is_active", "department_id", "company_id"]
 
+    def clean_headcount(self):
+        # Blank means "no limit" (0). The setup wizard does not show this field at all.
+        return self.cleaned_data.get("headcount") or 0
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["headcount"].required = False
         if self.instance.pk:
             self.fields["department_id"] = forms.ModelChoiceField(
                 queryset=self.fields["department_id"].queryset,
@@ -896,7 +902,7 @@ class JobPositionForm(ModelForm):
 
         return cleaned_data
 
-    def save(self, commit, *args, **kwargs) -> Any:
+    def save(self, commit=True, *args, **kwargs) -> Any:
         if not self.instance.pk:
             request = getattr(_thread_locals, "request")
             department = Department.objects.filter(
@@ -922,7 +928,12 @@ class JobPositionForm(ModelForm):
                     position.save()
                 positions.append(position.pk)
             return JobPosition.objects.filter(id__in=positions)
-        super().save(commit, *args, **kwargs)
+        # Editing: the department is not a model field of this form (it is declared by hand), so it has
+        # to be copied over, or changing a position's department silently does nothing.
+        department = self.cleaned_data.get("department_id")
+        if department is not None and not isinstance(department, (list, tuple)) and hasattr(department, "pk"):
+            self.instance.department_id = department
+        return super().save(commit, *args, **kwargs)
 
 
 class JobPositionMultiForm(ModelForm):
@@ -933,6 +944,7 @@ class JobPositionMultiForm(ModelForm):
     department_id = forms.ModelMultipleChoiceField(
         queryset=Department.objects.all(),
         label=_("Department"),
+        error_messages={"required": _("Choose at least one department.")},
     )
 
     class Meta:
@@ -940,12 +952,20 @@ class JobPositionMultiForm(ModelForm):
         fields = "__all__"
         exclude = ["department_id", "is_active"]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Optional: the setup wizard does not show it, and blank means "no limit" (0).
+        self.fields["headcount"].required = False
+
+    def clean_headcount(self):
+        return self.cleaned_data.get("headcount") or 0
+
     def clean(self):
         """
         Validate that the job position does not already exist in the selected departments.
         """
         cleaned_data = super().clean()
-        department_ids = self.data.getlist("department_id")
+        department_ids = [d for d in self.data.getlist("department_id") if str(d).isdigit()]
         job_position = self.data.get("job_position")
 
         existing_positions = JobPosition.objects.filter(
@@ -986,7 +1006,11 @@ class JobPositionMultiForm(ModelForm):
                         _("Job position already exists under %(dep)s") % {"dep": dep},
                     )
                 else:
-                    position = JobPosition(department_id=dep, job_position=job_position)
+                    position = JobPosition(
+                        department_id=dep,
+                        job_position=job_position,
+                        headcount=self.cleaned_data.get("headcount") or 0,
+                    )
                     position.save()
                     positions.append(position.pk)
 

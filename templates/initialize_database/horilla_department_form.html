@@ -1,62 +1,47 @@
-{% load i18n %}
-<div id="initializeDepartment">
+{% load i18n static registration_tags %}
+<div id="initializeDepartment" class="rg-wz__body">
     {% if departments %}
-        <div class="oh-main__titlebar oh-main__titlebar--left">
-            <div class="mb-2 mt-2">
-                <div class="oh-filter-tag-container">
-                    {% for instance in departments %}
-                        <span class="oh-filter-tag">
-                            <span hx-get="{% url 'initialize-department-edit' instance.id %}" hx-target="#initializeDepartment"
-                                hx-swap="outerHTML">{{instance}}</span>
-                            <form hx-confirm="{% trans 'Are you sure you want to delete this department?' %}"
-                                hx-get="{% url 'initialize-department-delete' instance.id %}" hx-target="#initializeDepartment"
-                                hx-swap="outerHTML">
-                                <button class="oh-filter-tag__close" style="color: red;" title={% trans "Delete" %}>
-                                    <ion-icon name="trash-outline"></ion-icon>
-                                </button>
-                            </form>
-                        </span>
-                    {% endfor %}
-                </div>
-            </div>
-        </div>
+    <ul class="rg-chips" aria-label="{% trans 'Departments added' %}">
+        {% for instance in departments %}
+        <li class="rg-chip">
+            <button type="button" class="rg-chip__name" title="{% trans 'Edit' %}"
+                hx-get="{% url 'initialize-department-edit' instance.id %}" hx-target="#initializeDepartment"
+                hx-swap="outerHTML">{{ instance }}</button>
+            <button type="button" class="rg-chip__x" title="{% trans 'Delete' %}" aria-label="{% trans 'Delete' %} {{ instance }}"
+                hx-confirm="{% trans 'Are you sure you want to delete this department?' %}"
+                hx-get="{% url 'initialize-department-delete' instance.id %}" hx-target="#initializeDepartment"
+                hx-swap="outerHTML">&times;</button>
+        </li>
+        {% endfor %}
+    </ul>
     {% endif %}
-    <form class="oh-profile-section" {% if department %} hx-post="{% url 'initialize-department-edit' department.id %}"
-        {% else %} hx-post="{% url 'initialize-database-department' %}" {% endif %} hx-target="#initializeDepartment"
-        hx-swap="outerHTML">
-        {% csrf_token %} {{form.non_field_errors}}
-        <div class="row">
-            <div class="col-12 col-sm-12 col-md-6 col-lg-10">
-                <div class="row">
-                    <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                        <div class="oh-input-group mb-2">
-                            <label for="{{form.department.id_for_label}}" class="mb-1">{% trans "Department" %}</label>
-                            {{form.department}} {{form.department.errors}}
-                        </div>
-                    </div>
-                    <div class="col-12 col-sm-12 col-md-6 col-lg-6">
-                        <div class="oh-input-group mb-2">
-                            <label for="{{form.company_id.id_for_label}}" class="mb-1">{% trans "Company" %}</label>
-                            {{form.company_id}} {{form.company_id.errors}}
-                        </div>
-                    </div>
-                </div>
+    <form class="rg-wz__form" hx-post="{% if department %}{% url 'initialize-department-edit' department.id %}{% else %}{% url 'initialize-database-department' %}{% endif %}"
+        hx-target="#initializeDepartment" hx-swap="outerHTML" novalidate>
+        {% csrf_token %}
+        {% if company %}<input type="hidden" name="company_id" value="{{ company.pk }}">{% endif %}
+        {% if form.non_field_errors %}<p class="rg-error">{{ form.non_field_errors|join:" " }}</p>{% endif %}
+        <div class="rg-field">
+            <label for="{{ form.department.id_for_label }}" class="rg-label">{% trans "Department name" %} <span class="rg-req" aria-hidden="true">*</span></label>
+            <div class="rg-inline">
+                <input type="text" name="department" id="{{ form.department.id_for_label }}" class="rg-input" maxlength="50"
+                    required autofocus autocomplete="off" placeholder="{% trans 'For example, Engineering' %}"
+                    value="{{ form.department.value|default:'' }}"{% if form.department.errors %} aria-invalid="true"{% endif %}>
+                <button type="submit" class="rg-btn rg-btn--primary">{% if department %}{% trans "Save Changes" %}{% else %}{% trans "Add Department" %}{% endif %}</button>
             </div>
-            <div class="col-12 col-sm-12 col-md-6 col-lg-2">
-                <button type="submit" title="{% trans 'Save' %}" class="oh-btn oh-btn--secondary mr-1 mt-4 w-100"
-                    style="height: 43px">
-                    <ion-icon name="save"></ion-icon>
-                </button>
-            </div>
-            {% if departments %}
-            <div class="oh-modal__dialog-footer p-0 mt-3">
-                <button hx-get="{% url 'initialize-database-job-position' %}" hx-target="#ohAuthCard"
-                    hx-swap="innerHTML" class="oh-btn oh-btn--secondary-outline m-2" role="button">
-                    {% trans "Next Step" %}
-                    <ion-icon class="ms-2" name="arrow-forward-outline"></ion-icon>
-                </button>
-            </div>
-            {% endif %}
+            {% for error in form.department.errors %}<p class="rg-error">{{ error }}</p>{% endfor %}
+            {% for error in form.company_id.errors %}<p class="rg-error">{{ error }}</p>{% endfor %}
+            {% if company %}<p class="rg-hint">{% blocktrans with name=company.company %}Added to {{ name }}.{% endblocktrans %}</p>{% endif %}
         </div>
     </form>
+    <div class="rg-actions rg-actions--wizard">
+        <div class="rg-actions__lead">
+            <button type="button" hx-get="{% url 'initialize-database-company' %}" hx-target="#ohAuthCard" hx-swap="innerHTML"
+                class="rg-btn rg-btn--ghost"><ion-icon name="arrow-back-outline" aria-hidden="true"></ion-icon> {% trans "Back" %}</button>
+            <p class="rg-fine">{% if departments %}{% trans "Next you will add job positions." %}{% else %}{% trans "Add at least one to continue, or skip for now." %}{% endif %}</p>
+        </div>
+        <button type="button" hx-get="{% url 'initialize-database-job-position' %}" hx-target="#ohAuthCard" hx-swap="innerHTML"
+            class="rg-btn {% if departments %}rg-btn--primary{% else %}rg-btn--ghost{% endif %}">
+            {% if departments %}{% trans "Continue" %}{% else %}{% trans "Skip For Now" %}{% endif %}
+        </button>
+    </div>
 </div>
