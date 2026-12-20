@@ -174,12 +174,14 @@ privately.
   [GHSA-323f-cwg4-cq64](https://github.com/horilla/horilla-hr/security/advisories/GHSA-323f-cwg4-cq64) (High) and
   [GHSA-vghx-xp74-x557](https://github.com/horilla/horilla-hr/security/advisories/GHSA-vghx-xp74-x557). Claiming a ticket is limited to the people it
   was raised on, and the attachment list and a single attachment need access to the ticket.
-- **Exports** —
-  [GHSA-phhh-mv2q-4jq5](https://github.com/horilla/horilla-hr/security/advisories/GHSA-phhh-mv2q-4jq5) and
-  [GHSA-5m4j-9xg5-4cv3](https://github.com/horilla/horilla-hr/security/advisories/GHSA-5m4j-9xg5-4cv3). Credential fields and contract wage fields
-  can no longer be exported without the right permission.
+- **Credential fields in exports** —
+  [GHSA-phhh-mv2q-4jq5](https://github.com/horilla/horilla-hr/security/advisories/GHSA-phhh-mv2q-4jq5).
+  Credential fields (such as a candidate's portal password and the telemetry deletion token)
+  can no longer be exported.
 - The reports fixed in 2.5.0 and not yet published when it was released are published with
-  this release.
+  this release, among them
+  [GHSA-5m4j-9xg5-4cv3](https://github.com/horilla/horilla-hr/security/advisories/GHSA-5m4j-9xg5-4cv3)
+  (contract wage fields in exports, patched in 2.5.0).
 
 ### Upgrading
 
