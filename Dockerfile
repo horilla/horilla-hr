@@ -105,6 +105,30 @@ COPY --from=builder --chown=appuser:appuser /opt/venv /opt/venv
 
 WORKDIR /app
 
+# Face matching models (YuNet detector, SFace recogniser; OpenCV Zoo, Apache-2.0).
+# The server-side face check (facedetection app) cannot run without them: with
+# face detection switched on, every mobile punch and enrolment is refused until
+# they exist. They are not in git (facedetection/model_files/ is ignored), so
+# they are fetched here, from ONE pinned upstream commit rather than a branch,
+# and each file is checked against its SHA-256 so a changed upstream file can
+# never silently change the image. Before the code COPY so the 39 MB layer is
+# cached across code changes. To move to newer models, change all three ARGs
+# and the file names in facedetection/engine.py together (a test checks them).
+ARG FACE_MODELS_COMMIT=f12e12798e8314f7c074a6656816c048dcc95b7a
+ARG YUNET_SHA256=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+ARG SFACE_SHA256=0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
+RUN mkdir -p /app/facedetection/model_files \
+    && cd /app/facedetection/model_files \
+    && curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+        -o face_detection_yunet_2023mar.onnx \
+        "https://github.com/opencv/opencv_zoo/raw/${FACE_MODELS_COMMIT}/models/face_detection_yunet/face_detection_yunet_2023mar.onnx" \
+    && curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+        -o face_recognition_sface_2021dec.onnx \
+        "https://github.com/opencv/opencv_zoo/raw/${FACE_MODELS_COMMIT}/models/face_recognition_sface/face_recognition_sface_2021dec.onnx" \
+    && echo "${YUNET_SHA256}  face_detection_yunet_2023mar.onnx" | sha256sum -c - \
+    && echo "${SFACE_SHA256}  face_recognition_sface_2021dec.onnx" | sha256sum -c - \
+    && chown -R appuser:appuser /app/facedetection
+
 # Copy application code
 COPY --chown=appuser:appuser . .
 
