@@ -32,6 +32,12 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Added
+
+- **A chat button for administrators.** A round button at the bottom right of every page opens the
+  "Chat with Horilla" window, so administrators no longer have to open the profile menu each time.
+  The menu entry stays. Only administrators see it, and not when registration is off.
+
 ## [2.6.2] — 2026-12-21
 
 Small release: a Documentation link for every user and a clearer name for the support page.
