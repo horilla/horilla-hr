@@ -96,7 +96,9 @@ class SkipRuleTests(SimpleTestCase):
 class PayloadTests(TestCase):
     def _row(self):
         row = InstallRegistration.load()
-        row.record({**DETAILS, "contact_ok": True}, MagicMock(get_username=lambda: "root"))
+        row.record(
+            {**DETAILS, "contact_ok": True}, MagicMock(get_username=lambda: "root")
+        )
         return row
 
     def test_payload_has_only_allowlisted_keys(self):
@@ -182,7 +184,9 @@ class SendTests(TestCase):
             self.assertTrue(client.retry_due())
 
     def test_nothing_is_sent_where_registration_does_not_apply(self):
-        with override_settings(DEBUG=True), patch("base.registration.client._post") as post:
+        with override_settings(DEBUG=True), patch(
+            "base.registration.client._post"
+        ) as post:
             self.assertFalse(client.send_registration(self.row))
             post.assert_not_called()
 
@@ -206,7 +210,9 @@ class OwnershipTokenTests(TestCase):
     def test_the_token_is_long_random_and_stable_across_edits(self):
         token = self.row.deletion_token
         self.assertGreaterEqual(len(token), 16)
-        self.row.record({**DETAILS, "full_name": "Asha R"}, MagicMock(get_username=lambda: "root"))
+        self.row.record(
+            {**DETAILS, "full_name": "Asha R"}, MagicMock(get_username=lambda: "root")
+        )
         self.assertEqual(self.row.deletion_token, token)
 
     def test_the_token_is_sent_in_a_header_and_never_in_the_payload(self):
@@ -226,7 +232,9 @@ class OwnershipTokenTests(TestCase):
             delete.side_effect = error
         else:
             delete.return_value.status_code = status
-            delete.return_value.json.return_value = {"error": "not_found"} if status == 404 else {}
+            delete.return_value.json.return_value = (
+                {"error": "not_found"} if status == 404 else {}
+            )
         with patch("base.registration.client.requests.delete", delete):
             return client.erase_remote(self.row), delete
 
@@ -237,7 +245,9 @@ class OwnershipTokenTests(TestCase):
                 self.assertEqual(ok, expected)
         ok, delete = self._erase(204)
         headers = delete.call_args.kwargs["headers"]
-        self.assertEqual(headers["X-Horilla-Installation-Id"], str(self.row.installation_id))
+        self.assertEqual(
+            headers["X-Horilla-Installation-Id"], str(self.row.installation_id)
+        )
         self.assertEqual(headers["X-Horilla-Deletion-Token"], self.row.deletion_token)
         self.assertFalse(self._erase(error=OSError("down"))[0])
 
@@ -254,7 +264,9 @@ class OwnershipTokenTests(TestCase):
         with patch("base.registration.client._post", post):
             client.send_registration(self.row)
         self.row.refresh_from_db()
-        self.row.record({**DETAILS, "full_name": "Asha R"}, MagicMock(get_username=lambda: "root"))
+        self.row.record(
+            {**DETAILS, "full_name": "Asha R"}, MagicMock(get_username=lambda: "root")
+        )
         self.assertEqual(self.row.status, "pending")
         ok, delete = self._erase(204)
         self.assertTrue(ok)
@@ -269,7 +281,9 @@ class OwnershipTokenTests(TestCase):
 
     def test_a_send_that_finishes_after_deletion_does_not_bring_the_details_back(self):
         def delete_while_sending(*args, **kwargs):
-            InstallRegistration.objects.get(pk=self.row.pk).forget()  # the admin deletes mid-send
+            InstallRegistration.objects.get(
+                pk=self.row.pk
+            ).forget()  # the admin deletes mid-send
             response = MagicMock()
             response.status_code = 202
             return response
@@ -277,7 +291,9 @@ class OwnershipTokenTests(TestCase):
         with patch("base.registration.client._post", side_effect=delete_while_sending):
             client.send_registration(self.row)
         stored = InstallRegistration.objects.get(pk=self.row.pk)
-        self.assertEqual((stored.email, stored.full_name, stored.company_name), ("", "", ""))
+        self.assertEqual(
+            (stored.email, stored.full_name, stored.company_name), ("", "", "")
+        )
         self.assertFalse(stored.is_complete)
         self.assertEqual(stored.status, "pending")
         self.assertIsNone(stored.sent_at)
@@ -294,7 +310,9 @@ class OwnershipTokenTests(TestCase):
         self.row.required = True
         self.row.forget()
         self.row.refresh_from_db()
-        self.assertEqual((self.row.email, self.row.full_name, self.row.company_name), ("", "", ""))
+        self.assertEqual(
+            (self.row.email, self.row.full_name, self.row.company_name), ("", "", "")
+        )
         self.assertFalse(self.row.is_complete)
         self.assertFalse(self.row.required)
         self.assertNotEqual(self.row.installation_id, iid)
@@ -308,7 +326,9 @@ class WizardTemplateTests(SimpleTestCase):
     htmx inherits that, so without its own swap mode the link replaces the whole wizard card, the
     card loses its id, and the next button finds no target and does nothing."""
 
-    def test_the_continue_link_swaps_inside_the_card_whatever_the_form_around_it_does(self):
+    def test_the_continue_link_swaps_inside_the_card_whatever_the_form_around_it_does(
+        self,
+    ):
         import re
         from pathlib import Path
 
@@ -319,7 +339,9 @@ class WizardTemplateTests(SimpleTestCase):
         ):
             with self.subTest(template=rel):
                 text = (root / rel).read_text()
-                link = re.search(r"<(?:a|button)[^>]*registration-wizard[^>]*>", text, re.S)
+                link = re.search(
+                    r"<(?:a|button)[^>]*registration-wizard[^>]*>", text, re.S
+                )
                 self.assertIsNotNone(link)
                 self.assertIn('hx-target="#ohAuthCard"', link.group(0))
                 self.assertIn('hx-swap="innerHTML"', link.group(0))
@@ -333,7 +355,9 @@ class WebBase(TestCase):
         sender = patch("base.registration.client.send_in_background")
         self.sender = sender.start()
         self.addCleanup(sender.stop)
-        self.company = Company.objects.create(company="Acme Ltd", hq=True, country="India")
+        self.company = Company.objects.create(
+            company="Acme Ltd", hq=True, country="India"
+        )
         self.admin = HorillaUser.objects.create_superuser(
             username="root", email="root@acme.example", password="pw-not-real"
         )
@@ -420,7 +444,9 @@ class GateTests(WebBase):
         for path in ("/api/v1/anything/", "/static/x.css", "/logout/"):
             with self.subTest(path=path):
                 response = self.client.get(path)
-                self.assertNotEqual(response.get("Location"), reverse("registration-page"))
+                self.assertNotEqual(
+                    response.get("Location"), reverse("registration-page")
+                )
 
     def test_the_gate_opens_once_the_form_is_submitted_even_offline(self):
         self._require(complete=True)
@@ -446,7 +472,9 @@ class GateTests(WebBase):
         InstallRegistration.objects.update(notice_version="older")
         self.client.force_login(self.admin)
         self.assertRedirects(
-            self.client.get("/"), reverse("registration-page"), fetch_redirect_response=False
+            self.client.get("/"),
+            reverse("registration-page"),
+            fetch_redirect_response=False,
         )
 
     def test_a_broken_gate_fails_open(self):
@@ -495,7 +523,11 @@ class BannerAndPageTests(WebBase):
     def test_the_settings_menu_has_one_privacy_group_with_the_registration_entry(self):
         from horilla.menu import settings_menu
 
-        privacy = [cls for cls in settings_menu._entries if str(getattr(cls, "title", "")) == "Privacy"]
+        privacy = [
+            cls
+            for cls in settings_menu._entries
+            if str(getattr(cls, "title", "")) == "Privacy"
+        ]
         self.assertEqual(len(privacy), 1)
         labels = [str(item["label"]) for item in privacy[0].items]
         self.assertIn("Privacy & Product Insights", labels)
@@ -510,11 +542,18 @@ class BannerAndPageTests(WebBase):
         self.assertContains(page, "Saved, not yet sent")
         self.sender.assert_called_once()
 
-    def test_mistakes_are_shown_next_to_the_field_and_marked_for_assistive_technology(self):
+    def test_mistakes_are_shown_next_to_the_field_and_marked_for_assistive_technology(
+        self,
+    ):
         self.client.force_login(self.admin)
-        page = self.client.post(reverse("registration-page"), {**DETAILS, "email": "nope", "accept_notice": ""})
+        page = self.client.post(
+            reverse("registration-page"),
+            {**DETAILS, "email": "nope", "accept_notice": ""},
+        )
         html = page.content.decode()
-        self.assertContains(page, 'class="rg-error"', count=2)  # the email and the notice
+        self.assertContains(
+            page, 'class="rg-error"', count=2
+        )  # the email and the notice
         self.assertContains(page, "Please fix 2 fields below.")
         self.assertContains(page, 'role="alert"')
         self.assertRegex(html, r'<input[^>]*name="email"[^>]*aria-invalid="true"')
@@ -524,14 +563,24 @@ class BannerAndPageTests(WebBase):
     def test_the_form_gives_browsers_hints_and_marks_required_fields(self):
         self.client.force_login(self.admin)
         html = self.client.get(reverse("registration-page")).content.decode()
-        for hint in ('autocomplete="name"', 'autocomplete="email"', 'autocomplete="organization"', 'autocomplete="country-name"', 'autocomplete="tel"'):
+        for hint in (
+            'autocomplete="name"',
+            'autocomplete="email"',
+            'autocomplete="organization"',
+            'autocomplete="country-name"',
+            'autocomplete="tel"',
+        ):
             self.assertIn(hint, html)
         self.assertIn("Optional", html)  # the phone field says so
-        self.assertNotIn("oh-input", html.split('class="rg"', 1)[1])  # one visual language inside the form
+        self.assertNotIn(
+            "oh-input", html.split('class="rg"', 1)[1]
+        )  # one visual language inside the form
 
     def test_the_wizard_step_keeps_the_notice_collapsed_and_the_page_opens_it(self):
         self.client.force_login(self.admin)
-        wizard = self.client.get(reverse("registration-wizard"), headers=HX).content.decode()
+        wizard = self.client.get(
+            reverse("registration-wizard"), headers=HX
+        ).content.decode()
         page = self.client.get(reverse("registration-page")).content.decode()
         self.assertNotRegex(wizard, r'<details class="rg-notice" open')
         self.assertRegex(page, r'<details class="rg-notice" open')
@@ -599,16 +648,36 @@ class SupportClientTests(TestCase):
             post.return_value.status_code = status
             post.return_value.json.return_value = body if body is not None else {}
         with patch("base.registration.client.requests.post", post):
-            return client.send_support(self.row, "problem", "Payroll export is empty", "The export is empty since the upgrade.", **kw), post
+            return (
+                client.send_support(
+                    self.row,
+                    "problem",
+                    "Payroll export is empty",
+                    "The export is empty since the upgrade.",
+                    **kw,
+                ),
+                post,
+            )
 
     def test_what_is_sent_and_how(self):
         result, post = self._send(202, {"reference": "HS-000123"})
         self.assertEqual(result, {"ok": True, "reference": "HS-000123"})
         args, kwargs = post.call_args
         self.assertTrue(args[0].endswith("/v1/support"))
-        self.assertEqual(kwargs["headers"], {"X-Horilla-Installation-Id": str(self.row.installation_id), "X-Horilla-Deletion-Token": self.row.deletion_token})
-        self.assertEqual(set(kwargs["json"]), {"schema_version", "topic", "subject", "message", "horilla_version"})
-        self.assertNotIn(self.row.deletion_token, str(kwargs["json"]))  # the token is a header, never in the body
+        self.assertEqual(
+            kwargs["headers"],
+            {
+                "X-Horilla-Installation-Id": str(self.row.installation_id),
+                "X-Horilla-Deletion-Token": self.row.deletion_token,
+            },
+        )
+        self.assertEqual(
+            set(kwargs["json"]),
+            {"schema_version", "topic", "subject", "message", "horilla_version"},
+        )
+        self.assertNotIn(
+            self.row.deletion_token, str(kwargs["json"])
+        )  # the token is a header, never in the body
         self.assertFalse(kwargs["allow_redirects"])
         self.assertTrue(kwargs["verify"])
 
@@ -624,10 +693,14 @@ class SupportClientTests(TestCase):
         ]
         for status, body, expected in cases:
             with self.subTest(status=status):
-                self.assertEqual(self._send(status, body)[0], {"ok": False, "error": expected})
+                self.assertEqual(
+                    self._send(status, body)[0], {"ok": False, "error": expected}
+                )
 
     def test_offline_is_reported_at_once_and_nothing_is_queued(self):
-        self.assertEqual(self._send(error=OSError("down"))[0], {"ok": False, "error": "network"})
+        self.assertEqual(
+            self._send(error=OSError("down"))[0], {"ok": False, "error": "network"}
+        )
         self.assertFalse(hasattr(self.row, "queued"))
 
     def test_an_answer_that_is_not_json_does_not_crash(self):
@@ -635,33 +708,90 @@ class SupportClientTests(TestCase):
         post.return_value.status_code = 202
         post.return_value.json.side_effect = ValueError("not json")
         with patch("base.registration.client.requests.post", post):
-            self.assertEqual(client.send_support(self.row, "question", "Hello there", "A question that is long enough."), {"ok": True, "reference": ""})
+            self.assertEqual(
+                client.send_support(
+                    self.row,
+                    "question",
+                    "Hello there",
+                    "A question that is long enough.",
+                ),
+                {"ok": True, "reference": ""},
+            )
 
     def test_nothing_is_sent_without_a_registration_that_arrived(self):
         with patch("base.registration.client.requests.post") as post:
             self.row.status = "pending"
-            self.assertEqual(client.send_support(self.row, "question", "Hello there", "A question that is long enough.")["error"], "not_sent")
+            self.assertEqual(
+                client.send_support(
+                    self.row,
+                    "question",
+                    "Hello there",
+                    "A question that is long enough.",
+                )["error"],
+                "not_sent",
+            )
             self.row.status = "rejected"
-            self.assertEqual(client.send_support(self.row, "question", "Hello there", "A question that is long enough.")["error"], "not_sent")
+            self.assertEqual(
+                client.send_support(
+                    self.row,
+                    "question",
+                    "Hello there",
+                    "A question that is long enough.",
+                )["error"],
+                "not_sent",
+            )
             InstallRegistration.objects.all().delete()
-            self.assertEqual(client.send_support(InstallRegistration.load(), "question", "Hello there", "A question that is long enough.")["error"], "not_registered")
-            self.assertEqual(client.send_support(None, "question", "Hello there", "A question that is long enough.")["error"], "not_registered")
+            self.assertEqual(
+                client.send_support(
+                    InstallRegistration.load(),
+                    "question",
+                    "Hello there",
+                    "A question that is long enough.",
+                )["error"],
+                "not_registered",
+            )
+            self.assertEqual(
+                client.send_support(
+                    None, "question", "Hello there", "A question that is long enough."
+                )["error"],
+                "not_registered",
+            )
             post.assert_not_called()
 
     def test_nothing_is_sent_where_registration_does_not_apply(self):
-        with override_settings(HORILLA_REGISTRATION=False), patch("base.registration.client.requests.post") as post:
-            self.assertEqual(client.send_support(self.row, "question", "Hello there", "A question that is long enough.")["error"], "not_active")
+        with override_settings(HORILLA_REGISTRATION=False), patch(
+            "base.registration.client.requests.post"
+        ) as post:
+            self.assertEqual(
+                client.send_support(
+                    self.row,
+                    "question",
+                    "Hello there",
+                    "A question that is long enough.",
+                )["error"],
+                "not_active",
+            )
             post.assert_not_called()
 
     def test_a_staging_address_moves_both_together(self):
-        with override_settings(HORILLA_REGISTRATION_URL="https://staging.example.org/v1/registrations"):
-            self.assertEqual(client._support_url(), "https://staging.example.org/v1/support")
-        self.assertEqual(client._support_url(), "https://telemetry.horilla.com/v1/support")
+        with override_settings(
+            HORILLA_REGISTRATION_URL="https://staging.example.org/v1/registrations"
+        ):
+            self.assertEqual(
+                client._support_url(), "https://staging.example.org/v1/support"
+            )
+        self.assertEqual(
+            client._support_url(), "https://telemetry.horilla.com/v1/support"
+        )
 
 
 class SupportViewTests(WebBase):
     url = "support-page"
-    GOOD = {"topic": "problem", "subject": "Payroll export is empty", "message": "The payroll export downloads an empty file since the upgrade."}
+    GOOD = {
+        "topic": "problem",
+        "subject": "Payroll export is empty",
+        "message": "The payroll export downloads an empty file since the upgrade.",
+    }
 
     def sent_registration(self):
         row = InstallRegistration.load()
@@ -688,7 +818,9 @@ class SupportViewTests(WebBase):
         self.assertNotContains(page, 'name="subject"')
         row = InstallRegistration.load()
         row.record(DETAILS, self.admin)
-        self.assertContains(self.client.get(reverse(self.url)), "has not reached Horilla yet")
+        self.assertContains(
+            self.client.get(reverse(self.url)), "has not reached Horilla yet"
+        )
 
     def test_the_form_shows_where_the_answer_goes(self):
         self.sent_registration()
@@ -702,21 +834,37 @@ class SupportViewTests(WebBase):
     def test_sending_a_message(self):
         row = self.sent_registration()
         self.client.force_login(self.admin)
-        with patch("base.registration.client.send_support", return_value={"ok": True, "reference": "HS-000042"}) as send:
+        with patch(
+            "base.registration.client.send_support",
+            return_value={"ok": True, "reference": "HS-000042"},
+        ) as send:
             response = self.client.post(reverse(self.url), self.GOOD)
         self.assertRedirects(response, reverse(self.url))
         send.assert_called_once()
-        self.assertEqual(send.call_args.args[1:], ("problem", "Payroll export is empty", self.GOOD["message"]))
+        self.assertEqual(
+            send.call_args.args[1:],
+            ("problem", "Payroll export is empty", self.GOOD["message"]),
+        )
         saved = SupportMessage.objects.get()
-        self.assertEqual((saved.reference, saved.subject, saved.sent_by), ("HS-000042", "Payroll export is empty", "root"))
-        self.assertFalse(any(self.GOOD["message"] in str(getattr(saved, f.name)) for f in saved._meta.fields))  # the text is not kept here
+        self.assertEqual(
+            (saved.reference, saved.subject, saved.sent_by),
+            ("HS-000042", "Payroll export is empty", "root"),
+        )
+        self.assertFalse(
+            any(
+                self.GOOD["message"] in str(getattr(saved, f.name))
+                for f in saved._meta.fields
+            )
+        )  # the text is not kept here
         self.assertContains(self.client.get(reverse(self.url)), "HS-000042")
 
     def test_mistakes_are_shown_and_nothing_is_sent(self):
         self.sent_registration()
         self.client.force_login(self.admin)
         with patch("base.registration.client.send_support") as send:
-            page = self.client.post(reverse(self.url), {"topic": "", "subject": "abc", "message": "short"})
+            page = self.client.post(
+                reverse(self.url), {"topic": "", "subject": "abc", "message": "short"}
+            )
             send.assert_not_called()
         html = page.content.decode()
         self.assertContains(page, "Please fix 3 fields below.")
@@ -726,13 +874,23 @@ class SupportViewTests(WebBase):
     def test_a_failure_is_explained_and_the_text_is_kept(self):
         self.sent_registration()
         self.client.force_login(self.admin)
-        cases = {"network": "Nothing was sent", "email_not_confirmed": "confirm your email", "too_many": "several messages today", "wrong_token": "could not verify"}
+        cases = {
+            "network": "Nothing was sent",
+            "email_not_confirmed": "confirm your email",
+            "too_many": "several messages today",
+            "wrong_token": "could not verify",
+        }
         for code, text in cases.items():
-            with self.subTest(code=code), patch("base.registration.client.send_support", return_value={"ok": False, "error": code}):
+            with self.subTest(code=code), patch(
+                "base.registration.client.send_support",
+                return_value={"ok": False, "error": code},
+            ):
                 page = self.client.post(reverse(self.url), self.GOOD)
                 self.assertEqual(page.status_code, 200)
                 self.assertContains(page, text)
-                self.assertContains(page, "downloads an empty file")  # what they wrote is still in the box
+                self.assertContains(
+                    page, "downloads an empty file"
+                )  # what they wrote is still in the box
         self.assertEqual(SupportMessage.objects.count(), 0)
 
     def test_nothing_is_sent_when_the_installation_is_not_ready(self):
@@ -744,9 +902,15 @@ class SupportViewTests(WebBase):
     def test_the_menu_has_a_support_group(self):
         from horilla.menu import settings_menu
 
-        groups = [cls for cls in settings_menu._entries if str(getattr(cls, "title", "")) == "Support"]
+        groups = [
+            cls
+            for cls in settings_menu._entries
+            if str(getattr(cls, "title", "")) == "Support"
+        ]
         self.assertEqual(len(groups), 1)
-        self.assertEqual([str(i["label"]) for i in groups[0].items], ["Talk to Horilla"])
+        self.assertEqual(
+            [str(i["label"]) for i in groups[0].items], ["Talk to Horilla"]
+        )
 
 
 class ChatClientTests(TestCase):
@@ -766,7 +930,9 @@ class ChatClientTests(TestCase):
         else:
             request.return_value.status_code = status
             request.return_value.json.return_value = body if body is not None else {}
-            request.return_value.raw.read.return_value = json.dumps(body if body is not None else {}).encode()
+            request.return_value.raw.read.return_value = json.dumps(
+                body if body is not None else {}
+            ).encode()
         with patch("base.registration.client.requests.request", request):
             return fn(self.row, *args), request
 
@@ -779,49 +945,101 @@ class ChatClientTests(TestCase):
             self.assertEqual(client.chat_state(self.row), "inactive")
 
     def test_fetching_the_conversation(self):
-        messages = [{"id": 1, "at": "2026-12-19T10:00:00+00:00", "from": "me", "author": "Asha", "body": "hi"}]
+        messages = [
+            {
+                "id": 1,
+                "at": "2026-12-19T10:00:00+00:00",
+                "from": "me",
+                "author": "Asha",
+                "body": "hi",
+            }
+        ]
         result, request = self._call(client.chat_fetch, 200, {"messages": messages})
         self.assertEqual(result, {"ok": True, "messages": messages})
         args, kwargs = request.call_args
         self.assertEqual(args[0], "GET")
         self.assertTrue(args[1].endswith("/v1/chat"))
         self.assertEqual(kwargs["params"], {"after": 0})
-        self.assertEqual(kwargs["headers"], {"X-Horilla-Installation-Id": str(self.row.installation_id), "X-Horilla-Deletion-Token": self.row.deletion_token})
+        self.assertEqual(
+            kwargs["headers"],
+            {
+                "X-Horilla-Installation-Id": str(self.row.installation_id),
+                "X-Horilla-Deletion-Token": self.row.deletion_token,
+            },
+        )
         self.assertFalse(kwargs["allow_redirects"])
         self.assertTrue(kwargs["verify"])
 
     def test_sending_a_message(self):
-        result, request = self._call(client.chat_send, 202, {"id": 5}, None, "Hello team")
+        result, request = self._call(
+            client.chat_send, 202, {"id": 5}, None, "Hello team"
+        )
         self.assertEqual(result, {"ok": True})
         args, kwargs = request.call_args
         self.assertEqual(args[0], "POST")
         self.assertEqual(kwargs["json"], {"schema_version": 1, "body": "Hello team"})
-        self.assertNotIn(self.row.deletion_token, str(kwargs["json"]))  # the token is a header
+        self.assertNotIn(
+            self.row.deletion_token, str(kwargs["json"])
+        )  # the token is a header
 
     def test_each_answer_is_understood(self):
         for status, body, expected in (
-            (409, {"error": "email_not_confirmed"}, "email_not_confirmed"), (404, {"error": "not_registered"}, "not_registered"),
-            (403, {"error": "wrong_token"}, "wrong_token"), (429, {"error": "too_many"}, "too_many"), (500, {}, "server"), (400, {"error": "invalid"}, "server"),
+            (409, {"error": "email_not_confirmed"}, "email_not_confirmed"),
+            (404, {"error": "not_registered"}, "not_registered"),
+            (403, {"error": "wrong_token"}, "wrong_token"),
+            (429, {"error": "too_many"}, "too_many"),
+            (500, {}, "server"),
+            (400, {"error": "invalid"}, "server"),
         ):
             with self.subTest(status=status):
-                self.assertEqual(self._call(client.chat_send, status, body, None, "hi")[0], {"ok": False, "error": expected})
-                self.assertEqual(self._call(client.chat_fetch, status, body)[0], {"ok": False, "error": expected})
-        self.assertEqual(self._call(client.chat_send, 0, None, OSError("down"), "hi")[0], {"ok": False, "error": "network"})
-        self.assertEqual(self._call(client.chat_fetch, 200, {"messages": "not a list"})[0], {"ok": False, "error": "server"})
+                self.assertEqual(
+                    self._call(client.chat_send, status, body, None, "hi")[0],
+                    {"ok": False, "error": expected},
+                )
+                self.assertEqual(
+                    self._call(client.chat_fetch, status, body)[0],
+                    {"ok": False, "error": expected},
+                )
+        self.assertEqual(
+            self._call(client.chat_send, 0, None, OSError("down"), "hi")[0],
+            {"ok": False, "error": "network"},
+        )
+        self.assertEqual(
+            self._call(client.chat_fetch, 200, {"messages": "not a list"})[0],
+            {"ok": False, "error": "server"},
+        )
 
     def test_nothing_goes_out_when_the_installation_is_not_ready(self):
         self.row.status = "pending"
         with patch("base.registration.client.requests.request") as request:
-            self.assertEqual(client.chat_send(self.row, "hi"), {"ok": False, "error": "not_sent"})
-            self.assertEqual(client.chat_fetch(self.row), {"ok": False, "error": "not_sent"})
-            self.assertEqual(client.chat_fetch(None), {"ok": False, "error": "not_registered"})
+            self.assertEqual(
+                client.chat_send(self.row, "hi"), {"ok": False, "error": "not_sent"}
+            )
+            self.assertEqual(
+                client.chat_fetch(self.row), {"ok": False, "error": "not_sent"}
+            )
+            self.assertEqual(
+                client.chat_fetch(None), {"ok": False, "error": "not_registered"}
+            )
             request.assert_not_called()
 
 
 class ChatWindowTests(WebBase):
     MESSAGES = [
-        {"id": 1, "at": "2026-12-19T10:00:00+00:00", "from": "me", "author": "Asha Rao", "body": "Our <b>payroll</b> export is empty."},
-        {"id": 2, "at": "2026-12-19T10:05:00+00:00", "from": "team", "author": "Horilla team", "body": "Thanks, looking into it."},
+        {
+            "id": 1,
+            "at": "2026-12-19T10:00:00+00:00",
+            "from": "me",
+            "author": "Asha Rao",
+            "body": "Our <b>payroll</b> export is empty.",
+        },
+        {
+            "id": 2,
+            "at": "2026-12-19T10:05:00+00:00",
+            "from": "team",
+            "author": "Horilla team",
+            "body": "Thanks, looking into it.",
+        },
     ]
 
     def ready(self):
@@ -832,12 +1050,17 @@ class ChatWindowTests(WebBase):
         return row
 
     def fetch_ok(self):
-        return patch("base.registration.client.chat_fetch", return_value={"ok": True, "messages": self.MESSAGES})
+        return patch(
+            "base.registration.client.chat_fetch",
+            return_value={"ok": True, "messages": self.MESSAGES},
+        )
 
     def test_only_a_superuser_may_use_it(self):
         self.ready()
         self.client.force_login(self.staff)
-        with patch("base.registration.client.chat_send") as send, patch("base.registration.client.chat_fetch") as fetch:
+        with patch("base.registration.client.chat_send") as send, patch(
+            "base.registration.client.chat_fetch"
+        ) as fetch:
             self.client.post(reverse("chat-send"), {"body": "hi"})
             self.client.get(reverse("chat-panel"))
             self.client.get(reverse("chat-messages"))
@@ -861,7 +1084,10 @@ class ChatWindowTests(WebBase):
     def test_an_empty_conversation_invites_the_first_message(self):
         self.ready()
         self.client.force_login(self.admin)
-        with patch("base.registration.client.chat_fetch", return_value={"ok": True, "messages": []}):
+        with patch(
+            "base.registration.client.chat_fetch",
+            return_value={"ok": True, "messages": []},
+        ):
             self.assertContains(self.client.get(reverse("chat-panel")), "Say hello")
 
     def test_a_window_that_cannot_chat_says_why_and_disables_the_box(self):
@@ -871,24 +1097,43 @@ class ChatWindowTests(WebBase):
         self.assertContains(page, "disabled")
         self.assertNotContains(page, "Say hello")
         row = self.ready()
-        with patch("base.registration.client.chat_fetch", return_value={"ok": False, "error": "email_not_confirmed"}):
-            self.assertContains(self.client.get(reverse("chat-panel")), "confirm your email")
+        with patch(
+            "base.registration.client.chat_fetch",
+            return_value={"ok": False, "error": "email_not_confirmed"},
+        ):
+            self.assertContains(
+                self.client.get(reverse("chat-panel")), "confirm your email"
+            )
 
     def test_a_failed_poll_leaves_the_screen_alone(self):
         self.ready()
         self.client.force_login(self.admin)
         for error in ("network", "server", "too_many"):
-            with self.subTest(error=error), patch("base.registration.client.chat_fetch", return_value={"ok": False, "error": error}):
-                self.assertEqual(self.client.get(reverse("chat-messages")).status_code, 204)
+            with self.subTest(error=error), patch(
+                "base.registration.client.chat_fetch",
+                return_value={"ok": False, "error": error},
+            ):
+                self.assertEqual(
+                    self.client.get(reverse("chat-messages")).status_code, 204
+                )
         with self.fetch_ok():
-            self.assertContains(self.client.get(reverse("chat-messages")), "Thanks, looking into it.")
-        with patch("base.registration.client.chat_fetch", return_value={"ok": False, "error": "email_not_confirmed"}):
-            self.assertContains(self.client.get(reverse("chat-messages")), "confirm your email")
+            self.assertContains(
+                self.client.get(reverse("chat-messages")), "Thanks, looking into it."
+            )
+        with patch(
+            "base.registration.client.chat_fetch",
+            return_value={"ok": False, "error": "email_not_confirmed"},
+        ):
+            self.assertContains(
+                self.client.get(reverse("chat-messages")), "confirm your email"
+            )
 
     def test_sending(self):
         self.ready()
         self.client.force_login(self.admin)
-        with patch("base.registration.client.chat_send", return_value={"ok": True}) as send, self.fetch_ok():
+        with patch(
+            "base.registration.client.chat_send", return_value={"ok": True}
+        ) as send, self.fetch_ok():
             page = self.client.post(reverse("chat-send"), {"body": "  Hello team  "})
         send.assert_called_once()
         self.assertEqual(send.call_args.args[1], "Hello team")
@@ -899,7 +1144,9 @@ class ChatWindowTests(WebBase):
         self.ready()
         self.client.force_login(self.admin)
         for body in ("   ", "", "x" * 1001):
-            with self.subTest(length=len(body)), patch("base.registration.client.chat_send") as send, self.fetch_ok():
+            with self.subTest(length=len(body)), patch(
+                "base.registration.client.chat_send"
+            ) as send, self.fetch_ok():
                 page = self.client.post(reverse("chat-send"), {"body": body})
                 send.assert_not_called()
                 self.assertContains(page, "Write a message of up to 1000 characters.")
@@ -907,9 +1154,19 @@ class ChatWindowTests(WebBase):
     def test_a_failed_send_is_explained(self):
         self.ready()
         self.client.force_login(self.admin)
-        for error, text in (("network", "Nothing was sent"), ("too_many", "lot of messages"), ("email_not_confirmed", "confirm your email")):
-            with self.subTest(error=error), patch("base.registration.client.chat_send", return_value={"ok": False, "error": error}), self.fetch_ok():
-                self.assertContains(self.client.post(reverse("chat-send"), {"body": "hello there"}), text)
+        for error, text in (
+            ("network", "Nothing was sent"),
+            ("too_many", "lot of messages"),
+            ("email_not_confirmed", "confirm your email"),
+        ):
+            with self.subTest(error=error), patch(
+                "base.registration.client.chat_send",
+                return_value={"ok": False, "error": error},
+            ), self.fetch_ok():
+                self.assertContains(
+                    self.client.post(reverse("chat-send"), {"body": "hello there"}),
+                    text,
+                )
 
     def test_the_methods_are_fixed(self):
         self.ready()
@@ -929,11 +1186,21 @@ class ChatWindowTests(WebBase):
 
     def test_the_profile_menu_and_the_window_are_for_administrators_only(self):
         admin_page = self._menu_page(self.admin)
-        for text in ("Talk to Horilla", "Chat with Horilla", 'id="rg-chat"', "window.rgChat"):
+        for text in (
+            "Talk to Horilla",
+            "Chat with Horilla",
+            'id="rg-chat"',
+            "window.rgChat",
+        ):
             self.assertIn(text, admin_page)
         self.assertIn(reverse("support-page"), admin_page)
         staff_page = self._menu_page(self.staff)
-        for text in ("Talk to Horilla", "Chat with Horilla", 'id="rg-chat"', "window.rgChat"):
+        for text in (
+            "Talk to Horilla",
+            "Chat with Horilla",
+            'id="rg-chat"',
+            "window.rgChat",
+        ):
             self.assertNotIn(text, staff_page)
         with override_settings(HORILLA_REGISTRATION=False):
             off_page = self._menu_page(self.admin)
@@ -955,8 +1222,12 @@ class ChatWindowTests(WebBase):
         self.client.force_login(self.admin)
         page = self.client.get(reverse("registration-page")).content.decode()
         self.assertIn("Chat with Horilla", page)
-        self.assertNotIn("Register this installation</strong>", page)  # the reminder itself is still hidden there
-        self.assertTrue(registration_banner(self._request("/registration/"))["show_support_chat"])
+        self.assertNotIn(
+            "Register this installation</strong>", page
+        )  # the reminder itself is still hidden there
+        self.assertTrue(
+            registration_banner(self._request("/registration/"))["show_support_chat"]
+        )
 
     def _request(self, path):
         request = RequestFactory().get(path)
@@ -973,43 +1244,95 @@ class ChatLinkTests(TestCase):
         return str(chat_links(text))
 
     def test_horilla_links_become_links_that_open_in_a_new_tab(self):
-        for url in ("https://docs.horilla.com", "https://docs.horilla.com/hr/install", "https://github.com/horilla/horilla-hr/releases", "https://hub.docker.com/r/horilla/horilla-hr"):
+        for url in (
+            "https://docs.horilla.com",
+            "https://docs.horilla.com/hr/install",
+            "https://github.com/horilla/horilla-hr/releases",
+            "https://hub.docker.com/r/horilla/horilla-hr",
+        ):
             with self.subTest(url=url):
                 html = self.render(f"More: {url}")
-                self.assertIn(f'<a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a>', html)
+                self.assertIn(
+                    f'<a href="{url}" target="_blank" rel="noopener noreferrer">{url}</a>',
+                    html,
+                )
 
     def test_other_addresses_stay_plain_text(self):
-        for url in ("https://evil.example/phish", "https://docs.horilla.com.evil.example/x", "https://github.com/someone-else/repo", "http://docs.horilla.com", "javascript:alert(1)", "https://hub.docker.com/r/other/image"):
+        for url in (
+            "https://evil.example/phish",
+            "https://docs.horilla.com.evil.example/x",
+            "https://github.com/someone-else/repo",
+            "http://docs.horilla.com",
+            "javascript:alert(1)",
+            "https://hub.docker.com/r/other/image",
+        ):
             with self.subTest(url=url):
                 self.assertNotIn("<a ", self.render(f"see {url} now"))
 
     def test_the_text_is_escaped_first_and_trailing_punctuation_is_left_outside(self):
-        html = self.render('<script>alert(1)</script> read https://docs.horilla.com. Thanks')
+        html = self.render(
+            "<script>alert(1)</script> read https://docs.horilla.com. Thanks"
+        )
         self.assertNotIn("<script>", html)
         self.assertIn("&lt;script&gt;", html)
-        self.assertIn('>https://docs.horilla.com</a>. Thanks', html)
-        self.assertEqual(self.render('"><img src=x onerror=alert(1)> https://docs.horilla.com/"onmouseover="x').count("<a "), 1)
-        self.assertNotIn('onmouseover="x"', self.render('https://docs.horilla.com/"onmouseover="x'))
+        self.assertIn(">https://docs.horilla.com</a>. Thanks", html)
+        self.assertEqual(
+            self.render(
+                '"><img src=x onerror=alert(1)> https://docs.horilla.com/"onmouseover="x'
+            ).count("<a "),
+            1,
+        )
+        self.assertNotIn(
+            'onmouseover="x"', self.render('https://docs.horilla.com/"onmouseover="x')
+        )
         self.assertEqual(self.render(None), "")
 
 
 class ChatAssistantWindowTests(WebBase):
-    def test_the_assistants_messages_are_labelled_and_the_administrators_are_not_linked(self):
+    def test_the_assistants_messages_are_labelled_and_the_administrators_are_not_linked(
+        self,
+    ):
         row = InstallRegistration.load()
         row.record(DETAILS, self.admin)
         row.status = "sent"
         row.save()
         self.client.force_login(self.admin)
         messages = [
-            {"id": 1, "at": "2026-12-19T10:00:00+00:00", "from": "me", "author": "Asha", "body": "see https://docs.horilla.com please"},
-            {"id": 2, "at": "2026-12-19T10:00:01+00:00", "from": "team", "author": "Horilla assistant", "bot": True, "body": "Read the guide.\n\nMore: https://docs.horilla.com"},
-            {"id": 3, "at": "2026-12-19T10:05:00+00:00", "from": "team", "author": "Horilla team", "bot": False, "body": "Hello from a person"},
+            {
+                "id": 1,
+                "at": "2026-12-19T10:00:00+00:00",
+                "from": "me",
+                "author": "Asha",
+                "body": "see https://docs.horilla.com please",
+            },
+            {
+                "id": 2,
+                "at": "2026-12-19T10:00:01+00:00",
+                "from": "team",
+                "author": "Horilla assistant",
+                "bot": True,
+                "body": "Read the guide.\n\nMore: https://docs.horilla.com",
+            },
+            {
+                "id": 3,
+                "at": "2026-12-19T10:05:00+00:00",
+                "from": "team",
+                "author": "Horilla team",
+                "bot": False,
+                "body": "Hello from a person",
+            },
         ]
-        with patch("base.registration.client.chat_fetch", return_value={"ok": True, "messages": messages}):
+        with patch(
+            "base.registration.client.chat_fetch",
+            return_value={"ok": True, "messages": messages},
+        ):
             page = self.client.get(reverse("chat-panel")).content.decode()
-        self.assertEqual(page.count('class="rg-botflag"'), 1)  # only the assistant is marked automated
+        self.assertEqual(
+            page.count('class="rg-botflag"'), 1
+        )  # only the assistant is marked automated
         self.assertIn("Horilla assistant", page)
         self.assertIn('<a href="https://docs.horilla.com" target="_blank"', page)
-        self.assertEqual(page.count("<a href=\"https://docs.horilla.com\" target"), 1)  # the administrator's own text is not turned into a link
+        self.assertEqual(
+            page.count('<a href="https://docs.horilla.com" target'), 1
+        )  # the administrator's own text is not turned into a link
         self.assertNotIn("usually within a working day", page)
-

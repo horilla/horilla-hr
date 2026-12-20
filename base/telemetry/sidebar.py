@@ -23,7 +23,9 @@ class SupportSettings:
             "search_entries": [
                 {
                     "text": _("Talk to Horilla"),
-                    "description": _("Send a question or a problem to the Horilla team"),
+                    "description": _(
+                        "Send a question or a problem to the Horilla team"
+                    ),
                 },
             ],
         },
@@ -53,7 +55,9 @@ class TelemetrySettings:
             "search_entries": [
                 {
                     "text": _("Register This Installation"),
-                    "description": _("Tell the Horilla team who runs this installation"),
+                    "description": _(
+                        "Tell the Horilla team who runs this installation"
+                    ),
                 },
             ],
         },

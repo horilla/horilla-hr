@@ -34,9 +34,9 @@ from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.core.management import call_command
 from django.core.validators import validate_ipv46_address
+from django.db import transaction
 from django.db.models import Count, ProtectedError, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
-from django.db import transaction
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
@@ -694,7 +694,14 @@ def initialize_database_user(request):
         if errors:
             values = {
                 key: form_data.get(key, "")
-                for key in ("firstname", "lastname", "email", "phone", "badge_id", "username")
+                for key in (
+                    "firstname",
+                    "lastname",
+                    "email",
+                    "phone",
+                    "badge_id",
+                    "username",
+                )
             }
             return render(
                 request,
@@ -919,8 +926,12 @@ def initialize_database_job_position(request):
     return render(
         request,
         "initialize_database/horilla_job_position.html",
-        {"form": form, "job_positions": JobPosition.objects.all(),
-                "all_departments": Department.objects.all(), "company": company},
+        {
+            "form": form,
+            "job_positions": JobPosition.objects.all(),
+            "all_departments": Department.objects.all(),
+            "company": company,
+        },
     )
 
 
@@ -950,7 +961,7 @@ def initialize_job_position_edit(request, obj_id):
                 {
                     "form": JobPositionMultiForm(initial={"company_id": company}),
                     "job_positions": JobPosition.objects.all(),
-                "all_departments": Department.objects.all(),
+                    "all_departments": Department.objects.all(),
                     "company": company,
                 },
             )
@@ -961,7 +972,7 @@ def initialize_job_position_edit(request, obj_id):
             "form": form,
             "job_position": job_position,
             "job_positions": JobPosition.objects.all(),
-                "all_departments": Department.objects.all(),
+            "all_departments": Department.objects.all(),
             "company": company,
         },
     )
@@ -991,7 +1002,7 @@ def initialize_job_position_delete(request, obj_id):
                 initial={"company_id": Company.objects.first()}
             ),
             "job_positions": JobPosition.objects.all(),
-                "all_departments": Department.objects.all(),
+            "all_departments": Department.objects.all(),
             "company": company,
         },
     )

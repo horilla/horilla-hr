@@ -931,7 +931,11 @@ class JobPositionForm(ModelForm):
         # Editing: the department is not a model field of this form (it is declared by hand), so it has
         # to be copied over, or changing a position's department silently does nothing.
         department = self.cleaned_data.get("department_id")
-        if department is not None and not isinstance(department, (list, tuple)) and hasattr(department, "pk"):
+        if (
+            department is not None
+            and not isinstance(department, (list, tuple))
+            and hasattr(department, "pk")
+        ):
             self.instance.department_id = department
         return super().save(commit, *args, **kwargs)
 
@@ -965,7 +969,9 @@ class JobPositionMultiForm(ModelForm):
         Validate that the job position does not already exist in the selected departments.
         """
         cleaned_data = super().clean()
-        department_ids = [d for d in self.data.getlist("department_id") if str(d).isdigit()]
+        department_ids = [
+            d for d in self.data.getlist("department_id") if str(d).isdigit()
+        ]
         job_position = self.data.get("job_position")
 
         existing_positions = JobPosition.objects.filter(

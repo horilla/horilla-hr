@@ -30,7 +30,9 @@ class GateDoesNotTrapTheAdministrator(TestCase):
         row = InstallRegistration.load()
         row.required = True
         row.save()
-        self.user = HorillaUser.objects.create_superuser(username="root", email="root@test.horilla", password="pw-not-real-1A!")
+        self.user = HorillaUser.objects.create_superuser(
+            username="root", email="root@test.horilla", password="pw-not-real-1A!"
+        )
 
     def _blocked(self, path):
         request = RequestFactory().get(path)
@@ -38,7 +40,13 @@ class GateDoesNotTrapTheAdministrator(TestCase):
         return RegistrationRequiredMiddleware._blocked(request)
 
     def test_the_pages_other_middlewares_send_people_to_are_never_blocked(self):
-        for path in ("/two-factor/", "/send-otp/", "/login/", "/change-password/", "/forgot-password/"):
+        for path in (
+            "/two-factor/",
+            "/send-otp/",
+            "/login/",
+            "/change-password/",
+            "/forgot-password/",
+        ):
             with self.subTest(path=path):
                 self.assertFalse(self._blocked(path))
 
@@ -84,7 +92,9 @@ class ClientIsNotFooledByTheCollector(TestCase):
         self.row.save()
         self.assertEqual(self._send(403).status, "rejected")
 
-    def test_a_404_from_somewhere_else_does_not_make_the_installation_forget_its_token(self):
+    def test_a_404_from_somewhere_else_does_not_make_the_installation_forget_its_token(
+        self,
+    ):
         self.row.status, self.row.sent_at = "sent", client.timezone.now()
         for body in (ValueError("not json"), {"error": "other"}, {}):
             delete = MagicMock()
@@ -105,7 +115,9 @@ class ClientIsNotFooledByTheCollector(TestCase):
             self.assertTrue(client.erase_remote(self.row))
 
     def test_forgetting_also_drops_the_stored_message_subjects(self):
-        SupportMessage.objects.create(reference="HS-1", topic="question", subject="About payroll", sent_by="root")
+        SupportMessage.objects.create(
+            reference="HS-1", topic="question", subject="About payroll", sent_by="root"
+        )
         self.row.forget()
         self.assertEqual(SupportMessage.objects.count(), 0)
 
@@ -142,7 +154,15 @@ class ChatAnswersAreUntrusted(TestCase):
     def test_an_invalid_date_does_not_break_the_window(self):
         from base.registration import views
 
-        context = views._chat_context(self.row, fetch={"ok": True, "messages": [{"id": 1, "at": "2020-13-45T00:00:00", "from": "team", "body": "hi"}]})
+        context = views._chat_context(
+            self.row,
+            fetch={
+                "ok": True,
+                "messages": [
+                    {"id": 1, "at": "2020-13-45T00:00:00", "from": "team", "body": "hi"}
+                ],
+            },
+        )
         self.assertEqual(len(context["messages"]), 1)
         self.assertIsNone(context["messages"][0]["at"])
 
@@ -158,8 +178,14 @@ class WizardAccountIsValidated(TestCase):
 
     def _post(self, **over):
         data = {
-            "firstname": "Asha", "lastname": "Rao", "email": "asha@acme-test.example", "phone": "9876543210",
-            "badge_id": "EMP001", "username": "asha.rao", "password": "Wizard-Demo-Pass-91!", "confirm_password": "Wizard-Demo-Pass-91!",
+            "firstname": "Asha",
+            "lastname": "Rao",
+            "email": "asha@acme-test.example",
+            "phone": "9876543210",
+            "badge_id": "EMP001",
+            "username": "asha.rao",
+            "password": "Wizard-Demo-Pass-91!",
+            "confirm_password": "Wizard-Demo-Pass-91!",
         }
         data.update(over)
         return self.client.post(self.url, data, headers=HX)
@@ -167,7 +193,9 @@ class WizardAccountIsValidated(TestCase):
     def test_a_valid_account_is_created(self):
         response = self._post()
         self.assertEqual(response.status_code, 200)
-        self.assertTrue(HorillaUser.objects.filter(username="asha.rao", is_superuser=True).exists())
+        self.assertTrue(
+            HorillaUser.objects.filter(username="asha.rao", is_superuser=True).exists()
+        )
 
     def test_an_empty_password_creates_nothing(self):
         response = self._post(password="", confirm_password="")
@@ -217,10 +245,14 @@ class WizardJobPositionEdit(TestCase):
         self.d2 = Department.objects.create(department="Finance")
         for d in (self.d1, self.d2):
             d.company_id.add(self.company)
-        user = HorillaUser.objects.create_superuser(username="root", email="root@test.horilla", password="pw-not-real-1A!")
+        user = HorillaUser.objects.create_superuser(
+            username="root", email="root@test.horilla", password="pw-not-real-1A!"
+        )
         make_employee(company=self.company, email="root@test.horilla", user=user)
         self.client.force_login(user)
-        self.position = JobPosition.objects.create(job_position="Dev", department_id=self.d1)
+        self.position = JobPosition.objects.create(
+            job_position="Dev", department_id=self.d1
+        )
 
     def test_changing_the_department_in_the_wizard_edit_is_saved(self):
         self.client.post(
@@ -251,23 +283,41 @@ class PrivacyNoticeIsAtThePointOfCollection(TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         company = Company.objects.create(company="Acme", hq=True)
-        self.admin = HorillaUser.objects.create_superuser(username="root", email="root@test.horilla", password="pw-not-real-1A!")
-        make_employee(company=company, email="root@test.horilla", user=self.admin)  # setup counts as finished
+        self.admin = HorillaUser.objects.create_superuser(
+            username="root", email="root@test.horilla", password="pw-not-real-1A!"
+        )
+        make_employee(
+            company=company, email="root@test.horilla", user=self.admin
+        )  # setup counts as finished
         self.client.force_login(self.admin)
 
     def test_the_registration_notice_names_the_controller_retention_and_contact(self):
         page = self.client.get(reverse("registration-page")).content.decode()
-        for needle in ("Cybrosys Technologies Pvt. Ltd.", "kept until you ask us to delete them", "info@horilla.com", "deleted after 30 days"):
+        for needle in (
+            "Cybrosys Technologies Pvt. Ltd.",
+            "kept until you ask us to delete them",
+            "info@horilla.com",
+            "deleted after 30 days",
+        ):
             self.assertIn(needle, page)
 
     def test_the_policy_link_is_there_by_default(self):
         page = self.client.get(reverse("registration-page")).content.decode()
         self.assertIn(f'href="{self.POLICY}"', page)
 
-    def test_an_operator_can_point_the_link_at_their_own_https_page_but_never_a_plain_http_one(self):
-        with override_settings(HORILLA_REGISTRATION_NOTICE_URL="https://example.org/privacy"):
-            self.assertIn('href="https://example.org/privacy"', self.client.get(reverse("registration-page")).content.decode())
-        with override_settings(HORILLA_REGISTRATION_NOTICE_URL="http://example.org/privacy"):
+    def test_an_operator_can_point_the_link_at_their_own_https_page_but_never_a_plain_http_one(
+        self,
+    ):
+        with override_settings(
+            HORILLA_REGISTRATION_NOTICE_URL="https://example.org/privacy"
+        ):
+            self.assertIn(
+                'href="https://example.org/privacy"',
+                self.client.get(reverse("registration-page")).content.decode(),
+            )
+        with override_settings(
+            HORILLA_REGISTRATION_NOTICE_URL="http://example.org/privacy"
+        ):
             page = self.client.get(reverse("registration-page")).content.decode()
             self.assertNotIn("http://example.org", page)
             self.assertIn(self.POLICY, page)
@@ -286,7 +336,10 @@ class PrivacyNoticeIsAtThePointOfCollection(TestCase):
         row.record(DETAILS, ROOT)
         row.status = "sent"
         row.save()
-        with patch("base.registration.client.chat_fetch", return_value={"ok": True, "messages": []}):
+        with patch(
+            "base.registration.client.chat_fetch",
+            return_value={"ok": True, "messages": []},
+        ):
             panel = self.client.get(reverse("chat-panel"), headers=HX).content.decode()
         self.assertIn("Messages are kept for up to a year.", panel)
         self.assertIn(self.POLICY, panel)

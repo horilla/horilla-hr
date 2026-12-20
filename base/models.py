@@ -4108,7 +4108,11 @@ class ForcePasswordChangeSetting(HorillaModel):
 # User.add_to_class("is_new_employee", models.BooleanField(default=False))
 
 
+from base.registration.models import (  # noqa: E402,F401
+    InstallRegistration,
+    SupportMessage,
+)
+
 # Installation intelligence is part of the core app, not an optional one: the model, the
 # terms screen, the reports and the settings page are all wired in from `base`.
 from base.telemetry.models import HorillaTelemetrySettings  # noqa: E402,F401
-from base.registration.models import InstallRegistration, SupportMessage  # noqa: E402,F401

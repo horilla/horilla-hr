@@ -13,21 +13,23 @@ import requests
 from django.conf import settings
 from django.utils import timezone
 
-from horilla import __version__ as HORILLA_VERSION
 from base.registration.schema import (
+    ALLOWED_KEYS,
     CHAT_PATH,
     CHAT_TIMEOUT,
-    SUPPORT_PATH,
-    SUPPORT_TIMEOUT,
-    ALLOWED_KEYS,
+    FINAL_STATUS,
+    MAX_ATTEMPTS_BEFORE_REJECT,
     MAX_PAYLOAD_BYTES,
-    PERMANENT_STATUS, FINAL_STATUS, MAX_ATTEMPTS_BEFORE_REJECT,
+    PERMANENT_STATUS,
     REGISTRATION_PATH,
     REQUEST_TIMEOUT,
     RETRY_MINUTES,
     SCHEMA_VERSION,
+    SUPPORT_PATH,
+    SUPPORT_TIMEOUT,
 )
 from base.telemetry.schema import telemetry_url
+from horilla import __version__ as HORILLA_VERSION
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +110,9 @@ def _checked(payload: dict) -> dict:
     """Refuse to send anything outside the contract. A breach is a bug, so it is loud."""
     extra = set(payload) - ALLOWED_KEYS
     if extra:
-        raise RuntimeError(f"registration payload has keys outside the allowlist: {sorted(extra)}")
+        raise RuntimeError(
+            f"registration payload has keys outside the allowlist: {sorted(extra)}"
+        )
     if len(json.dumps(payload).encode()) > MAX_PAYLOAD_BYTES:
         raise RuntimeError("registration payload is larger than the limit")
     return payload
@@ -131,7 +135,12 @@ def _back_off(row) -> None:
 
 
 STATE_FIELDS = (
-    "status", "attempts", "last_attempt_at", "next_attempt_at", "sent_at", "last_error"
+    "status",
+    "attempts",
+    "last_attempt_at",
+    "next_attempt_at",
+    "sent_at",
+    "last_error",
 )
 
 
@@ -190,7 +199,9 @@ def send_registration(row=None) -> bool:
         _back_off(row)
         _finish(row, caller)
         return False
-    if 200 <= status < 300:  # a redirect or a captive-portal page is not the collector saying yes
+    if (
+        200 <= status < 300
+    ):  # a redirect or a captive-portal page is not the collector saying yes
         row.status, row.sent_at, row.last_error, row.next_attempt_at = (
             "sent",
             timezone.now(),
@@ -202,7 +213,9 @@ def send_registration(row=None) -> bool:
     row.last_error = f"server answered {status}"
     # Data the server refuses is final. A 401/403/404/410 can just as well be a bad deploy or a
     # misrouted proxy on the collector's side, so those are retried (slowly) before giving up.
-    if status in FINAL_STATUS or (status in PERMANENT_STATUS and row.attempts >= MAX_ATTEMPTS_BEFORE_REJECT):
+    if status in FINAL_STATUS or (
+        status in PERMANENT_STATUS and row.attempts >= MAX_ATTEMPTS_BEFORE_REJECT
+    ):
         row.status, row.next_attempt_at = "rejected", None
     else:
         _back_off(row)
@@ -296,7 +309,10 @@ def _chat_call(row, method: str, *, params=None, body=None):
         except Exception:
             pass
     if len(raw) > CHAT_MAX_BYTES:
-        return response.status_code, {}  # far more than a conversation can be: treated as no answer
+        return (
+            response.status_code,
+            {},
+        )  # far more than a conversation can be: treated as no answer
     try:
         data = json.loads(raw.decode("utf-8"))
     except ValueError:
@@ -320,11 +336,23 @@ def chat_fetch(row, after: int = 0) -> dict:
     """The conversation so far. {"ok": True, "messages": [...]} or {"ok": False, "error": code}."""
     state = chat_state(row)
     if state != "ready":
-        return {"ok": False, "error": {"inactive": "not_active", "unregistered": "not_registered", "unsent": "not_sent"}[state]}
+        return {
+            "ok": False,
+            "error": {
+                "inactive": "not_active",
+                "unregistered": "not_registered",
+                "unsent": "not_sent",
+            }[state],
+        }
     status, data = _chat_call(row, "GET", params={"after": int(after)})
     if status == 200 and isinstance(data.get("messages"), list):
         # Only the latest, and only well-formed items: a broken or hostile answer cannot break the window.
-        return {"ok": True, "messages": [m for m in data["messages"][-CHAT_MAX_MESSAGES:] if isinstance(m, dict)]}
+        return {
+            "ok": True,
+            "messages": [
+                m for m in data["messages"][-CHAT_MAX_MESSAGES:] if isinstance(m, dict)
+            ],
+        }
     return {"ok": False, "error": _chat_error(status, data)}
 
 
@@ -332,8 +360,17 @@ def chat_send(row, text: str) -> dict:
     """Say something to the team. {"ok": True} or {"ok": False, "error": code}."""
     state = chat_state(row)
     if state != "ready":
-        return {"ok": False, "error": {"inactive": "not_active", "unregistered": "not_registered", "unsent": "not_sent"}[state]}
-    status, data = _chat_call(row, "POST", body={"schema_version": SCHEMA_VERSION, "body": text})
+        return {
+            "ok": False,
+            "error": {
+                "inactive": "not_active",
+                "unregistered": "not_registered",
+                "unsent": "not_sent",
+            }[state],
+        }
+    status, data = _chat_call(
+        row, "POST", body={"schema_version": SCHEMA_VERSION, "body": text}
+    )
     if status == 202:
         return {"ok": True}
     return {"ok": False, "error": _chat_error(status, data)}
@@ -376,7 +413,10 @@ def send_support(row, topic: str, subject: str, message: str) -> dict:
         return {"ok": False, "error": "network"}
     if response.status_code == 202:
         try:
-            return {"ok": True, "reference": str(response.json().get("reference", ""))[:20]}
+            return {
+                "ok": True,
+                "reference": str(response.json().get("reference", ""))[:20],
+            }
         except ValueError:
             return {"ok": True, "reference": ""}
     try:

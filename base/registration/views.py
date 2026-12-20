@@ -3,8 +3,8 @@ from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import redirect, render
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_GET, require_POST
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.http import require_GET, require_POST
 
 from base.models import Company
 from base.registration import client
@@ -102,7 +102,10 @@ def registration_delete_view(request):
         messages.success(request, _("Your registration was deleted."))
     else:
         messages.error(
-            request, _("Horilla could not be reached, so nothing was deleted. Please try again later.")
+            request,
+            _(
+                "Horilla could not be reached, so nothing was deleted. Please try again later."
+            ),
         )
     return redirect("registration-page")
 
@@ -129,13 +132,27 @@ from base.registration.schema import CHAT_MAX_BODY as CHAT_MAX_BODY_LIMIT  # noq
 
 SUPPORT_ERRORS = {
     "not_active": _("Support messages are not available on this installation."),
-    "not_registered": _("Register this installation first, so Horilla knows who to reply to."),
-    "not_sent": _("Your registration has not reached Horilla yet. Messages can be sent as soon as it has."),
-    "email_not_confirmed": _("Please confirm your email first. Horilla sent a confirmation link to the address you registered."),
-    "wrong_token": _("Horilla could not verify this installation. Please save your registration again and retry."),
-    "too_many": _("You have sent several messages today. Please wait a day, or reply to the email you receive."),
-    "network": _("Horilla could not be reached. Nothing was sent. Please try again in a moment."),
-    "server": _("Horilla could not take your message right now. Nothing was sent. Please try again later."),
+    "not_registered": _(
+        "Register this installation first, so Horilla knows who to reply to."
+    ),
+    "not_sent": _(
+        "Your registration has not reached Horilla yet. Messages can be sent as soon as it has."
+    ),
+    "email_not_confirmed": _(
+        "Please confirm your email first. Horilla sent a confirmation link to the address you registered."
+    ),
+    "wrong_token": _(
+        "Horilla could not verify this installation. Please save your registration again and retry."
+    ),
+    "too_many": _(
+        "You have sent several messages today. Please wait a day, or reply to the email you receive."
+    ),
+    "network": _(
+        "Horilla could not be reached. Nothing was sent. Please try again in a moment."
+    ),
+    "server": _(
+        "Horilla could not take your message right now. Nothing was sent. Please try again later."
+    ),
 }
 
 
@@ -154,7 +171,9 @@ def support_page_view(request):
     form = SupportForm(request.POST or None)
     if request.method == "POST" and state == "ready" and form.is_valid():
         data = form.cleaned_data
-        result = client.send_support(row, data["topic"], data["subject"], data["message"])
+        result = client.send_support(
+            row, data["topic"], data["subject"], data["message"]
+        )
         if result["ok"]:
             SupportMessage.objects.create(
                 reference=result["reference"] or "sent",
@@ -168,7 +187,9 @@ def support_page_view(request):
                 % {"ref": result["reference"] or "", "email": row.email},
             )
             return redirect("support-page")
-        form.add_error(None, SUPPORT_ERRORS.get(result["error"], SUPPORT_ERRORS["server"]))
+        form.add_error(
+            None, SUPPORT_ERRORS.get(result["error"], SUPPORT_ERRORS["server"])
+        )
     return render(
         request,
         "base/registration/support.html",
@@ -184,16 +205,32 @@ def support_page_view(request):
 
 CHAT_ERRORS = {
     "not_active": _("Chat is not available on this installation."),
-    "not_registered": _("Register this installation first, so Horilla knows who it is talking to."),
-    "not_sent": _("Your registration has not reached Horilla yet. You can chat as soon as it has."),
-    "email_not_confirmed": _("Please confirm your email first. Horilla sent a confirmation link to the address you registered."),
-    "wrong_token": _("Horilla could not verify this installation. Please save your registration again."),
-    "too_many": _("That was a lot of messages. Please wait a little before writing again."),
+    "not_registered": _(
+        "Register this installation first, so Horilla knows who it is talking to."
+    ),
+    "not_sent": _(
+        "Your registration has not reached Horilla yet. You can chat as soon as it has."
+    ),
+    "email_not_confirmed": _(
+        "Please confirm your email first. Horilla sent a confirmation link to the address you registered."
+    ),
+    "wrong_token": _(
+        "Horilla could not verify this installation. Please save your registration again."
+    ),
+    "too_many": _(
+        "That was a lot of messages. Please wait a little before writing again."
+    ),
     "network": _("Horilla could not be reached. Nothing was sent."),
     "server": _("Horilla could not take your message right now. Please try again."),
 }
 # Problems that need the person to do something, and so are worth showing; the rest are shown as a short note.
-CHAT_BLOCKING = {"not_active", "not_registered", "not_sent", "email_not_confirmed", "wrong_token"}
+CHAT_BLOCKING = {
+    "not_active",
+    "not_registered",
+    "not_sent",
+    "email_not_confirmed",
+    "wrong_token",
+}
 
 
 def _chat_context(row, error=None, fetch=None):
@@ -250,8 +287,14 @@ def chat_messages_view(request):
     row = InstallRegistration.load(create=False)
     result = client.chat_fetch(row)
     if not result["ok"] and result["error"] in ("network", "server", "too_many"):
-        return HttpResponse(status=204)  # keep what is on screen; the next poll tries again
-    return render(request, "base/registration/chat_messages.html", _chat_context(row, fetch=result))
+        return HttpResponse(
+            status=204
+        )  # keep what is on screen; the next poll tries again
+    return render(
+        request,
+        "base/registration/chat_messages.html",
+        _chat_context(row, fetch=result),
+    )
 
 
 @login_required
@@ -263,7 +306,9 @@ def chat_send_view(request):
     form = ChatForm(request.POST)
     error = None
     if not form.is_valid():
-        notice = _("Write a message of up to %(n)s characters.") % {"n": CHAT_MAX_BODY_LIMIT}
+        notice = _("Write a message of up to %(n)s characters.") % {
+            "n": CHAT_MAX_BODY_LIMIT
+        }
     else:
         notice = ""
         sent = client.chat_send(row, form.cleaned_data["body"])

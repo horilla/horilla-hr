@@ -22,7 +22,9 @@ def registration_banner(request):
         row = InstallRegistration.load(create=False)
         # The reminder links to the registration page, so it has no place on that page. The chat window and
         # the profile-menu entries stay everywhere: they are how an administrator reaches Horilla.
-        remind = (row is None or not row.is_complete) and not request.path.startswith("/registration/")
+        remind = (row is None or not row.is_complete) and not request.path.startswith(
+            "/registration/"
+        )
         context = {"show_registration_reminder": remind, "show_support_chat": True}
         request._registration_banner_cache = context
         return context

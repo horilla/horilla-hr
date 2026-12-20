@@ -4,8 +4,8 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
-from horilla.models import NoPermissionModel
 from base.registration.schema import NOTICE_VERSION, SIZE_CHOICES, USAGE_CHOICES
+from horilla.models import NoPermissionModel
 
 
 class InstallRegistration(NoPermissionModel, models.Model):
@@ -21,8 +21,12 @@ class InstallRegistration(NoPermissionModel, models.Model):
     phone = models.CharField(max_length=40, blank=True, default="")
     company_name = models.CharField(max_length=150, blank=True, default="")
     country = models.CharField(max_length=80, blank=True, default="")
-    company_size = models.CharField(max_length=12, choices=SIZE_CHOICES, blank=True, default="")
-    usage = models.CharField(max_length=16, choices=USAGE_CHOICES, blank=True, default="")
+    company_size = models.CharField(
+        max_length=12, choices=SIZE_CHOICES, blank=True, default=""
+    )
+    usage = models.CharField(
+        max_length=16, choices=USAGE_CHOICES, blank=True, default=""
+    )
     # Separate from the notice: whether Horilla may contact them about support and services.
     contact_ok = models.BooleanField(default=False)
     notice_version = models.CharField(max_length=16, blank=True, default="")
@@ -30,7 +34,9 @@ class InstallRegistration(NoPermissionModel, models.Model):
     accepted_by = models.CharField(max_length=150, blank=True, default="")
     # Proof of ownership for the record Horilla holds: it travels in a header, Horilla keeps only
     # a hash, and without it the record can be neither overwritten nor erased.
-    deletion_token = models.CharField(max_length=64, blank=True, default="", editable=False)
+    deletion_token = models.CharField(
+        max_length=64, blank=True, default="", editable=False
+    )
     # True for installations created through the setup wizard: until they register, the
     # administrator is sent to the registration page. Existing installations only get a reminder.
     required = models.BooleanField(default=False)
@@ -63,8 +69,16 @@ class InstallRegistration(NoPermissionModel, models.Model):
     def forget(self) -> None:
         """Drop the details and the identity after Horilla confirmed the erasure."""
         for key in (
-            "full_name", "email", "phone", "company_name", "country", "company_size", "usage",
-            "notice_version", "accepted_by", "last_error",
+            "full_name",
+            "email",
+            "phone",
+            "company_name",
+            "country",
+            "company_size",
+            "usage",
+            "notice_version",
+            "accepted_by",
+            "last_error",
         ):
             setattr(self, key, "")
         self.contact_ok = False
@@ -123,4 +137,3 @@ class SupportMessage(NoPermissionModel, models.Model):
 
     def __str__(self):
         return f"{self.reference} {self.subject}"
-

@@ -8,13 +8,19 @@ register = template.Library()
 
 # A link in a message from Horilla becomes clickable only when it goes to one of Horilla's own places, and
 # only with characters that cannot close an attribute. Everything else stays plain text.
-_ALLOWED = ("https://docs.horilla.com", "https://github.com/horilla/", "https://hub.docker.com/r/horilla/")
+_ALLOWED = (
+    "https://docs.horilla.com",
+    "https://github.com/horilla/",
+    "https://hub.docker.com/r/horilla/",
+)
 _URL = re.compile(r"https://[A-Za-z0-9._~:/?#%=+\-]+")
 
 
 def _allowed(url: str) -> bool:
     for base in _ALLOWED:
-        if url == base or (url.startswith(base) and (base.endswith("/") or url[len(base)] in "/?#")):
+        if url == base or (
+            url.startswith(base) and (base.endswith("/") or url[len(base)] in "/?#")
+        ):
             return True
     return False
 
@@ -56,14 +62,19 @@ def registration_css():
 def _css_url():
     global _CSS
     if _CSS is None:
-        from pathlib import Path
-
         import hashlib
+        from pathlib import Path
 
         from django.templatetags.static import static
 
         base = static("base/registration/registration.css")
-        path = Path(__file__).resolve().parent.parent / "static" / "base" / "registration" / "registration.css"
+        path = (
+            Path(__file__).resolve().parent.parent
+            / "static"
+            / "base"
+            / "registration"
+            / "registration.css"
+        )
         try:
             version = hashlib.sha1(path.read_bytes()).hexdigest()[:10]
         except OSError:
