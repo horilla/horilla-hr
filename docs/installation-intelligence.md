@@ -119,8 +119,8 @@ A new installation created through the setup wizard asks its administrator to re
 
 | Setting (environment) | Default | Effect |
 | --- | --- | --- |
-| `HORILLA_REGISTRATION` | `True` | `False` or `0` switches the whole feature off: the wizard has four steps, nothing is required, there is no reminder and no Talk to Horilla. |
-| `HORILLA_REGISTRATION_ALLOW_DELETE` | `False` | `True` shows administrators a "Delete my registration" button. Off, the button is hidden and the request is refused; ask the Horilla team through Talk to Horilla to delete the registration. |
+| `HORILLA_REGISTRATION` | `True` | `False` or `0` switches the whole feature off: the wizard has four steps, nothing is required, there is no reminder and no Support page. |
+| `HORILLA_REGISTRATION_ALLOW_DELETE` | `False` | `True` shows administrators a "Delete my registration" button. Off, the button is hidden and the request is refused; ask the Horilla team through Support (profile menu) to delete the registration. |
 
 Registration never applies in test runs, CI, or any edition other than community. `DEBUG=True` does not switch it off, because most self-hosted installations keep the `DEBUG=True` of the example settings; a developer who does not want the step sets `HORILLA_REGISTRATION=False`.
 
@@ -129,8 +129,8 @@ Registration never applies in test runs, CI, or any edition other than community
 - **Controller:** Horilla (Cybrosys Technologies Pvt. Ltd.), privacy contact info@horilla.com. The full policy is at https://www.horilla.com/privacy-policy/.
 - **Sent:** the administrator's name, work email, optional phone, company name, country, size range, intended use, whether they agree to be contacted about support and services, the Horilla version and edition, and a random installation ID. Never: employee, payroll or leave data, passwords, keys or settings, and the IP address is not stored.
 - **Where:** `telemetry.horilla.com` (AWS Mumbai), then Horilla's own CRM and helpdesk for follow-up. No advertising or analytics vendor receives it.
-- **How long:** an address that is never confirmed is deleted after 30 days. A confirmed registration is kept until the person asks for deletion. Messages sent through Talk to Horilla and chat are kept for up to a year.
-- **Deletion:** the team deletes on request (info@horilla.com or Talk to Horilla); the self-service button is off unless the operator sets `HORILLA_REGISTRATION_ALLOW_DELETE=1`.
+- **How long:** an address that is never confirmed is deleted after 30 days. A confirmed registration is kept until the person asks for deletion. Messages sent through Support and chat are kept for up to a year.
+- **Deletion:** the team deletes on request (info@horilla.com or Support in the profile menu); the self-service button is off unless the operator sets `HORILLA_REGISTRATION_ALLOW_DELETE=1`.
 
 ## Process model
 

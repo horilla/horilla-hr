@@ -83,6 +83,11 @@
                 </button>
             </li>
         {% endif %}
+        <li>
+            <button class="py-1.5 hover:text-primary-600 transition duration-300 text-sm gap-4 items-center flex w-full">
+                <a class="text-[13px]" href="https://docs.horilla.com" target="_blank" rel="noopener noreferrer">{% trans "Documentation" %}</a>
+            </button>
+        </li>
         {% if show_support_chat %}
             <li>
                 <button class="py-1.5 hover:text-primary-600 transition duration-300 text-sm gap-4 items-center flex w-full">
@@ -94,7 +99,7 @@
                         hx-select="#ohMainContent > *"
                         hx-swap="innerHTML show:window:top"
                         hx-push-url="true"
-                    >{% trans "Talk to Horilla" %}</a>
+                    >{% trans "Support" %}</a>
                 </button>
             </li>
             <li>

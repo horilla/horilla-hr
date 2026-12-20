@@ -159,7 +159,7 @@ SUPPORT_ERRORS = {
 @login_required
 @superuser_required
 def support_page_view(request):
-    """Talk to Horilla: a message that becomes a helpdesk ticket, answered by email."""
+    """Support: a message that becomes a helpdesk ticket, answered by email."""
     row = InstallRegistration.load(create=False)
     state = "ready"
     if not client.applies():

@@ -534,7 +534,7 @@ HORILLA_INSTALLATION_ID = env("HORILLA_INSTALLATION_ID", default="")
 HORILLA_EDITION = env("HORILLA_EDITION", default="community")
 # Installation registration (base/registration): a new installation asks its administrator
 # for contact details at the end of setup. False switches the step off entirely: the wizard has
-# four steps, nothing is required, no reminder, no Talk to Horilla. It never applies in test
+# four steps, nothing is required, no reminder, no Support page. It never applies in test
 # runs, CI, or any edition other than community. DEBUG does not switch it off (most installations
 # keep DEBUG=True from the example settings): a developer sets HORILLA_REGISTRATION=False.
 HORILLA_REGISTRATION = env.bool("HORILLA_REGISTRATION", default=True)
