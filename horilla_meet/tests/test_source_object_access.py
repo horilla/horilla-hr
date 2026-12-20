@@ -180,12 +180,23 @@ class InterviewGoogleMeetingAccessTests(SourceAccessBase):
 
     def test_error_response_hides_exception_text(self):
         with mock.patch(
-            "horilla_meet.views.GoogleMeeting.objects.update_or_create",
+            "horilla_meet.views._update_or_create_meeting",
             side_effect=RuntimeError("secret-internal-detail"),
         ):
             response = self._get(self.url_name, self.owner_user, self.interview.pk)
         self.assertEqual(response.status_code, 500)
         self.assertNotIn("secret-internal-detail", response.content.decode())
+
+    def test_the_meeting_is_saved_without_a_row_lock(self):
+        """``update_or_create`` runs SELECT ... FOR UPDATE, which PostgreSQL refuses on this
+        manager (a 500 for every legitimate request there). SQLite ignores the lock, so this
+        guards it on every database."""
+        with mock.patch(
+            "horilla_meet.views.GoogleMeeting.objects.update_or_create",
+            side_effect=AssertionError("update_or_create takes a row lock"),
+        ):
+            response = self._get(self.url_name, self.owner_user, self.interview.pk)
+        self.assertEqual(response.status_code, 200)
 
 
 class PmsGoogleMeetingAccessTests(SourceAccessBase):

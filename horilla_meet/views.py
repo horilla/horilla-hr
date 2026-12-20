@@ -22,6 +22,24 @@ from horilla_meet.methods import get_google_credentials
 from horilla_meet.models import *
 
 
+def _update_or_create_meeting(meeting_id, defaults):
+    """Update the meeting with this id, or create one; returns (meeting, created).
+
+    ``update_or_create`` locks the row with ``SELECT ... FOR UPDATE``, which PostgreSQL
+    refuses when the default manager joins a nullable relation (every request failed
+    with a 500 there; SQLite ignores the lock). A plain lookup and save does not lock.
+    """
+    meeting = (
+        GoogleMeeting.objects.filter(id=meeting_id).first() if meeting_id else None
+    )
+    if meeting is None:
+        return GoogleMeeting.objects.create(**defaults), True
+    for field, value in defaults.items():
+        setattr(meeting, field, value)
+    meeting.save()
+    return meeting, False
+
+
 @login_required
 def google_authenticate(request):
 
@@ -230,9 +248,9 @@ if apps.is_installed("recruitment"):
             meeting_id = None
 
         try:
-            meeting, created = GoogleMeeting.objects.update_or_create(
-                id=meeting_id,
-                defaults={
+            meeting, created = _update_or_create_meeting(
+                meeting_id,
+                {
                     "title": title,
                     "start_time": start_time,
                     "description": description,
@@ -313,9 +331,9 @@ if apps.is_installed("pms"):
             meeting_id = None
 
         try:
-            Gmeeting, created = GoogleMeeting.objects.update_or_create(
-                id=meeting_id,
-                defaults={
+            Gmeeting, created = _update_or_create_meeting(
+                meeting_id,
+                {
                     "title": title,
                     "start_time": start_time,
                     "description": description,
