@@ -46,7 +46,7 @@
                     <ul class="rg-list rg-list--no">{% for item in never_items %}<li>{{ item }}</li>{% endfor %}</ul>
                 </div>
             </div>
-            <p class="rg-meta">{% trans "Horilla (Cybrosys Technologies Pvt. Ltd.) uses these details to send you security notices and upgrade alerts for this installation and, only if you tick the box below, to contact you about support and services. They are kept until you ask us to delete them: email info@horilla.com or use Talk to Horilla. An address that is never confirmed is deleted after 30 days." %}</p>
+            <p class="rg-meta">{% trans "Horilla (Cybrosys Technologies Pvt. Ltd.) uses these details to know who runs Horilla and to send you security notices and upgrade alerts for this installation. We rely on our legitimate interest in doing so, not on your consent. Only if you tick the box below do we also contact you about support and services. They are kept until you ask us to delete them: email support@horilla.com or use Talk to Horilla. An address that is never confirmed is deleted after 30 days." %}</p>
             <p class="rg-meta">
                 {% if registration_notice_url %}<a href="{{ registration_notice_url }}" target="_blank" rel="noopener noreferrer">{% trans "Read the full privacy notice" %}</a> &middot; {% endif %}
                 {% trans "Notice version" %} {{ notice_version }}

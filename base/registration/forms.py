@@ -37,7 +37,7 @@ class RegistrationForm(forms.ModelForm):
     accept_notice = forms.BooleanField(
         required=True,
         label=_(
-            "I have read the privacy notice and agree that Horilla may store these details"
+            "I have read the privacy notice"
         ),
         error_messages={
             "required": _("Please confirm that you have read the privacy notice.")
