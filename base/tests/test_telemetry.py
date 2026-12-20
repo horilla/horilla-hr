@@ -247,16 +247,21 @@ class TelemetrySendTests(TestCase):
             self.assertFalse(send_heartbeat(row))
             post.assert_not_called()
 
-    @override_settings(DEBUG=True, HORILLA_TELEMETRY_FORCE=False)
-    def test_debug_does_not_post(self):
+    @override_settings(DEBUG=True, HORILLA_TELEMETRY=True)
+    def test_debug_alone_does_not_stop_the_report(self):
+        """Most self-hosted installs keep DEBUG=True; it must not silence the report."""
         row = HorillaTelemetrySettings.load()
         row.ping_enabled = True
         row.terms_version = TERMS_VERSION
         row.save()
-        self.assertFalse(can_send_heartbeat(row))
-        with patch("base.telemetry.client.requests.post") as post:
-            send_heartbeat(row)
-            post.assert_not_called()
+        self.assertTrue(can_send_heartbeat(row))
+        mock_resp = MagicMock()
+        mock_resp.status_code = 202
+        with patch(
+            "base.telemetry.client.requests.post", return_value=mock_resp
+        ) as post:
+            self.assertTrue(send_heartbeat(row))
+            post.assert_called_once()
 
     @override_settings(DEBUG=False, HORILLA_TELEMETRY=False)
     def test_kill_switch(self):
@@ -269,7 +274,7 @@ class TelemetrySendTests(TestCase):
             post.assert_not_called()
 
     @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY=True, HORILLA_TELEMETRY_FORCE=True
+        DEBUG=False, HORILLA_TELEMETRY=True
     )
     def test_post_no_redirects_and_timeout(self):
         row = HorillaTelemetrySettings.load()
@@ -290,7 +295,7 @@ class TelemetrySendTests(TestCase):
             self.assertEqual(set(kwargs["json"]), ALLOWED_KEYS - {"terms_accepted_on"})
 
     @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY=True, HORILLA_TELEMETRY_FORCE=True
+        DEBUG=False, HORILLA_TELEMETRY=True
     )
     def test_network_error_fail_open(self):
         row = HorillaTelemetrySettings.load()
@@ -304,7 +309,7 @@ class TelemetrySendTests(TestCase):
             self.assertFalse(send_heartbeat(row))
 
     @override_settings(
-        DEBUG=False, HORILLA_VERSION_CHECK=True, HORILLA_TELEMETRY_FORCE=True
+        DEBUG=False, HORILLA_VERSION_CHECK=True
     )
     def test_advisory_ignores_disable_and_bad_url(self):
         row = HorillaTelemetrySettings.load()
@@ -579,7 +584,7 @@ class TelemetryConsentDefaultsTests(TestCase):
 
         self.assertFalse(version_check_enabled(HorillaTelemetrySettings.load()))
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_superuser_switched_off_version_check_sends_nothing(self):
         row = HorillaTelemetrySettings.load()
         row.version_check_enabled = False
@@ -588,7 +593,7 @@ class TelemetryConsentDefaultsTests(TestCase):
             fetch_advisories(row)
             get.assert_not_called()
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_version_check_sends_no_installation_id(self):
         row = HorillaTelemetrySettings.load()
         row.terms_version = TERMS_VERSION
@@ -863,7 +868,7 @@ class TelemetryAnonymousReportTests(TestCase):
         with patch("base.telemetry.client._employee_count", return_value=None):
             self.assertNotIn("employee_band", build_anonymous_payload(self._accepted()))
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_nothing_is_sent_before_the_terms_are_accepted(self):
         from base.telemetry.client import send_anonymous_stats
 
@@ -875,7 +880,7 @@ class TelemetryAnonymousReportTests(TestCase):
             self.assertFalse(send_anonymous_stats(row))
             post.assert_not_called()
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_it_posts_to_the_stats_path_with_no_id_or_token_header(self):
         from base.telemetry.client import send_anonymous_stats
 
@@ -891,7 +896,7 @@ class TelemetryAnonymousReportTests(TestCase):
         self.assertTrue(row.last_stats_ok)
         self.assertIsNotNone(row.last_stats_at)
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_a_failed_send_is_recorded_and_not_raised(self):
         from base.telemetry.client import send_anonymous_stats
 
@@ -901,7 +906,7 @@ class TelemetryAnonymousReportTests(TestCase):
         row.refresh_from_db()
         self.assertFalse(row.last_stats_ok)
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_switch_off_sends_nothing(self):
         from base.telemetry.client import send_anonymous_stats
 
@@ -911,7 +916,7 @@ class TelemetryAnonymousReportTests(TestCase):
             post.assert_not_called()
 
     @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY_FORCE=True, HORILLA_TELEMETRY=False
+        DEBUG=False, HORILLA_TELEMETRY=False
     )
     def test_operator_kill_switch_stops_both_reports(self):
         from base.telemetry.client import send_reports
@@ -921,7 +926,7 @@ class TelemetryAnonymousReportTests(TestCase):
             self.assertFalse(send_reports(row))
             post.assert_not_called()
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_only_one_report_goes_out_per_run(self):
         from base.telemetry.client import send_reports
 
@@ -934,7 +939,7 @@ class TelemetryAnonymousReportTests(TestCase):
             self.assertEqual(post.call_count, 1)
             self.assertTrue(post.call_args.args[0].endswith(path))
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_the_scheduler_job_sends_the_applicable_report(self):
         from base.telemetry import scheduler
 
@@ -944,7 +949,7 @@ class TelemetryAnonymousReportTests(TestCase):
             scheduler._heartbeat_job()
         self.assertTrue(post.call_args.args[0].endswith("/v1/stats"))
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_the_cron_command_sends_and_previews_the_report_that_applies(self):
         import io
 
@@ -1162,7 +1167,7 @@ class TelemetryHardeningTests(TestCase):
         row.save()
         return row
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_the_trend_report_waits_for_the_terms_even_if_the_switch_is_on(self):
         from base.telemetry.client import send_reports
 
@@ -1175,14 +1180,14 @@ class TelemetryHardeningTests(TestCase):
             self.assertFalse(send_reports(row))
             post.assert_not_called()
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_a_new_terms_version_stops_the_trend_report_until_it_is_accepted(self):
         row = self._row(accepted=True, trend=True)
         self.assertTrue(can_send_heartbeat(row))
         with patch("base.telemetry.models.TERMS_VERSION", "2099-01"):
             self.assertFalse(can_send_heartbeat(row))
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_the_version_check_waits_for_the_terms(self):
         row = self._row(accepted=False)
         with patch("base.telemetry.client.requests.get") as get:
@@ -1190,7 +1195,7 @@ class TelemetryHardeningTests(TestCase):
             get.assert_not_called()
 
     @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY_FORCE=True, HORILLA_TELEMETRY=False
+        DEBUG=False, HORILLA_TELEMETRY=False
     )
     def test_the_version_check_runs_on_its_own_switch_when_the_operator_removed_the_terms_screen(
         self,
@@ -1206,7 +1211,7 @@ class TelemetryHardeningTests(TestCase):
         response.iter_content.return_value = chunks
         return response
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_an_oversize_notice_is_dropped_before_it_is_parsed(self):
         row = self._row(accepted=True)
         big = [b"x" * 4096] * 6  # 24 KB, over the 16 KB cap
@@ -1219,7 +1224,7 @@ class TelemetryHardeningTests(TestCase):
         )  # read in chunks, never all at once
         loads.assert_not_called()
 
-    @override_settings(DEBUG=False, HORILLA_TELEMETRY_FORCE=True)
+    @override_settings(DEBUG=False)
     def test_a_host_that_drips_bytes_hits_the_total_deadline(self):
         row = self._row(accepted=True)
         clock = iter(

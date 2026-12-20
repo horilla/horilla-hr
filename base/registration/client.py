@@ -41,14 +41,13 @@ def _in_test_run() -> bool:
 def skip_reason() -> str:
     """Why registration does not apply here, or "" when it does.
 
-    Automated installs must neither see the step nor create leads: development mode, test
-    runs, CI, Horilla's own hosted editions (Horilla already knows those customers), and an
-    operator who switched the feature off.
+    Automated installs must neither see the step nor create leads: test runs, CI, Horilla's own
+    hosted editions (Horilla already knows those customers), and an operator who switched the
+    feature off. DEBUG does NOT skip it: most self-hosted installations keep the DEBUG=True of
+    the example settings, and a developer who does not want the step sets HORILLA_REGISTRATION=False.
     """
     if not getattr(settings, "HORILLA_REGISTRATION", True):
         return "disabled by the operator"
-    if getattr(settings, "DEBUG", False):
-        return "development mode"
     if _in_test_run():
         return "test run"
     if os.environ.get("CI"):

@@ -63,6 +63,7 @@ Thank you for considering contributing to Horilla! We welcome your input and app
 - Keep changes focused; prefer small PRs for reviewability.
 - Never commit secrets: `.env`, API keys, TLS keys, database dumps, or local SQLite files.
 - Use `.env.dist` as the public template (`cp .env.dist .env`); keep real `.env` files local only.
+- A fresh local installation ends its setup wizard with an installation registration step. Set `HORILLA_REGISTRATION=False` in your `.env` while developing so you are not asked (and no test data is sent); tests and CI never register.
 
 ### Line endings
 

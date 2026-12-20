@@ -32,10 +32,10 @@ DETAILS = {
 
 
 class _Active:
-    """Pretend this is a real installation: not a test run, DEBUG off, no CI variable.
+    """Pretend this is a real installation: not a test run, no CI variable.
 
-    The CI smoke job runs with DEBUG=True and CI set, which also switch registration off, so a
-    test that needs it ON must not depend on the machine it runs on. Works as a context manager
+    The CI smoke job runs with CI set, which switches registration off, so a test that needs it ON
+    must not depend on the machine it runs on. DEBUG is set off too, though it no longer matters. Works as a context manager
     or with start()/stop(), like unittest.mock patchers."""
 
     def __init__(self):
@@ -73,7 +73,6 @@ class SkipRuleTests(SimpleTestCase):
     def test_each_automated_case_is_skipped(self):
         cases = [
             (dict(HORILLA_REGISTRATION=False), "disabled by the operator"),
-            (dict(DEBUG=True), "development mode"),
             (dict(HORILLA_EDITION="cloud"), "not the community edition"),
         ]
         with _active():
@@ -84,6 +83,15 @@ class SkipRuleTests(SimpleTestCase):
                 DEBUG=False
             ):
                 self.assertEqual(client.skip_reason(), "continuous integration")
+
+    def test_debug_alone_does_not_skip_registration(self):
+        """Most self-hosted installations keep DEBUG=True from the example settings: they must still register."""
+        with _active(), patch.dict("os.environ"), override_settings(
+            DEBUG=True, HORILLA_REGISTRATION=True, HORILLA_EDITION="community"
+        ):
+            os.environ.pop("CI", None)
+            self.assertEqual(client.skip_reason(), "")
+            self.assertTrue(client.applies())
 
     def test_a_real_installation_is_not_skipped(self):
         with _active(), patch.dict("os.environ"), override_settings(
@@ -184,7 +192,7 @@ class SendTests(TestCase):
             self.assertTrue(client.retry_due())
 
     def test_nothing_is_sent_where_registration_does_not_apply(self):
-        with override_settings(DEBUG=True), patch(
+        with override_settings(HORILLA_REGISTRATION=False), patch(
             "base.registration.client._post"
         ) as post:
             self.assertFalse(client.send_registration(self.row))
@@ -487,7 +495,7 @@ class GateTests(WebBase):
     def test_nothing_is_gated_where_registration_does_not_apply(self):
         self._require()
         self.client.force_login(self.admin)
-        with override_settings(DEBUG=True):
+        with override_settings(HORILLA_REGISTRATION=False):
             response = self.client.get("/")
         self.assertNotEqual(response.get("Location"), reverse("registration-page"))
 

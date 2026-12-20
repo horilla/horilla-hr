@@ -108,7 +108,7 @@ like a version number and its link is https on `horilla.com`, `docs.horilla.com`
 - Settings → Privacy & Product Insights: all three switches
 - `HORILLA_TELEMETRY=0` forbids both usage reports even if the switches are on, and hides the terms screen
 - `HORILLA_VERSION_CHECK=0` forbids version notices
-- DEBUG installs send nothing unless `HORILLA_TELEMETRY_FORCE=1`
+- `DEBUG=True` does not stop the reports (most self-hosted installs keep it); developers who do not want them set `HORILLA_TELEMETRY=0` and `HORILLA_VERSION_CHECK=0`
 - One in-process scheduler per machine (file lock). Set `HORILLA_TELEMETRY_SCHEDULER=0` and cron `manage.py telemetry send` / `telemetry advisories` instead if you prefer.
 - If `telemetry.horilla.com` is unreachable, HR keeps working (fail-open)
 
@@ -122,7 +122,7 @@ A new installation created through the setup wizard asks its administrator to re
 | `HORILLA_REGISTRATION` | `True` | `False` or `0` switches the whole feature off: the wizard has four steps, nothing is required, there is no reminder and no Talk to Horilla. |
 | `HORILLA_REGISTRATION_ALLOW_DELETE` | `False` | `True` shows administrators a "Delete my registration" button. Off, the button is hidden and the request is refused; ask the Horilla team through Talk to Horilla to delete the registration. |
 
-Registration never applies in development mode (`DEBUG`), test runs, CI, or any edition other than community.
+Registration never applies in test runs, CI, or any edition other than community. `DEBUG=True` does not switch it off, because most self-hosted installations keep the `DEBUG=True` of the example settings; a developer who does not want the step sets `HORILLA_REGISTRATION=False`.
 
 ### What registration stores, where, for how long
 

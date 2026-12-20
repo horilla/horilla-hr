@@ -32,6 +32,39 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.6.1] — 2026-12-21
+
+Patch release for installation registration. It makes registration reach the installations it was
+meant for, and fixes the step count shown in the setup wizard.
+
+**Upgrading from 2.6.0:** no migrations. Read *Changed* below if you run a development install.
+
+### Changed
+
+- **Registration is no longer skipped when `DEBUG=True`.** Most self-hosted installations keep the
+  `DEBUG=True` of the example settings, so in 2.6.0 they were never asked to register. A new
+  installation now ends its setup wizard with the registration step whatever `DEBUG` says, and an
+  existing one sees the reminder. It is still skipped in test runs and CI, outside the community
+  edition, and when `HORILLA_REGISTRATION=False`. **If you run Horilla for development, set
+  `HORILLA_REGISTRATION=False` in your `.env`** so the wizard does not ask and nothing is sent.
+- **Anonymous usage and version reports are no longer skipped when `DEBUG=True` either.** They still
+  wait for a superuser to accept the terms screen (the version notice is identifier-free and on by
+  default) and are still off with `HORILLA_TELEMETRY=0` / `HORILLA_VERSION_CHECK=0`. The
+  `HORILLA_TELEMETRY_FORCE` setting is removed because nothing needs it any more.
+
+### Fixed
+
+- **Setup wizard step count.** The footers of the account and company pages said "of 5" even when
+  registration did not apply and the progress bar showed four steps. They now say four or five to
+  match.
+
+### Upgrading
+
+- Pull the new image or code; there is nothing to migrate.
+- Development installs: set `HORILLA_REGISTRATION=False` (see above).
+
+`docker pull horilla/horilla-hr:2.6.1`
+
 ## [2.6.0] — 2026-12-20
 
 Registration, security and shifts release. It adds an installation registration step and a way
