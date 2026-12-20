@@ -1,7 +1,10 @@
-{% load static registration_tags %}
+{% load static i18n registration_tags %}
 {% if show_support_chat %}
 <link rel="stylesheet" href="{% registration_css %}">
 <div id="rg-chat" class="rg-chat-root"></div>
+<button type="button" id="rg-chat-open" class="rg rg-chat-fab" onclick="window.rgChat && window.rgChat.open()" title="{% trans 'Chat with Horilla' %}" aria-label="{% trans 'Chat with Horilla' %}">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.3 8.9 8.9 0 0 1-3.6-.8L3 20l1.2-4.6A8.2 8.2 0 0 1 3 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/></svg>
+</button>
 <script>
     (function () {
         var KEY = "rg-chat-open";

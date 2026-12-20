@@ -1215,6 +1215,13 @@ class ChatWindowTests(WebBase):
             self.assertNotIn(text, off_page)
         self.assertNotIn(reverse("support-page"), off_page)
 
+    def test_administrators_get_a_chat_button_nobody_else_does(self):
+        """The button is always on the page for administrators, so they need not open the profile menu."""
+        self.assertIn('id="rg-chat-open"', self._menu_page(self.admin))
+        self.assertNotIn('id="rg-chat-open"', self._menu_page(self.staff))
+        with override_settings(HORILLA_REGISTRATION=False):
+            self.assertNotIn('id="rg-chat-open"', self._menu_page(self.admin))
+
     def test_every_user_sees_the_documentation_link(self):
         """Documentation is for everyone: staff, administrators, and installs with registration off."""
         pages = [self._menu_page(self.admin), self._menu_page(self.staff)]

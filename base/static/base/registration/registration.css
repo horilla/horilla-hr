@@ -183,6 +183,15 @@ body.dark .rg {
 /* Chat window: a panel pinned to the bottom right, opened from the profile menu */
 .rg-chat-root { position: fixed; right: 16px; bottom: 16px; z-index: 950; }
 .rg-chat-root:empty { display: none; }
+/* The always-visible chat button (administrators). It gives way to the window while that is open. */
+.rg-chat-fab { position: fixed; right: 16px; bottom: 16px; z-index: 949; width: 52px; height: 52px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%; cursor: pointer; color: var(--hz-on-action); background: var(--hz-action); box-shadow: 0 6px 20px rgba(18, 22, 31, 0.28); transition: transform .15s ease, box-shadow .15s ease; }
+.rg-chat-fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(18, 22, 31, 0.32); }
+.rg-chat-fab:focus-visible { outline: 3px solid var(--hz-action); outline-offset: 3px; }
+.rg-chat-fab svg { width: 24px; height: 24px; }
+body:has(#rg-chat .rg-chat) .rg-chat-fab { display: none; }
+@media (max-width: 900px) { body:has(.rg-chat-fab) .rg-remind { left: 16px; transform: none; width: calc(100vw - 96px); } }
+@media (max-width: 640px) { .rg-chat-fab { right: 8px; bottom: 8px; } }
+@media (prefers-reduced-motion: reduce) { .rg-chat-fab { transition: none; } }
 .rg-chat { display: flex; flex-direction: column; width: min(380px, calc(100vw - 32px)); height: min(560px, calc(100vh - 32px)); background: var(--hz-surface); color: var(--hz-ink-2); border: 1px solid var(--hz-line); border-radius: 14px; box-shadow: 0 16px 48px rgba(18, 22, 31, 0.22); overflow: hidden; }
 .rg-chat-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--hz-line); background: var(--hz-sunken); }
 .rg-chat-head strong { display: block; color: var(--hz-ink); font-size: 15px; }
