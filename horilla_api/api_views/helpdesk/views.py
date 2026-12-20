@@ -609,15 +609,24 @@ class AttachmentGetCreateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, ticket_id=None, comment_id=None):
-        """List attachments."""
+        """List attachments of a ticket or of one of its comments."""
         if ticket_id:
+            ticket = object_check(Ticket, ticket_id)
             attachments = Attachment.objects.filter(ticket_id=ticket_id)
         elif comment_id:
+            comment = object_check(Comment, comment_id)
+            ticket = comment.ticket if comment else None
             attachments = Attachment.objects.filter(comment_id=comment_id)
         else:
             return Response(
                 {"error": _("ticket_id or comment_id required")}, status=400
             )
+        # Same rule as the comments of a ticket: only people who may open the
+        # ticket may list what is attached to it.
+        if ticket is None:
+            return Response({"error": _("Ticket not found")}, status=404)
+        if not can_access_ticket(request, ticket):
+            return Response({"error": _("Permission denied")}, status=403)
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(attachments, request)
         serializer = AttachmentSerializer(page, many=True)
@@ -658,11 +667,16 @@ class AttachmentGetDeleteAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    def get(self, _request, pk):
+    def get(self, request, pk):
         """Retrieve attachment data."""
         attachment = object_check(Attachment, pk)
         if attachment is None:
             return Response({"error": _("Attachment not found")}, status=404)
+        ticket = attachment.ticket or (
+            attachment.comment.ticket if attachment.comment else None
+        )
+        if not can_access_ticket(request, ticket):
+            return Response({"error": _("Permission denied")}, status=403)
         serializer = AttachmentSerializer(attachment)
         return Response(serializer.data, status=200)
 

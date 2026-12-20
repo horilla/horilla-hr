@@ -32,6 +32,170 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.6.0] — 2026-12-20
+
+Registration, security and shifts release. It adds an installation registration step and a way
+to contact Horilla from inside the application, a redesigned setup wizard, rotating shifts
+that follow a rule, server-side face matching, and mobile roster and ticketing APIs. It also
+fixes a large set of security issues: every critical and high finding of an internal review,
+about a hundred of medium severity, and reports made privately by outside researchers.
+
+**Upgrading from 2.5.0:** run `python manage.py migrate` (new migrations in `base`,
+`facedetection` and `leave`), then read *Breaking* and *Upgrading* below, in particular the
+notes on rotating shifts, face detection and installation registration.
+
+### Breaking
+
+- **Installation registration.** A new installation finishes setup with a fifth step,
+  *Register this installation*, and has to complete it. Existing installations see a
+  reminder and nothing is blocked. Set `HORILLA_REGISTRATION=False` to switch the whole
+  feature off. See *Added* for what is sent.
+- **Rotating shifts follow a rule.** The daily job that wrote rotation rows ahead of time is
+  gone: the roster works a rotation out from its rule. Rows the old job already stored keep
+  winning over the rule until their dates pass, so **run
+  `python manage.py cutover_rotation_rows` after upgrading** (it only prints what it would do
+  until you add `--apply`). A day on which a rotation's shift has no weekly schedule is now a
+  week off, the same rule the default shift has followed since 2.5.0; before, such a day
+  showed as a working day without times.
+- **Face detection needs the matching mobile app.** For a company that has Face Detection
+  switched on, the server now checks the face itself. Enrolment takes a straight and a turned
+  photo and a challenge, and a punch from the mobile app sends the face check with it, so an
+  older mobile app cannot enrol or punch. Face Detection is off by default. The Docker image
+  includes the face models; source installs run `python manage.py download_face_models`.
+- **Managers act only on their own reports.** Approving, editing, deleting, penalising or
+  assigning on another team's records is refused, and nobody can approve their own request.
+- **Onboarding links expire** 14 days after they are issued (`ONBOARDING_PORTAL_TOKEN_DAYS`
+  changes it), a used link stops working, and links are stored hashed. Links issued more than
+  14 days before the upgrade stop working at once; HR can send the person a new one.
+- **REST API and mobile app.** Login enforces two-factor authentication and the forced
+  password change when they are on, archived employees can no longer sign in through the API,
+  and some responses no longer include certain fields.
+
+### Added
+
+- **Install registration and contacting Horilla.** The registration step asks for a name,
+  email address, phone number, company name, country, company size, how you use Horilla and
+  whether Horilla may contact you about services; with the Horilla version and edition, the
+  date and version of the privacy notice you accepted and a random installation ID, that is
+  everything it sends. Nothing about your employees or data leaves the installation. The
+  address is confirmed by an email, and an unsent registration is kept and retried. Existing
+  installations get a reminder. **Talk to Horilla** (Settings > Support) sends a question or
+  a problem to the team as a ticket, and **Chat with Horilla** gives administrators a chat
+  window; a help assistant that matches words against the documentation (no AI model, nothing
+  sent to third parties) answers first and hands over to a person when it is unsure. The
+  feature never applies in development mode, in tests or CI, or outside the community
+  edition. `HORILLA_REGISTRATION_ALLOW_DELETE=True` gives administrators a *Delete my
+  registration* button; by default the team deletes a registration on request. Optional
+  `HORILLA_REGISTRATION_URL` and `HORILLA_REGISTRATION_NOTICE_URL` replace the registration
+  server and the privacy notice link for private deployments. The policy is at
+  https://www.horilla.com/privacy-policy/ ; to have a registration erased write to
+  support@horilla.com.
+- **Setup wizard.** One layout for all steps with Back buttons, the Horilla logo and
+  progress; the company step edits the existing company.
+- **Rotating shifts.** A rule sets the week-off pattern, the order and length of the shifts, a
+  start position and an applies-from and applies-until period; a wizard sets it up and shows a
+  forecast, and a rotation can be counted in working days. Existing rotations keep their
+  shifts day for day.
+- **Face matching on the server.** Registration can require a manager's authorization (the
+  scan waits for a manager to verify it), there is a settings page, and a punch treatment can
+  set a face mode for the employees it covers.
+- **Mobile APIs.** A roster endpoint returns the published shifts for the calendar, and a
+  ticketing API raises, reads and comments on helpdesk tickets with notifications and
+  attachment upload.
+- **Roster and shifts.** A three-step shift and schedule form, work information shifts on the
+  roster, shifts shown with schedule pills, cross-day shifts handled automatically, and
+  attendance requests that follow the roster.
+
+### Changed
+
+- **Leave types.** The carry-forward types are called *Carry Forward (No Expiry)* and *Carry
+  Forward with Expiry*, a blank maximum carries forward without a limit, and a new leave type
+  starts as unpaid.
+- **Payroll.** A contract with no filing status is allowed and leaves Income Tax off its
+  payslip.
+- **Accounts.** Only a superuser can change a superuser, staff or more privileged account
+  (password reset, archive, delete, block); changing your own still works. Resetting a
+  password is a button (a POST request), and replacing an employee needs the delete
+  permission.
+- **Employee data.** A read-only permission no longer lets someone edit employee data, managers
+  cannot change a report's login email, bank detail changes need the bank detail permission
+  for an employee in your scope, work information edited from the dashboard needs the change
+  permission, salary filters need the matching permission and anonymous feedback history is
+  hidden from the person it is about.
+- **Lists and exports.** Group-by, sort and export accept only fields the list declares, an
+  export contains only rows the user can see, and a cell that starts with `=`, `+`, `-`, `@`,
+  a tab or a line break gets a leading apostrophe so spreadsheets do not run it.
+- **Mail templates** can no longer reach credential, bank or payroll fields through
+  placeholders; such placeholders are removed when a template is saved or previewed. **The
+  mail log keeps 180 days** (`EMAIL_LOG_RETENTION_DAYS`, 0 keeps everything) and a daily job
+  deletes older rows.
+- **Saved secrets** (mail server, LDAP bind, Google Meet and similar) are masked in settings
+  forms; leaving the field unchanged keeps the saved value.
+- **Some state-changing links** are now buttons (POST requests). An old bookmark to such a
+  URL returns "method not allowed".
+
+### Fixed
+
+- **Google Meet.** Creating a meeting link for an interview or a PMS meeting no longer fails
+  on PostgreSQL.
+- **Docker.** The face models are in the image.
+- **Leave.** The Assign Leave form is validated before leave types are assigned and takes
+  decimal days, the ledger's current balance tile keeps its decimals, and a multiple-approval
+  chain is read in sequence order.
+- **Setup.** The Job Position step of the wizard no longer fails validation every time.
+- **Errors instead of 500 pages.** A malformed or non-numeric id or date in a form, export or
+  picker (bulk contract status, generate payslip, asset export, group permissions, meeting
+  and action forms, document requests, the employee picker, mail sending) gives a clear error.
+- **Other.** Exports work when the company logo has no local path, the Reporting Manager step
+  shows when an approval rule is edited, and demo data skips a holiday that falls on an
+  existing company holiday.
+
+### Security
+
+This release fixes a large number of vulnerabilities found in an internal review and reported
+by outside researchers: every finding rated critical or high and about a hundred rated medium,
+in record-level authorization, exports, mail templates and input handling. The behaviour
+changes they bring are listed under *Breaking* and *Changed*. With thanks to **@stilwel**,
+**@TianMaXingK**, **@GPLaider** and **@abyilmaz-BatuhanYILMAZ** for the reports below, made
+privately.
+
+- **Payroll endpoints without a permission check** —
+  [GHSA-9v3c-cfj2-pwr7](https://github.com/horilla/horilla-hr/security/advisories/GHSA-9v3c-cfj2-pwr7)
+  (High). Creating a loan, changing a payslip status and the asset fine form now need the
+  matching permission.
+- **Google Meet** —
+  [GHSA-fxp4-2wj5-jc89](https://github.com/horilla/horilla-hr/security/advisories/GHSA-fxp4-2wj5-jc89) (High),
+  [GHSA-mr37-4xgm-xj8r](https://github.com/horilla/horilla-hr/security/advisories/GHSA-mr37-4xgm-xj8r) and
+  [GHSA-543h-qqg3-5539](https://github.com/horilla/horilla-hr/security/advisories/GHSA-543h-qqg3-5539).
+  Changing a meeting or credentials needs the change permission, a meeting made from an
+  interview or a PMS meeting needs access to that record, and deleting a meeting is a POST
+  request only.
+- **Helpdesk tickets** —
+  [GHSA-323f-cwg4-cq64](https://github.com/horilla/horilla-hr/security/advisories/GHSA-323f-cwg4-cq64) (High) and
+  [GHSA-vghx-xp74-x557](https://github.com/horilla/horilla-hr/security/advisories/GHSA-vghx-xp74-x557). Claiming a ticket is limited to the people it
+  was raised on, and the attachment list and a single attachment need access to the ticket.
+- **Credential fields in exports** —
+  [GHSA-phhh-mv2q-4jq5](https://github.com/horilla/horilla-hr/security/advisories/GHSA-phhh-mv2q-4jq5).
+  Credential fields (such as a candidate's portal password and the telemetry deletion token)
+  can no longer be exported.
+- The reports fixed in 2.5.0 and not yet published when it was released are published with
+  this release, among them
+  [GHSA-5m4j-9xg5-4cv3](https://github.com/horilla/horilla-hr/security/advisories/GHSA-5m4j-9xg5-4cv3)
+  (contract wage fields in exports, patched in 2.5.0).
+
+### Upgrading
+
+- Run `python manage.py migrate`.
+- Source installs run `pip install -r requirements.txt` again (`opencv-python-headless` is
+  new) and, if they use face detection, `python manage.py download_face_models`.
+- If you use rotating shifts, run `python manage.py cutover_rotation_rows` and then
+  `python manage.py cutover_rotation_rows --apply` (see *Breaking*).
+- If you use face detection on the mobile app, update the app (see *Breaking*).
+- If you do not want installation registration, set `HORILLA_REGISTRATION=False` before the
+  first start after upgrading.
+
+`docker pull horilla/horilla-hr:2.6.0`
+
 ## [2.5.0] — 2026-12-08
 
 Attendance, leave and installation release. It adds Surveys, admin-defined Additional Info
