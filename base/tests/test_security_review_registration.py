@@ -296,10 +296,24 @@ class PrivacyNoticeIsAtThePointOfCollection(TestCase):
         for needle in (
             "Cybrosys Technologies Pvt. Ltd.",
             "kept until you ask us to delete them",
-            "info@horilla.com",
+            "support@horilla.com",
+            "legitimate interest",
             "deleted after 30 days",
         ):
             self.assertIn(needle, page)
+
+    def test_the_notice_has_one_privacy_contact_and_does_not_ask_for_consent(self):
+        """Decisions of 2026-12-20: support@horilla.com is the one privacy contact; registration rests on legitimate
+        interest, so the tick box is an acknowledgement and must not read as consent."""
+        page = self.client.get(reverse("registration-page")).content.decode()
+        self.assertNotIn("info@horilla.com", page)
+        self.assertIn("I have read the privacy notice", page)
+        self.assertNotIn("agree that Horilla may store", page)
+
+    def test_the_notice_version_is_not_a_draft(self):
+        """A draft notice must not ship in a release (base/registration/schema.py)."""
+        from base.registration.schema import NOTICE_VERSION
+        self.assertFalse(NOTICE_VERSION.startswith("draft"), NOTICE_VERSION)
 
     def test_the_policy_link_is_there_by_default(self):
         page = self.client.get(reverse("registration-page")).content.decode()
