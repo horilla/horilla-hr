@@ -68,12 +68,6 @@ def version_check_enabled(row) -> bool:
     return version_check_allowed_by_env() and (row is None or row.version_check_enabled)
 
 
-def _debug_blocks_send() -> bool:
-    if not settings.DEBUG:
-        return False
-    return not bool(getattr(settings, "HORILLA_TELEMETRY_FORCE", False))
-
-
 def can_send_heartbeat(row) -> bool:
     """The trend report. Like the anonymous one it waits for the current terms to be accepted:
     the switch alone is not enough (a POST can set it before anyone has seen the screen), and
@@ -82,7 +76,6 @@ def can_send_heartbeat(row) -> bool:
         ping_allowed_by_env()
         and row.ping_enabled
         and not row.needs_terms()
-        and not _debug_blocks_send()
     )
 
 
@@ -98,7 +91,6 @@ def can_send_anonymous(row) -> bool:
         and not row.needs_terms()
         and row.anonymous_stats_enabled
         and not row.ping_enabled
-        and not _debug_blocks_send()
     )
 
 
@@ -357,7 +349,7 @@ def fetch_advisories(row=None) -> None:
     from base.telemetry.models import HorillaTelemetrySettings
 
     row = row or HorillaTelemetrySettings.load()
-    if not version_check_enabled(row) or _debug_blocks_send():
+    if not version_check_enabled(row):
         return
     # Nothing leaves before the terms are accepted. The exception: an operator who forbade
     # telemetry (HORILLA_TELEMETRY=0) has no terms screen to accept, and chose the version

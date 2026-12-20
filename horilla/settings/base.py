@@ -526,7 +526,6 @@ HORILLA_ALLOW_PYTHON_TAX_FORMULAS = env.bool(
 HORILLA_TELEMETRY = env.bool("HORILLA_TELEMETRY", default=True)
 # Version notices: on by default, identifier-free. False forbids them.
 HORILLA_VERSION_CHECK = env.bool("HORILLA_VERSION_CHECK", default=True)
-HORILLA_TELEMETRY_FORCE = env.bool("HORILLA_TELEMETRY_FORCE", default=False)
 HORILLA_TELEMETRY_LOCAL = env.bool("HORILLA_TELEMETRY_LOCAL", default=False)
 # Optional web address of the full privacy notice. When set (https only), the "full privacy
 # notice" and "What is sent" links go there; empty serves docs/installation-intelligence.md.
@@ -535,8 +534,9 @@ HORILLA_INSTALLATION_ID = env("HORILLA_INSTALLATION_ID", default="")
 HORILLA_EDITION = env("HORILLA_EDITION", default="community")
 # Installation registration (base/registration): a new installation asks its administrator
 # for contact details at the end of setup. False switches the step off entirely: the wizard has
-# four steps, nothing is required, no reminder, no Talk to Horilla. It never applies in DEBUG,
-# test runs, CI, or any edition other than community.
+# four steps, nothing is required, no reminder, no Talk to Horilla. It never applies in test
+# runs, CI, or any edition other than community. DEBUG does not switch it off (most installations
+# keep DEBUG=True from the example settings): a developer sets HORILLA_REGISTRATION=False.
 HORILLA_REGISTRATION = env.bool("HORILLA_REGISTRATION", default=True)
 # False (the default) hides the self-service "Delete my registration" button and refuses the request.
 # Deletion is then done by the Horilla team on request. True gives administrators the button.

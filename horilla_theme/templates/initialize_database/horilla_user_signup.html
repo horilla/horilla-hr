@@ -27,7 +27,7 @@
             </div>
         </div>
         <div class="rg-actions rg-actions--wizard">
-            <div class="rg-actions__lead"><p class="rg-fine">{% trans "Step 1 of 5. You can change these later." %}</p></div>
+            <div class="rg-actions__lead"><p class="rg-fine">{% registration_applies as step_reg_on %}{% if step_reg_on %}{% trans "Step 1 of 5. You can change these later." %}{% else %}{% trans "Step 1 of 4. You can change these later." %}{% endif %}</p></div>
             <button type="submit" class="rg-btn rg-btn--primary">{% trans "Create Account" %}</button>
         </div>
     </form>

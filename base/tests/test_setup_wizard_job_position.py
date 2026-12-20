@@ -489,3 +489,65 @@ class DeleteRegistrationIsOffByDefault(WizardJobPositionStep):
         ):
             page = self.client.get(reverse("registration-page")).content.decode()
         self.assertIn("Delete My Registration", page)
+
+
+class WizardStepCountMatchesTheStepsShown(TestCase):
+    """The footers of the first two setup pages say how many steps there are: five when the installation is
+    asked to register, four when registration does not apply (development mode, HORILLA_REGISTRATION=False,
+    CI). They used to say "of 5" always, next to a progress bar that showed four."""
+
+    SIGNUP = {
+        "firstname": "Root",
+        "lastname": "Admin",
+        "email": "root@test.horilla",
+        "phone": "9999999999",
+        "badge_id": "A001",
+        "username": "root",
+        "password": "Str0ng-Pass-9182-q!",
+        "confirm_password": "Str0ng-Pass-9182-q!",
+    }
+
+    def _verified(self):
+        """The wizard is open once the database-initialisation password was given."""
+        session = self.client.session
+        session["db_init_verified"] = True
+        session.save()
+
+    def _first_page(self, skip_reason):
+        from unittest.mock import patch
+
+        self._verified()
+        with patch("base.registration.client.skip_reason", return_value=skip_reason):
+            return self.client.get(
+                reverse("initialize-database-user"), headers=HX
+            ).content.decode()
+
+    def _second_page(self, skip_reason):
+        """Step 2 (the company) is what creating the account in step 1 answers with."""
+        from unittest.mock import patch
+
+        self._verified()
+        with patch("base.registration.client.skip_reason", return_value=skip_reason):
+            return self.client.post(
+                reverse("initialize-database-user"), self.SIGNUP, headers=HX
+            ).content.decode()
+
+    def test_four_steps_when_registration_does_not_apply(self):
+        page = self._first_page("development mode")
+        self.assertIn("Step 1 of 4.", page)
+        self.assertNotIn("of 5", page)
+
+    def test_five_steps_when_registration_applies(self):
+        page = self._first_page("")
+        self.assertIn("Step 1 of 5.", page)
+        self.assertNotIn("of 4", page)
+
+    def test_the_company_page_says_four_steps_without_registration(self):
+        page = self._second_page("disabled by the operator")
+        self.assertIn("Step 2 of 4.", page)
+        self.assertNotIn("of 5", page)
+
+    def test_the_company_page_says_five_steps_with_registration(self):
+        page = self._second_page("")
+        self.assertIn("Step 2 of 5.", page)
+        self.assertNotIn("of 4", page)
