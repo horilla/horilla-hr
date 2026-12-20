@@ -32,7 +32,7 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
-## [2.6.0] — TBD
+## [2.6.0] — 2026-12-20
 
 Registration, security and shifts release. It adds an installation registration step and a way
 to contact Horilla from inside the application, a redesigned setup wizard, rotating shifts
