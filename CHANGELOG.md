@@ -32,20 +32,17 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
-### Added
-
-- **A chat button for administrators.** A round button at the bottom right of every page opens the
-  "Chat with Horilla" window, so administrators no longer have to open the profile menu each time.
-  The menu entry stays. Only administrators see it, and not when registration is off.
-
 ## [2.6.2] — 2026-12-21
 
-Small release: a Documentation link for every user and a clearer name for the support page.
+Small release: a Documentation link for every user, a chat button for administrators and a clearer name for the support page.
 
 **Upgrading from 2.6.1:** no migrations, nothing to do.
 
 ### Added
 
+- **A chat button for administrators.** A round button at the bottom right of every page opens the
+  "Chat with Horilla" window, so administrators no longer have to open the profile menu each time.
+  The menu entry stays. Only administrators see it, and not when registration is off.
 - **Documentation link in the profile menu.** Every user now sees "Documentation" in the dropdown
   under their name (top right). It opens https://docs.horilla.com in a new tab, whatever the user's
   role and whether or not registration is on.
