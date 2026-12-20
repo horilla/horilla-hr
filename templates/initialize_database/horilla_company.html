@@ -46,7 +46,7 @@
             </div>
         </div>
         <div class="rg-actions rg-actions--wizard">
-            <div class="rg-actions__lead"><p class="rg-fine">{% trans "Step 2 of 5." %}</p></div>
+            <div class="rg-actions__lead"><p class="rg-fine">{% registration_applies as step_reg_on %}{% if step_reg_on %}{% trans "Step 2 of 5." %}{% else %}{% trans "Step 2 of 4." %}{% endif %}</p></div>
             <button type="submit" class="rg-btn rg-btn--primary">{% trans "Save And Continue" %}</button>
         </div>
     </form>
