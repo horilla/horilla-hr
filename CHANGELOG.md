@@ -32,6 +32,22 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.6.3] — 2026-12-21
+
+Small release: the optional "Contact me about support, Horilla Cloud and services" checkbox of the
+registration step is removed.
+
+**Upgrading from 2.6.2:** no migrations. Everyone who registered is asked once to look at the updated
+notice (its version is now 2026-12-21).
+
+### Changed
+
+- **The registration form no longer has the optional contact checkbox**, and the app no longer sends
+  that value. The notice now says that Horilla may also email the administrator about support and
+  services, and that writing to support@horilla.com stops it. Registrations made with 2.6.0 to 2.6.2
+  keep the answer they gave. The unused `contact_ok` column stays in the database so an image that
+  is rolled back still finds it.
+
 ## [2.6.2] — 2026-12-21
 
 Small release: a Documentation link for every user, a chat button for administrators and a clearer name for the support page.
