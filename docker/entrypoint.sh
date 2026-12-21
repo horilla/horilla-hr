@@ -58,6 +58,22 @@ if command -v msgfmt >/dev/null 2>&1; then
   fi
 fi
 
+# Face matching models.
+#
+# The image downloads them at build time (see the Dockerfile), but the dev
+# compose stack bind-mounts the source tree over /app, which hides the
+# downloaded files, and the files are not in git. Without them every face check
+# is refused with "Face Matching Is Not Available On The Server". Fetch them
+# here, from the same pinned commit and checked by SHA-256, only when missing,
+# and keep going if the download fails: the Face Detection settings page lists
+# what is missing.
+if [ ! -f facedetection/model_files/face_detection_yunet_2023mar.onnx ] || \
+   [ ! -f facedetection/model_files/face_recognition_sface_2021dec.onnx ]; then
+  echo "Downloading the face matching models..."
+  python manage.py download_face_models \
+    || echo "WARNING: the face matching models could not be downloaded; face detection stays unavailable until they are (python manage.py download_face_models)."
+fi
+
 # Run migrations
 #
 # HORILLA_SKIP_RELEASE_TASKS=1 skips migrate and collectstatic for containers

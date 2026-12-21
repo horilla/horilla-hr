@@ -18,11 +18,15 @@ logger = logging.getLogger(__name__)
 
 DETECTOR_FILE = "face_detection_yunet_2023mar.onnx"
 RECOGNIZER_FILE = "face_recognition_sface_2021dec.onnx"
+# One pinned upstream commit, and each file's SHA-256, the same as the Dockerfile; a test keeps them together.
+MODELS_COMMIT = "f12e12798e8314f7c074a6656816c048dcc95b7a"
 MODEL_URLS = {
-    DETECTOR_FILE: "https://github.com/opencv/opencv_zoo/raw/main/models/face_detection_yunet/"
-    + DETECTOR_FILE,
-    RECOGNIZER_FILE: "https://github.com/opencv/opencv_zoo/raw/main/models/face_recognition_sface/"
-    + RECOGNIZER_FILE,
+    DETECTOR_FILE: f"https://github.com/opencv/opencv_zoo/raw/{MODELS_COMMIT}/models/face_detection_yunet/{DETECTOR_FILE}",
+    RECOGNIZER_FILE: f"https://github.com/opencv/opencv_zoo/raw/{MODELS_COMMIT}/models/face_recognition_sface/{RECOGNIZER_FILE}",
+}
+MODEL_SHA256 = {
+    DETECTOR_FILE: "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4",
+    RECOGNIZER_FILE: "0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79",
 }
 
 
@@ -215,6 +219,40 @@ def similarity(a, b):
     """Cosine similarity of two templates."""
     denominator = float(np.linalg.norm(a) * np.linalg.norm(b))
     return float(np.dot(a, b) / denominator) if denominator else 0.0
+
+
+def requirements_report():
+    """What face matching needs on this server, each with whether it is there and how to put it right."""
+    from importlib.util import find_spec
+
+    directory = model_dir()
+    items = []
+    for module, name, package in (
+        ("cv2", "OpenCV", "opencv-python-headless"),
+        ("numpy", "NumPy", "numpy"),
+        ("cryptography", "Cryptography", "cryptography"),
+    ):
+        items.append(
+            {
+                "name": name,
+                "what": f"Python Package {package}",
+                "ok": find_spec(module) is not None,
+                "fix": "pip install -r requirements.txt",
+            }
+        )
+    for filename, name in (
+        (DETECTOR_FILE, "Face Detector Model"),
+        (RECOGNIZER_FILE, "Face Recognition Model"),
+    ):
+        items.append(
+            {
+                "name": name,
+                "what": f"File {filename} In {directory}",
+                "ok": (directory / filename).is_file(),
+                "fix": "python manage.py download_face_models",
+            }
+        )
+    return items
 
 
 def models_installed():

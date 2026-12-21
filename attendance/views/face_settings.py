@@ -13,7 +13,7 @@ from django.apps import apps
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q
-from django.http import Http404
+from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
@@ -109,6 +109,9 @@ def face_detection_settings_view(request):
         company_id=company
     )
     form = policy_form_class()(instance=policy)
+    from facedetection.engine import requirements_report
+
+    requirements = requirements_report()
 
     people = (
         Employee.objects.entire()
@@ -198,11 +201,12 @@ def face_detection_settings_view(request):
             "status_filter": chosen,
             "query": urlencode(kept),
             "stats": stats,
-            "pending": pending,
             "status_labels": services.STATUS_LABELS,
             "face_choices": EmployeeFacePolicy.FACE_CHOICES,
             "web_choices": EmployeeFacePolicy.WEB_CHOICES,
             "models_ready": _models_ready(),
+            "requirements": requirements,
+            "missing": [item for item in requirements if not item["ok"]],
             "unregistered_privileged": (
                 services.unregistered_privileged(company) if company else 0
             ),
@@ -220,10 +224,22 @@ def _models_ready():
 @login_required
 @permission_required(PERMISSION)
 def face_detection_policy_save(request):
-    """Save the company policy, refusing a change that would lock the administrators out."""
+    """
+    Save the company policy, refusing a change that would lock the administrators out. The page saves each
+    switch as it is changed (an AJAX call, answered in JSON); a plain form post still redirects.
+    """
     _installed()
     from facedetection import services
     from facedetection.models import FaceDetection
+
+    ajax = request.headers.get("X-Requested-With") == "XMLHttpRequest"
+
+    def finish(ok=True):
+        if (
+            ajax
+        ):  # the page shows the Django message itself, through Horilla's reload-messages button
+            return JsonResponse({"ok": ok}, status=200 if ok else 400)
+        return redirect("face-detection-settings")
 
     company = _company(request)
     policy = FaceDetection.objects.filter(company_id=company).first() or FaceDetection(
@@ -237,7 +253,7 @@ def face_detection_policy_save(request):
             _("The Face Detection Settings Were Not Saved: %(errors)s")
             % {"errors": form.errors.as_text()},
         )
-        return redirect("face-detection-settings")
+        return finish(False)
     chosen = form.save(commit=False)
     if (
         chosen.require_authorization
@@ -248,7 +264,7 @@ def face_detection_policy_save(request):
             request,
             _("Turn On At Least One Way For A Manager To Authorize, Password Or Face."),
         )
-        return redirect("face-detection-settings")
+        return finish(False)
     actor = _actor(request)
     if chosen.verify_privileged and not was_verifying and chosen.start:
         face = getattr(actor, "face_detection", None) if actor else None
@@ -259,7 +275,7 @@ def face_detection_policy_save(request):
                     "Register Your Own Face First. Admins And Managers Cannot Be Asked To Verify Until You Have, Or You Could Lock Yourself Out."
                 ),
             )
-            return redirect("face-detection-settings")
+            return finish(False)
     chosen.company_id = company
     chosen.save()
     if actor is not None:
@@ -288,15 +304,8 @@ def face_detection_policy_save(request):
 
         if engine.models_installed():
             engine.start_in_background()
-        else:
-            messages.warning(
-                request,
-                _(
-                    "The Face Models Are Not Installed On This Server, So Face Checks Will Be Refused. Run The download_face_models Command And Restart The Server."
-                ),
-            )
     messages.success(request, _("Face Detection Settings Saved."))
-    return redirect("face-detection-settings")
+    return finish()
 
 
 def _employee_in_company(request, pk):

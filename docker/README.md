@@ -210,6 +210,10 @@ Docker Compose automatically reads `.env` for variable substitution in the compo
 
 ## 5. Development Workflow
 
+### Face Detection Models
+
+Face matching on the mobile app needs two small model files (YuNet and SFace). The image downloads them when it is built, and the container downloads them again at start-up when they are missing, which happens whenever the source tree is mounted over `/app` as the development compose file does. If the download fails (no internet from the container), the Face Detection settings page lists what is missing, and `docker compose exec web python manage.py download_face_models` fetches them.
+
 ### Live Code Reloading
 
 The development setup mounts your local code into the container (`.:/app`), so code changes are reflected immediately. To enable Gunicorn auto-reload:

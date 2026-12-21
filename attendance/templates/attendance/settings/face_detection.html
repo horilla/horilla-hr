@@ -7,7 +7,39 @@
         .fd-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
         .fd-title { font-size: 16px; font-weight: 600; margin: 0; }
         .fd-sub { font-size: 12px; color: #6b6b6b; margin-top: 4px; max-width: 760px; }
-        .fd-alert { border: 1px solid #f5c2c7; background: #fdf2f2; color: #842029; border-radius: 8px; padding: 10px 14px; margin-bottom: 16px; font-size: 12px; }
+        .fd-alert { border: 1px solid #f3d5d5; border-left: 4px solid #d64545; background: #fff; color: #333; border-radius: 8px; padding: 12px 16px; margin-bottom: 16px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+        .fd-alert > ion-icon { font-size: 24px; color: #d64545; flex-shrink: 0; }
+        .fd-alert > div { flex: 1; min-width: 220px; }
+        .fd-alert b { display: block; font-size: 14px; font-weight: 600; color: #2b2b2b; }
+        .fd-alert span { font-size: 12px; color: #6b6b6b; }
+        .fd-alert-btn { display: inline-flex; align-items: center; gap: 6px; padding: 8px 18px; background: #fff; border: 1px solid #e54f38; border-radius: 6px; font-size: 12px; color: #2b2b2b; cursor: pointer; transition: border-color .2s, background .2s; }
+        .fd-alert-btn:hover { background: #fdf3f1; border-color: #c93f2b; }
+        .fd-alert-btn ion-icon { font-size: 15px; color: #e54f38; }
+        #fdRequirements .oh-modal__dialog { max-width: 560px; width: 92%; padding: 0; border-radius: 10px; overflow: hidden; }
+        #fdRequirements .oh-modal__dialog-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 1px solid #ececec; }
+        #fdRequirements .oh-modal__dialog-title { font-size: 16px; font-weight: 600; color: #2b2b2b; }
+        #fdRequirements .oh-modal__close { position: static; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; background: transparent; border-radius: 6px; cursor: pointer; color: #666; font-size: 20px; }
+        #fdRequirements .oh-modal__close:hover { background: #f3f3f3; }
+        #fdRequirements .oh-modal__dialog-body { padding: 18px 20px 6px; }
+        #fdRequirements .oh-modal__dialog-footer { display: flex; justify-content: flex-end; padding: 12px 20px 16px; }
+        .fd-req { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+        .fd-req li { display: flex; align-items: flex-start; gap: 12px; border: 1px solid #ececec; border-radius: 8px; padding: 12px 14px; background: #fff; }
+        .fd-req li > ion-icon { font-size: 22px; margin-top: 1px; flex-shrink: 0; }
+        .fd-req li.is-ok > ion-icon { color: #1e9e62; }
+        .fd-req li.is-missing { border-color: #f3d5d5; background: #fffafa; }
+        .fd-req li.is-missing > ion-icon { color: #d64545; }
+        .fd-req li > div { flex: 1; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+        .fd-req li b { font-size: 14px; font-weight: 600; color: #2b2b2b; }
+        .fd-req li span { font-size: 12px; color: #6b6b6b; line-height: 1.4; }
+        .fd-req li code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; color: #2b2b2b; background: #f3f3f3; border-radius: 4px; padding: 4px 8px; margin-top: 4px; width: fit-content; max-width: 100%; word-break: break-all; }
+        .fd-req li em { font-style: normal; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 10px; flex-shrink: 0; }
+        .fd-req li.is-ok em { color: #1e7a54; background: #e7f6ee; }
+        .fd-req li.is-missing em { color: #b13030; background: #fdeaea; }
+        .fd-req-note { margin: 14px 0 12px; font-size: 12px; color: #6b6b6b; line-height: 1.5; }
+        .fd-stat--link { display: block; text-decoration: none; color: inherit; position: relative; transition: border-color .2s, box-shadow .2s; }
+        .fd-stat--link:hover { border-color: #e54f38; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+        .fd-stat--link ion-icon { position: absolute; top: 10px; right: 10px; font-size: 15px; color: #9a9a9a; }
+        .fd-stat--link:hover ion-icon { color: #e54f38; }
         .fd-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 18px; }
         .fd-stat { border: 1px solid #ebebeb; border-radius: 8px; padding: 12px 14px; background: #fff; }
         .fd-stat b { display: block; font-size: 22px; line-height: 1.2; font-weight: 600; }
@@ -106,17 +138,59 @@
             </div>
         </div>
 
-        {% if not models_ready %}
+        {% if missing %}
             <div class="fd-alert">
-                {% trans "The Face Matching Models Are Not Installed On This Server, So Registration And Verification Will Be Refused. Run The Command: python manage.py download_face_models" %}
+                <ion-icon name="warning-outline"></ion-icon>
+                <div>
+                    <b>{% trans "Face Detection Is Not Ready On This Server" %}</b>
+                    <span>{% blocktrans count counter=missing|length %}{{ counter }} Requirement Is Missing, So Registration And Verification Will Be Refused.{% plural %}{{ counter }} Requirements Are Missing, So Registration And Verification Will Be Refused.{% endblocktrans %}</span>
+                </div>
+                <button type="button" class="fd-alert-btn" onclick="document.getElementById('fdRequirements').classList.add('oh-modal--show')"><ion-icon name="list-outline"></ion-icon>{% trans "View What To Install" %}</button>
             </div>
         {% endif %}
+        <div class="oh-modal" id="fdRequirements" role="dialog" aria-hidden="true">
+            <div class="oh-modal__dialog">
+                <div class="oh-modal__dialog-header">
+                    <span class="oh-modal__dialog-title">{% trans "Face Detection Requirements" %}</span>
+                    <button class="oh-modal__close" aria-label="{% trans 'Close' %}" onclick="document.getElementById('fdRequirements').classList.remove('oh-modal--show')">
+                        <ion-icon name="close-outline"></ion-icon>
+                    </button>
+                </div>
+                <div class="oh-modal__dialog-body">
+                    <ul class="fd-req">
+                        {% for item in requirements %}
+                            <li class="{% if item.ok %}is-ok{% else %}is-missing{% endif %}">
+                                <ion-icon name="{% if item.ok %}checkmark-circle{% else %}alert-circle{% endif %}"></ion-icon>
+                                <div>
+                                    <b>{{ item.name }}</b>
+                                    <span>{{ item.what }}</span>
+                                    {% if not item.ok %}<code>{{ item.fix }}</code>{% endif %}
+                                </div>
+                                <em>{% if item.ok %}{% trans "Installed" %}{% else %}{% trans "Missing" %}{% endif %}</em>
+                            </li>
+                        {% endfor %}
+                    </ul>
+                    {% if missing %}
+                        <p class="fd-req-note">{% trans "Run The Commands In The Server's Python Environment, Then Restart The Server. On Docker, Restarting The Container Downloads The Models Again, Or Rebuild The Image." %}</p>
+                    {% else %}
+                        <p class="fd-req-note">{% trans "Everything Face Matching Needs Is Installed." %}</p>
+                    {% endif %}
+                </div>
+                <div class="oh-modal__dialog-footer">
+                    <button type="button" class="fd-alert-btn" onclick="document.getElementById('fdRequirements').classList.remove('oh-modal--show')">{% trans "Close" %}</button>
+                </div>
+            </div>
+        </div>
 
         <div class="fd-stats">
             <div class="fd-stat"><b>{{ stats.total }}</b><span>{% trans "Active Employees" %}</span></div>
             <div class="fd-stat fd-stat--good"><b>{{ stats.registered }}</b><span>{% trans "Registered" %}</span></div>
             <div class="fd-stat"><b>{{ stats.not_registered }}</b><span>{% trans "Not Registered" %}</span></div>
+            {% if policy.start and policy.require_authorization %}
+            <a class="fd-stat fd-stat--warn fd-stat--link" href="{% url 'face-registrations' %}" title="{% trans 'Open Face Registrations' %}"><ion-icon name="open-outline"></ion-icon><b>{{ stats.pending }}</b><span>{% trans "Requests Waiting" %}</span></a>
+            {% else %}
             <div class="fd-stat fd-stat--warn"><b>{{ stats.pending }}</b><span>{% trans "Requests Waiting" %}</span></div>
+            {% endif %}
             <div class="fd-stat fd-stat--bad"><b>{{ stats.reregistration }}</b><span>{% trans "Need Re-Registration" %}</span></div>
         </div>
 
@@ -197,40 +271,8 @@
                     </div>
                 </div>
             </div>
-            <div class="fd-foot">
-                <button type="submit" class="oh-btn oh-btn--secondary">{% trans "Save" %}</button>
-            </div>
+            <noscript><div class="fd-foot"><button type="submit" class="oh-btn oh-btn--secondary">{% trans "Save" %}</button></div></noscript>
         </form>
-
-        {% if pending %}
-            <div class="fd-card">
-                <div class="fd-card-head"><h5>{% trans "Registration Requests" %}<small>{% trans "Waiting For A Decision" %}</small></h5><span class="fd-count">{{ pending|length }}</span></div>
-                <div class="fd-table-wrap">
-                    <table class="fd-table">
-                        <tbody>
-                        {% for item in pending %}
-                            <tr>
-                                <td>
-                                    <div class="fd-person">
-                                        <img class="fd-avatar" src="{{ item.employee_id.get_avatar }}" alt="">
-                                        <span><b>{{ item.employee_id.get_full_name }}</b><small>{{ item.employee_id.badge_id|default:"" }}</small></span>
-                                    </div>
-                                </td>
-                                <td><span class="fd-meta" style="margin:0">{% trans "Requested" %} {{ item.requested_at|date:"M j, Y, H:i" }}</span></td>
-                                <td style="text-align:right">
-                                    <form method="post" action="{% url 'face-request-decide' item.pk %}" class="fd-actions" style="justify-content:flex-end">
-                                        {% csrf_token %}
-                                        <button name="approve" value="1" class="fd-btn fd-btn--good">{% trans "Approve" %}</button>
-                                        <button name="approve" value="0" class="fd-btn fd-btn--danger">{% trans "Reject" %}</button>
-                                    </form>
-                                </td>
-                            </tr>
-                        {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        {% endif %}
 
         <div class="fd-card fd-card--sticky">
             <div class="fd-table-wrap">
@@ -329,6 +371,61 @@
     </div>
 
     <script>
+        // every switch and choice in the policy saves as soon as it changes, without leaving the page
+        (function () {
+            var form = document.getElementById("fd-policy");
+            if (!form || !window.fetch) return;
+            var timer = null, busy = false, again = false, restoring = false;
+            var last = snapshot();
+
+            function snapshot() {
+                var state = {};
+                Array.prototype.forEach.call(form.elements, function (el) {
+                    if (!el.name || el.name === "csrfmiddlewaretoken") return;
+                    state[el.name] = el.type === "checkbox" ? el.checked : el.value;
+                });
+                return state;
+            }
+            function restore(state) {
+                restoring = true;
+                Array.prototype.forEach.call(form.elements, function (el) {
+                    if (!(el.name in state)) return;
+                    if (el.type === "checkbox") el.checked = state[el.name]; else el.value = state[el.name];
+                    el.dispatchEvent(new Event("change", { bubbles: true }));
+                });
+                restoring = false;
+            }
+            function showMessages() {
+                var button = document.getElementById("reloadMessagesButton");
+                if (button) button.click();  // Horilla's own message toast
+            }
+            form.addEventListener("submit", function (event) { event.preventDefault(); });
+            form.addEventListener("change", function () {
+                if (restoring) return;
+                clearTimeout(timer);
+                timer = setTimeout(save, 150);
+            });
+            function save() {
+                if (busy) { again = true; return; }
+                busy = true;
+                var sent = snapshot();
+                fetch(form.action, {
+                    method: "POST",
+                    body: new FormData(form),
+                    headers: { "X-Requested-With": "XMLHttpRequest" },
+                    credentials: "same-origin",
+                }).then(function (response) {
+                    if (response.ok) last = sent; else restore(last);
+                }).catch(function () {
+                    restore(last);
+                }).then(function () {
+                    showMessages();
+                    busy = false;
+                    if (again) { again = false; save(); }
+                });
+            }
+        })();
+
         // the authorization choices only matter while authorization is required: dim them otherwise
         (function () {
             var switchEl = document.getElementById("fd-require-auth");

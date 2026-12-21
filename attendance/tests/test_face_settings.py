@@ -1,5 +1,8 @@
 """The Face Detection settings page and what its actions do."""
 
+from unittest import mock
+
+from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.urls import reverse
 
@@ -161,6 +164,24 @@ class FaceSettingsTests(FaceSettingsBase):
         self.assertEqual(item.status, FaceRegistrationRequest.APPROVED)
         self.assertEqual(item.decided_by, self.admin)
 
+    def test_waiting_requests_link_to_the_registrations_page_not_listed_here(self):
+        FaceDetection.objects.create(
+            company_id=self.company,
+            start=True,
+            require_authorization=True,
+            authorization_method="request",
+        )
+        services.request_registration(self.alice)
+        page = self.client.get(reverse(PAGE))
+        self.assertContains(page, '<a class="fd-stat fd-stat--warn fd-stat--link')
+        self.assertContains(page, "open-outline")
+        self.assertNotContains(page, "Waiting For A Decision")
+
+    def test_waiting_count_is_not_a_link_when_approvals_are_off(self):
+        FaceDetection.objects.create(company_id=self.company, start=True)
+        page = self.client.get(reverse(PAGE))
+        self.assertNotContains(page, '<a class="fd-stat fd-stat--warn fd-stat--link')
+
     def test_only_post_changes_anything(self):
         self.assertEqual(
             self.client.get(reverse("face-detection-policy-save")).status_code, 405
@@ -170,6 +191,103 @@ class FaceSettingsTests(FaceSettingsBase):
         from attendance.punch_forms import PunchTreatmentForm
 
         self.assertIn("face_mode", PunchTreatmentForm.Meta.fields)
+
+
+class PolicyAutoSaveTests(FaceSettingsBase):
+    """The switches save as they change, and the page says what the server is missing."""
+
+    def ajax(self, **data):
+        return self.client.post(
+            reverse("face-detection-policy-save"),
+            data,
+            headers={"X-Requested-With": "XMLHttpRequest"},
+        )
+
+    def test_an_ajax_save_answers_json_without_a_redirect(self):
+        response = self.ajax(
+            start="on", authorization_method="request", max_failed_attempts="5"
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"ok": True})
+        self.assertIn(
+            "Face Detection Settings Saved.",
+            [str(m) for m in get_messages(response.wsgi_request)],
+        )
+        self.assertTrue(FaceDetection.objects.get(company_id=self.company).start)
+
+    def test_a_refused_change_answers_400_and_leaves_the_reason_as_a_message(self):
+        response = self.ajax(
+            start="on",
+            verify_privileged="on",
+            authorization_method="request",
+            max_failed_attempts="5",
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), {"ok": False})
+        self.assertTrue(
+            any(
+                "Register Your Own Face First" in str(m)
+                for m in get_messages(response.wsgi_request)
+            )
+        )
+        self.assertFalse(
+            FaceDetection.objects.filter(
+                company_id=self.company, verify_privileged=True
+            ).exists()
+        )
+
+    def test_a_warning_is_left_as_a_message(self):
+        self.admin_registers()
+        with mock.patch(
+            "facedetection.services.unregistered_privileged", return_value=2
+        ):
+            response = self.ajax(
+                start="on",
+                verify_privileged="on",
+                authorization_method="request",
+                max_failed_attempts="5",
+            )
+        self.assertTrue(response.json()["ok"])
+        self.assertTrue(
+            any(
+                "2 Admins Or Managers" in str(m)
+                for m in get_messages(response.wsgi_request)
+            )
+        )
+
+    def test_the_page_has_no_save_button_and_saves_on_change(self):
+        page = self.client.get(reverse(PAGE)).content.decode()
+        self.assertIn("X-Requested-With", page)
+        self.assertIn(
+            "reloadMessagesButton", page
+        )  # messages come from Horilla's own toast, not a custom one
+        self.assertIn(
+            '<noscript><div class="fd-foot">', page
+        )  # only a no-script fallback keeps a Save button
+
+    def test_missing_requirements_show_a_warning_with_the_fix(self):
+        with mock.patch(
+            "facedetection.engine.requirements_report",
+            return_value=[
+                {
+                    "name": "Face Detector Model",
+                    "what": "File x",
+                    "ok": False,
+                    "fix": "python manage.py download_face_models",
+                }
+            ],
+        ):
+            page = self.client.get(reverse(PAGE))
+        self.assertContains(page, "Face Detection Is Not Ready On This Server")
+        self.assertContains(page, "python manage.py download_face_models")
+
+    def test_nothing_missing_shows_no_warning(self):
+        with mock.patch(
+            "facedetection.engine.requirements_report",
+            return_value=[{"name": "OpenCV", "what": "x", "ok": True, "fix": ""}],
+        ):
+            page = self.client.get(reverse(PAGE))
+        self.assertNotContains(page, "Face Detection Is Not Ready On This Server")
 
 
 class FaceRegistrationsPageTests(FaceSettingsBase):

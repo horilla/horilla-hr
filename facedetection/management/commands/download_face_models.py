@@ -1,10 +1,11 @@
 """Download the two small open-source models face matching uses (YuNet detector, SFace recogniser)."""
 
+import hashlib
 import urllib.request
 
 from django.core.management.base import BaseCommand, CommandError
 
-from facedetection.engine import MODEL_URLS, model_dir
+from facedetection.engine import MODEL_SHA256, MODEL_URLS, model_dir
 
 
 class Command(BaseCommand):
@@ -34,7 +35,7 @@ class Command(BaseCommand):
             except OSError as error:
                 target.unlink(missing_ok=True)
                 raise CommandError(f"Could not download {url}: {error}") from error
-            if target.stat().st_size < 10_000:
+            if hashlib.sha256(target.read_bytes()).hexdigest() != MODEL_SHA256[name]:
                 target.unlink(missing_ok=True)
-                raise CommandError(f"{name} looks incomplete; check {url}")
+                raise CommandError(f"{name} did not match its checksum; check {url}")
         self.stdout.write(self.style.SUCCESS(f"Models are in {directory}"))
