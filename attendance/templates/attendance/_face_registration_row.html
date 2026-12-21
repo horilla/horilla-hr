@@ -1,5 +1,12 @@
 {% load i18n %}
 <tr>
+    {% if web_allowed %}
+    <td class="text-sm px-1 py-1 h-[30px]">
+        <div class="flex items-center justify-center">
+            <input type="checkbox" form="frBulk" name="ids" value="{{ item.pk }}" class="fr-pick custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer" title="{% trans 'Select Row' %}" onchange="frRefresh()">
+        </div>
+    </td>
+    {% endif %}
     <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
         <div class="oh-profile oh-profile--md w-full justify-normal">
             <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
@@ -21,7 +28,7 @@
             <form method="post" action="{% url decide_url item.pk %}" class="fr-actions">
                 {% csrf_token %}
                 <button name="approve" value="1" class="fr-act fr-act--ok" title="{% if kind == 'scan' %}{% trans 'Verify' %}{% else %}{% trans 'Approve' %}{% endif %}"><ion-icon name="checkmark-outline"></ion-icon></button>
-                <button name="approve" value="0" class="fr-act fr-act--no" title="{% trans 'Decline' %}"><ion-icon name="close-outline"></ion-icon></button>
+                <button name="approve" value="0" class="fr-act fr-act--no" title="{% trans 'Reject' %}"><ion-icon name="close-outline"></ion-icon></button>
             </form>
         {% else %}
             <span class="text-xs">{% trans "Use The Mobile App" %}</span>

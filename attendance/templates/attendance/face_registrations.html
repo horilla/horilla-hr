@@ -16,6 +16,8 @@
         .fr-act--no { background: #ff000024; color: #e60000; }
         .fr-act:hover { filter: brightness(0.93); }
         .fr-notice { border: 1px solid #f1d9a8; background: #fdf6e3; color: #7a5410; border-radius: 6px; padding: 8px 12px; font-size: 12px; }
+        .fr-menu { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 16px; font-size: 12px; background: none; border: 0; text-align: left; cursor: pointer; transition: color 300ms; }
+        .fr-menu:disabled { opacity: 0.45; cursor: not-allowed; }
         .fr-pill { display: inline-block; border-radius: 9999px; padding: 1px 10px; font-size: 12px; background: #f3f4f6; color: #374151; }
         .fr-pill--ok { background: #dcfce7; color: #166534; }
         .fr-pill--no { background: #fee2e2; color: #991b1b; }
@@ -61,7 +63,7 @@
                                                     <select name="decision" id="frDecision" class="oh-select w-100">
                                                         <option value="">{% trans "All Decisions" %}</option>
                                                         <option value="approved" {% if decision == "approved" %}selected{% endif %}>{% trans "Approved" %}</option>
-                                                        <option value="declined" {% if decision == "declined" %}selected{% endif %}>{% trans "Declined" %}</option>
+                                                        <option value="rejected" {% if decision == "rejected" %}selected{% endif %}>{% trans "Rejected" %}</option>
                                                     </select>
                                                 </div>
                                             </div>
@@ -122,14 +124,47 @@
                             {% trans "Filter" %}
                             <span class="oh-filter-count-badge{% if not filter_count %} oh-filter-count-badge--hidden{% endif %}">{{ filter_count }}</span>
                         </button>
+                        {% if web_allowed %}
+                        <div class="relative dropdown-wrapper">
+                            <button type="button" class="px-5 py-2 h-full bg-[white] rounded-md text-xs font-normal flex items-center gap-2 border border-primary-500 hover:border-primary-600 transition duration-300">
+                                <img src="{% static 'horilla_theme/assets/img/icons/setting-line.svg' %}" alt="{% trans 'Actions' %}" width="15" class="mt-[-1px]">
+                                {% trans "Actions" %}
+                            </button>
+                            <div class="dropdown-content absolute z-30 bg-white rounded-lg [box-shadow:0px_0px_20px_0px_rgb(0_0_0_/_8%)] min-w-[170px] py-2 right-0">
+                                <div class="px-4 pb-1 text-[11px] font-normal text-[#888]" id="frBulkCount">{% trans "Select" %} (0)</div>
+                                <ul class="text-sm font-normal">
+                                    <li>
+                                        <button type="submit" form="frBulk" name="approve" value="1" class="fr-menu hover:text-primary-600" disabled onclick="return frBulkConfirm('{% trans 'Approve The Selected Registrations?' %}')">
+                                            <ion-icon name="checkmark-outline"></ion-icon>{% trans "Approve" %}
+                                        </button>
+                                    </li>
+                                    <li>
+                                        <button type="submit" form="frBulk" name="approve" value="0" class="fr-menu hover:text-primary-600" disabled onclick="return frBulkConfirm('{% trans 'Reject The Selected Registrations?' %}')">
+                                            <ion-icon name="close-outline"></ion-icon>{% trans "Reject" %}
+                                        </button>
+                                    </li>
+                                </ul>
+                            </div>
+                        </div>
+                        {% endif %}
                     </div>
                 </div>
-                <div class="px-3 py-2 text-xs text-[#666]">{% if policy and policy.authorization_method == "assisted" %}{% trans "Manager-Assisted: After Scanning, A Manager Or Admin Signs In Or Verifies Their Face On The Employee's Phone. A Scan That Is Still Waiting Can Also Be Verified Here." %}{% else %}{% trans "Approval Request: Employees Scan Their Face In The Mobile App And The Scan Is Sent To You. Review The Face, Then Approve Or Decline." %}{% endif %}</div>
+                <div class="px-3 py-2 text-xs text-[#666]">{% if policy and policy.authorization_method == "assisted" %}{% trans "Manager-Assisted: After Scanning, A Manager Or Admin Signs In Or Verifies Their Face On The Employee's Phone. A Scan That Is Still Waiting Can Also Be Verified Here." %}{% else %}{% trans "Approval Request: Employees Scan Their Face In The Mobile App And The Scan Is Sent To You. Review The Face, Then Approve Or Reject." %}{% endif %}</div>
+                {% if web_allowed %}
+                <form method="post" action="{% url 'face-registrations-bulk' %}" id="frBulk" hidden>{% csrf_token %}</form>
+                {% endif %}
                 {% if waiting_count %}
                 <div class="max-h-[calc(100vh_-_300px)] overflow-hidden overflow-y-auto overflow-x-auto">
                     <table class="fixed-table w-full border-separate">
                         <thead class="sticky top-0 bg-[white] z-[1]">
                             <tr class="border-b border-[#ececec]">
+                                {% if web_allowed %}
+                                <th class="text-sm font-medium w-[30px]">
+                                    <div class="flex items-center justify-center">
+                                        <input type="checkbox" class="custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer" title="{% trans 'Select All' %}" onchange="frSelectAll(this)">
+                                    </div>
+                                </th>
+                                {% endif %}
                                 <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Employee" %}</div></th>
                                 <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Submitted Face" %}</div></th>
                                 <th class="text-sm font-medium text-left"><div class="px-1.5 py-1.5">{% trans "Type" %}</div></th>
@@ -209,7 +244,7 @@
                                     </td>
                                     <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
                                         {% if item.status == "rejected" %}
-                                            <span class="fr-pill fr-pill--no">{% trans "Declined" %}</span>
+                                            <span class="fr-pill fr-pill--no">{% trans "Rejected" %}</span>
                                         {% elif item.status == "used" %}
                                             <span class="fr-pill fr-pill--ok">{% trans "Approved And Registered" %}</span>
                                         {% else %}
@@ -255,6 +290,19 @@
             document.getElementById('frTabField').value = el.dataset.target === '#fr_decided' ? 'decided' : '';
             document.querySelector(el.dataset.target).classList.add('fr-content--active');
         }
+        function frChecked() { return document.querySelectorAll('.fr-pick:checked'); }
+        function frRefresh() {
+            var n = frChecked().length;
+            var label = document.getElementById('frBulkCount');
+            if (!label) return;
+            label.textContent = "{% trans 'Select' %} (" + n + ")";
+            document.querySelectorAll('.fr-menu').forEach(function (b) { b.disabled = n === 0; });
+        }
+        function frSelectAll(box) {
+            document.querySelectorAll('.fr-pick').forEach(function (c) { c.checked = box.checked; });
+            frRefresh();
+        }
+        function frBulkConfirm(text) { return frChecked().length > 0 && confirm(text); }
         function frShowFace(src, name) {
             document.getElementById("frFaceImage").src = src;
             document.getElementById("frFaceTitle").textContent = name;

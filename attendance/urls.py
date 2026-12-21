@@ -880,6 +880,11 @@ urlpatterns = [
         name="face-registrations",
     ),
     path(
+        "face-registrations/bulk/",
+        face_settings.face_registrations_bulk,
+        name="face-registrations-bulk",
+    ),
+    path(
         "face-registrations/<int:pk>/photo/",
         face_settings.face_request_photo,
         name="face-request-photo",

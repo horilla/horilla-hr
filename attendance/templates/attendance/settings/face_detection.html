@@ -221,7 +221,7 @@
                                     <form method="post" action="{% url 'face-request-decide' item.pk %}" class="fd-actions" style="justify-content:flex-end">
                                         {% csrf_token %}
                                         <button name="approve" value="1" class="fd-btn fd-btn--good">{% trans "Approve" %}</button>
-                                        <button name="approve" value="0" class="fd-btn fd-btn--danger">{% trans "Decline" %}</button>
+                                        <button name="approve" value="0" class="fd-btn fd-btn--danger">{% trans "Reject" %}</button>
                                     </form>
                                 </td>
                             </tr>

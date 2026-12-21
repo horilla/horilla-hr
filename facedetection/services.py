@@ -65,7 +65,7 @@ APPROVED_VERB = gettext_noop(
 APPROVED_SCAN_VERB = gettext_noop(
     "Your Face Registration Was Approved. Your Face Is Registered."
 )
-REJECTED_VERB = gettext_noop("Your Face Registration Request Was Declined.")
+REJECTED_VERB = gettext_noop("Your Face Registration Request Was Rejected.")
 
 
 class FaceError(Exception):
@@ -649,8 +649,8 @@ def held_scans_for(actor):
 
 def decide_scan(actor, held, approve, channel=WEB):
     """
-    Approve or decline a held scan from ``channel`` (the web, where the manager is already signed in). Approving
-    makes the scan the employee's face; declining throws it away and the employee scans again.
+    Approve or reject a held scan from ``channel`` (the web, where the manager is already signed in). Approving
+    makes the scan the employee's face; rejecting throws it away and the employee scans again.
     """
     if held.status != FaceRegistrationRequest.SCANNED:
         raise FaceError("not_pending", str(_("This Scan Was Already Handled.")))
@@ -683,12 +683,32 @@ def search_employee(queryset, text):
     return queryset
 
 
+def decide_many(actor, ids, approve, channel=WEB):
+    """Decide every waiting request or held scan in ``ids`` that ``actor`` may handle; returns (done, failed, first error)."""
+    done = failed = 0
+    first_error = ""
+    waiting = list(pending_requests_for(actor).filter(pk__in=ids)) + list(
+        held_scans_for(actor).filter(pk__in=ids)
+    )
+    for item in waiting:
+        try:
+            if item.status == FaceRegistrationRequest.SCANNED:
+                decide_scan(actor, item, approve, channel=channel)
+            else:
+                decide_request(actor, item, approve, channel=channel)
+            done += 1
+        except FaceError as error:
+            failed += 1
+            first_error = first_error or error.message
+    return done, failed, first_error
+
+
 def decided_requests_for(actor, limit=20, search="", decision=""):
-    """The latest decisions ``actor`` may see, newest first; ``decision`` is "approved" or "declined"."""
+    """The latest decisions ``actor`` may see, newest first; ``decision`` is "approved" or "rejected"."""
     approved = (FaceRegistrationRequest.APPROVED, FaceRegistrationRequest.USED)
     statuses = {
         "approved": approved,
-        "declined": (FaceRegistrationRequest.REJECTED,),
+        "rejected": (FaceRegistrationRequest.REJECTED,),
     }.get(decision, approved + (FaceRegistrationRequest.REJECTED,))
     done = FaceRegistrationRequest.objects.filter(
         method=FaceDetection.REQUEST, status__in=statuses

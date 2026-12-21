@@ -54,7 +54,7 @@ class FaceDetection(models.Model):
         default=CHANNEL_BOTH,
         verbose_name=_("Approve Registration Requests From"),
         help_text=_(
-            "Approval Request: Where Managers And Admins May Approve Or Decline."
+            "Approval Request: Where Managers And Admins May Approve Or Reject."
         ),
     )
     authorize_with_password = models.BooleanField(

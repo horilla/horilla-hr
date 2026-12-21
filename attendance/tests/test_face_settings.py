@@ -290,7 +290,7 @@ class HeldScanWebTests(FaceSettingsBase):
             self.admin,
         )
 
-    def test_declining_throws_the_scan_away(self):
+    def test_rejecting_throws_the_scan_away(self):
         self.client.post(
             reverse("face-scan-decide", args=[self.held.pk]), {"approve": "0"}
         )
@@ -362,7 +362,7 @@ class FaceRegistrationsFilterTests(FaceSettingsBase):
         self.post("face-registration-decide", self.item.pk, approve="1")
         self.post("face-registration-decide", self.other.pk, approve="0")
         page = self.client.get(
-            reverse("face-registrations"), {"decision": "declined", "tab": "decided"}
+            reverse("face-registrations"), {"decision": "rejected", "tab": "decided"}
         )
         self.assertEqual([r.pk for r in page.context["decided"]], [self.other.pk])
 
@@ -386,6 +386,62 @@ class FaceRegistrationsFilterTests(FaceSettingsBase):
         self.assertEqual(
             self.client.get(reverse("face-registrations")).status_code, 200
         )
+
+
+class FaceRegistrationsBulkTests(FaceRegistrationsFilterTests):
+    """Approving or rejecting several registrations at once."""
+
+    def test_the_page_offers_the_bulk_controls(self):
+        page = self.client.get(reverse("face-registrations"))
+        self.assertContains(page, reverse("face-registrations-bulk"))
+        self.assertContains(page, "Reject")
+
+    def test_bulk_approval_decides_every_selected_request(self):
+        self.client.post(
+            reverse("face-registrations-bulk"),
+            {"ids": [self.item.pk, self.other.pk], "approve": "1"},
+        )
+        for request in (self.item, self.other):
+            request.refresh_from_db()
+            self.assertEqual(request.status, FaceRegistrationRequest.APPROVED)
+
+    def test_bulk_reject_only_touches_the_selected(self):
+        self.client.post(
+            reverse("face-registrations-bulk"), {"ids": [self.other.pk], "approve": "0"}
+        )
+        self.item.refresh_from_db()
+        self.other.refresh_from_db()
+        self.assertEqual(self.item.status, FaceRegistrationRequest.REQUESTED)
+        self.assertEqual(self.other.status, FaceRegistrationRequest.REJECTED)
+
+    def test_an_employee_cannot_bulk_decide(self):
+        self.client.force_login(self.alice.employee_user_id)
+        response = self.client.post(
+            reverse("face-registrations-bulk"), {"ids": [self.item.pk], "approve": "1"}
+        )
+        self.assertEqual(response.status_code, 404)
+
+    def test_a_manager_cannot_decide_someone_elses_request_in_bulk(self):
+        stranger = make_employee(
+            company=self.company,
+            email="fsstr@test.horilla",
+            user=make_user("fs_stranger"),
+        )
+        theirs = FaceRegistrationRequest.objects.create(
+            employee_id=stranger, method="request"
+        )
+        self.client.force_login(self.manager.employee_user_id)
+        session = self.client.session
+        session["selected_company"] = str(self.company.id)
+        session.save()
+        self.client.post(
+            reverse("face-registrations-bulk"),
+            {"ids": [theirs.pk, self.item.pk], "approve": "1"},
+        )
+        theirs.refresh_from_db()
+        self.item.refresh_from_db()
+        self.assertEqual(theirs.status, FaceRegistrationRequest.REQUESTED)
+        self.assertEqual(self.item.status, FaceRegistrationRequest.APPROVED)
 
 
 class SubmittedFacePhotoTests(FaceSettingsBase):
