@@ -27,7 +27,7 @@ class InstallRegistration(NoPermissionModel, models.Model):
     usage = models.CharField(
         max_length=16, choices=USAGE_CHOICES, blank=True, default=""
     )
-    # Separate from the notice: whether Horilla may contact them about support and services.
+    # No longer asked or sent (2.6.3). The column stays so an image that is rolled back still finds it; it is not used.
     contact_ok = models.BooleanField(default=False)
     notice_version = models.CharField(max_length=16, blank=True, default="")
     accepted_at = models.DateTimeField(null=True, blank=True)
@@ -105,7 +105,6 @@ class InstallRegistration(NoPermissionModel, models.Model):
             "usage",
         ):
             setattr(self, key, (data.get(key) or "").strip())
-        self.contact_ok = bool(data.get("contact_ok"))
         self.notice_version = NOTICE_VERSION
         self.accepted_at = timezone.now()
         getter = getattr(user, "get_username", None)

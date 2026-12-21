@@ -61,7 +61,6 @@ class RegistrationForm(forms.ModelForm):
             "country",
             "company_size",
             "usage",
-            "contact_ok",
         ]
         labels = {
             "full_name": _("Full name"),
@@ -69,7 +68,6 @@ class RegistrationForm(forms.ModelForm):
             "phone": _("Phone"),
             "company_name": _("Company"),
             "country": _("Country"),
-            "contact_ok": _("Contact me about support, Horilla Cloud and services"),
         }
 
     def __init__(self, *args, **kwargs):
@@ -84,9 +82,8 @@ class RegistrationForm(forms.ModelForm):
         ):
             self.fields[name].required = True
         self.fields["phone"].required = False
-        self.fields["contact_ok"].required = False
         for name, field in self.fields.items():
-            if name in ("contact_ok", "accept_notice"):
+            if name == "accept_notice":
                 continue
             field.widget.attrs.setdefault(
                 "class",

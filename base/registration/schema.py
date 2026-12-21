@@ -5,7 +5,7 @@ SCHEMA_VERSION = 1
 # Bump when the notice text changes in substance (the version is the date of the text). A
 # "draft-" version marks wording that the legal review has not approved yet; it must not ship
 # in a release.
-NOTICE_VERSION = "2026-12-20"
+NOTICE_VERSION = "2026-12-21"
 # Where the full policy lives; HORILLA_REGISTRATION_NOTICE_URL (https) replaces it for a private deployment.
 PRIVACY_POLICY_URL = "https://www.horilla.com/privacy-policy/"
 
@@ -54,7 +54,6 @@ ALLOWED_KEYS = frozenset(
         "country",
         "company_size",
         "usage",
-        "contact_ok",
         "horilla_version",
         "edition",
         "accepted_on",

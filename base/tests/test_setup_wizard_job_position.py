@@ -452,7 +452,6 @@ class DeleteRegistrationIsOffByDefault(WizardJobPositionStep):
                 "usage": "internal",
                 "accept_notice": True,
                 "phone": "",
-                "contact_ok": False,
             },
             (
                 self.client_user()

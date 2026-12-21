@@ -17,7 +17,6 @@ SHARED_ITEMS = [
     _("Your name and work email, and a phone number if you add one"),
     _("Company name, country and a size range"),
     _("How you plan to use Horilla"),
-    _("Whether you want to be contacted about support and services"),
     _("The Horilla version and edition, and a random ID for this installation"),
 ]
 NEVER_ITEMS = [
