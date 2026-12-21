@@ -88,7 +88,7 @@ requests==2.34.2
 requests-oauthlib==2.0.0
 # Transitive via requests; 2.8.0 fixes the HTTPS-proxy TLS override and the
 # chunk-parser memory advisories that the release image scan fails on.
-urllib3>=2.8.0,<3
+urllib3>=2.8.1,<3
 
 # Google integration
 google-api-python-client==2.200.0
