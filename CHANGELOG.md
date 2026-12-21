@@ -35,13 +35,31 @@ date and open a fresh Unreleased above it.
 ## [2.6.3] — 2026-12-21
 
 Small release: the optional "Contact me about support, Horilla Cloud and services" checkbox of the
-registration step is removed.
+registration step is removed, and face detection gets bulk approval, a safer start-up and a settings
+page that saves as you change it.
 
-**Upgrading from 2.6.2:** no migrations. Installs that registered under the earlier notice stay
-registered; nobody is asked to register again.
+**Upgrading from 2.6.2:** one migration (`facedetection.0004`, a help text only; it changes no data).
+Installs that registered under the earlier notice stay registered; nobody is asked to register again.
+
+### Added
+
+- **Bulk approve and reject for face registrations.** The Face Registrations page has an Actions
+  menu to approve or reject every selected waiting registration and scan at once. Each one is still
+  checked against what the person doing it may handle. "Decline" is now called "reject" everywhere
+  on that page and in the messages.
+- **A requirements list on the Face Detection settings page** that says what face matching still
+  needs on the server (OpenCV, NumPy, Cryptography, the two model files) and how to fix each.
 
 ### Changed
 
+- **Face models are downloaded when the Docker container starts**, if they are missing (the image
+  already carries them; this covers a development stack that mounts the source over `/app`). The
+  download uses the same pinned upstream commit and SHA-256 checks as the image, and the
+  `download_face_models` command now checks those checksums too.
+- **The Face Detection settings save each switch as you change it**, without reloading the page.
+- **The face engine starts with the server** when face detection is switched on, so the first face
+  check does not wait for the models to load. A missing OpenCV or missing model files are reported
+  clearly instead of failing quietly.
 - **The registration form no longer has the optional contact checkbox**, and the app no longer sends
   that value. The notice now says that Horilla may also email the administrator about support and
   services, and that writing to support@horilla.com stops it. Registrations made with 2.6.0 to 2.6.2
