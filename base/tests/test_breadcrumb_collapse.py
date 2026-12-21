@@ -47,3 +47,39 @@ class BreadcrumbTemplateTests(TestCase):
 
     def test_a_short_trail_has_no_chip(self):
         self.assertNotIn('crumb-more">', self._render(3))
+
+
+class ReadableCrumbNameTests(SimpleTestCase):
+    def test_a_raw_url_word_reads_as_title_case_words(self):
+        from base.templatetags.basefilters import readable_crumb_name
+
+        self.assertEqual(
+            readable_crumb_name("face-detection-settings"), "Face Detection Settings"
+        )
+        self.assertEqual(readable_crumb_name("grace_time_view"), "Grace Time View")
+
+    def test_a_proper_name_is_left_alone(self):
+        from base.templatetags.basefilters import readable_crumb_name
+
+        for name in (
+            "Face Detection",
+            "Horilla",
+            "IP Restriction",
+            "Loans, Advances & Fines",
+            "Emily-Rose Carter",
+            "",
+        ):
+            self.assertEqual(readable_crumb_name(name), name)
+
+    def test_the_trail_shows_readable_names_and_drops_repeats(self):
+        from base.templatetags.basefilters import unique_breadcrumbs
+
+        trail = [
+            {"name": "Attendance", "url": "/a/"},
+            {"name": "face-registrations", "url": "/a/face-registrations/"},
+            {"name": "Face Registrations", "url": "/a/again/"},
+        ]
+        self.assertEqual(
+            [c["name"] for c in unique_breadcrumbs(trail)],
+            ["Attendance", "Face Registrations"],
+        )

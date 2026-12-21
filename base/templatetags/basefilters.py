@@ -373,16 +373,27 @@ def has_content(value):
     return True
 
 
+_RAW_CRUMB = re.compile(r"[a-z0-9]+(?:[-_][a-z0-9]+)+")
+
+
+def readable_crumb_name(name):
+    """A crumb that is still a raw URL word ("face-detection-settings") reads as words ("Face Detection Settings")."""
+    name = str(name or "")
+    if _RAW_CRUMB.fullmatch(name):
+        return " ".join(word.capitalize() for word in re.split(r"[-_]", name))
+    return name
+
+
 @register.filter(name="unique_breadcrumbs")
 def unique_breadcrumbs(breadcrumbs):
-    """Drop later breadcrumbs that share a name with an earlier one."""
+    """Show every crumb by a readable name, and drop later crumbs that share a name with an earlier one."""
     seen = set()
     unique = []
     for crumb in breadcrumbs:
-        name = crumb.get("name")
+        name = readable_crumb_name(crumb.get("name"))
         if name not in seen:
             seen.add(name)
-            unique.append(crumb)
+            unique.append({**crumb, "name": name})
     return unique
 
 
