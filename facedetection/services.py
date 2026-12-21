@@ -710,8 +710,10 @@ def decided_requests_for(actor, limit=20, search="", decision=""):
         "approved": approved,
         "rejected": (FaceRegistrationRequest.REJECTED,),
     }.get(decision, approved + (FaceRegistrationRequest.REJECTED,))
+    # every face that was registered under the policy is a decision, however it was authorized
     done = FaceRegistrationRequest.objects.filter(
-        method=FaceDetection.REQUEST, status__in=statuses
+        Q(method=FaceDetection.REQUEST, status__in=statuses)
+        | Q(status=FaceRegistrationRequest.USED, status__in=statuses)
     )
     return search_employee(_scope_for(actor, done), search).order_by("-decided_at")[
         :limit
@@ -994,6 +996,15 @@ def register(
         if request is not None:
             request.status = FaceRegistrationRequest.USED
             request.save(update_fields=["status"])
+        elif row.require_authorization:
+            # an admin enrolling themselves needs no approval; the decisions list still records it
+            FaceRegistrationRequest.objects.create(
+                employee_id=employee,
+                method=row.authorization_method,
+                status=FaceRegistrationRequest.USED,
+                decided_by=employee,
+                decided_at=timezone.now(),
+            )
         approver = request.decided_by if request is not None else None
         log(
             employee,

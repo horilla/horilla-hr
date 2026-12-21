@@ -605,3 +605,83 @@ class SubmittedFacePhotoTests(FaceSettingsBase):
             reverse("face-registration-decide", args=[self.item.pk]), {"approve": "1"}
         )
         self.assertEqual(services.registration_status(self.alice), services.REGISTERED)
+
+
+class RemoveFaceTests(FaceSettingsBase):
+    """Removing a face from the employee table, and the decisions list that records how faces were registered."""
+
+    def setUp(self):
+        super().setUp()
+        FaceDetection.objects.create(
+            company_id=self.company,
+            start=True,
+            require_authorization=True,
+            authorization_method="request",
+        )
+
+    def register_admin(self):
+        from facedetection.models import FaceChallenge
+        from facedetection.tests.fakes import photo
+
+        token = services.issue_challenge(self.admin, FaceChallenge.REGISTER).token
+        return services.register(
+            self.admin, photo("admin"), photo("admin", yaw=0.4), token
+        )
+
+    def test_removing_a_registered_face_clears_it_and_the_status(self):
+        self.register_admin()
+        self.assertEqual(services.registration_status(self.admin), services.REGISTERED)
+        self.post("face-employee-action", self.admin.pk, action="revoke")
+        from facedetection.models import EmployeeFaceDetection
+
+        self.assertFalse(
+            EmployeeFaceDetection.objects.filter(employee_id=self.admin).exists()
+        )
+        self.assertEqual(
+            services.registration_status(self.admin), services.NOT_REGISTERED
+        )
+
+    def test_the_removed_face_no_longer_shows_as_registered_on_the_page(self):
+        self.register_admin()
+        self.post("face-employee-action", self.admin.pk, action="revoke")
+        page = self.client.get(reverse(PAGE))
+        row = [r for r in page.context["rows"] if r["employee"].pk == self.admin.pk][0]
+        self.assertEqual(row["status"], services.NOT_REGISTERED)
+
+    def test_an_admin_who_registered_their_own_face_appears_in_the_decisions(self):
+        self.register_admin()
+        decided = list(services.decided_requests_for(self.admin))
+        self.assertEqual([item.employee_id for item in decided], [self.admin])
+        page = self.client.get(reverse("face-registrations"))
+        self.assertEqual(
+            [item.employee_id for item in page.context["decided"]], [self.admin]
+        )
+
+    def test_a_manager_assisted_registration_appears_in_the_decisions(self):
+        from facedetection.models import FaceChallenge
+        from facedetection.tests.fakes import photo
+
+        FaceDetection.objects.update(
+            authorization_method="assisted", authorize_with_password=True
+        )
+        grant = services.issue_grant(self.admin, self.alice)
+        token = services.issue_challenge(self.alice, FaceChallenge.REGISTER).token
+        services.register(
+            self.alice,
+            photo("alice"),
+            photo("alice", yaw=0.4),
+            token,
+            grant_token=grant,
+        )
+        self.assertIn(
+            self.alice,
+            [item.employee_id for item in services.decided_requests_for(self.admin)],
+        )
+
+    def test_a_face_can_still_be_removed_while_a_new_request_is_waiting(self):
+        self.register_admin()
+        services.request_registration(self.admin)
+        self.assertEqual(services.registration_status(self.admin), services.REQUESTED)
+        page = self.client.get(reverse(PAGE))
+        self.assertContains(page, 'value="revoke"')
+        self.assertContains(page, 'value="flag"')

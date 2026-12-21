@@ -342,10 +342,10 @@
                                         {% else %}
                                             <button name="action" value="bypass" title="{% trans 'Bypass Face Check For 24 Hours' %}"><ion-icon name="timer-outline"></ion-icon></button>
                                         {% endif %}
-                                        {% if row.status == "registered" %}
+                                        {% if row.face_valid %}
                                             <button name="action" value="flag" title="{% trans 'Require This Employee To Register Their Face Again' %}"><ion-icon name="refresh-outline"></ion-icon></button>
                                         {% endif %}
-                                        {% if row.status == "registered" or row.status == "reregistration_required" %}
+                                        {% if row.has_face %}
                                             <button name="action" value="revoke" class="is-danger" title="{% trans 'Remove Face' %}" onclick="return confirm('{% trans 'Remove This Face?' as q %}{{ q|escapejs }}')"><ion-icon name="trash-outline"></ion-icon></button>
                                         {% endif %}
                                     </div>

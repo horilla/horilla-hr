@@ -179,6 +179,8 @@ def face_detection_settings_view(request):
                 ),
                 "status": state,
                 "status_label": services.STATUS_LABELS[state],
+                "has_face": face is not None,
+                "face_valid": services.template_valid(face),
                 "registered_at": face.registered_at if face else None,
                 "authorized_by": face.authorized_by if face else None,
                 "face_mode": own.face_mode if own else EmployeeFacePolicy.INHERIT,
