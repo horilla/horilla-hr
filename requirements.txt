@@ -31,7 +31,7 @@ psycopg2-binary>=2.9.13,<3
 
 # Django extensions
 django-apscheduler==0.7.0
-django-auditlog==3.4.1
+django-auditlog==3.4.3
 django-cors-headers==4.9.0
 django-filter==26.1
 django-import-export==4.4.1
