@@ -3,7 +3,7 @@ from django.urls import path
 from ...api_views.employee import views as views
 
 urlpatterns = [
-    # path('employees/', views.EmployeeAPIView.as_view(), name='api-employees-list'),
+    path("employees/", views.EmployeeAPIView.as_view(), name="api-employees-list"),
     path(
         "employees/<int:pk>/",
         views.EmployeeAPIView.as_view(),
@@ -20,6 +20,11 @@ urlpatterns = [
         views.EmployeeListAPIView.as_view(),
         name="api-employee-list-detailed",
     ),  # Alternative endpoint for listing employees
+    path(
+        "employee-bank-details/",
+        views.EmployeeBankDetailsAPIView.as_view(),
+        name="api-employee-bank-details-list",
+    ),
     path(
         "employee-bank-details/<int:pk>/",
         views.EmployeeBankDetailsAPIView.as_view(),
@@ -104,6 +109,11 @@ urlpatterns = [
         name="api-employee-bulk-archive",
     ),
     path(
+        "employee-bulk-archive/<str:is_active>/",
+        views.EmployeeBulkArchiveView.as_view(),
+        name="api-employee-bulk-archive-clean",
+    ),
+    path(
         "employee-archive/<int:id>/<str:is_active>/",
         views.EmployeeArchiveView.as_view(),
         name="api-employee-archive",
@@ -117,5 +127,30 @@ urlpatterns = [
         "manager-check/",
         views.ReportingManagerCheck.as_view(),
         name="api-manager-check",
+    ),
+    path(
+        "employee-tags/",
+        views.EmployeeTagAPIView.as_view(),
+        name="api-employee-tag-list",
+    ),
+    path(
+        "employee-tags/<int:pk>/",
+        views.EmployeeTagAPIView.as_view(),
+        name="api-employee-tag-detail",
+    ),
+    path(
+        "employee-notes/",
+        views.EmployeeNoteAPIView.as_view(),
+        name="api-employee-note-list",
+    ),
+    path(
+        "employee-notes/<int:pk>/",
+        views.EmployeeNoteAPIView.as_view(),
+        name="api-employee-note-detail",
+    ),
+    path(
+        "employee-general-settings/",
+        views.EmployeeGeneralSettingAPIView.as_view(),
+        name="api-employee-general-settings",
     ),
 ]

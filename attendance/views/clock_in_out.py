@@ -20,6 +20,11 @@ from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from attendance.methods.location import (
+    extract_location_from_data,
+    gps_denial_message,
+    schedule_reverse_geocode,
+)
 from attendance.methods.utils import (
     activity_datetime,
     clock_in_day,
@@ -131,6 +136,7 @@ def clock_in_attendance_and_activity(
     start_time,
     end_time,
     in_datetime,
+    location_data=None,
 ):
     """
     This method is used to create attendance activity or attendance when an employee clocks-in
@@ -167,6 +173,10 @@ def clock_in_attendance_and_activity(
         shift_day=day,
         clock_in=in_datetime,
         in_datetime=in_datetime,
+        check_in_latitude=location_data["latitude"] if location_data else None,
+        check_in_longitude=location_data["longitude"] if location_data else None,
+        check_in_address=location_data["address"] if location_data else None,
+        check_in_location_timestamp=location_data["timestamp"] if location_data else None,
     )
     # create attendance if not exist
     attendance = Attendance.objects.filter(
@@ -182,6 +192,11 @@ def clock_in_attendance_and_activity(
         attendance.attendance_clock_in = now
         attendance.attendance_clock_in_date = date_today
         attendance.minimum_hour = minimum_hour
+        if location_data:
+            attendance.check_in_latitude = location_data["latitude"]
+            attendance.check_in_longitude = location_data["longitude"]
+            attendance.check_in_address = location_data["address"]
+            attendance.check_in_location_timestamp = location_data["timestamp"]
         attendance.save()
         # check here late come or not
 
@@ -193,11 +208,30 @@ def clock_in_attendance_and_activity(
         attendance = attendance[0]
         attendance.attendance_clock_out = None
         attendance.attendance_clock_out_date = None
+        # Only populate check-in location if not already recorded; never overwrite initial check-in location.
+        if (
+            location_data
+            and attendance.check_in_latitude is None
+            and attendance.check_in_longitude is None
+        ):
+            attendance.check_in_latitude = location_data["latitude"]
+            attendance.check_in_longitude = location_data["longitude"]
+            attendance.check_in_address = location_data["address"]
+            attendance.check_in_location_timestamp = location_data["timestamp"]
         attendance.save()
         # delete if the attendance marked the early out
         early_out_instance = attendance.late_come_early_out.filter(type="early_out")
         if early_out_instance.exists():
             early_out_instance[0].delete()
+
+    if location_data and not location_data.get("address"):
+        schedule_reverse_geocode(
+            activity_id=new_activity.pk,
+            attendance_id=attendance.pk,
+            kind="check_in",
+            latitude=location_data["latitude"],
+            longitude=location_data["longitude"],
+        )
     return attendance
 
 
@@ -277,8 +311,20 @@ def clock_in(request):
             # the network list and the location fence, treated as the company says
             # (attendance.methods.punch_restrictions)
             denial = punch_denial_web(request, company, "Check-In")
+            if not denial:
+                denial = gps_denial_message(request, company, "Check-In")
             if denial:
                 messages.error(request, denial)
+                return punch_refused(request, 0)
+
+        location_data = request.__dict__.get("location_data")
+        if location_data is None and not request.__dict__.get("datetime"):
+            try:
+                location_data = extract_location_from_data(
+                    request.POST, company=company, resolve_address=False
+                )
+            except ValueError as exc:
+                messages.error(request, str(exc))
                 return punch_refused(request, 0)
 
         employee, work_info = employee_exists(request)
@@ -316,6 +362,7 @@ def clock_in(request):
                 start_time=punch_day["start_time_sec"],
                 end_time=punch_day["end_time_sec"],
                 in_datetime=datetime_now,
+                location_data=location_data,
             )
             # Refresh employee from DB so template re-evaluates is_clocked_in correctly
             employee.refresh_from_db()
@@ -339,7 +386,9 @@ def clock_in(request):
         return punch_refused(request, 0)
 
 
-def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=None):
+def clock_out_attendance_and_activity(
+    employee, date_today, now, out_datetime=None, location_data=None
+):
     """
     Clock out the attendance and activity
     args:
@@ -360,6 +409,11 @@ def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=No
         attendance_activity.clock_out = out_datetime
         attendance_activity.clock_out_date = date_today
         attendance_activity.out_datetime = out_datetime
+        if location_data:
+            attendance_activity.check_out_latitude = location_data["latitude"]
+            attendance_activity.check_out_longitude = location_data["longitude"]
+            attendance_activity.check_out_address = location_data["address"]
+            attendance_activity.check_out_location_timestamp = location_data["timestamp"]
         attendance_activity.save()
 
         attendance_activities = attendance_activities.filter(
@@ -388,7 +442,21 @@ def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=No
 
         # Validate the attendance as per the condition
         attendance.attendance_validated = attendance_validate(attendance)
+        if location_data:
+            attendance.check_out_latitude = location_data["latitude"]
+            attendance.check_out_longitude = location_data["longitude"]
+            attendance.check_out_address = location_data["address"]
+            attendance.check_out_location_timestamp = location_data["timestamp"]
         attendance.save()
+
+        if location_data and not location_data.get("address"):
+            schedule_reverse_geocode(
+                activity_id=attendance_activity.pk,
+                attendance_id=attendance.pk,
+                kind="check_out",
+                latitude=location_data["latitude"],
+                longitude=location_data["longitude"],
+            )
 
         return attendance
 
@@ -498,8 +566,20 @@ def clock_out(request):
             # the network list and the location fence, treated as the company says
             # (attendance.methods.punch_restrictions)
             denial = punch_denial_web(request, company, "Check-Out")
+            if not denial:
+                denial = gps_denial_message(request, company, "Check-Out")
             if denial:
                 messages.error(request, denial)
+                return punch_refused(request, 1)
+
+        location_data = request.__dict__.get("location_data")
+        if location_data is None and not request.__dict__.get("datetime"):
+            try:
+                location_data = extract_location_from_data(
+                    request.POST, company=company, resolve_address=False
+                )
+            except ValueError as exc:
+                messages.error(request, str(exc))
                 return punch_refused(request, 1)
 
         datetime_now = timezone.localtime()
@@ -528,7 +608,11 @@ def clock_out(request):
         shift = resolved.shift or work_info.shift_id
         minimum_hour, start_time_sec, end_time_sec = resolved_schedule(resolved)
         attendance = clock_out_attendance_and_activity(
-            employee=employee, date_today=date_today, now=now, out_datetime=datetime_now
+            employee=employee,
+            date_today=date_today,
+            now=now,
+            out_datetime=datetime_now,
+            location_data=location_data,
         )
         if attendance:
             early_out_instance = attendance.late_come_early_out.filter(type="early_out")

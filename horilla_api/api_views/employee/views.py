@@ -22,6 +22,9 @@ from employee.models import (
     DisciplinaryAction,
     Employee,
     EmployeeBankDetails,
+    EmployeeGeneralSetting,
+    EmployeeNote,
+    EmployeeTag,
     EmployeeType,
     EmployeeWorkInformation,
     Policy,
@@ -53,13 +56,17 @@ from ...api_serializers.employee.serializers import (
     DocumentRequestSerializer,
     DocumentSerializer,
     EmployeeBankDetailsSerializer,
+    EmployeeGeneralSettingSerializer,
     EmployeeListSerializer,
+    EmployeeNoteSerializer,
     EmployeeSelectorSerializer,
     EmployeeSelfSerializer,
     EmployeeSerializer,
+    EmployeeTagSerializer,
     EmployeeTypeSerializer,
     EmployeeWorkInformationSerializer,
     PolicySerializer,
+    ProfileEditFeatureSerializer,
 )
 
 
@@ -112,7 +119,9 @@ class EmployeeAPIView(APIView):
     filterset_class = EmployeeFilter
     permission_classes = [IsAuthenticated]
 
-    def get(self, request, pk):
+    def get(self, request, pk=None):
+        if pk is None:
+            return EmployeeListAPIView().get(request)
         user = request.user
         try:
             employee = Employee.objects.only(
@@ -230,6 +239,9 @@ class EmployeeAPIView(APIView):
             serializer.save()
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request, pk):
+        return self.put(request, pk)
 
     @method_decorator(permission_required("employee.delete_employee"))
     def delete(self, request, pk):
@@ -374,7 +386,24 @@ class EmployeeBankDetailsAPIView(APIView):
         return queryset
 
     def get(self, request, pk=None):
-        bank_detail = EmployeeBankDetails.objects.get(pk=pk)
+        if pk is None:
+            user = request.user
+            qs = EmployeeBankDetails.objects.all().order_by("id")
+            if not user.has_perm("employee.view_employeebankdetails"):
+                emp = getattr(user, "employee_get", None)
+                if emp is None:
+                    qs = qs.none()
+                else:
+                    sub_ids = list(
+                        emp.get_subordinate_employees().values_list("id", flat=True)
+                    )
+                    qs = qs.filter(employee_id_id__in=[emp.id, *sub_ids])
+            paginator = HorillaPageNumberPagination()
+            page = paginator.paginate_queryset(qs, request)
+            serializer = EmployeeBankDetailsSerializer(page, many=True)
+            return paginator.get_paginated_response(serializer.data)
+
+        bank_detail = get_object_or_404(EmployeeBankDetails, pk=pk)
         if (
             request.user.employee_get
             in [
@@ -409,11 +438,16 @@ class EmployeeBankDetailsAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        serializer = EmployeeBankDetailsSerializer(bank_detail, data=request.data)
+        serializer = EmployeeBankDetailsSerializer(
+            bank_detail, data=request.data, partial=(request.method == "PATCH")
+        )
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request, pk):
+        return self.put(request, pk)
 
     # Was manager_permission_required (no owner scoping, any manager could delete any
     # employee's bank record - GHSA-39gq-9wwx-p8hx). Permission string kept as-is on purpose.
@@ -1177,3 +1211,166 @@ class ReportingManagerCheck(APIView):
         ):
             return Response(status=200)
         return Response(status=404)
+
+
+class EmployeeTagAPIView(APIView):
+    """CRUD API for EmployeeTag master data."""
+
+    permission_classes = [IsAuthenticated]
+
+    @method_decorator(permission_required("employee.view_employeetag"))
+    def get(self, request, pk=None):
+        if pk is not None:
+            tag = get_object_or_404(EmployeeTag, pk=pk)
+            return Response(EmployeeTagSerializer(tag).data)
+        qs = EmployeeTag.objects.all().order_by("id")
+        paginator = HorillaPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request)
+        return paginator.get_paginated_response(
+            EmployeeTagSerializer(page, many=True).data
+        )
+
+    @method_decorator(permission_required("employee.add_employeetag"))
+    def post(self, request):
+        serializer = EmployeeTagSerializer(data=request.data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @method_decorator(permission_required("employee.change_employeetag"))
+    def put(self, request, pk):
+        tag = get_object_or_404(EmployeeTag, pk=pk)
+        serializer = EmployeeTagSerializer(
+            tag, data=request.data, partial=(request.method == "PATCH")
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @method_decorator(permission_required("employee.change_employeetag"))
+    def patch(self, request, pk):
+        return self.put(request, pk)
+
+    @method_decorator(permission_required("employee.delete_employeetag"))
+    def delete(self, request, pk):
+        tag = get_object_or_404(EmployeeTag, pk=pk)
+        tag.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EmployeeNoteAPIView(APIView):
+    """Scoped CRUD API for EmployeeNote records."""
+
+    permission_classes = [IsAuthenticated]
+
+    def _scoped_queryset(self, user):
+        qs = EmployeeNote.objects.all().order_by("-id")
+        if user.has_perm("employee.view_employeenote"):
+            return qs
+        emp = getattr(user, "employee_get", None)
+        if emp is None:
+            return qs.none()
+        sub_ids = list(emp.get_subordinate_employees().values_list("id", flat=True))
+        return qs.filter(employee_id_id__in=[emp.id, *sub_ids])
+
+    def get(self, request, pk=None):
+        qs = self._scoped_queryset(request.user)
+        if pk is not None:
+            note = get_object_or_404(qs, pk=pk)
+            return Response(EmployeeNoteSerializer(note).data)
+        paginator = HorillaPageNumberPagination()
+        page = paginator.paginate_queryset(qs, request)
+        return paginator.get_paginated_response(
+            EmployeeNoteSerializer(page, many=True).data
+        )
+
+    @manager_or_perm_for_target("employee.add_employeenote")
+    def post(self, request):
+        data = request.data.copy()
+        if not data.get("updated_by") and getattr(request.user, "employee_get", None):
+            data["updated_by"] = request.user.employee_get.pk
+        serializer = EmployeeNoteSerializer(data=data)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    @manager_or_owner_permission_required(
+        EmployeeNote, "employee.change_employeenote"
+    )
+    def put(self, request, pk):
+        note = get_object_or_404(EmployeeNote, pk=pk)
+        serializer = EmployeeNoteSerializer(
+            note, data=request.data, partial=(request.method == "PATCH")
+        )
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request, pk):
+        return self.put(request, pk)
+
+    @manager_or_owner_permission_required(
+        EmployeeNote, "employee.delete_employeenote"
+    )
+    def delete(self, request, pk):
+        note = get_object_or_404(EmployeeNote, pk=pk)
+        note.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class EmployeeGeneralSettingAPIView(APIView):
+    """Read/Update Employee General Settings & Profile Edit Feature."""
+
+    permission_classes = [IsAuthenticated]
+
+    @method_decorator(permission_required("employee.view_employeegeneralsetting"))
+    def get(self, request):
+        general = EmployeeGeneralSetting.objects.first()
+        profile_edit = ProfileEditFeature.objects.first()
+        return Response(
+            {
+                "general_setting": (
+                    EmployeeGeneralSettingSerializer(general).data if general else None
+                ),
+                "profile_edit_feature": (
+                    ProfileEditFeatureSerializer(profile_edit).data
+                    if profile_edit
+                    else None
+                ),
+            }
+        )
+
+    @method_decorator(permission_required("employee.change_employeegeneralsetting"))
+    def patch(self, request):
+        general = EmployeeGeneralSetting.objects.first()
+        if general is None:
+            general = EmployeeGeneralSetting.objects.create()
+        profile_edit = ProfileEditFeature.objects.first()
+        if profile_edit is None:
+            profile_edit = ProfileEditFeature.objects.create()
+
+        if "records_per_page" in request.data:
+            ser = EmployeeGeneralSettingSerializer(
+                general, data=request.data, partial=True
+            )
+            if not ser.is_valid():
+                return Response(ser.errors, status=status.HTTP_400_BAD_REQUEST)
+            ser.save()
+        if "is_enabled" in request.data:
+            pser = ProfileEditFeatureSerializer(
+                profile_edit, data=request.data, partial=True
+            )
+            if not pser.is_valid():
+                return Response(pser.errors, status=status.HTTP_400_BAD_REQUEST)
+            pser.save()
+
+        return Response(
+            {
+                "general_setting": EmployeeGeneralSettingSerializer(general).data,
+                "profile_edit_feature": ProfileEditFeatureSerializer(profile_edit).data,
+            }
+        )

@@ -189,6 +189,10 @@ def default_export_accessibility(request, submenu, user_perms, *args, **kwargs):
 # ---------------------------------------------------------------------------
 
 
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
+
+
 @settings_menu.register
 class GeneralSettings:
     title = _("General")
@@ -363,6 +367,10 @@ class GeneralSettings:
 # ---------------------------------------------------------------------------
 
 
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
+
+
 @settings_menu.register
 class BaseSettings:
     title = _("Organization")
@@ -479,6 +487,10 @@ class BaseSettings:
 # ---------------------------------------------------------------------------
 
 
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
+
+
 @settings_menu.register
 class MailSettings:
     title = _("Email")
@@ -584,6 +596,10 @@ class MailSettings:
 # ---------------------------------------------------------------------------
 
 
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
+
+
 @settings_menu.register
 class ThemeManagerSettings:
     title = _("Appearance")
@@ -615,6 +631,10 @@ class ThemeManagerSettings:
 # ---------------------------------------------------------------------------
 # 6. Integrations section
 # ---------------------------------------------------------------------------
+
+
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
 
 
 @settings_menu.register
@@ -833,6 +853,23 @@ class IntegrationsSettings:
                 },
             ],
         },
+        {
+            "label": _("REST API & Docs"),
+            "url": reverse_lazy("api-documentation-settings"),
+            "accessibility": api_docs_accessibility,
+            "search_entries": [
+                {
+                    "text": _("REST API & Docs"),
+                    "description": _(
+                        "Open Swagger UI, ReDoc, and JWT authentication instructions"
+                    ),
+                },
+                {
+                    "text": _("Swagger API Documentation"),
+                    "description": _("Interactive OpenAPI documentation at /api/v1/docs/"),
+                },
+            ],
+        },
     ]
 
 
@@ -850,6 +887,10 @@ def master_import_accessibility(request, submenu, user_perms, *args, **kwargs):
         or user.has_perm("asset.add_assetassignment")
         or user.has_perm("asset.add_asset")
     )
+
+
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
 
 
 @settings_menu.register

@@ -51,6 +51,8 @@ class MyAttendancesListView(HorillaListView):
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
         (_("Penalties"), "penalty_col"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
     default_columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
@@ -60,6 +62,8 @@ class MyAttendancesListView(HorillaListView):
         (_("Shift"), "shift_id"),
         (_("At Work"), "attendance_worked_hour"),
         (_("Penalties"), "penalty_col"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
 
     row_attrs = """
@@ -258,4 +262,6 @@ class MyAttendancesDetailView(RecordAccessMixin, HorillaDetailedView):
         (_("At Work"), "attendance_worked_hour"),
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
+        (_("Locations"), "locations_col", True),
     ]
+    cols = {"locations_col": 12}

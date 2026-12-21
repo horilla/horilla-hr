@@ -1,0 +1,76 @@
+{% extends 'settings.html' %}
+{% block settings %}{% load i18n %}
+    <div class="mb-4">
+        <h4 class="text-base font-semibold text-[#333]">{% trans "GPS Location Tracking" %}</h4>
+        <p class="text-xs text-gray-500 mt-1">
+            {% trans "Capture employees' GPS coordinates and reverse-geocoded address during check-in and check-out." %}
+        </p>
+    </div>
+
+    <div class="border border-[#ebebeb] rounded-md overflow-hidden mb-5 mr-3">
+        <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333] flex items-center justify-between">
+            {% trans "Location Capture Settings" %}
+            {% if company %}
+                <span class="text-xs font-normal text-gray-500">{{ company }}</span>
+            {% else %}
+                <span class="text-xs font-normal text-gray-500">{% trans "All Companies (Default)" %}</span>
+            {% endif %}
+        </h5>
+        <form method="post" action="{% url 'gps-location-settings-save' %}" class="p-4 space-y-5">
+            {% csrf_token %}
+            <input type="hidden" name="gps_form_submit" value="1">
+
+            <div class="flex items-center justify-between">
+                <div class="pr-4">
+                    <h3 class="text-sm font-medium text-[#333]">
+                        {% trans "Enable GPS Location Tracking" %}
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-1">
+                        {% trans "Request browser/device GPS location on Check-In and Check-Out and store coordinates, address, and timestamp on attendance records." %}
+                    </p>
+                </div>
+                <label class="toggle-label">
+                    <input
+                        type="checkbox"
+                        class="toggle-input"
+                        name="enable_gps_tracking"
+                        style="cursor: pointer"
+                        {% if enable_gps_tracking %}checked{% endif %}
+                        {% if not perms.attendance.change_attendancegeneralsetting %}disabled{% endif %}
+                    >
+                    <div class="toggle-switch"></div>
+                </label>
+            </div>
+
+            <div class="border-t border-[#ebebeb] pt-4 flex items-center justify-between">
+                <div class="pr-4">
+                    <h3 class="text-sm font-medium text-[#333]">
+                        {% trans "Require GPS Location (Mandatory)" %}
+                    </h3>
+                    <p class="text-xs text-gray-500 mt-1">
+                        {% trans "When enabled, Check-In and Check-Out are blocked if location permission is denied or GPS is unavailable. When disabled, punches still succeed if location is unavailable." %}
+                    </p>
+                </div>
+                <label class="toggle-label">
+                    <input
+                        type="checkbox"
+                        class="toggle-input"
+                        name="require_gps_location"
+                        style="cursor: pointer"
+                        {% if require_gps_location %}checked{% endif %}
+                        {% if not perms.attendance.change_attendancegeneralsetting %}disabled{% endif %}
+                    >
+                    <div class="toggle-switch"></div>
+                </label>
+            </div>
+
+            {% if perms.attendance.change_attendancegeneralsetting %}
+                <div class="pt-2 flex justify-end">
+                    <button type="submit" class="oh-btn oh-btn--secondary">
+                        {% trans "Save" %}
+                    </button>
+                </div>
+            {% endif %}
+        </form>
+    </div>
+{% endblock settings %}
