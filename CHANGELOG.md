@@ -37,8 +37,8 @@ date and open a fresh Unreleased above it.
 Small release: the optional "Contact me about support, Horilla Cloud and services" checkbox of the
 registration step is removed.
 
-**Upgrading from 2.6.2:** no migrations. Everyone who registered is asked once to look at the updated
-notice (its version is now 2026-12-21).
+**Upgrading from 2.6.2:** no migrations. Installs that registered under the earlier notice stay
+registered; nobody is asked to register again.
 
 ### Changed
 

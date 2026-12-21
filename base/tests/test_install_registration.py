@@ -405,6 +405,19 @@ class WizardStepTests(WebBase):
                 self.assertFalse(InstallRegistration.load().is_complete)
         self.sender.assert_not_called()
 
+    def test_a_registration_made_under_the_previous_notice_stays_complete(self):
+        """2026-12-21 only removed the optional checkbox: nobody is sent back to the form or gated after upgrading."""
+        from django.utils import timezone
+
+        row = InstallRegistration.load()
+        row.record(DETAILS, MagicMock(get_username=lambda: "root"))
+        row.notice_version = "2026-12-20"
+        row.save()
+        self.assertTrue(InstallRegistration.load().is_complete)
+        row.notice_version = "draft-1"
+        row.save()
+        self.assertFalse(InstallRegistration.load().is_complete)  # an older, different notice does not count
+
     def test_the_form_has_no_contact_checkbox_and_the_notice_says_how_to_stop(self):
         """2.6.3: the optional "contact me" box is gone; the notice says Horilla may write about support and services."""
         self.client.force_login(self.admin)

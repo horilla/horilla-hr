@@ -6,6 +6,10 @@ SCHEMA_VERSION = 1
 # "draft-" version marks wording that the legal review has not approved yet; it must not ship
 # in a release.
 NOTICE_VERSION = "2026-12-21"
+# Earlier notices that still count as accepted. 2026-12-21 only removed the optional contact checkbox and said in a
+# sentence how to stop emails, so an install that registered under 2026-12-20 is not sent back to the form (and its
+# messages keep flowing). Add a version here only when a change takes nothing new from the person.
+COMPATIBLE_NOTICE_VERSIONS = frozenset({"2026-12-20"})
 # Where the full policy lives; HORILLA_REGISTRATION_NOTICE_URL (https) replaces it for a private deployment.
 PRIVACY_POLICY_URL = "https://www.horilla.com/privacy-policy/"
 

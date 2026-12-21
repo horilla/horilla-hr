@@ -4,7 +4,12 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
-from base.registration.schema import NOTICE_VERSION, SIZE_CHOICES, USAGE_CHOICES
+from base.registration.schema import (
+    COMPATIBLE_NOTICE_VERSIONS,
+    NOTICE_VERSION,
+    SIZE_CHOICES,
+    USAGE_CHOICES,
+)
 from horilla.models import NoPermissionModel
 
 
@@ -64,7 +69,10 @@ class InstallRegistration(NoPermissionModel, models.Model):
     @property
     def is_complete(self) -> bool:
         """The registration form was submitted for the current notice text."""
-        return bool(self.accepted_at) and self.notice_version == NOTICE_VERSION
+        return bool(self.accepted_at) and (
+            self.notice_version == NOTICE_VERSION
+            or self.notice_version in COMPATIBLE_NOTICE_VERSIONS
+        )
 
     def forget(self) -> None:
         """Drop the details and the identity after Horilla confirmed the erasure."""
