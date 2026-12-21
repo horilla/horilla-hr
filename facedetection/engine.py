@@ -5,12 +5,16 @@ The real engine is OpenCV's YuNet detector and SFace recogniser (both small open
 ``manage.py download_face_models``). Everything else talks to ``FaceEngine`` only, so tests plug in a fake.
 """
 
+import logging
 import os
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 DETECTOR_FILE = "face_detection_yunet_2023mar.onnx"
 RECOGNIZER_FILE = "face_recognition_sface_2021dec.onnx"
@@ -77,7 +81,12 @@ class OpenCVEngine(FaceEngine):
     version = "yunet2023mar-sface2021dec"
 
     def __init__(self, directory=None):
-        import cv2
+        try:
+            import cv2
+        except ImportError as error:
+            raise FaceEngineUnavailable(
+                "OpenCV is not installed; install opencv-python-headless."
+            ) from error
 
         directory = Path(directory or model_dir())
         detector, recognizer = directory / DETECTOR_FILE, directory / RECOGNIZER_FILE
@@ -165,14 +174,35 @@ class OpenCVEngine(FaceEngine):
 
 
 _engine = None
+_lock = threading.Lock()
 
 
 def get_engine():
     """The engine in use; built on first use. Raises ``FaceEngineUnavailable`` when the models are missing."""
     global _engine
     if _engine is None:
-        _engine = OpenCVEngine()
+        with _lock:
+            if _engine is None:
+                try:
+                    _engine = OpenCVEngine()
+                except FaceEngineUnavailable as error:
+                    logger.error("Face matching is unavailable: %s", error)
+                    raise
     return _engine
+
+
+def start_in_background():
+    """Load the engine on its own thread so the first face request does not wait for the models."""
+
+    def load():
+        try:
+            get_engine()
+        except FaceEngineUnavailable:
+            pass  # already logged by get_engine
+
+    thread = threading.Thread(target=load, name="face-engine", daemon=True)
+    thread.start()
+    return thread
 
 
 def set_engine(engine):

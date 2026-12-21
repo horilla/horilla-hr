@@ -283,6 +283,18 @@ def face_detection_policy_save(request):
             )
             % {"count": missing},
         )
+    if chosen.start:
+        from facedetection import engine
+
+        if engine.models_installed():
+            engine.start_in_background()
+        else:
+            messages.warning(
+                request,
+                _(
+                    "The Face Models Are Not Installed On This Server, So Face Checks Will Be Refused. Run The download_face_models Command And Restart The Server."
+                ),
+            )
     messages.success(request, _("Face Detection Settings Saved."))
     return redirect("face-detection-settings")
 
@@ -386,7 +398,7 @@ def face_request_decide(request, pk):
             (
                 _("The Request Was Approved.")
                 if approve
-                else _("The Request Was Declined.")
+                else _("The Request Was Rejected.")
             ),
         )
     return redirect("face-detection-settings")
@@ -474,7 +486,7 @@ def face_request_photo(request, pk):
 @require_POST
 @login_required
 def face_scan_decide(request, pk):
-    """Approve or decline a scan an employee took on their phone and that is waiting for verification."""
+    """Approve or reject a scan an employee took on their phone and that is waiting for verification."""
     _installed()
     from facedetection import services
     from facedetection.models import FaceRegistrationRequest
@@ -490,7 +502,44 @@ def face_scan_decide(request, pk):
     else:
         messages.success(
             request,
-            _("The Face Was Registered.") if approve else _("The Scan Was Declined."),
+            _("The Face Was Registered.") if approve else _("The Scan Was Rejected."),
+        )
+    return redirect("face-registrations")
+
+
+@require_POST
+@login_required
+def face_registrations_bulk(request):
+    """Approve or reject every selected waiting registration and scan in one go."""
+    _installed()
+    from facedetection import services
+
+    if not _can_approve(request):
+        raise Http404
+    ids = [int(value) for value in request.POST.getlist("ids") if value.isdigit()]
+    approve = request.POST.get("approve") == "1"
+    if not ids:
+        messages.warning(request, _("Select At Least One Registration First."))
+        return redirect("face-registrations")
+    done, failed, error = services.decide_many(
+        _actor(request), ids, approve, channel=services.WEB
+    )
+    if done:
+        text = (
+            _("%(count)s Registrations Approved.")
+            if approve
+            else _("%(count)s Registrations Rejected.")
+        )
+        messages.success(request, text % {"count": done})
+    if failed:
+        messages.error(
+            request,
+            _("%(count)s Could Not Be Decided: %(error)s")
+            % {"count": failed, "error": error},
+        )
+    if not done and not failed:
+        messages.warning(
+            request, _("None Of The Selected Registrations Are Waiting Any More.")
         )
     return redirect("face-registrations")
 
@@ -498,7 +547,7 @@ def face_scan_decide(request, pk):
 @require_POST
 @login_required
 def face_registration_decide(request, pk):
-    """Approve or decline a request from the Face Registrations page; the service checks the actor's authority."""
+    """Approve or reject a request from the Face Registrations page; the service checks the actor's authority."""
     _installed()
     from facedetection import services
     from facedetection.models import FaceRegistrationRequest
@@ -523,7 +572,7 @@ def face_registration_decide(request, pk):
             (
                 _("The Request Was Approved.")
                 if approve
-                else _("The Request Was Declined.")
+                else _("The Request Was Rejected.")
             ),
         )
     return redirect("face-registrations")
