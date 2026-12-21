@@ -4,7 +4,12 @@ import uuid
 from django.db import models
 from django.utils import timezone
 
-from base.registration.schema import NOTICE_VERSION, SIZE_CHOICES, USAGE_CHOICES
+from base.registration.schema import (
+    COMPATIBLE_NOTICE_VERSIONS,
+    NOTICE_VERSION,
+    SIZE_CHOICES,
+    USAGE_CHOICES,
+)
 from horilla.models import NoPermissionModel
 
 
@@ -27,7 +32,7 @@ class InstallRegistration(NoPermissionModel, models.Model):
     usage = models.CharField(
         max_length=16, choices=USAGE_CHOICES, blank=True, default=""
     )
-    # Separate from the notice: whether Horilla may contact them about support and services.
+    # No longer asked or sent (2.6.3). The column stays so an image that is rolled back still finds it; it is not used.
     contact_ok = models.BooleanField(default=False)
     notice_version = models.CharField(max_length=16, blank=True, default="")
     accepted_at = models.DateTimeField(null=True, blank=True)
@@ -64,7 +69,10 @@ class InstallRegistration(NoPermissionModel, models.Model):
     @property
     def is_complete(self) -> bool:
         """The registration form was submitted for the current notice text."""
-        return bool(self.accepted_at) and self.notice_version == NOTICE_VERSION
+        return bool(self.accepted_at) and (
+            self.notice_version == NOTICE_VERSION
+            or self.notice_version in COMPATIBLE_NOTICE_VERSIONS
+        )
 
     def forget(self) -> None:
         """Drop the details and the identity after Horilla confirmed the erasure."""
@@ -105,7 +113,6 @@ class InstallRegistration(NoPermissionModel, models.Model):
             "usage",
         ):
             setattr(self, key, (data.get(key) or "").strip())
-        self.contact_ok = bool(data.get("contact_ok"))
         self.notice_version = NOTICE_VERSION
         self.accepted_at = timezone.now()
         getter = getattr(user, "get_username", None)

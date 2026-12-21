@@ -104,16 +104,14 @@ class SkipRuleTests(SimpleTestCase):
 class PayloadTests(TestCase):
     def _row(self):
         row = InstallRegistration.load()
-        row.record(
-            {**DETAILS, "contact_ok": True}, MagicMock(get_username=lambda: "root")
-        )
+        row.record(DETAILS, MagicMock(get_username=lambda: "root"))
         return row
 
     def test_payload_has_only_allowlisted_keys(self):
         payload = client.build_payload(self._row())
         self.assertEqual(set(payload), set(ALLOWED_KEYS))
         self.assertEqual(payload["notice_version"], NOTICE_VERSION)
-        self.assertTrue(payload["contact_ok"])
+        self.assertNotIn("contact_ok", payload)  # no longer asked or sent (2.6.3)
         self.assertRegex(payload["accepted_on"], r"^\d{4}-\d{2}-\d{2}$")
 
     def test_a_key_outside_the_contract_is_refused_loudly(self):
@@ -395,7 +393,6 @@ class WizardStepTests(WebBase):
         self.assertTrue(row.is_complete)
         self.assertEqual(row.email, "asha@acme.example")
         self.assertEqual(row.accepted_by, "root")
-        self.assertFalse(row.contact_ok)
         self.sender.assert_called_once()
 
     def test_the_notice_must_be_acknowledged_and_the_required_fields_filled(self):
@@ -408,10 +405,30 @@ class WizardStepTests(WebBase):
                 self.assertFalse(InstallRegistration.load().is_complete)
         self.sender.assert_not_called()
 
-    def test_contact_consent_is_stored_only_when_ticked(self):
+    def test_a_registration_made_under_the_previous_notice_stays_complete(self):
+        """2026-12-21 only removed the optional checkbox: nobody is sent back to the form or gated after upgrading."""
+        from django.utils import timezone
+
+        row = InstallRegistration.load()
+        row.record(DETAILS, MagicMock(get_username=lambda: "root"))
+        row.notice_version = "2026-12-20"
+        row.save()
+        self.assertTrue(InstallRegistration.load().is_complete)
+        row.notice_version = "draft-1"
+        row.save()
+        self.assertFalse(InstallRegistration.load().is_complete)  # an older, different notice does not count
+
+    def test_the_form_has_no_contact_checkbox_and_the_notice_says_how_to_stop(self):
+        """2.6.3: the optional "contact me" box is gone; the notice says Horilla may write about support and services."""
         self.client.force_login(self.admin)
+        page = self.client.get(reverse("registration-page")).content.decode()
+        self.assertNotIn("contact_ok", page)
+        self.assertNotIn("Contact me about", page)
+        self.assertNotIn("tick the box", page)
+        self.assertIn("We may also email you about support and services", page)
+        self.assertIn("write to support@horilla.com to stop", page)
         self.client.post(reverse(self.url), {**DETAILS, "contact_ok": "on"}, headers=HX)
-        self.assertTrue(InstallRegistration.load().contact_ok)
+        self.assertFalse(InstallRegistration.load().contact_ok)  # a posted value is ignored
 
     def test_a_non_superuser_cannot_use_it(self):
         self.client.force_login(self.staff)

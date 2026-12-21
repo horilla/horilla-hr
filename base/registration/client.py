@@ -97,7 +97,6 @@ def build_payload(row) -> dict:
         "country": row.country,
         "company_size": row.company_size,
         "usage": row.usage,
-        "contact_ok": bool(row.contact_ok),
         "horilla_version": HORILLA_VERSION,
         "edition": getattr(settings, "HORILLA_EDITION", "community"),
         "accepted_on": row.accepted_at.date().isoformat() if row.accepted_at else "",
