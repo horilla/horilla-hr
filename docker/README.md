@@ -425,15 +425,40 @@ docker cp $(docker compose ps -q web):/app/media ./media-backup
 
 ### Using Cloud Storage (S3/GCP)
 
-Horilla supports AWS S3 and Google Cloud Storage. Add to your environment:
+Horilla supports AWS S3, S3-compatible services such as MinIO, and Google Cloud Storage. Add to your environment:
 
 **AWS S3:**
 ```
 AWS_ACCESS_KEY_ID=your-key
 AWS_SECRET_ACCESS_KEY=your-secret
 AWS_STORAGE_BUCKET_NAME=your-bucket
+AWS_S3_REGION_NAME=your-bucket-region
+AWS_S3_ADDRESSING_STYLE=virtual
 DEFAULT_FILE_STORAGE=horilla.horilla_backends.PrivateMediaStorage
+MEDIA_URL=/media
+MEDIA_ROOT=/app/media
+NAMESPACE=horilla
 ```
+
+Every variable above is required once `AWS_ACCESS_KEY_ID` is set; Horilla appends `NAMESPACE` to `MEDIA_URL` and `MEDIA_ROOT`.
+
+**MinIO or another S3-compatible service:** the same variables, plus the service's endpoint. `AWS_S3_REGION_NAME` becomes optional, and MinIO expects path-style addressing:
+```
+AWS_ACCESS_KEY_ID=your-access-key
+AWS_SECRET_ACCESS_KEY=your-secret-key
+AWS_STORAGE_BUCKET_NAME=your-bucket
+AWS_S3_ENDPOINT_URL=https://minio.example.com
+AWS_S3_ADDRESSING_STYLE=path
+DEFAULT_FILE_STORAGE=horilla.horilla_backends.PrivateMediaStorage
+MEDIA_URL=/media
+MEDIA_ROOT=/app/media
+NAMESPACE=horilla
+```
+
+- File links are signed URLs on `AWS_S3_ENDPOINT_URL`, so it must be an address that users' browsers can reach as well as the server: not a Compose-internal name such as `http://minio:9000`.
+- With an endpoint, those links are signed with SigV4, which S3-compatible services accept; set `AWS_S3_SIGNATURE_VERSION` to choose another.
+- Create the bucket first; Horilla does not create it.
+- Other [django-storages S3 options](https://django-storages.readthedocs.io/en/latest/backends/amazon-S3.html) (for example `AWS_S3_VERIFY` for a private CA) go in `horilla/settings/local_settings.py`.
 
 **Google Cloud Storage:**
 ```
