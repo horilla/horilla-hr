@@ -10,6 +10,19 @@ def telemetry_settings_accessibility(request, submenu, user_perms, *args, **kwar
     return request.user.is_superuser
 
 
+def registration_settings_accessibility(request, submenu, user_perms, *args, **kwargs):
+    """Registration and Contact support only exist where registration applies.
+
+    Where it is switched off (HORILLA_REGISTRATION=False, Horilla Cloud, tests) the pages can do
+    nothing, so the entries are not offered rather than opening a page that says it is inactive.
+    """
+    if not request.user.is_superuser:
+        return False
+    from base.registration import client
+
+    return client.applies()
+
+
 @settings_menu.register
 class SupportSettings:
     title = _("Support")
@@ -19,7 +32,7 @@ class SupportSettings:
         {
             "label": _("Contact support"),
             "url": reverse_lazy("support-page"),
-            "accessibility": telemetry_settings_accessibility,
+            "accessibility": registration_settings_accessibility,
             "search_entries": [
                 {
                     "text": _("Contact support"),
@@ -51,7 +64,7 @@ class TelemetrySettings:
         {
             "label": _("Register This Installation"),
             "url": reverse_lazy("registration-page"),
-            "accessibility": telemetry_settings_accessibility,
+            "accessibility": registration_settings_accessibility,
             "search_entries": [
                 {
                     "text": _("Register This Installation"),

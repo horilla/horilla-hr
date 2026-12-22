@@ -32,6 +32,26 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.6.4] — 2026-12-22
+
+Small release: Settings no longer offers "Register This Installation" and "Contact support" where
+registration is switched off, and two face detection screens are tidied.
+
+**Upgrading from 2.6.3:** no migrations and no new settings.
+
+### Fixed
+
+- **Registration and support entries are hidden where registration does not apply.** With
+  `HORILLA_REGISTRATION=False`, on Horilla Cloud and on other hosted editions, an administrator no
+  longer sees Settings > Privacy > Register This Installation or Settings > Support > Contact
+  support, and neither appears in the settings search. Before, they opened a page that only said
+  registration was not active. Where registration is on, nothing changes. The settings search now
+  also leaves out any page the person cannot see in the menu.
+- **Remove Face stays available while a request waits**, and Recent Decisions lists every
+  registration.
+- **The Face Detection, Face Registrations and Grace Time pages have proper names in the
+  breadcrumb**, and any raw URL word is shown as Title Case words.
+
 ## [2.6.3] — 2026-12-21
 
 Small release: the optional "Contact me about support, Horilla Cloud and services" checkbox of the

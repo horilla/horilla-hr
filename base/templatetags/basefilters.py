@@ -610,10 +610,13 @@ def settings_menu(context):
     return get_settings_menu(request)
 
 
-@register.simple_tag
-def settings_search_index():
+@register.simple_tag(takes_context=True)
+def settings_search_index(context):
     """
     Build the settings search index dynamically from the settings_registry.
+
+    An item the person cannot see in the menu (its ``accessibility`` says no) is not searchable
+    either, so a page that is hidden is not offered through search.
 
     Each item in a sidebar class can declare a ``search_entries`` list of
     ``{"text": ..., "description": ...}`` dicts for field-level search
@@ -630,11 +633,19 @@ def settings_search_index():
 
     entries = []
     seen = set()  # (text_lower, url) pairs — prevents exact duplicates
+    request = context.get("request")
 
     for cls in settings_registry._entries:
         obj = cls()
         section = str(getattr(obj, "title", ""))
         for item in getattr(obj, "items", []):
+            if request is not None:
+                try:
+                    if not settings_registry._item_visible(item, request):
+                        continue
+                except Exception:
+                    # An accessibility check that fails must not break the search box.
+                    pass
             page = str(item.get("label", ""))
             try:
                 url = str(item.get("url", ""))
