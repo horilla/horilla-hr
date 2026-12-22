@@ -1379,3 +1379,63 @@ class ChatAssistantWindowTests(WebBase):
             page.count('<a href="https://docs.horilla.com" target'), 1
         )  # the administrator's own text is not turned into a link
         self.assertNotIn("usually within a working day", page)
+
+
+class SettingsEntriesTests(WebBase):
+    """Settings > Privacy > Register This Installation and Settings > Support > Contact support
+    exist only where registration applies: a Cloud workspace must not open a page that says it
+    is inactive, so the menu and the settings search both leave them out."""
+
+    REGISTER = "Register This Installation"
+    SUPPORT = "Contact support"
+
+    def _request(self, user):
+        request = RequestFactory().get("/settings/")
+        request.user = user
+        return request
+
+    def _labels(self, user):
+        from horilla.menu import get_settings_menu
+
+        return [
+            str(item["label"])
+            for section in get_settings_menu(self._request(user))
+            for item in section["items"]
+        ]
+
+    def _searchable(self, user):
+        from base.templatetags.basefilters import settings_search_index
+
+        entries = json.loads(
+            settings_search_index({"request": self._request(user)})
+        )
+        return {entry["page"] for entry in entries}
+
+    def test_an_administrator_sees_both_where_registration_applies(self):
+        labels = self._labels(self.admin)
+        self.assertIn(self.REGISTER, labels)
+        self.assertIn(self.SUPPORT, labels)
+        self.assertIn(self.REGISTER, self._searchable(self.admin))
+        self.assertIn(self.SUPPORT, self._searchable(self.admin))
+
+    @override_settings(HORILLA_REGISTRATION=False)
+    def test_neither_is_offered_where_registration_is_switched_off(self):
+        labels = self._labels(self.admin)
+        self.assertNotIn(self.REGISTER, labels)
+        self.assertNotIn(self.SUPPORT, labels)
+        self.assertNotIn(self.REGISTER, self._searchable(self.admin))
+        self.assertNotIn(self.SUPPORT, self._searchable(self.admin))
+
+    @override_settings(HORILLA_REGISTRATION=False)
+    def test_the_usage_statistics_page_stays_where_registration_is_off(self):
+        self.assertIn("Privacy & Product Insights", self._labels(self.admin))
+
+    @override_settings(HORILLA_EDITION="cloud")
+    def test_a_hosted_edition_does_not_offer_them(self):
+        self.assertNotIn(self.REGISTER, self._labels(self.admin))
+        self.assertNotIn(self.SUPPORT, self._labels(self.admin))
+
+    def test_an_ordinary_user_never_sees_them(self):
+        self.assertNotIn(self.REGISTER, self._labels(self.staff))
+        self.assertNotIn(self.SUPPORT, self._labels(self.staff))
+        self.assertNotIn(self.REGISTER, self._searchable(self.staff))
