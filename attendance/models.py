@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 import pandas as pd
 from django.apps import apps
 from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.db.models import F, Q, Sum
 from django.urls import reverse
@@ -75,6 +76,42 @@ class AttendanceActivity(HorillaModel):
     clock_out_date = models.DateField(null=True, verbose_name=_("Out Date"))
     out_datetime = models.DateTimeField(null=True)
     clock_out = models.TimeField(null=True, verbose_name=_("Check Out"))
+    check_in_latitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90.0), MaxValueValidator(90.0)],
+        verbose_name=_("Check-In Latitude"),
+    )
+    check_in_longitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180.0), MaxValueValidator(180.0)],
+        verbose_name=_("Check-In Longitude"),
+    )
+    check_in_address = models.TextField(
+        null=True, blank=True, verbose_name=_("Check-In Address")
+    )
+    check_in_location_timestamp = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Check-In Location Captured At")
+    )
+    check_out_latitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90.0), MaxValueValidator(90.0)],
+        verbose_name=_("Check-Out Latitude"),
+    )
+    check_out_longitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180.0), MaxValueValidator(180.0)],
+        verbose_name=_("Check-Out Longitude"),
+    )
+    check_out_address = models.TextField(
+        null=True, blank=True, verbose_name=_("Check-Out Address")
+    )
+    check_out_location_timestamp = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Check-Out Location Captured At")
+    )
     objects = HorillaCompanyManager(
         related_company_field="employee_id__employee_work_info__company_id"
     )
@@ -181,6 +218,84 @@ class AttendanceActivity(HorillaModel):
 
         return formatted_duration
 
+    def check_in_google_maps_url(self):
+        """Return Google Maps URL for check-in coordinates, or None."""
+        if self.check_in_latitude is not None and self.check_in_longitude is not None:
+            return f"https://www.google.com/maps?q={self.check_in_latitude},{self.check_in_longitude}"
+        return None
+
+    def check_out_google_maps_url(self):
+        """Return Google Maps URL for check-out coordinates, or None."""
+        if self.check_out_latitude is not None and self.check_out_longitude is not None:
+            return f"https://www.google.com/maps?q={self.check_out_latitude},{self.check_out_longitude}"
+        return None
+
+    def check_in_address_col(self):
+        """Return concise check-in address or coordinates for table rows."""
+        if self.check_in_address:
+            return self.check_in_address
+        if self.check_in_latitude is not None and self.check_in_longitude is not None:
+            return f"{self.check_in_latitude:.5f}, {self.check_in_longitude:.5f}"
+        return "—"
+
+    def check_out_address_col(self):
+        """Return concise check-out address or coordinates for table rows."""
+        if self.check_out_address:
+            return self.check_out_address
+        if self.check_out_latitude is not None and self.check_out_longitude is not None:
+            return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
+        return "—"
+
+    def locations_col(self):
+        """Render both check-in and check-out GPS locations side-by-side in one row."""
+        return render_template(
+            path="cbv/attendances/locations_pair_col.html",
+            context={
+                "check_in_title": _("Check-In Location"),
+                "check_in_latitude": self.check_in_latitude,
+                "check_in_longitude": self.check_in_longitude,
+                "check_in_address": self.check_in_address,
+                "check_in_timestamp": self.check_in_location_timestamp,
+                "check_in_maps_url": self.check_in_google_maps_url(),
+                "check_out_title": _("Check-Out Location"),
+                "check_out_latitude": self.check_out_latitude,
+                "check_out_longitude": self.check_out_longitude,
+                "check_out_address": self.check_out_address,
+                "check_out_timestamp": self.check_out_location_timestamp,
+                "check_out_maps_url": self.check_out_google_maps_url(),
+            },
+        )
+
+    def check_in_location_col(self):
+        """Render check-in GPS location details for detail views."""
+        return render_template(
+            path="cbv/attendances/location_col.html",
+            context={
+                "kind": "check_in",
+                "title": _("Check-In Location"),
+                "latitude": self.check_in_latitude,
+                "longitude": self.check_in_longitude,
+                "address": self.check_in_address,
+                "timestamp": self.check_in_location_timestamp,
+                "maps_url": self.check_in_google_maps_url(),
+            },
+        )
+
+    def check_out_location_col(self):
+        """Render check-out GPS location details for detail views."""
+        return render_template(
+            path="cbv/attendances/location_col.html",
+            context={
+                "kind": "check_out",
+                "title": _("Check-Out Location"),
+                "latitude": self.check_out_latitude,
+                "longitude": self.check_out_longitude,
+                "address": self.check_out_address,
+                "timestamp": self.check_out_location_timestamp,
+                "maps_url": self.check_out_google_maps_url(),
+            },
+        )
+
     def __str__(self):
         return f"{self.employee_id} - {self.attendance_date} - {self.clock_in} - {self.clock_out}"
 
@@ -249,6 +364,42 @@ class Attendance(HorillaModel):
     )
     attendance_clock_out = models.TimeField(
         null=True, verbose_name=_("Check-Out"), help_text=_("Last Check-Out Time")
+    )
+    check_in_latitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90.0), MaxValueValidator(90.0)],
+        verbose_name=_("Check-In Latitude"),
+    )
+    check_in_longitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180.0), MaxValueValidator(180.0)],
+        verbose_name=_("Check-In Longitude"),
+    )
+    check_in_address = models.TextField(
+        null=True, blank=True, verbose_name=_("Check-In Address")
+    )
+    check_in_location_timestamp = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Check-In Location Captured At")
+    )
+    check_out_latitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-90.0), MaxValueValidator(90.0)],
+        verbose_name=_("Check-Out Latitude"),
+    )
+    check_out_longitude = models.FloatField(
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(-180.0), MaxValueValidator(180.0)],
+        verbose_name=_("Check-Out Longitude"),
+    )
+    check_out_address = models.TextField(
+        null=True, blank=True, verbose_name=_("Check-Out Address")
+    )
+    check_out_location_timestamp = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Check-Out Location Captured At")
     )
     attendance_worked_hour = models.CharField(
         null=True,
@@ -522,6 +673,84 @@ class Attendance(HorillaModel):
         return render_template(
             path="cbv/attendances/detail_view_activity_col.html",
             context={"instance": self},
+        )
+
+    def check_in_google_maps_url(self):
+        """Return Google Maps URL for check-in coordinates, or None."""
+        if self.check_in_latitude is not None and self.check_in_longitude is not None:
+            return f"https://www.google.com/maps?q={self.check_in_latitude},{self.check_in_longitude}"
+        return None
+
+    def check_out_google_maps_url(self):
+        """Return Google Maps URL for check-out coordinates, or None."""
+        if self.check_out_latitude is not None and self.check_out_longitude is not None:
+            return f"https://www.google.com/maps?q={self.check_out_latitude},{self.check_out_longitude}"
+        return None
+
+    def check_in_address_col(self):
+        """Return concise check-in address or coordinates for table rows."""
+        if self.check_in_address:
+            return self.check_in_address
+        if self.check_in_latitude is not None and self.check_in_longitude is not None:
+            return f"{self.check_in_latitude:.5f}, {self.check_in_longitude:.5f}"
+        return "—"
+
+    def check_out_address_col(self):
+        """Return concise check-out address or coordinates for table rows."""
+        if self.check_out_address:
+            return self.check_out_address
+        if self.check_out_latitude is not None and self.check_out_longitude is not None:
+            return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
+        return "—"
+
+    def locations_col(self):
+        """Render both check-in and check-out GPS locations side-by-side in one row."""
+        return render_template(
+            path="cbv/attendances/locations_pair_col.html",
+            context={
+                "check_in_title": _("Check-In Location"),
+                "check_in_latitude": self.check_in_latitude,
+                "check_in_longitude": self.check_in_longitude,
+                "check_in_address": self.check_in_address,
+                "check_in_timestamp": self.check_in_location_timestamp,
+                "check_in_maps_url": self.check_in_google_maps_url(),
+                "check_out_title": _("Check-Out Location"),
+                "check_out_latitude": self.check_out_latitude,
+                "check_out_longitude": self.check_out_longitude,
+                "check_out_address": self.check_out_address,
+                "check_out_timestamp": self.check_out_location_timestamp,
+                "check_out_maps_url": self.check_out_google_maps_url(),
+            },
+        )
+
+    def check_in_location_col(self):
+        """Render check-in GPS location details for detail views."""
+        return render_template(
+            path="cbv/attendances/location_col.html",
+            context={
+                "kind": "check_in",
+                "title": _("Check-In Location"),
+                "latitude": self.check_in_latitude,
+                "longitude": self.check_in_longitude,
+                "address": self.check_in_address,
+                "timestamp": self.check_in_location_timestamp,
+                "maps_url": self.check_in_google_maps_url(),
+            },
+        )
+
+    def check_out_location_col(self):
+        """Render check-out GPS location details for detail views."""
+        return render_template(
+            path="cbv/attendances/location_col.html",
+            context={
+                "kind": "check_out",
+                "title": _("Check-Out Location"),
+                "latitude": self.check_out_latitude,
+                "longitude": self.check_out_longitude,
+                "address": self.check_out_address,
+                "timestamp": self.check_out_location_timestamp,
+                "maps_url": self.check_out_google_maps_url(),
+            },
         )
 
     def request_actions(self):
@@ -1889,6 +2118,20 @@ class AttendanceGeneralSetting(HorillaModel):
         verbose_name=_("Enable Check in/Check out"),
         help_text=_(
             "Enabling this feature allows employees to record their attendance using the Check-In/Check-Out button."
+        ),
+    )
+    enable_gps_tracking = models.BooleanField(
+        default=True,
+        verbose_name=_("Enable GPS Location Tracking"),
+        help_text=_(
+            "Capture employees' GPS coordinates and address during check-in and check-out."
+        ),
+    )
+    require_gps_location = models.BooleanField(
+        default=False,
+        verbose_name=_("Require GPS Location"),
+        help_text=_(
+            "When enabled, check-in and check-out are blocked if browser or device GPS location is unavailable or denied."
         ),
     )
     company_id = models.ForeignKey(

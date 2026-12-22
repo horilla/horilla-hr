@@ -1,7 +1,7 @@
 {% load static horillafilters attendancefilters i18n %}
 
 {% if request.user.employee_get %}
-    {% with get_forecasted_at_work=request.user.employee_get.get_forecasted_at_work geo_on=request|is_geofencing_enabled punch_info=request|punch_info %}
+    {% with get_forecasted_at_work=request.user.employee_get.get_forecasted_at_work geo_on=request|is_geofencing_enabled gps_on=request|is_gps_tracking_enabled gps_req=request|is_gps_location_required punch_info=request|punch_info %}
         {% if request.session.selected_company == "all" or request.user.employee_get.employee_work_info.company_id.id == request.session.selected_company|default:"-1"|add:"0" %}
             <!-- "CHEKING WETHER Check in/check out enabled" -->
             {% if request|is_check_in_enabled %}
@@ -14,9 +14,10 @@
                     </button>
                     <span class="at_work_seconds" data-at-work-seconds = "{{ get_forecasted_at_work.forecasted_at_work_seconds|default:0 }}" data-run= "{{run|default:1}}" ></span> {% endcomment %}
                     <button
-                        class="check checkout clock-btn{% if geo_on %} geo-clock-btn{% endif %}"
-                        {% if geo_on %}
+                        class="check checkout clock-btn{% if geo_on or gps_on %} geo-clock-btn{% endif %}"
+                        {% if geo_on or gps_on %}
                             data-clock-url="{% url 'clock-out' %}"
+                            data-require-gps="{% if geo_on or gps_req %}1{% else %}0{% endif %}"
                         {% else %}
                             hx-post="{% url 'clock-out' %}"
                         {% endif %}
@@ -63,9 +64,10 @@
                     </button>
                     <span class="at_work_seconds" data-at-work-seconds = "{{ get_forecasted_at_work.forecasted_at_work_seconds|default:0 }}" data-run= "{{run|default:0}}" ></span> {% endcomment %}
                     <button
-                        class="check checkin clock-btn{% if geo_on %} geo-clock-btn{% endif %}"
-                        {% if geo_on %}
+                        class="check checkin clock-btn{% if geo_on or gps_on %} geo-clock-btn{% endif %}"
+                        {% if geo_on or gps_on %}
                             data-clock-url="{% url 'clock-in' %}"
+                            data-require-gps="{% if geo_on or gps_req %}1{% else %}0{% endif %}"
                         {% else %}
                             hx-post="{% url 'clock-in' %}"
                         {% endif %}
@@ -361,7 +363,7 @@
                 });
             }
         </script>
-        {% if geo_on %}
+        {% if geo_on or gps_on %}
             <script>
                 // Delegated on document, guarded, so a re-render of this
                 // (htmx-swappable) component never double-binds. The
@@ -437,26 +439,39 @@
                                 accuracy: Math.round(pos.coords.accuracy),
                             });
                         };
-                        // the position read ahead of the click, when there is a recent one: no waiting
-                        if (fix && Date.now() - fix.at < FRESH_MS) { send(fix.pos); return; }
+                        // reuse a recent high-accuracy fix (<15s, <=10m accuracy)
+                        if (fix && Date.now() - fix.at < 15000 && fix.pos.coords.accuracy <= 10) { send(fix.pos); return; }
                         var failed = function (err) {
                             var why = { 1: "denied", 2: "unavailable", 3: "timeout" }[err && err.code] || "unavailable";
                             go({ geo_error: why });
                         };
                         var ask = function () {
-                            // the quick (network) fix first, which most desktops give in well under a second; only a
-                            // device that cannot give one goes on to wait for the precise one
-                            navigator.geolocation.getCurrentPosition(
-                                function (pos) { keep(pos); send(pos); },
-                                function (err) {
-                                    if (err && err.code === 1) return failed(err);
-                                    navigator.geolocation.getCurrentPosition(
-                                        function (pos) { keep(pos); send(pos); },
-                                        failed,
-                                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-                                    );
+                            // Watch GPS until accuracy <= 10m (or send the best fix obtained within 8s)
+                            var best = null, lastErr = null, wid = null, done = false;
+                            var finish = function (pos, err) {
+                                if (done) return;
+                                done = true;
+                                if (wid !== null) navigator.geolocation.clearWatch(wid);
+                                clearTimeout(timer);
+                                if (pos) { keep(pos); send(pos); } else { failed(err); }
+                            };
+                            var timer = setTimeout(function () {
+                                finish(best, lastErr || { code: 3 });
+                            }, 8000);
+                            wid = navigator.geolocation.watchPosition(
+                                function (pos) {
+                                    if (!best || pos.coords.accuracy < best.coords.accuracy) {
+                                        best = pos;
+                                    }
+                                    if (pos.coords.accuracy <= 10) {
+                                        finish(pos, null);
+                                    }
                                 },
-                                { enableHighAccuracy: false, timeout: 3000, maximumAge: FRESH_MS }
+                                function (err) {
+                                    lastErr = err;
+                                    if (err && err.code === 1) finish(null, err);
+                                },
+                                { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
                             );
                         };
                         // a precise read that was started a moment ago is worth a short wait; not more

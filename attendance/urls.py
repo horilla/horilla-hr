@@ -29,6 +29,7 @@ from attendance.views import dashboard as attendance_dashboard
 from attendance.views import (
     face_settings,
     geofaceconfig,
+    gps_settings,
     penalty,
     punch_restrictions,
     requests,
@@ -918,6 +919,21 @@ urlpatterns = [
         "punch-treatments/",
         punch_restrictions.punch_treatments_settings_view,
         name="punch-treatments",
+    ),
+    path(
+        "gps-location-settings/",
+        gps_settings.gps_location_settings_view,
+        name="gps-location-settings",
+    ),
+    path(
+        "gps-location-settings/save/",
+        gps_settings.gps_location_settings_save,
+        name="gps-location-settings-save",
+    ),
+    path(
+        "gps-location-toggle/",
+        gps_settings.gps_location_toggle,
+        name="gps-location-toggle",
     ),
     path(
         "punch-rule/<str:kind>/",

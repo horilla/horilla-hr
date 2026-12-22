@@ -1,0 +1,75 @@
+{% extends 'settings.html' %}
+{% block settings %}{% load i18n %}
+    <div class="mb-4">
+        <h4 class="text-base font-semibold text-[#333]">{% trans "REST API & Documentation" %}</h4>
+        <p class="text-xs text-gray-500 mt-1">
+            {% trans "Connect mobile apps, n8n workflows, and third-party systems using JWT Bearer authentication." %}
+        </p>
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mr-3 mb-5">
+        <div class="border border-[#ebebeb] rounded-md overflow-hidden">
+            <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333]">
+                {% trans "Interactive API Documentation" %}
+            </h5>
+            <div class="p-4 space-y-3 text-xs text-gray-600">
+                <p>{% trans "Browse all endpoints, request schemas, and test requests live in your browser:" %}</p>
+                <div class="flex flex-wrap gap-2 pt-1">
+                    <a
+                        href="/api/v1/docs/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="oh-btn oh-btn--secondary"
+                    >
+                        {% trans "Open Swagger UI" %}
+                    </a>
+                    <a
+                        href="/api/v1/redoc/"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="oh-btn oh-btn--light"
+                    >
+                        {% trans "Open ReDoc" %}
+                    </a>
+                    <a
+                        href="/api/v1/swagger.json"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="oh-btn oh-btn--light"
+                    >
+                        {% trans "OpenAPI JSON" %}
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="border border-[#ebebeb] rounded-md overflow-hidden">
+            <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333]">
+                {% trans "How to Authenticate (JWT)" %}
+            </h5>
+            <div class="p-4 space-y-2 text-xs text-gray-700">
+                <p><strong>1. {% trans "Login" %}:</strong> <code>POST /api/v1/auth/login/</code></p>
+                <pre class="bg-[#f8f9fa] border border-[#ebebeb] rounded p-2 overflow-x-auto text-[11px]">{"username": "your_username", "password": "your_password"}</pre>
+                <p><strong>2. {% trans "Authorize Requests" %}:</strong> {% trans "Pass the returned access token in the header:" %}</p>
+                <pre class="bg-[#f8f9fa] border border-[#ebebeb] rounded p-2 overflow-x-auto text-[11px]">Authorization: Bearer &lt;access_token&gt;</pre>
+                <p><strong>3. {% trans "Refresh / Logout" %}:</strong> <code>POST /api/v1/auth/refresh/</code> · <code>POST /api/v1/auth/logout/</code></p>
+            </div>
+        </div>
+    </div>
+
+    <div class="border border-[#ebebeb] rounded-md overflow-hidden mr-3">
+        <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333]">
+            {% trans "Key Employee Master Data & Attendance GPS Endpoints" %}
+        </h5>
+        <div class="p-4 text-xs text-gray-700 space-y-1.5 font-mono">
+            <div><span class="font-semibold">GET / POST</span> /api/v1/employee/employees/</div>
+            <div><span class="font-semibold">GET / PUT / PATCH / DELETE</span> /api/v1/employee/employees/&lt;id&gt;/</div>
+            <div><span class="font-semibold">GET / POST</span> /api/v1/employee/employee-work-information/</div>
+            <div><span class="font-semibold">GET / POST</span> /api/v1/employee/employee-bank-details/</div>
+            <div><span class="font-semibold">GET / POST / PATCH / DELETE</span> /api/v1/employee/employee-tags/</div>
+            <div><span class="font-semibold">GET / POST / PATCH / DELETE</span> /api/v1/employee/employee-notes/</div>
+            <div><span class="font-semibold">GET / PATCH</span> /api/v1/employee/employee-general-settings/</div>
+            <div><span class="font-semibold">POST</span> /api/v1/attendance/clock-in/ &nbsp;&amp;&nbsp; /api/v1/attendance/clock-out/</div>
+        </div>
+    </div>
+{% endblock settings %}

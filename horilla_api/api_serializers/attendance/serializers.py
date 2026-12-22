@@ -16,6 +16,14 @@ class AttendanceSerializer(serializers.ModelSerializer):
     badge_id = serializers.CharField(source="employee_id.badge_id", read_only=True)
     employee_profile_url = serializers.SerializerMethodField(read_only=True)
     work_type = serializers.CharField(source="work_type_id.work_type", read_only=True)
+    check_in_google_maps_url = serializers.SerializerMethodField(read_only=True)
+    check_out_google_maps_url = serializers.SerializerMethodField(read_only=True)
+
+    def get_check_in_google_maps_url(self, obj):
+        return obj.check_in_google_maps_url()
+
+    def get_check_out_google_maps_url(self, obj):
+        return obj.check_out_google_maps_url()
 
     class Meta:
         model = Attendance
@@ -201,6 +209,14 @@ class AttendanceActivitySerializer(serializers.ModelSerializer):
     employee_last_name = serializers.CharField(
         source="employee_id.employee_last_name", read_only=True
     )
+    check_in_google_maps_url = serializers.SerializerMethodField(read_only=True)
+    check_out_google_maps_url = serializers.SerializerMethodField(read_only=True)
+
+    def get_check_in_google_maps_url(self, obj):
+        return obj.check_in_google_maps_url()
+
+    def get_check_out_google_maps_url(self, obj):
+        return obj.check_out_google_maps_url()
 
     class Meta:
         model = AttendanceActivity
@@ -214,6 +230,15 @@ class MailTemplateSerializer(serializers.ModelSerializer):
 
 
 class UserAttendanceListSerializer(serializers.ModelSerializer):
+    check_in_google_maps_url = serializers.SerializerMethodField(read_only=True)
+    check_out_google_maps_url = serializers.SerializerMethodField(read_only=True)
+
+    def get_check_in_google_maps_url(self, obj):
+        return obj.check_in_google_maps_url()
+
+    def get_check_out_google_maps_url(self, obj):
+        return obj.check_out_google_maps_url()
+
     class Meta:
         model = Attendance
         fields = [
@@ -222,11 +247,29 @@ class UserAttendanceListSerializer(serializers.ModelSerializer):
             "attendance_clock_in",
             "attendance_clock_out",
             "attendance_worked_hour",
+            "check_in_latitude",
+            "check_in_longitude",
+            "check_in_address",
+            "check_in_location_timestamp",
+            "check_in_google_maps_url",
+            "check_out_latitude",
+            "check_out_longitude",
+            "check_out_address",
+            "check_out_location_timestamp",
+            "check_out_google_maps_url",
         ]
 
 
 class UserAttendanceDetailedSerializer(serializers.ModelSerializer):
     shift_name = serializers.CharField(source="shift_id.employee_shift", read_only=True)
+    check_in_google_maps_url = serializers.SerializerMethodField(read_only=True)
+    check_out_google_maps_url = serializers.SerializerMethodField(read_only=True)
+
+    def get_check_in_google_maps_url(self, obj):
+        return obj.check_in_google_maps_url()
+
+    def get_check_out_google_maps_url(self, obj):
+        return obj.check_out_google_maps_url()
 
     class Meta:
         model = Attendance
