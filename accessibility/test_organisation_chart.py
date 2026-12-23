@@ -41,9 +41,7 @@ class OrganisationChartAccessibilityTests(SimpleTestCase):
     @patch("accessibility.methods.check_is_accessible", return_value=False)
     def test_sidebar_hidden_for_restricted_employee(self, check):
         request = Mock(user=self.user)
-        self.assertFalse(
-            organisation_chart_accessibility(request, None, None)
-        )
+        self.assertFalse(organisation_chart_accessibility(request, None, None))
 
     @patch("accessibility.methods.check_is_accessible", return_value=False)
     def test_restricted_employee_cannot_access_chart(self, check):
