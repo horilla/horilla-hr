@@ -22,10 +22,12 @@ from urllib.parse import parse_qs
 
 from django.contrib import messages
 from django.contrib.auth import login
+from django.contrib.auth.hashers import make_password
 from django.contrib.staticfiles import finders
 from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, send_mail
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import ProtectedError
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -53,7 +55,7 @@ from horilla.base_address import mail_base_address
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_session_key, handle_no_permission
+from horilla.methods import handle_no_permission
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
@@ -84,6 +86,13 @@ from onboarding.models import (
     OnboardingPortal,
     OnboardingStage,
     OnboardingTask,
+)
+from onboarding.portal import (
+    address_problem,
+    explain,
+    portal_employee,
+    stop_portal,
+    stop_reason,
 )
 from recruitment.filters import CandidateFilter, CandidateReGroup, RecruitmentFilter
 from recruitment.forms import RejectedCandidateForm
@@ -877,6 +886,13 @@ def email_send(request):
             )
             continue
 
+        # The link creates an account, so there is nothing to send when the address
+        # has one: tell the sender what to do instead.
+        problem = "" if no_portal else address_problem(candidate)
+        if problem:
+            messages.warning(request, explain(problem, candidate))
+            continue
+
         # Generate PDFs
         for html in bodys:
             render_bdy = render_mail_text(
@@ -1169,12 +1185,13 @@ def kanban_view(request):
     )
 
 
-portal_user = {}
+# Session key of the password chosen in the first step, kept until the account is made.
+PORTAL_PASSWORD_KEY = "onboarding_portal_password"
 
 
 def user_creation(request, token):
     """
-    function used to create user account in onboarding portal.
+    function used to choose the password of the account in onboarding portal.
 
     Parameters:
     request (HttpRequest): The HTTP request object.
@@ -1182,23 +1199,21 @@ def user_creation(request, token):
 
     Returns:
     GET : return user creation form template
-    POST : return user_save function
+    POST : return profile view
     """
-    onboarding_portal = open_onboarding_portal(token)
-    if onboarding_portal is None:
-        return render(request, "404.html")
-    if onboarding_portal.count == 3:
+    onboarding_portal, stopped = visit_onboarding_portal(request, token)
+    if stopped:
+        return stopped
+    if onboarding_portal.account_id_id:
         return redirect("employee-bank-details", token)
-    candidate = onboarding_portal.candidate_id
-    user = HorillaUser.objects.filter(username=candidate.email).first()
-    form = UserCreationForm(instance=user)
-    try:
-        if request.method == "POST":
-            form = UserCreationForm(request.POST, instance=user)
-            if form.is_valid():
-                return user_save(form, onboarding_portal, request, token)
-    except Exception:
-        messages.error(request, _("User with email-id already exists.."))
+    address = onboarding_portal.issued_email
+    form = UserCreationForm(instance=HorillaUser(username=address, email=address))
+    if request.method == "POST":
+        form = UserCreationForm(
+            request.POST, instance=HorillaUser(username=address, email=address)
+        )
+        if form.is_valid():
+            return user_save(form, onboarding_portal, request, token)
     return render(
         request,
         "onboarding/user_creation.html",
@@ -1211,7 +1226,8 @@ def user_creation(request, token):
 
 def user_save(form, onboarding_portal, request, token):
     """
-    function used to save user.
+    function used to keep the chosen password, hashed, in the visitor's own session.
+    The account itself is made together with the employee.
 
     Parameters:
     request (HttpRequest): The HTTP request object.
@@ -1221,14 +1237,23 @@ def user_save(form, onboarding_portal, request, token):
     Returns:
     GET : return profile view
     """
-    user = form.save(commit=False)
-    user.username = onboarding_portal.candidate_id.email
-    session_key = get_session_key(request)
-    portal_user[session_key] = user
-    onboarding_portal.count = 1
-    onboarding_portal.save()
+    request.session[PORTAL_PASSWORD_KEY] = {
+        "portal": onboarding_portal.token,
+        "password": make_password(form.cleaned_data["password1"]),
+    }
+    if onboarding_portal.count < 1:
+        onboarding_portal.count = 1
+        onboarding_portal.save(update_fields=["count"])
     messages.success(request, _("Account created successfully.."))
     return redirect("profile-view", token)
+
+
+def _chosen_password(request, onboarding_portal):
+    """The password hash this visitor chose for this very link, or None."""
+    chosen = request.session.get(PORTAL_PASSWORD_KEY) or {}
+    if chosen.get("portal") != onboarding_portal.token:
+        return None
+    return chosen.get("password")
 
 
 def profile_view(request, token):
@@ -1243,9 +1268,11 @@ def profile_view(request, token):
     GET : return user profile template
     POST : update profile image of the user
     """
-    onboarding_portal = open_onboarding_portal(token)
-    if onboarding_portal is None:
-        return render(request, "404.html")
+    onboarding_portal, stopped = visit_onboarding_portal(request, token)
+    if stopped:
+        return stopped
+    if onboarding_portal.account_id_id:
+        return redirect("employee-bank-details", token)
     candidate = onboarding_portal.candidate_id
     if request.method == "POST":
         profile = request.FILES.get("profile")
@@ -1254,7 +1281,7 @@ def profile_view(request, token):
             candidate.save()
             onboarding_portal.profile = profile
             onboarding_portal.count = 2
-            onboarding_portal.save()
+            onboarding_portal.save(update_fields=["profile", "count"])
             messages.success(request, _("Profile picture updated successfully.."))
     return render(
         request,
@@ -1280,122 +1307,36 @@ def employee_creation(request, token):
     GET : return employee creation profile template.
     POST : return employee bank detail creation template.
     """
-    onboarding_portal = open_onboarding_portal(token)
-    if onboarding_portal is None:
-        return render(request, "404.html")
+    onboarding_portal, stopped = visit_onboarding_portal(request, token)
+    if stopped:
+        return stopped
+    if onboarding_portal.account_id_id:
+        return redirect("employee-bank-details", token)
     candidate = onboarding_portal.candidate_id
-    initial = {
-        "employee_first_name": candidate.name,
-        "phone": candidate.mobile,
-        "address": candidate.address,
-        "dob": candidate.dob,
-    }
-    session_key = get_session_key(request)
-    user = portal_user.get(session_key)
-    if user is None:
-        # Fallback for direct/opened links where in-memory portal state is absent.
-        user = HorillaUser.objects.filter(username=candidate.email).first()
-    elif not getattr(user, "pk", None):
-        # Related filters require a saved instance; resolve persisted user by email/username.
-        user = HorillaUser.objects.filter(username=candidate.email).first() or user
-
-    if user is None:
+    password = _chosen_password(request, onboarding_portal)
+    if password is None:
         messages.error(
             request,
             _("Please create your account first before continuing employee creation."),
         )
         return redirect("user-creation", token)
 
-    user_email = getattr(user, "email", None) or candidate.email
-    if Employee.objects.filter(email=user_email).exists():
-        messages.success(request, _("Employee with email id already exists."))
-        return redirect("login/")
-    employee_qs = (
-        Employee.objects.filter(employee_user_id=user)
-        if getattr(user, "pk", None)
-        else Employee.objects.none()
-    )
-    if employee_qs.first() is not None:
-        employee = employee_qs.first()
-        if employee.employee_bank_details:
-            messages.success(request, _("Employee already exists.."))
-            return redirect("login/")
-        initial = employee.__dict__
-
     form = EmployeeCreationForm(
-        initial=initial,
+        initial={
+            "employee_first_name": candidate.name,
+            "phone": candidate.mobile,
+            "address": candidate.address,
+            "dob": candidate.dob,
+        },
     )
-    # form.errors.clear()
     if request.method == "POST":
-        instance = employee_qs.first() if getattr(user, "pk", None) else None
-        form = EmployeeCreationForm(
-            request.POST,
-            instance=instance,
-        )
+        form = EmployeeCreationForm(request.POST)
         if form.is_valid():
-            if user is None:
-                messages.error(
-                    request,
-                    _(
-                        "User account was not found. Please complete account creation and try again."
-                    ),
+            if create_portal_employee(request, onboarding_portal, form, password):
+                messages.success(
+                    request, _("Employee personal details created successfully..")
                 )
-                return redirect("user-creation", token)
-            if not getattr(user, "pk", None):
-                user.save()
-            # This user was constructed directly from the portal's account-creation
-            # form, never through authenticate(), so it has no `.backend` attribute.
-            # login() requires one whenever more than one AUTHENTICATION_BACKENDS is
-            # configured (always true here -- see horilla/settings/base.py) and
-            # otherwise raises ValueError, hard-crashing the final onboarding step.
-            user.backend = "base.auth_backends.CompanyScopedBackend"
-            login(request, user)
-            employee_personal_info = form.save(commit=False)
-            employee_personal_info.employee_user_id = user
-            employee_personal_info.email = candidate.email
-            if candidate.profile and candidate.profile.storage.exists(
-                candidate.profile.name
-            ):  # 896
-                filename = os.path.basename(candidate.profile.name)
-                employee_personal_info.employee_profile.save(
-                    filename, ContentFile(candidate.profile.read()), save=False
-                )
-
-            employee_personal_info.is_from_onboarding = True
-            employee_personal_info.save()
-
-            candidate.converted_employee_id = employee_personal_info
-            candidate.save()
-
-            EmployeeWorkInformation.objects.update_or_create(
-                employee_id=employee_personal_info,
-                defaults={
-                    "department_id": candidate.job_position_id.department_id,
-                    "job_position_id": candidate.job_position_id,
-                    "company_id": candidate.recruitment_id.company_id,
-                    "date_joining": candidate.joining_date,
-                    "email": candidate.email,
-                },
-            )
-
-            Document.objects.bulk_create(
-                [
-                    Document(
-                        title=doc.title,
-                        employee_id=employee_personal_info,
-                        document=doc.document,
-                        status=doc.status,
-                        reject_reason=doc.reject_reason,
-                    )
-                    for doc in candidate.candidatedocument_set.all()
-                ]
-            )
-
-            onboarding_portal.count = 3
-            onboarding_portal.save()
-            messages.success(
-                request, _("Employee personal details created successfully..")
-            )
+            # Finished here or by another request: the bank step sorts it out.
             return redirect("employee-bank-details", token)
     return render(
         request,
@@ -1404,12 +1345,105 @@ def employee_creation(request, token):
     )
 
 
+@transaction.atomic
+def create_portal_employee(request, onboarding_portal, form, password):
+    """Create the login account and the employee of this link, and sign them in.
+
+    True when done. The link is locked and looked at again, so it makes one account
+    even when the form is sent twice.
+    """
+    onboarding_portal = OnboardingPortal._base_manager.select_for_update().get(
+        pk=onboarding_portal.pk
+    )
+    if (
+        not onboarding_portal.is_open()
+        or onboarding_portal.account_id_id
+        or stop_reason(onboarding_portal)
+    ):
+        return False
+    candidate = onboarding_portal.candidate_id
+    address = onboarding_portal.issued_email
+    user = HorillaUser.objects.create(
+        username=address, email=address, password=password
+    )
+    # login() needs a backend by name, as this user never went through authenticate().
+    user.backend = "base.auth_backends.CompanyScopedBackend"
+    request.session.pop(PORTAL_PASSWORD_KEY, None)
+    login(request, user)
+    employee_personal_info = form.save(commit=False)
+    employee_personal_info.employee_user_id = user
+    employee_personal_info.email = address
+    if candidate.profile and candidate.profile.storage.exists(
+        candidate.profile.name
+    ):  # 896
+        filename = os.path.basename(candidate.profile.name)
+        employee_personal_info.employee_profile.save(
+            filename, ContentFile(candidate.profile.read()), save=False
+        )
+
+    employee_personal_info.is_from_onboarding = True
+    employee_personal_info.save()
+
+    candidate.converted_employee_id = employee_personal_info
+    candidate.save()
+
+    EmployeeWorkInformation.objects.update_or_create(
+        employee_id=employee_personal_info,
+        defaults={
+            "department_id": candidate.job_position_id.department_id,
+            "job_position_id": candidate.job_position_id,
+            "company_id": candidate.recruitment_id.company_id,
+            "date_joining": candidate.joining_date,
+            "email": address,
+        },
+    )
+
+    Document.objects.bulk_create(
+        [
+            Document(
+                title=doc.title,
+                employee_id=employee_personal_info,
+                document=doc.document,
+                status=doc.status,
+                reject_reason=doc.reject_reason,
+            )
+            for doc in candidate.candidatedocument_set.all()
+        ]
+    )
+
+    onboarding_portal.account_id = user
+    onboarding_portal.count = 3
+    onboarding_portal.save()
+    return True
+
+
 def open_onboarding_portal(token):
     """The portal for ``token`` if its link may still be used, else None."""
     portal = OnboardingPortal.find_by_token(token)
     if portal is None or not portal.is_open():
         return None
     return portal
+
+
+def visit_onboarding_portal(request, token):
+    """(portal, None) for a link that may be used now, or (None, the page to show).
+
+    Every step starts here. A link that no longer fits its candidate is ended; the
+    visitor sees no reason and the people who handle the candidate are told.
+    """
+    portal = open_onboarding_portal(token)
+    reason = portal and stop_reason(portal)
+    if reason:
+        stop_portal(portal, reason)
+    elif portal is not None:
+        return portal, None
+    else:
+        ended = OnboardingPortal.find_by_token(token)
+        if ended is None or ended.is_active or ended.used:
+            # Unknown, expired or already completed: the link no longer reads or
+            # writes anything. Bank details are edited from the profile after this.
+            return None, render(request, "404.html")
+    return None, render(request, "onboarding/portal_closed.html", status=410)
 
 
 def _bank_details_form_for_display(bank_info):
@@ -1436,23 +1470,14 @@ def employee_bank_details(request, token):
     GET : return bank details creation template
     POST : return employee_bank_details_save function
     """
-    onboarding_portal = open_onboarding_portal(token)
-    if onboarding_portal is None:
-        # Unknown, expired or already completed: the link no longer reads or
-        # writes anything. Bank details are edited from the profile after this.
-        return render(request, "404.html")
-    if onboarding_portal.count < 3:
+    onboarding_portal, stopped = visit_onboarding_portal(request, token)
+    if stopped:
+        return stopped
+    if not onboarding_portal.account_id_id:
         return redirect("employee-creation", token)
 
-    user = HorillaUser.objects.filter(
-        username=onboarding_portal.candidate_id.email
-    ).first()
-    employee = Employee.objects.filter(employee_user_id=user).first()
-    bank_info = (
-        EmployeeBankDetails.objects.filter(employee_id=employee).first()
-        if employee is not None
-        else None
-    )
+    employee = portal_employee(onboarding_portal)
+    bank_info = EmployeeBankDetails.objects.filter(employee_id=employee).first()
     form = _bank_details_form_for_display(bank_info)
     if request.method == "POST":
         form = BankDetailsCreationForm(
@@ -1485,11 +1510,7 @@ def employee_bank_details_save(form, request, onboarding_portal):
     GET : return welcome onboard view
     """
     employee_bank_detail = form.save(commit=False)
-    candidate = onboarding_portal.candidate_id
-    employee = candidate.converted_employee_id or Employee.objects.get(
-        employee_user_id__username=candidate.email
-    )
-    employee_bank_detail.employee_id = employee
+    employee_bank_detail.employee_id = portal_employee(onboarding_portal)
     employee_bank_detail.save()
     onboarding_portal.count = 4
     onboarding_portal.used = True

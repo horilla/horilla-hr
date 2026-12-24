@@ -1,0 +1,29 @@
+{% load static i18n %}
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{% trans "Employee Onboarding" %}</title>
+    <link rel="stylesheet" href="{% static 'build/css/style.min.css' %}" />
+</head>
+
+<body>
+    <div id="main">
+        <main class="oh-onboarding">
+            <div class="oh-onboarding-card">
+                <div class="oh-onboarding-card__container">
+                    <h2 class="oh-onboarding-card__title text-center">
+                        {% trans "This link can no longer be used" %}
+                    </h2>
+                    <p class="oh-onboarding-card__subtitle text-center">
+                        {% trans "Please ask the HR team what to do next." %}
+                    </p>
+                </div>
+            </div>
+        </main>
+    </div>
+</body>
+
+</html>

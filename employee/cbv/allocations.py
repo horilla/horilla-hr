@@ -154,7 +154,15 @@ class AllocationView(HorillaDetailedView):
             request.employee_candidate = candidate
             instance = candidate.converted_employee_id
             if instance is None and (candidate.hired or candidate.onboarding_stage):
-                instance, _created = Employee.objects.get_or_create(
+                from onboarding.portal import address_problem, explain
+
+                # An account that already has this address is somebody's own; it is
+                # not taken over for the candidate.
+                problem = address_problem(candidate)
+                if problem:
+                    messages.warning(request, explain(problem, candidate))
+                    return HorillaFormView.HttpResponse()
+                instance = Employee.objects.create(
                     employee_first_name=candidate.name,
                     email=candidate.email,
                     phone=candidate.mobile,

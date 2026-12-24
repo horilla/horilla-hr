@@ -260,6 +260,14 @@ class OnboardingPortalSerializer(serializers.ModelSerializer):
         """Only a hash of the token is kept (see OnboardingPortal.issue_token)."""
         return OnboardingPortal.hash_token(value)
 
+    def update(self, instance, validated_data):
+        if "token" in validated_data:
+            instance.candidate_id = validated_data.get(
+                "candidate_id", instance.candidate_id
+            )
+            instance.bind_to_candidate()
+        return super().update(instance, validated_data)
+
     def get_candidate_id(self, obj):
         if obj.candidate_id:
             return {

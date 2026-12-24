@@ -375,6 +375,19 @@ class OnboardingPortal(HorillaModel):
     used = models.BooleanField(default=False)
     count = models.IntegerField(default=0)
     profile = models.ImageField(upload_to="employee/profile", null=True, blank=True)
+    # Whom the link serves: the address it was issued for, and the login account it
+    # created. Both are set by the portal only.
+    issued_email = models.EmailField(
+        max_length=254, blank=True, default="", editable=False
+    )
+    account_id = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+        editable=False,
+    )
     objects = HorillaCompanyManager("candidate_id__recruitment_id__company_id")
 
     # How long a portal link works after it is (re)issued. The link needs no
@@ -428,12 +441,24 @@ class OnboardingPortal(HorillaModel):
                 cls.objects.filter(pk=portal.pk).update(token=cls.hash_token(token))
         return portal
 
+    def bind_to_candidate(self):
+        """A new token serves the candidate's present address and has no account yet."""
+        self.issued_email = self.candidate_id.email
+        self.account_id = None
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and not self.issued_email:
+            self.issued_email = self.candidate_id.email
+        super().save(*args, **kwargs)
+
     def issue_token(self, token):
         """Start a fresh portal run with ``token``; the expiry restarts now.
 
         Only a hash of ``token`` is stored; the plain value goes in the email.
         """
         self.token = self.hash_token(token)
+        self.bind_to_candidate()
+        self.is_active = True
         self.used = False
         self.count = 0
         self.profile = None

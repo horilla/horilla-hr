@@ -1744,10 +1744,14 @@ class OnboardingPortalTests(SecurityProofCase):
         from onboarding.models import OnboardingPortal
 
         token = secrets.token_hex(15)
-        portal = OnboardingPortal.objects.create(
-            candidate_id=self.candidate, token=token, count=kw.pop("count", 3), **kw
-        )
-        return portal
+        # The steps up to the bank details are done: the portal made this account.
+        kw = {
+            "candidate_id": self.candidate,
+            "count": 3,
+            "account_id": self.hire_user,
+            **kw,
+        }
+        return OnboardingPortal.objects.create(token=token, **kw)
 
     def _bank_post(self, token):
         return self.client_as("anonymous").post(
@@ -1849,7 +1853,10 @@ class OnboardingPortalTests(SecurityProofCase):
         self.assertEqual(portal.count, 0)
 
     def test_fresh_portal_first_step_works(self):
-        portal = self._portal(count=0)
+        candidate = make_candidate(
+            recruitment=self.candidate.recruitment_id, email="fresh@cand.test"
+        )
+        portal = self._portal(candidate_id=candidate, count=0, account_id=None)
         resp = self.client_as("anonymous").get(
             f"/onboarding/user-creation/{portal.token}/"
         )
