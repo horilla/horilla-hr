@@ -70,11 +70,11 @@ class AssetPageTests(TestCase):
         self.assertEqual(asset.asset_category_id, category)
 
     def test_a_category_can_be_created_from_the_asset_form(self):
-        self.client.get(reverse("asset-creation-new"), **HX)  # registers the route
-        route = "dynamic-path-asset_category_id-" + self.client.session.session_key
-        # By path, as the form's own button does: reverse() does not see a route that was
-        # appended to the URL list after its cache was built.
-        url = "/" + route + "?dynamic_field=asset_category_id"
+        page = self.client.get(reverse("asset-creation-new"), **HX).content.decode()
+        # The address the form's own "Create" button uses.
+        url = re.search(
+            r'hx-get="([^"]*\?dynamic_field=asset_category_id)"', page
+        ).group(1)
         self.client.post(
             url,
             {

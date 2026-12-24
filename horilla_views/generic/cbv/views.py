@@ -25,6 +25,7 @@ from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import resolve, reverse
 from django.utils import translation
+from django.utils.crypto import get_random_string
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import DetailView, FormView, ListView, TemplateView
@@ -137,9 +138,9 @@ def list_view_key(view_class) -> str:
     return f"{view_class.__module__}.{view_class.__qualname__}"
 
 
-def find_list_view(key: str):
-    """The list view class named ``key``, loading its module first if this worker has not."""
-    view_class = LIST_VIEW_REGISTRY.get(key)
+def find_list_view(key: str, registry: dict = LIST_VIEW_REGISTRY):
+    """The view class named ``key``, loading its module first if this worker has not."""
+    view_class = registry.get(key)
     parts = key.split(".")
     for end in range(len(parts) - 1, 0, -1):
         if view_class is not None:
@@ -148,8 +149,59 @@ def find_list_view(key: str):
             import_module(".".join(parts[:end]))
         except ImportError:
             continue
-        view_class = LIST_VIEW_REGISTRY.get(key)
+        view_class = registry.get(key)
     return view_class
+
+
+def session_route_key(request) -> str:
+    """
+    A random value for the routes a worker registers for one session. The session id
+    itself is a credential, so it must not become part of an address.
+    """
+    key = request.session.get("dynamic_route_key")
+    if not key:
+        key = request.session["dynamic_route_key"] = get_random_string(32)
+    return key
+
+
+# Every form view class by dotted name, for the "Create ..." choices of other forms.
+FORM_VIEW_REGISTRY: dict = {}
+_CREATE_ROUTE_SALT = "horilla_views.dynamic-create-route"
+
+
+def dynamic_create_path(request, view_class) -> str:
+    """
+    Address of the small form that creates a record from inside another form. It names the
+    form in a signed note for this user, so any worker can serve it.
+    """
+    key = list_view_key(view_class)
+    if FORM_VIEW_REGISTRY.get(key) is not view_class:
+        # a class made inside a function: only this worker can find it
+        route = f"dynamic-create-{view_class.__name__}-{session_route_key(request)}/"
+        register_dynamic_url(route, view_class.as_view())
+        return f"/{route}"
+    token = signing.dumps(
+        {"view": key, "u": request.user.pk},
+        salt=_CREATE_ROUTE_SALT,
+        serializer=_RouteJSON,
+        compress=True,
+    )
+    return reverse("dynamic-create", kwargs={"token": token})
+
+
+def dynamic_create_route(request, token: str):
+    """Serve the form named by a token of ``dynamic_create_path``."""
+    if not request.user.is_authenticated:
+        return unauthenticated_response(request)
+    try:
+        state = signing.loads(token, salt=_CREATE_ROUTE_SALT, serializer=_RouteJSON)
+        view_class = find_list_view(state["view"], FORM_VIEW_REGISTRY)
+        same_user = state["u"] == request.user.pk
+    except (signing.BadSignature, KeyError, TypeError):
+        raise Http404
+    if view_class is None or not same_user:
+        raise Http404
+    return view_class.as_view()(request)
 
 
 def list_view_route(request, handler: str, token: str):
@@ -847,7 +899,7 @@ class HorillaListView(ListView):
                 get_import_sheet_path = f"get-import-sheet-{token}/"
                 post_import_sheet_path = f"post-import-sheet-{token}/"
             else:
-                session_key = self.request.session.session_key
+                session_key = session_route_key(self.request)
                 get_import_sheet_path = (
                     f"get-import-sheet-{self.view_id}-{session_key}/"
                 )
@@ -865,7 +917,7 @@ class HorillaListView(ListView):
                 get_bulk_path = f"get-bulk-update-{token}/"
                 post_bulk_path = f"post-bulk-update-{token}/"
             else:
-                session_key = self.request.session.session_key
+                session_key = session_route_key(self.request)
                 get_bulk_path = f"get-bulk-update-{self.view_id}-{session_key}/"
                 post_bulk_path = f"post-bulk-update-{self.view_id}-{session_key}/"
                 register_dynamic_url(get_bulk_path, self.serve_bulk_form)
@@ -2320,6 +2372,11 @@ class HorillaFormView(FormView):
     # [(field_name, DynamicFormView, [other_field1, ...])] - other_fields are passed the selected field's value.
     dynamic_create_fields: list = []
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        if "<locals>" not in cls.__qualname__:
+            FORM_VIEW_REGISTRY[list_view_key(cls)] = cls
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         request = getattr(_thread_locals, "request", None)
@@ -2371,6 +2428,10 @@ class HorillaFormView(FormView):
         )
 
         context["dynamic_create_fields"] = self.dynamic_create_fields
+        context["dynamic_create_paths"] = {
+            dynamic_tuple[0]: dynamic_create_path(self.request, dynamic_tuple[1])
+            for dynamic_tuple in self.dynamic_create_fields
+        }
         context["form_class_path"] = self.form_class_path
         context["view_id"] = self.view_id
         context["hx_confirm"] = self.hx_confirm
@@ -2490,14 +2551,6 @@ class HorillaFormView(FormView):
                         },
                     )
 
-                    dynamic_path_route = (
-                        f"dynamic-path-{field}-{self.request.session.session_key}"
-                    )
-                    register_dynamic_url(
-                        dynamic_path_route,
-                        view.as_view(),
-                        name=dynamic_path_route,
-                    )
                     queryset = form.fields[field].queryset
                     choices = [(instance.id, instance) for instance in queryset]
                     choices.insert(0, ("", "Select option"))

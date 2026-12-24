@@ -11,6 +11,7 @@ from horilla_views.generic.cbv.views import (
     HorillaListView,
     ReloadMessages,
     dispatch_profile_tab,
+    dynamic_create_route,
     list_view_route,
 )
 
@@ -76,9 +77,9 @@ urlpatterns = list_view_routes + [
         name="generic-history",
     ),
     path(
-        "dynamic-path/<str:field>/<str:session_key>/",
-        views.DynamicView.as_view(),
-        name="dynamic-path",
+        "dynamic-create/<str:token>/",
+        dynamic_create_route,
+        name="dynamic-create",
     ),
     path("export-list-view/<slug:short_id>/", views.export_data, name="export-list"),
     path(

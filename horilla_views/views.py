@@ -19,7 +19,7 @@ from django.core.cache import cache as CACHE
 from django.core.exceptions import FieldDoesNotExist
 from django.db import connection, router
 from django.db.models.fields.related import ForeignKey, OneToOneField
-from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
 from django.utils.decorators import method_decorator
@@ -1311,23 +1311,6 @@ def export_data(request, *args, **kwargs):
         final_rows.append(row[1:])
 
     return render_export_file(request, export_format, file_name, headers, final_rows)
-
-
-@method_decorator(login_required, name="dispatch")
-@method_decorator(hx_request_required, name="dispatch")
-class DynamicView(View):
-    """
-    DynamicView
-    """
-
-    def get(self, request, *args, **kwargs):
-
-        field = kwargs.get("field")
-        session_key = kwargs.get("session_key")
-        if session_key != request.session.session_key:
-            return HttpResponseForbidden("Invalid session key.")
-
-        return render(request, "dynamic.html", {"field": field})
 
 
 @func_login_required
