@@ -78,7 +78,8 @@ class DashboardDepartmentPayslip(HorillaListView):
     ]
 
     row_attrs = """
-                onclick="window.location.href='/payroll/view-payslip/?department={department_id}&month={month}&department={department_id}'"
+                data-url="/payroll/view-payslip/?department={department_id}&month={month}&department={department_id}"
+                onclick="window.location.href=this.dataset.url"
                 """
 
 

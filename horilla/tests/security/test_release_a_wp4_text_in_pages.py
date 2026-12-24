@@ -1,10 +1,15 @@
 """Names and titles that the server itself puts into HTML come out as text."""
 
+import re
+from datetime import date
+from html import unescape
+
 from django.template import Context, Template
 from django.urls import reverse
 
 from base.models import Department, JobPosition
-from employee.models import Employee
+from employee.models import Employee, EmployeeWorkInformation
+from horilla.testkit.factories import make_payslip
 from horilla.tests.security.base import SecurityProofCase
 from offboarding.models import (
     Offboarding,
@@ -105,6 +110,32 @@ class NamesInHtmlTests(SecurityProofCase):
 
         self.assertIn("Stand-up", GoogleMeeting(title="Stand-up").get_title_column())
         self.assertIn(SHOWN, GoogleMeeting(title=NAME).get_title_column())
+
+
+class NamesInScriptTests(SecurityProofCase):
+    def test_the_department_row_of_the_payroll_dashboard(self):
+        """The link holds the name; the script only reads the link."""
+        name = "x';window.typed=1;'"
+        department = Department.objects.create(department=name)
+        department.company_id.set([self.company_a])
+        EmployeeWorkInformation._base_manager.filter(employee_id=self.colleague).update(
+            department_id=department
+        )
+        today = date.today()
+        make_payslip(
+            employee=self.colleague,
+            start_date=today.replace(day=1),
+            end_date=today,
+            gross_pay=500,
+            net_pay=111,
+        )
+        page = self.client_as("superuser").get(
+            reverse("dashboard-department-chart-list"), **HX
+        )
+        body = unescape(page.content.decode())
+        self.assertIn(f"?department={name}&", body)
+        for script in re.findall(r'onclick="([^"]*)"', body):
+            self.assertNotIn("window.typed", script)
 
 
 class SavedConditionTableTests(SecurityProofCase):
