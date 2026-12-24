@@ -37,7 +37,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import escape, format_html
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
@@ -2159,7 +2159,7 @@ def employee_create_update_personal_info(request, obj_id=None):
         )
     errors = "\n".join(
         [
-            f"<li>{form.fields.get(field, field).label}: {', '.join(errors)}</li>"
+            f"<li>{escape(form.fields.get(field, field).label)}: {escape(', '.join(errors))}</li>"
             for field, errors in form.errors.items()
         ]
     )
@@ -2203,7 +2203,7 @@ def employee_update_work_info(request, obj_id=None):
         )
     errors = "\n".join(
         [
-            f"<li>{form.fields.get(field, field).label}: {', '.join(errors)}</li>"
+            f"<li>{escape(form.fields.get(field, field).label)}: {escape(', '.join(errors))}</li>"
             for field, errors in form.errors.items()
         ]
     )
@@ -2241,7 +2241,7 @@ def employee_update_bank_details(request, obj_id=None):
         )
     errors = "\n".join(
         [
-            f"<li>{form.fields.get(field, field).label}: {', '.join(errors)}</li>"
+            f"<li>{escape(form.fields.get(field, field).label)}: {escape(', '.join(errors))}</li>"
             for field, errors in form.errors.items()
         ]
     )

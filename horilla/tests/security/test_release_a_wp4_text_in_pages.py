@@ -4,6 +4,7 @@ from django.template import Context, Template
 from django.urls import reverse
 
 from base.models import Department, JobPosition
+from employee.models import Employee
 from horilla.tests.security.base import SecurityProofCase
 from offboarding.models import (
     Offboarding,
@@ -84,6 +85,16 @@ class NamesInHtmlTests(SecurityProofCase):
         url = reverse("get-mail-preview")
         self.assertContains(client.post(url, data, **HX), "Preview shown for Person")
         Candidate._base_manager.filter(pk__in=data["candidates"]).update(name=NAME)
+        self.assertShownAsText(client.post(url, data, **HX))
+
+    def test_the_employee_named_in_the_mail_preview(self):
+        data = {"body": "<p>Hello</p>", "employees": [self.report.pk, self.colleague.pk]}
+        client = self.client_as("superuser")
+        url = reverse("get-employee-mail-preview")
+        self.assertContains(client.post(url, data, **HX), "Preview shown for ")
+        Employee._base_manager.filter(pk__in=data["employees"]).update(
+            employee_first_name=NAME
+        )
         self.assertShownAsText(client.post(url, data, **HX))
 
     def test_the_title_column_of_online_meetings(self):
