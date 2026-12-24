@@ -60,6 +60,8 @@ def move_login_address(sender, instance, **_kwargs):
         still_in_use = same_address(work_email, stored)
     else:
         still_in_use = not instance.email and same_address(employee.email, stored)
+        # The first work email replaces the personal one, for the same reason
+        stored = stored or employee.email
     if stored and still_in_use:
         return
     follow_contact_address(_signed_in_user(), user, stored, instance.email)

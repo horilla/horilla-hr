@@ -204,6 +204,9 @@ class ResetLinkRecipientTests(LoginAddressCase):
         )
 
     def test_an_address_the_login_does_not_use_does_not_move_it(self):
+        EmployeeWorkInformation._base_manager.filter(employee_id=self.colleague).update(
+            email="desk@test.horilla"
+        )
         self.edit_page_work("hr_manager", self.colleague)
         self.assertEqual(self.login_address(self.colleague), "colleague@test.horilla")
 

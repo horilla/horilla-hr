@@ -2584,6 +2584,17 @@ class ChangeUsernameForm(forms.Form):
         self.user = user
         super(ChangeUsernameForm, self).__init__(*args, **kwargs)
 
+    def clean_username(self):
+        """
+        Somebody else's login address can't be a username: a password reset looks
+        for a username first, so the owner of the address would get no link.
+        """
+        username = self.cleaned_data["username"]
+        others = HorillaUser.objects.exclude(pk=self.user.pk)
+        if others.filter(email__iexact=username.strip()).exists():
+            raise forms.ValidationError(_("Username already exists."))
+        return username
+
     def clean_password(self):
         username = self.cleaned_data.get("username")
         if HorillaUser.objects.filter(username=username).exists():
