@@ -52,7 +52,7 @@ from django.views import View
 from django.views.decorators.http import require_http_methods
 from django.views.generic import RedirectView, TemplateView
 from rest_framework_simplejwt.authentication import JWTAuthentication
-from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
+from rest_framework_simplejwt.exceptions import AuthenticationFailed, TokenError
 from rest_framework_simplejwt.tokens import UntypedToken
 
 from accessibility.accessibility import ACCESSBILITY_FEATURE
@@ -9384,9 +9384,13 @@ def is_jwt_token_valid(auth_header):
         UntypedToken(token)  # Will raise if invalid
         validated_token = JWTAuthentication().get_validated_token(token)
         user = JWTAuthentication().get_user(validated_token)
-        return user
-    except (InvalidToken, TokenError):
+    except (AuthenticationFailed, TokenError):
+        # not a valid token (InvalidToken), or its account is closed or gone
         return None
+    employee = getattr(user, "employee_get", None)
+    if employee is not None and not employee.is_active:
+        return None  # archived: refused at once, as the API does
+    return user
 
 
 def _token_user_can_access_media(user, path):

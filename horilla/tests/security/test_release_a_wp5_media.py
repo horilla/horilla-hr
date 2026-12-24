@@ -7,20 +7,26 @@ fails for a file field without an entry here or without a rule in
 deciding who reads its files.
 """
 
+import importlib
 import json
 import os
+import pkgutil
 import shutil
 import tempfile
 from datetime import date, timedelta
 
+from django import forms
 from django.apps import apps
 from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import models, transaction
 from django.test import override_settings
+from rest_framework import serializers
 from rest_framework_simplejwt.tokens import AccessToken
 
-from employee.models import EmployeeWorkInformation
+import horilla_api
+from base.media_access import MEDIA_RULES
+from employee.models import Employee, EmployeeWorkInformation
 from horilla.testkit import make_employee, make_user
 from horilla.testkit.factories import (
     make_attendance,
@@ -744,3 +750,118 @@ class TokenRequestTests(MediaCase):
             self.read_with_token("other_company_admin", "employee/profile/avatar.png"),
             200,
         )
+
+    def test_token_of_an_archived_employee_opens_nothing(self):
+        """The API refuses such a token at once; so does the file address."""
+        document, _readers = self.BUILDERS["horilla_documents.Document.document"](self)
+        path = document.document.name
+        self.assertEqual(self.read_with_token("report", path), 200)
+        Employee.objects.filter(pk=self.report.pk).update(is_active=False)
+        self.assertEqual(self.read_with_token("report", path), 302)
+
+    def test_token_of_a_closed_or_deleted_account_leads_to_the_login_page(self):
+        document, _readers = self.BUILDERS["horilla_documents.Document.document"](self)
+        path = document.document.name
+        user = self.users["report"]
+        header = {"HTTP_AUTHORIZATION": f"Bearer {AccessToken.for_user(user)}"}
+        user.is_active = False
+        user.save()
+        self.assertEqual(self.read(None, path, **header)[0], 302)
+        removed = make_user("removed")
+        header = {"HTTP_AUTHORIZATION": f"Bearer {AccessToken.for_user(removed)}"}
+        removed.delete()
+        self.assertEqual(self.read(None, path, **header)[0], 302)
+
+
+def subclasses(parent):
+    for child in parent.__subclasses__():
+        yield child
+        yield from subclasses(child)
+
+
+class ExistingFilesByIdTests(MediaCase):
+    """
+    Whoever may read a record may read the files attached to it, so a caller must
+    not be able to attach a file that is already there by naming its id.
+    """
+
+    def attached_file_models(self):
+        return {
+            model(label.rsplit(".", 1)[0])
+            for label, rule in MEDIA_RULES.items()
+            if apps.is_installed(label.split(".")[0])
+            and "_attached_to" in rule.__qualname__
+        }
+
+    def test_no_serializer_or_form_takes_the_id_of_a_file(self):
+        files = self.attached_file_models()
+        self.assertGreater(len(files), 5)
+        for config in apps.get_app_configs():
+            for name in ("forms", "serializers"):
+                if importlib.util.find_spec(f"{config.name}.{name}"):
+                    importlib.import_module(f"{config.name}.{name}")
+        for module in pkgutil.walk_packages(horilla_api.__path__, "horilla_api."):
+            if ".tests" not in module.name:
+                importlib.import_module(module.name)
+
+        def takes_ids(field):
+            field = getattr(field, "child_relation", field)
+            queryset = getattr(field, "queryset", None)
+            return queryset is not None and queryset.model in files
+
+        found, seen = [], 0
+        for item in set(subclasses(serializers.ModelSerializer)):
+            if getattr(getattr(item, "Meta", None), "model", None) is None:
+                continue
+            seen += 1
+            for name, field in item().get_fields().items():
+                if not field.read_only and takes_ids(field):
+                    found.append(f"{item.__module__}.{item.__name__}.{name}")
+        self.assertGreater(seen, 100)
+        seen = 0
+        for item in set(subclasses(forms.ModelForm)):
+            seen += 1
+            if any(takes_ids(field) for field in item.base_fields.values()):
+                # some forms replace the field by an upload when they are built
+                for name, field in item().fields.items():
+                    if takes_ids(field):
+                        found.append(f"{item.__module__}.{item.__name__}.{name}")
+        self.assertGreater(seen, 200)
+        self.assertEqual([], sorted(found))
+
+    def test_the_asset_api_does_not_attach_a_photo_by_id(self):
+        photo, _readers = self.BUILDERS["asset.ReturnImages.image"](self)
+        path = photo.image.name
+        self.users["other_company_employee"].user_permissions.set(
+            Permission.objects.filter(content_type__app_label="asset")
+        )
+        self.assert_refused("other_company_employee", path)
+        category = model("asset.AssetCategory").objects.create(
+            asset_category_name="Laptops of B", asset_category_description="text"
+        )
+        category.company_id.add(self.company_b)
+        asset = model("asset.Asset").objects.create(
+            asset_name="Laptop",
+            asset_tracking_id="B-1",
+            asset_purchase_date=TODAY,
+            asset_purchase_cost=1,
+            asset_category_id=category,
+        )
+        response = self.client_as(None).post(
+            "/api/asset/asset-allocations/",
+            data=json.dumps(
+                {
+                    "asset_id": asset.pk,
+                    "assigned_to_employee_id": self.other.pk,
+                    "assigned_by_employee_id": self.other.pk,
+                    "assign_images": [photo.pk],
+                    "return_images": [photo.pk],
+                }
+            ),
+            content_type="application/json",
+            HTTP_AUTHORIZATION="Bearer "
+            + str(AccessToken.for_user(self.users["other_company_employee"])),
+        )
+        self.assertEqual(response.status_code, 201, response.content[:300])
+        self.assertEqual(response.json()["assign_images"], [])
+        self.assert_refused("other_company_employee", path)

@@ -46,6 +46,8 @@ class AssetAssignmentSerializer(serializers.ModelSerializer):
     class Meta:
         model = AssetAssignment
         fields = "__all__"
+        # Photos are uploaded, not chosen by id.
+        read_only_fields = ("assign_images", "return_images")
 
 
 class AssetAssignmentGetSerializer(serializers.ModelSerializer):
@@ -117,6 +119,7 @@ class AssetApproveSerializer(serializers.ModelSerializer):
             "assigned_by_employee_id",
             "assign_images",
         ]
+        read_only_fields = ("assign_images",)
 
     def validate_asset_id(self, value):
         asset_request = self.context.get("asset_request")

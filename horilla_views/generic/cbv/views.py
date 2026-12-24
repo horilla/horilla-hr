@@ -167,6 +167,7 @@ def session_route_key(request) -> str:
 # Every form view class by dotted name, for the "Create ..." choices of other forms.
 FORM_VIEW_REGISTRY: dict = {}
 _CREATE_ROUTE_SALT = "horilla_views.dynamic-create-route"
+_CREATE_ROUTE_MAX_AGE = 60 * 60 * 24
 
 
 def dynamic_create_path(request, view_class) -> str:
@@ -194,7 +195,12 @@ def dynamic_create_route(request, token: str):
     if not request.user.is_authenticated:
         return unauthenticated_response(request)
     try:
-        state = signing.loads(token, salt=_CREATE_ROUTE_SALT, serializer=_RouteJSON)
+        state = signing.loads(
+            token,
+            salt=_CREATE_ROUTE_SALT,
+            serializer=_RouteJSON,
+            max_age=_CREATE_ROUTE_MAX_AGE,
+        )
         view_class = find_list_view(state["view"], FORM_VIEW_REGISTRY)
         same_user = state["u"] == request.user.pk
     except (signing.BadSignature, KeyError, TypeError):

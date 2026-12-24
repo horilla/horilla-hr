@@ -7,8 +7,11 @@ links. They now carry a signed note of the view, tied to the person the page was
 import re
 import subprocess
 import sys
+import time
+from unittest import mock
 
 from django.conf import settings
+from django.core import signing
 from django.urls import clear_url_caches, resolve, reverse
 
 from asset.models import AssetCategory
@@ -161,3 +164,14 @@ class CreateFromAFormTests(SecurityProofCase):
         self.hr_user.user_permissions.clear()
         response = self.client_as("hr_manager").get(link, **HX)
         self.assertNotIn("asset_category_name", response.content.decode())
+
+    def test_the_link_stops_working_after_a_day(self):
+        for hours, status in ((23, 200), (25, 404)):
+            drawn = signing.b62_encode(int(time.time()) - hours * 3600)
+            with mock.patch.object(
+                signing.TimestampSigner, "timestamp", return_value=drawn
+            ):
+                link = self.link()
+            with self.subTest(hours=hours):
+                response = self.client_as("superuser").get(link, **HX)
+                self.assertEqual(status, response.status_code)
