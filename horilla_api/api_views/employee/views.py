@@ -235,6 +235,10 @@ class EmployeeAPIView(APIView):
     def delete(self, request, pk):
         try:
             employee = Employee.objects.get(pk=pk)
+            if not can_modify_account(request.user, employee.employee_user_id):
+                return Response(
+                    {"error": _("Account has more privileges than yours.")}, status=403
+                )
             employee.delete()
         except Employee.DoesNotExist:
             return Response(
