@@ -21,6 +21,7 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_POST
 
 from base.backends import ConfiguredEmailBackend
+from horilla.base_address import mail_base_address
 from horilla.decorators import login_required, permission_required
 from horilla.export_safety import safe_cell
 from horilla.http.response import HorillaRedirect
@@ -141,7 +142,8 @@ def audience_tab(request, pk):
 
 
 def _answer_url(request, invitation):
-    return request.build_absolute_uri(reverse("survey-answer", args=[invitation.token]))
+    path = reverse("survey-answer", args=[invitation.token])
+    return mail_base_address(request).url + path
 
 
 def _send_invitations(request, survey, invitations, *, reminder=False):

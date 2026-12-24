@@ -5,6 +5,7 @@ import logging
 import string
 import threading
 from typing import Iterable
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 from django.apps import apps
@@ -18,6 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 
 from base.models import Announcement, IntegrationApps
 from employee.models import Employee
+from horilla.base_address import mail_base_address
 from horilla.decorators import check_integration_enabled, login_required
 from horilla.horilla_middlewares import _thread_locals
 from notifications.signals import notify
@@ -378,7 +380,7 @@ def send_notification_task(request, recipient, verb, redirect, icon):
     Background task to send a notification message via WhatsApp.
     """
     try:
-        link = request.build_absolute_uri(redirect) if redirect else None
+        link = urljoin(mail_base_address(request).url, redirect) if redirect else None
         message = f"{verb}\nFor more details, \n{link}." if link else verb
 
         recipients = (

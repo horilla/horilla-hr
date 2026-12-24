@@ -8,6 +8,7 @@ from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
+from horilla.base_address import mail_base_address
 from horilla.config import logger
 from horilla.decorators import login_required, permission_required
 from horilla.http.response import HorillaRedirect
@@ -89,7 +90,7 @@ def html_to_text(html):
 def post_recruitment_in_linkedin(
     request, recruitment, linkedin_acc, feed_type="feed", group_id=None
 ):
-    site_url = request.build_absolute_uri("/")[:-1]  # Gets the base URL
+    site_url = mail_base_address(request).url
     recruitment_url = (
         f"{site_url}/recruitment/application-form?recruitmentId={recruitment.id}"
     )

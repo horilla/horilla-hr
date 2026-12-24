@@ -50,6 +50,7 @@ from base.methods import (
 from base.models import HorillaMailTemplate, JobPosition
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
 from horilla import settings
+from horilla.base_address import mail_base_address
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
@@ -798,8 +799,9 @@ logger = logging.getLogger(__name__)
 @login_required
 @all_manager_can_enter("recruitment.view_recruitment")
 def email_send(request):
-    host = request.get_host()
-    protocol = "https" if request.is_secure() else "http"
+    address = mail_base_address(request)
+    host = address.host
+    protocol = address.protocol
     no_portal = request.GET.get("no_portal") == "True"
 
     other_attachments = request.FILES.getlist("other_attachments")

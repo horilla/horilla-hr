@@ -12,6 +12,7 @@ from django.template.loader import render_to_string
 
 from base.backends import ConfiguredEmailBackend
 from employee.models import EmployeeWorkInformation
+from horilla.base_address import mail_base_address
 from horilla.horilla_middlewares import get_selected_company, set_selected_company
 from payroll.models.models import Payslip
 from payroll.views.views import payslip_pdf
@@ -29,8 +30,9 @@ class MailSendThread(Thread):
         self.result_dict = result_dict
         self.ids = ids
         self.request = request
-        self.host = request.get_host()
-        self.protocol = "https" if request.is_secure() else "http"
+        address = mail_base_address(request)
+        self.host = address.host
+        self.protocol = address.protocol
         # The thread starts without the request's selected company, which the
         # payslip PDF's currency (and every company-scoped query) depends on.
         self.company_id = get_selected_company()

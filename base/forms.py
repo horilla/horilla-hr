@@ -22,7 +22,6 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.forms import SetPasswordForm, _unicode_ci_compare
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.tokens import default_token_generator
-from django.contrib.sites.shortcuts import get_current_site
 from django.contrib.staticfiles import finders
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
@@ -82,6 +81,7 @@ from base.widgets import CustomModelChoiceWidget
 from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeTag
 from horilla import horilla_middlewares
+from horilla.base_address import mail_base_address
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.secret_fields import KeepSavedSecretsMixin
@@ -3411,27 +3411,18 @@ class PassWordResetForm(forms.Form):
 
         if domain_override:
             site_name = domain = domain_override
-        elif request is not None:
+        else:
             # get_current_site() resolves through django.contrib.sites, whose
             # only row on a normal install is the one its own migration
             # creates -- domain "example.com". Nothing in Horilla ever updates
             # it, so every reset link pointed at example.com while the rest of
-            # the product was reachable on the real host. Leave-request mail
-            # never had the problem because it takes the host straight off the
-            # request (leave/threading.py), which is what this now does too.
+            # the product was reachable on the real host.
             #
-            # request.get_host() and not the X-Forwarded-Host reader in
-            # horilla_dbtemplate.utils.site: get_host() is validated against
-            # ALLOWED_HOSTS, and a reset link is exactly the wrong place to
-            # trust an unvalidated header -- that is how reset-link poisoning
-            # works. Deployments behind a proxy should set USE_X_FORWARDED_HOST,
-            # which get_host() already honours.
-            site_name = domain = request.get_host()
-        else:
-            # No request: management commands, shell, scheduled jobs.
-            current_site = get_current_site(request)
-            site_name = current_site.name
-            domain = current_site.domain
+            # The host of the request is used only when it is a configured
+            # name; see horilla/base_address.py for the order.
+            address = mail_base_address(request)
+            site_name = domain = address.host
+            use_https = address.is_secure
         if email:
             token = token_generator.make_token(user)
             uid = urlsafe_base64_encode(force_bytes(user.pk))

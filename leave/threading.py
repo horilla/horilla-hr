@@ -11,6 +11,7 @@ from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
 
 from base.backends import ConfiguredEmailBackend
+from horilla.base_address import mail_base_address
 
 logger = logging.getLogger(__name__)
 
@@ -22,8 +23,9 @@ class LeaveMailSendThread(Thread):
         self.request = request
         self.leave_request = leave_request
         self.type = type
-        self.host = request.get_host()
-        self.protocol = "https" if request.is_secure() else "http"
+        address = mail_base_address(request)
+        self.host = address.host
+        self.protocol = address.protocol
 
     # def send_email(self, subject, content, recipients, leave_request_id="#"):
     #     email_backend = ConfiguredEmailBackend()

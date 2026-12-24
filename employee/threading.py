@@ -5,6 +5,8 @@ Async email sending for employee-invitation actions.
 import logging
 from threading import Thread
 
+from horilla.base_address import mail_base_address
+
 logger = logging.getLogger(__name__)
 
 
@@ -21,8 +23,9 @@ class InvitationMailSendThread(Thread):
         # Captured eagerly off the request -- this thread outlives the
         # request/response cycle, so the request object itself can't be
         # held onto (matches leave/threading.py's LeaveMailSendThread).
-        self.host = request.get_host()
-        self.is_secure = request.is_secure()
+        address = mail_base_address(request)
+        self.host = address.host
+        self.is_secure = address.is_secure
 
     def run(self) -> None:
         super().run()

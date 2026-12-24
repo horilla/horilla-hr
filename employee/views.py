@@ -119,6 +119,7 @@ from employee.models import (
     NoteFiles,
 )
 from employee.threading import InvitationMailSendThread
+from horilla.base_address import mail_base_address
 from horilla.decorators import (
     hx_request_required,
     logger,
@@ -2087,9 +2088,8 @@ def employee_create_update_personal_info(request, obj_id=None):
                     employee_id=form.instance, company_id__isnull=True
                 ).update(company_id=company)
             messages.success(request, _("New Employee Added."))
-            if send_employee_invitation(
-                form.instance, request.get_host(), request.is_secure()
-            ):
+            address = mail_base_address(request)
+            if send_employee_invitation(form.instance, address.host, address.is_secure):
                 messages.success(
                     request,
                     _("Invitation sent to %(employee)s.") % {"employee": form.instance},
@@ -2693,7 +2693,8 @@ def employee_send_invitation(request, emp_id):
         messages.error(request, _("This employee has no email address."))
         return HorillaRedirect(request)
 
-    sent = send_employee_invitation(employee, request.get_host(), request.is_secure())
+    address = mail_base_address(request)
+    sent = send_employee_invitation(employee, address.host, address.is_secure)
     if sent:
         messages.success(
             request, _("Invitation sent to %(employee)s.") % {"employee": employee}

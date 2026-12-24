@@ -64,6 +64,7 @@ from base.models import EmailLog, HorillaMailTemplate, JobPosition, clear_messag
 from employee.models import Employee, EmployeeWorkInformation
 from employee.views import get_content_type
 from horilla import settings
+from horilla.base_address import mail_base_address
 from horilla.decorators import (
     any_permission_required,
     hx_request_required,
@@ -3608,7 +3609,7 @@ def candidate_send_invitation(request, cand_id):
             "candidate": candidate,
             "password": password,
             "company_name": company_name,
-            "login_url": request.build_absolute_uri(reverse("candidate-login")),
+            "login_url": mail_base_address(request).url + reverse("candidate-login"),
         },
     )
     email = EmailMessage(

@@ -19,6 +19,10 @@ import logging
 from django.conf import settings as django_settings
 from django.conf.urls.static import static
 from django.contrib import admin
+from django.contrib.auth.views import (
+    PasswordResetCompleteView,
+    PasswordResetConfirmView,
+)
 from django.core.cache import cache
 from django.db import connection
 from django.http import Http404, JsonResponse
@@ -136,16 +140,25 @@ def metrics(request):
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    # django.contrib.auth.urls is here for the password_reset_* routes its forms
-    # and mails reverse. Its /accounts/login/ renders registration/login.html,
-    # which Horilla does not ship, so that one URL 500s — send it to the real
-    # login page instead. (The include was also listed twice.)
+    # Old links and bookmarks: the login page is LOGIN_URL.
     path(
         "accounts/login/",
         RedirectView.as_view(url=settings.LOGIN_URL, permanent=False),
         name="accounts-login-redirect",
     ),
-    path("accounts/", include("django.contrib.auth.urls")),
+    # The two routes behind the link of a password reset mail. The page that asks
+    # for such a mail is /forgot-password/; the rest of django.contrib.auth.urls
+    # is left out, because Horilla has its own pages for it.
+    path(
+        "accounts/reset/<uidb64>/<token>/",
+        PasswordResetConfirmView.as_view(),
+        name="password_reset_confirm",
+    ),
+    path(
+        "accounts/reset/done/",
+        PasswordResetCompleteView.as_view(),
+        name="password_reset_complete",
+    ),
     path("breadcrumbs-fragment/", breadcrumbs_fragment, name="breadcrumbs-fragment"),
     path("", include("base.urls")),
     path("", include("base.telemetry.urls")),

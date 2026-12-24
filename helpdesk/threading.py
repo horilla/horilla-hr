@@ -16,6 +16,7 @@ from base.backends import ConfiguredEmailBackend
 from base.models import Department
 from employee.models import EmployeeWorkInformation
 from helpdesk.models import Ticket
+from horilla.base_address import mail_base_address
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +32,9 @@ class TicketSendThread(Thread):
         self.type = type
         self.request = request
         self.assignees = ticket.assigned_to.all()
-        self.host = request.get_host()
-        self.protocol = "https" if request.is_secure() else "http"
+        address = mail_base_address(request)
+        self.host = address.host
+        self.protocol = address.protocol
         raised_on = ticket.get_raised_on_object()
         self.department_manager = None
         if isinstance(raised_on, Department):
@@ -149,8 +151,9 @@ class AddAssigneeThread(Thread):
         self.ticket = ticket
         self.recipients = recipient
         self.request = request
-        self.host = request.get_host()
-        self.protocol = "https" if request.is_secure() else "http"
+        address = mail_base_address(request)
+        self.host = address.host
+        self.protocol = address.protocol
 
     def run(self) -> None:
         super().run()
@@ -214,8 +217,9 @@ class RemoveAssigneeThread(Thread):
         self.ticket = ticket
         self.recipients = recipient
         self.request = request
-        self.host = request.get_host()
-        self.protocol = "https" if request.is_secure() else "http"
+        address = mail_base_address(request)
+        self.host = address.host
+        self.protocol = address.protocol
 
     def run(self) -> None:
         super().run()
