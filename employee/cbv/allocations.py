@@ -35,7 +35,7 @@ from employee.models import models as django_models
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
-from horilla.privilege import can_modify_account
+from horilla.privilege import holds_permission_over
 from horilla_views.cbv_methods import (
     allocation_manager_can_enter,
     hx_request_required,
@@ -91,6 +91,20 @@ def _may_edit_every_target(request, allow_manager=False):
         ):
             return False
     return True
+
+
+def _may_switch_login(request, employee):
+    """Whether the user may switch this person's sign-in on or off: the rule of
+    the personal details form, and never for the own account. An archived person
+    gets the sign-in back only from somebody who may archive and restore them."""
+    account = employee.employee_user_id
+    if account is None or account == request.user:
+        return False
+    if not employee.is_active and not holds_permission_over(
+        request.user, "employee.delete_employee", employee
+    ):
+        return False
+    return allocation_edit_accessibility(request, employee, allow_manager=True)
 
 
 class _KeepInstanceIdMixin:
@@ -1439,6 +1453,7 @@ class Summary(TemplateView):
         context = super().get_context_data(**kwargs)
         instance = Employee.objects.get(pk=self.request.GET["instance_id"])
         context["instance"] = instance
+        context["can_switch_login"] = _may_switch_login(self.request, instance)
 
         personal_info_fields = [
             "badge_id",
@@ -1544,11 +1559,11 @@ class ToggleDashboardAccess(View):
             return handle_no_permission(
                 request, message=_("This employee has no login account.")
             )
-        # Recruitment and onboarding managers, and a reporting manager, keep
-        # this action for ordinary accounts. It never reaches a superuser's
-        # account (unless the caller is one), and nobody switches off their own
-        # sign-in from here.
-        if account == request.user or not can_modify_account(request.user, account):
+        # Being allowed to see this page is not enough. Every employee named in
+        # the request has to pass, like in the forms of this page.
+        if not _may_edit_every_target(
+            request, allow_manager=True
+        ) or not _may_switch_login(request, instance):
             return handle_no_permission(
                 request,
                 message=_("This account's login access can't be changed from here."),

@@ -12,8 +12,10 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
+from base.models import Department, JobPosition
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.testkit import make_company, make_employee, make_user
+from recruitment.models import Candidate, Recruitment
 
 HX = {"HTTP_HX_REQUEST": "true"}
 DENIED = "decorator_404.html"
@@ -34,7 +36,7 @@ def _grant(user, dotted):
 class AllocationBase(TestCase):
     def setUp(self):
         self.client.raise_request_exception = False
-        company = make_company("Allocation Co")
+        company = self.company = make_company("Allocation Co")
         self.manager_user = make_user("almanager")
         self.manager = make_employee(
             company=company, email="almanager@test.horilla", user=self.manager_user
@@ -131,10 +133,85 @@ class ToggleLoginAccessTests(AllocationBase):
         self.assertDenied(self._toggle(self.stranger))
         self.assertTrue(self._active(self.stranger_user))
 
-    def test_a_recruitment_manager_can_still_switch_an_ordinary_account(self):
+    def test_seeing_recruitments_is_not_enough_to_switch_a_login(self):
         _grant(self.manager_user, "recruitment.view_recruitment")
+        self.assertDenied(self._toggle(self.stranger))
+        self.assertTrue(self._active(self.stranger_user))
+        self.stranger_user.is_active = False
+        self.stranger_user.save()
+        self.assertDenied(self._toggle(self.stranger))
+        self.assertFalse(self._active(self.stranger_user))
+
+    def test_a_permitted_id_beside_another_one_does_not_help(self):
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        for query_id, body_id in (
+            (self.stranger.pk, self.report.pk),
+            (self.report.pk, self.stranger.pk),
+        ):
+            self.assertDenied(
+                self._post("toggle-user-dashboard-access", query_id, body_id)
+            )
+        self.assertTrue(self._active(self.stranger_user))
+        self.assertTrue(self._active(self.report_user))
+
+    def test_the_right_to_edit_employees_switches_an_ordinary_account(self):
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        _grant(self.manager_user, "employee.change_employee")
         self._toggle(self.stranger)
         self.assertFalse(self._active(self.stranger_user))
+
+    def _hire(self, managers):
+        position = JobPosition.objects.create(
+            job_position="Clerk",
+            department_id=Department.objects.create(department="Office"),
+        )
+        recruitment = Recruitment.objects.create(
+            title="Allocation hiring", company_id=self.company
+        )
+        recruitment.open_positions.add(position)
+        recruitment.recruitment_managers.set(managers)
+        Candidate.objects.create(
+            name="Hired Stranger",
+            email="alstranger@test.horilla",
+            recruitment_id=recruitment,
+            job_position_id=position,
+            converted_employee_id=self.stranger,
+        )
+
+    def test_a_manager_of_the_persons_own_recruitment_switches_the_login(self):
+        self._hire([self.manager])
+        self._toggle(self.stranger)
+        self.assertFalse(self._active(self.stranger_user))
+
+    def test_a_manager_of_another_recruitment_does_not(self):
+        self._hire([self.boss])
+        other = Recruitment.objects.create(
+            title="Other hiring", company_id=self.company
+        )
+        other.recruitment_managers.set([self.manager])
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        self.assertDenied(self._toggle(self.stranger))
+        self.assertTrue(self._active(self.stranger_user))
+
+    def test_the_page_offers_the_switch_only_to_those_who_may_use_it(self):
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        for employee, usable in (
+            (self.report, True),
+            (self.stranger, False),
+            (self.manager, False),
+            (self.boss, False),
+        ):
+            with self.subTest(employee=str(employee)):
+                response = self.client.get(
+                    reverse("allocation-summary"), {"instance_id": employee.pk}, **HX
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, "oh-switch__checkbox")
+                self.assertEqual(
+                    reverse("toggle-user-dashboard-access")
+                    in response.content.decode(),
+                    usable,
+                )
 
     def test_a_superusers_account_cannot_be_switched_off_by_a_manager(self):
         self.assertDenied(self._toggle(self.boss))
@@ -155,3 +232,18 @@ class ToggleLoginAccessTests(AllocationBase):
         self.manager_user.save()
         self._toggle(self.boss)
         self.assertFalse(self._active(self.boss_user))
+
+    def test_a_manager_cannot_give_an_archived_report_the_login_back(self):
+        Employee.objects.filter(pk=self.report.pk).update(is_active=False)
+        self.report_user.is_active = False
+        self.report_user.save()
+        self.assertDenied(self._toggle(self.report))
+        self.assertFalse(self._active(self.report_user))
+
+    def test_somebody_who_may_archive_can_give_the_login_back(self):
+        Employee.objects.filter(pk=self.report.pk).update(is_active=False)
+        self.report_user.is_active = False
+        self.report_user.save()
+        _grant(self.manager_user, "employee.delete_employee")
+        self._toggle(self.report)
+        self.assertTrue(self._active(self.report_user))

@@ -27,8 +27,10 @@
         <p class="oh-profile__info-designation mt-2">
             {% trans "Login Access" %} :
             <form
+                {% if can_switch_login %}
                 hx-post='{% url "toggle-user-dashboard-access" %}?instance_id={{instance.pk}}'
                 hx-target="#responseContainer"
+                {% endif %}
             >
                 <div class="oh-switch">
                     <input
@@ -38,6 +40,9 @@
                         onchange="$(this).closest('form').find('[type=submit]').click()"
                         {% if instance.employee_user_id.is_active %}
                             checked
+                        {% endif %}
+                        {% if not can_switch_login %}
+                            disabled
                         {% endif %}
                     >
                 </div>

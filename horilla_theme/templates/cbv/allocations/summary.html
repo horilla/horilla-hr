@@ -8,8 +8,10 @@
             <span class="text-xs font-medium">{% trans "Login Access" %} :
             </span>
             <form
+                {% if can_switch_login %}
                 hx-post="{% url 'toggle-user-dashboard-access' %}?instance_id={{instance.pk}}"
                 hx-target="#responseContainer"
+                {% endif %}
             >
                 <label class="oh-switch">
                     <input
@@ -19,6 +21,9 @@
                         onchange="$(this).closest('form').find('[type=submit]').click()"
                         {% if instance.employee_user_id.is_active %}
                             checked
+                        {% endif %}
+                        {% if not can_switch_login %}
+                            disabled
                         {% endif %}
                     >
                 </label>
