@@ -23,6 +23,7 @@ from horilla.testkit import make_employee, make_user
 from horilla.tests.security.base import PASSWORD, SecurityProofCase
 from horilla_auth.models import HorillaUser
 from master_import.models import ImportJob
+from offboarding.models import Offboarding, OffboardingEmployee, OffboardingStage
 
 HR = (
     "view_employee",
@@ -187,6 +188,54 @@ class AccountRoutesTests(CompanyRoleCase):
         self.addCleanup(set_selected_company, None)
         self.assertFalse(allocation_edit_accessibility(request, self.other))
         self.assertTrue(allocation_edit_accessibility(request, self.colleague))
+
+
+class LeaverStageTests(CompanyRoleCase):
+    """A leaver moved to a normal stage gets the login back."""
+
+    def setUp(self):
+        self.process = Offboarding.objects.create(
+            title="Exit", description="x", company_id=self.company_a
+        )
+        self.normal = OffboardingStage.objects.create(
+            title="Handover", type="handover", offboarding_id=self.process
+        )
+        self.archived = OffboardingStage.objects.create(
+            title="Gone", type="archived", offboarding_id=self.process
+        )
+
+    def restored(self, client, employee, stage):
+        leaver = OffboardingEmployee.objects.create(
+            employee_id=employee, stage_id=stage
+        )
+        Employee._base_manager.filter(pk=employee.pk).update(is_active=False)
+        HorillaUser.objects.filter(pk=employee.employee_user_id_id).update(
+            is_active=False
+        )
+        client.get(
+            reverse("offboarding-change-stage"),
+            {"employee_ids": leaver.pk, "stage_id": self.normal.pk},
+            **self.HTMX,
+        )
+        OffboardingEmployee.objects.filter(pk=leaver.pk).delete()
+        return self.account(employee).is_active
+
+    def test_a_stronger_account_stays_closed(self):
+        self.hr_role.permissions.add(
+            *Permission.objects.filter(content_type__app_label="offboarding")
+        )
+        client = self.selected(self.company_a)
+        self.assertFalse(self.restored(client, self.superuser, self.archived))
+        self.assertTrue(self.restored(client, self.colleague, self.archived))
+
+    def test_a_manager_of_the_process_opens_no_login(self):
+        """Also of somebody who was archived elsewhere, whatever their stage is."""
+        self.process.managers.add(self.employee)
+        client = self.selected(self.company_a, "employee")
+        other_stage = OffboardingStage.objects.create(
+            title="Talk", type="interview", offboarding_id=self.process
+        )
+        self.assertFalse(self.restored(client, self.colleague, other_stage))
 
 
 class ImportCompanyTests(CompanyRoleCase):

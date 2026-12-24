@@ -503,18 +503,29 @@ def _movable_to_stage(request, employees, stage):
     """Moving someone into an archived stage archives their employee record and
     ends their login, so it is held to the same rule as archiving them directly:
     a leaver whose account has more privileges than the person moving them stays
-    where they are."""
-    if stage.type != "archived":
-        return employees
+    where they are. Any other stage gives an archived leaver the login back, so the
+    same goes for them."""
+    archiving = stage.type == "archived"
     allowed = [
         leaver.pk
-        for leaver in employees.select_related("employee_id__employee_user_id")
-        if can_modify_employee_account(request.user, leaver.employee_id, CHANGE_PERM)
+        for leaver in employees.select_related(
+            "employee_id__employee_user_id", "stage_id"
+        )
+        if not (
+            archiving
+            or not leaver.employee_id.is_active
+            or (leaver.stage_id and leaver.stage_id.type == "archived")
+        )
+        or can_modify_employee_account(request.user, leaver.employee_id, CHANGE_PERM)
     ]
     if len(allowed) != employees.count():
         messages.warning(
             request,
-            _("Accounts with more privileges than yours were not archived."),
+            (
+                _("Accounts with more privileges than yours were not archived.")
+                if archiving
+                else _("Some employees were not moved: you do not manage that change.")
+            ),
         )
     return employees.filter(pk__in=allowed)
 
