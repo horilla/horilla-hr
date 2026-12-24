@@ -44,6 +44,9 @@
             </div>
             <main class="oh-auth">
                 <div class="oh-onboarding-card" style="max-height: 920px; max-width: 975px" id="ohAuthCard">
+                    {% if own_account %}
+                    {% include "initialize_database/horilla_user_signup.html" %}
+                    {% else %}
                     <div class="oh-onboarding-card__header">
                         {% include "initialize_database/_brand.html" %}
                         <ul class="oh-onboarding-card__steps">
@@ -120,6 +123,7 @@
                             </button>
                         </div>
                     </form>
+                    {% endif %}
                 </div>
                 <img
                     src="{% if white_label_company.icon %}{{ white_label_company.icon.url }}{% else %}{% static 'images/ui/auth-logo.png' %}{% endif %}"

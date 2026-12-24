@@ -319,6 +319,11 @@ urlpatterns = [
         name="initialize-database-user",
     ),
     path(
+        "initialize-database-admin/",
+        views.initialize_database_admin,
+        name="initialize-database-admin",
+    ),
+    path(
         "initialize-database-company/",
         views.initialize_database_company,
         name="initialize-database-company",

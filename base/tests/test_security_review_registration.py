@@ -235,7 +235,10 @@ class WizardAccountIsValidated(TestCase):
 
         from base import views
 
-        self.assertIn("compare_digest", inspect.getsource(views.initialize_database))
+        self.assertIn(
+            "_setup_password_error", inspect.getsource(views.initialize_database)
+        )
+        self.assertIn("compare_digest", inspect.getsource(views._setup_password_error))
 
 
 class WizardJobPositionEdit(TestCase):
@@ -313,6 +316,7 @@ class PrivacyNoticeIsAtThePointOfCollection(TestCase):
     def test_the_notice_version_is_not_a_draft(self):
         """A draft notice must not ship in a release (base/registration/schema.py)."""
         from base.registration.schema import NOTICE_VERSION
+
         self.assertFalse(NOTICE_VERSION.startswith("draft"), NOTICE_VERSION)
 
     def test_the_policy_link_is_there_by_default(self):

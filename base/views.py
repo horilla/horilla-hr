@@ -212,6 +212,7 @@ from horilla.methods import (
     handle_no_permission,
     remove_dynamic_url,
 )
+from horilla.startup_secrets import setup_password_problem
 from horilla_audit.forms import HistoryTrackingFieldsForm
 from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingFields
 from horilla_auth.models import HorillaUser
@@ -306,22 +307,57 @@ def initialize_database_condition():
     """
     Determines if the database initialization process should be triggered.
 
-    This function checks whether there are any users in the database. If there are no users,
-    or if there are superusers without associated employees, it indicates that the database
-    needs to be initialized.
+    That is the case while there is no superuser. The first superuser closes it, with or
+    without an employee record: one made with `manage.py createsuperuser` signs in and
+    completes the setup there (initialize_database_admin).
 
     Returns:
         bool: True if the database needs to be initialized, False otherwise.
     """
-    init_database = not HorillaUser.objects.exists()
-    if not init_database:
-        init_database = True
-        superusers = HorillaUser.objects.filter(is_superuser=True)
-        for user in superusers:
-            if hasattr(user, "employee_get"):
-                init_database = False
-                break
-    return init_database
+    return not HorillaUser.objects.filter(is_superuser=True).exists()
+
+
+# The setup password is asked for before anybody can sign in, so the login limits
+# do not cover it. Per client address, and for all addresses together.
+SETUP_PASSWORD_WINDOW = 15 * 60
+SETUP_PASSWORD_ADDRESS_LIMIT = 5
+SETUP_PASSWORD_TOTAL_LIMIT = 50
+
+
+def _setup_password_error(request, password):
+    """
+    Check the DB_INIT_PASSWORD typed on the setup or the demo data form.
+
+    Returns the message to show, or None when the password is right.
+    """
+    from horilla.client_ip import client_ip
+
+    expected = settings.DB_INIT_PASSWORD
+    # The example password of the development setup is good for local use only.
+    if setup_password_problem(expected) and not (expected and settings.IS_LOCAL_DEBUG):
+        logger.error("First-run setup refused: DB_INIT_PASSWORD is not a private value")
+        return _(
+            "Setup is closed until the server has a private DB_INIT_PASSWORD. "
+            "Set one and restart Horilla."
+        )
+    counters = (
+        (
+            f"setup-password:address:{client_ip(request) or 'unknown'}",
+            SETUP_PASSWORD_ADDRESS_LIMIT,
+        ),
+        ("setup-password:all", SETUP_PASSWORD_TOTAL_LIMIT),
+    )
+    if any(cache.get(key, 0) >= limit for key, limit in counters):
+        return _("Too many attempts. Please try again in a few minutes.")
+    if hmac.compare_digest(str(expected).encode(), str(password or "").encode()):
+        return None
+    for key, _limit in counters:
+        if not cache.add(key, 1, SETUP_PASSWORD_WINDOW):
+            try:
+                cache.incr(key)
+            except ValueError:
+                cache.set(key, 1, SETUP_PASSWORD_WINDOW)
+    return _("The password you entered is incorrect. Please try again.")
 
 
 def _shift_fixture_dates(file_path):
@@ -502,9 +538,16 @@ def normalize_demo_payslips():
 def load_demo_database(request):
     from horilla_automations.signals import suspend_automations
 
+    if settings.IS_PRODUCTION:
+        # The demo accounts and their passwords are public.
+        messages.error(request, _("Demo data can't be loaded in production."))
+        return redirect("login")
     if initialize_database_condition():
         if request.method == "POST":
-            if request.POST.get("load_data_password") == settings.DB_INIT_PASSWORD:
+            error = _setup_password_error(
+                request, request.POST.get("load_data_password")
+            )
+            if error is None:
                 import tempfile
 
                 from base.demo_data.fixtures import demo_fixture_files
@@ -596,7 +639,7 @@ def load_demo_database(request):
                         _("Demo roles could not be assigned: %(error)s") % {"error": e},
                     )
             else:
-                messages.error(request, _("Database Authentication Failed"))
+                messages.error(request, error)
         return redirect(home)
     return redirect("/")
 
@@ -613,27 +656,22 @@ def initialize_database(request):
     """
     if initialize_database_condition():
         if request.method == "POST":
-            password = request.POST.get("password")
-            if hmac.compare_digest(
-                str(settings.DB_INIT_PASSWORD).encode(), str(password or "").encode()
-            ):
+            error = _setup_password_error(request, request.POST.get("password"))
+            if error is None:
                 request.session["db_init_verified"] = True
                 return redirect(initialize_database_user)
-            else:
-                messages.warning(
-                    request,
-                    _("The password you entered is incorrect. Please try again."),
-                )
-                return HorillaRedirect(request)
+            messages.warning(request, error)
+            return HorillaRedirect(request)
         return render(request, "initialize_database/horilla_user.html")
     else:
         return redirect("login")
 
 
-def _signup_errors(data) -> dict:
+def _signup_errors(data, own_account=False) -> dict:
     """Server-side checks for the setup wizard's first step. The page asks for these too, but a form
     posted without the browser (or with `novalidate`) must not be able to create an administrator
-    with an empty or weak password."""
+    with an empty or weak password. With `own_account` the account exists already and only the
+    employee details are asked for."""
     from django.contrib.auth import password_validation
     from django.core.exceptions import ValidationError as DjangoValidationError
     from django.core.validators import validate_email
@@ -648,6 +686,8 @@ def _signup_errors(data) -> dict:
         "username": _("Choose a username."),
         "password": _("Choose a password."),
     }
+    if own_account:
+        del required["username"], required["password"]
     for key, message in required.items():
         if not (data.get(key) or "").strip():
             errors[key] = message
@@ -657,10 +697,11 @@ def _signup_errors(data) -> dict:
             validate_email(email)
         except DjangoValidationError:
             errors["email"] = _("Enter a valid email address.")
+    if own_account:
+        return errors
     username = (data.get("username") or "").strip()
     if username and "username" not in errors:
-        existing = HorillaUser.objects.filter(username=username).first()
-        if existing and hasattr(existing, "employee_get"):
+        if HorillaUser.objects.filter(username=username).exists():
             errors["username"] = _("That username is taken.")
     password = data.get("password") or ""
     if password and "password" not in errors:
@@ -671,6 +712,100 @@ def _signup_errors(data) -> dict:
     if password != (data.get("confirm_password") or ""):
         errors["confirm_password"] = _("Passwords do not match.")
     return errors
+
+
+SIGNUP_FIELDS = ("firstname", "lastname", "email", "phone", "badge_id", "username")
+
+
+def _create_setup_employee(user, data):
+    """The employee record of the administrator who sets Horilla up."""
+    employee = Employee()
+    employee.employee_user_id = user
+    employee.badge_id = data.get("badge_id", "").strip()
+    employee.employee_first_name = data.get("firstname", "").strip()
+    employee.employee_last_name = data.get("lastname", "").strip()
+    employee.email = data.get("email", "").strip()
+    employee.phone = data.get("phone", "").strip()
+    employee.save()
+
+
+# Session key: a superuser without an employee record who gave the right password at
+# the login page. Not a login: that needs the employee record this step creates.
+SETUP_ADMIN_KEY = "setup_admin"
+
+
+def _setup_is_unfinished():
+    """No superuser has an employee record, so nobody can administer Horilla yet."""
+    return not HorillaUser.objects.filter(
+        is_superuser=True, employee_get__isnull=False
+    ).exists()
+
+
+def _remember_setup_admin(request, user):
+    request.session.cycle_key()
+    request.session[SETUP_ADMIN_KEY] = {
+        "id": user.pk,
+        "hash": user.get_session_auth_hash(),
+        "backend": user.backend,
+    }
+
+
+def _setup_admin(request):
+    """The superuser remembered at the login page, while the step still applies."""
+    state = request.session.get(SETUP_ADMIN_KEY)
+    if not state or not _setup_is_unfinished():
+        return None
+    user = HorillaUser.objects.filter(
+        pk=state["id"], is_superuser=True, is_active=True
+    ).first()
+    # A password changed in the meantime ends the step.
+    if user is None or not hmac.compare_digest(
+        user.get_session_auth_hash(), state["hash"]
+    ):
+        return None
+    user.backend = state["backend"]
+    return user
+
+
+def initialize_database_admin(request):
+    """
+    Setup for an installation whose superuser was made with `manage.py createsuperuser`.
+
+    Such an account has no employee record, which the rest of Horilla needs. After the
+    right username and password at the login page it is completed here, and the setup
+    goes on with the company. The account itself stays as it is.
+    """
+    user = _setup_admin(request)
+    if user is None:
+        return redirect("login")
+    context = {"own_account": user}
+    if request.method == "POST":
+        errors = _signup_errors(request.POST, own_account=True)
+        if not errors:
+            try:
+                with transaction.atomic():
+                    _create_setup_employee(user, request.POST)
+                    if not user.email:
+                        user.email = request.POST["email"].strip()
+                        user.save(update_fields=["email"])
+            except ValidationError as error:
+                # Employees can exist already, with the same email or badge ID.
+                errors = {
+                    "badge_id" if name == "__all__" else name: " ".join(texts)
+                    for name, texts in error.message_dict.items()
+                }
+        if not errors:
+            request.session.pop(SETUP_ADMIN_KEY, None)
+            login(request, user)
+            return render(
+                request,
+                "initialize_database/horilla_company.html",
+                {"form": CompanyForm(initial={"hq": True})},
+            )
+        context["errors"] = errors
+        context["values"] = {key: request.POST.get(key, "") for key in SIGNUP_FIELDS}
+        return render(request, "initialize_database/horilla_user_signup.html", context)
+    return render(request, "initialize_database/horilla_user.html", context)
 
 
 @database_init_required
@@ -692,17 +827,7 @@ def initialize_database_user(request):
         confirm_password = form_data.get("confirm_password")
         errors = _signup_errors(form_data)
         if errors:
-            values = {
-                key: form_data.get(key, "")
-                for key in (
-                    "firstname",
-                    "lastname",
-                    "email",
-                    "phone",
-                    "badge_id",
-                    "username",
-                )
-            }
+            values = {key: form_data.get(key, "") for key in SIGNUP_FIELDS}
             return render(
                 request,
                 "initialize_database/horilla_user_signup.html",
@@ -712,29 +837,15 @@ def initialize_database_user(request):
                     "password_error": errors.get("confirm_password", ""),
                 },
             )
-        first_name = form_data.get("firstname", "").strip()
-        last_name = form_data.get("lastname", "").strip()
-        badge_id = form_data.get("badge_id", "").strip()
         email = form_data.get("email", "").strip()
-        phone = form_data.get("phone", "").strip()
         username = username.strip()
         # All or nothing: an account that exists without an employee, or one nobody can sign in to,
         # would close the setup (it counts as finished) and leave the installation unusable.
         with transaction.atomic():
-            user = HorillaUser.objects.filter(username=username).first()
-            if user and not hasattr(user, "employee_get"):
-                user.delete()
             user = HorillaUser.objects.create_superuser(
                 username=username, email=email, password=password
             )
-            employee = Employee()
-            employee.employee_user_id = user
-            employee.badge_id = badge_id
-            employee.employee_first_name = first_name
-            employee.employee_last_name = last_name
-            employee.email = email
-            employee.phone = phone
-            employee.save()
+            _create_setup_employee(user, form_data)
             signed_in = authenticate(request, username=username, password=password)
             if signed_in is None:
                 raise ValueError("the new administrator cannot sign in")
@@ -1062,6 +1173,9 @@ def login_user(request):
             )
 
         employee = getattr(user, "employee_get", None)
+        if employee is None and user.is_superuser and _setup_is_unfinished():
+            _remember_setup_admin(request, user)
+            return redirect("initialize-database-admin")
         if employee is None:
             messages.error(
                 request,
@@ -1097,6 +1211,7 @@ def login_user(request):
         "login.html",
         {
             "initialize_database": initialize_database_condition(),
+            "demo_data_allowed": not settings.IS_PRODUCTION,
             "form_username": form_state.get("username", ""),
             "field_errors": form_state.get("field_errors", {}),
             **sso_login_context(),
@@ -9236,7 +9351,7 @@ def protected_media(request, path):
         raise Http404("File not found")
 
     # Uploads never produce dot-files or dot-directories, but the Docker
-    # entrypoint persists the generated SECRET_KEY at media/.generated_secret_key
+    # entrypoint may keep the generated SECRET_KEY at media/.generated_secret_key
     # so it survives restarts. Serving it would let any logged-in user forge
     # sessions and JWTs, so refuse every hidden path outright.
     if any(part.startswith(".") for part in path.split("/")):
