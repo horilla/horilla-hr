@@ -23,7 +23,7 @@ from django.core.validators import validate_email
 from django.db import connections, transaction
 from django.utils.translation import gettext as _
 
-from horilla.privilege import can_modify_account
+from horilla.privilege import can_modify_account, holds_permission_over
 
 logger = logging.getLogger(__name__)
 
@@ -54,15 +54,20 @@ def may_change_login_address(actor, user):
     The owner of the account may, and so may an administrator who holds
     ``employee.change_employee`` in the employee's company and passes
     ``can_modify_account``. Being the employee's reporting manager is not enough.
+    An account without an employee is for superusers only.
     """
+    from employee.models import Employee
+
     if actor is SYSTEM:
         return True
     if actor is None or not actor.is_authenticated:
         return False
     if actor.pk == user.pk:
         return True
-    permission = "employee.change_employee"
-    return actor.has_perm(permission) and can_modify_account(actor, user, permission)
+    employee = Employee._base_manager.filter(employee_user_id=user).first()
+    return can_modify_account(actor, user) and holds_permission_over(
+        actor, "employee.change_employee", employee
+    )
 
 
 def change_login_address(actor, user, new_address):

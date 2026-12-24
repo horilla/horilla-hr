@@ -1,6 +1,8 @@
 """A role counts in the company it was given for, also with several companies selected."""
 
 import io
+import json
+from types import SimpleNamespace
 
 import pandas as pd
 from django.contrib.auth.models import Group, Permission
@@ -11,9 +13,12 @@ from django.urls import reverse
 
 from base.forms import find_reset_user
 from base.models import CompanyGroupAssignment
+from employee.cbv.accessibility import allocation_edit_accessibility
 from employee.methods.methods import bulk_create_user_import
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
-from horilla.privilege import can_modify_account
+from horilla.horilla_middlewares import set_selected_company
+from horilla.login_address import may_change_login_address
+from horilla.privilege import can_modify_employee_account, holds_permission_over
 from horilla.testkit import make_employee, make_user
 from horilla.tests.security.base import PASSWORD, SecurityProofCase
 from horilla_auth.models import HorillaUser
@@ -135,9 +140,9 @@ class AccountRoutesTests(CompanyRoleCase):
 
     def test_the_rule_itself(self):
         def may(employee):
-            return can_modify_account(
+            return can_modify_employee_account(
                 HorillaUser.objects.get(pk=self.adm_user.pk),
-                self.account(employee),
+                Employee._base_manager.get(pk=employee.pk),
                 "employee.change_employee",
             )
 
@@ -148,6 +153,40 @@ class AccountRoutesTests(CompanyRoleCase):
             company_id=None
         )
         self.assertTrue(may(self.other))
+
+    def test_somebody_without_a_login_account_counts_too(self):
+        for employee in (self.other, self.colleague):
+            Employee._base_manager.filter(pk=employee.pk).update(employee_user_id=None)
+        client = self.selected("all")
+        for employee, active in ((self.other, True), (self.colleague, False)):
+            with self.subTest(employee=str(employee)):
+                client.post(
+                    reverse("employee-bulk-archive") + "?is_active=False",
+                    {"ids": json.dumps([employee.pk]), "is_active": "False"},
+                    **self.HTMX,
+                )
+                now = Employee._base_manager.get(pk=employee.pk)
+                self.assertEqual(now.is_active, active)
+
+    def test_an_account_without_an_employee_is_for_superusers(self):
+        account = HorillaUser.objects.create_user("bare", "bare@test.horilla", PASSWORD)
+        permission = "employee.change_employee"
+        self.assertFalse(holds_permission_over(self.hr_user, permission, None))
+        self.assertFalse(may_change_login_address(self.hr_user, account))
+        self.assertTrue(may_change_login_address(self.super_user, account))
+        self.assertTrue(may_change_login_address(account, account))
+
+    def test_the_allocation_forms_use_the_company_of_the_person(self):
+        self.hr_role.permissions.add(
+            Permission.objects.get(
+                content_type__app_label="recruitment", codename="view_recruitment"
+            )
+        )
+        request = SimpleNamespace(user=HorillaUser.objects.get(pk=self.adm_user.pk))
+        set_selected_company("all")
+        self.addCleanup(set_selected_company, None)
+        self.assertFalse(allocation_edit_accessibility(request, self.other))
+        self.assertTrue(allocation_edit_accessibility(request, self.colleague))
 
 
 class ImportCompanyTests(CompanyRoleCase):
@@ -283,7 +322,7 @@ class ImportedUsernameTests(CompanyRoleCase):
     def test_a_new_person_does_not_get_an_existing_account(self):
         HorillaUser.objects.create_superuser("root", "root@test.horilla", PASSWORD)
         HorillaUser.objects.create_user("1234", "number@test.horilla", PASSWORD)
-        for username in ("root", 1234):
+        for username in ("root", 1234, "Colleague@Test.Horilla"):
             with self.subTest(username=username):
                 self.assertIsNone(self.send(username))
 

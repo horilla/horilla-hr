@@ -33,7 +33,7 @@ from horilla.decorators import (
 from horilla.group_by import group_by_queryset as group_by
 from horilla.http.response import HorillaRedirect
 from horilla.methods import get_horilla_model_class, handle_no_permission
-from horilla.privilege import can_modify_account
+from horilla.privilege import can_modify_employee_account
 from horilla_auth.models import HorillaUser
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -509,9 +509,7 @@ def _movable_to_stage(request, employees, stage):
     allowed = [
         leaver.pk
         for leaver in employees.select_related("employee_id__employee_user_id")
-        if can_modify_account(
-            request.user, leaver.employee_id.employee_user_id, CHANGE_PERM
-        )
+        if can_modify_employee_account(request.user, leaver.employee_id, CHANGE_PERM)
     ]
     if len(allowed) != employees.count():
         messages.warning(

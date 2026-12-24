@@ -25,7 +25,7 @@ from employee.methods.methods import (
 )
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
 from horilla.import_permissions import require_import
-from horilla.privilege import can_modify_account
+from horilla.privilege import can_modify_employee_account
 from horilla_auth.models import HorillaUser
 from payroll.models.models import SalaryStructure
 
@@ -231,8 +231,8 @@ class EmployeeUpdater:
                 progress(5 + int(position / total * 80))
             errors = {}
             employee = self._match(row, match_keys, index, errors)
-            if employee is not None and not can_modify_account(
-                ctx.user, employee.employee_user_id, "employee.change_employee"
+            if employee is not None and not can_modify_employee_account(
+                ctx.user, employee, "employee.change_employee"
             ):
                 # An update can rewrite the sign-in name, e-mail and pay of the
                 # matched employee, so it may not reach an account that has more
@@ -585,8 +585,8 @@ class EmployeeUpdater:
                     .select_related("employee_work_info")
                     .get(pk=row["__pk"])
                 )
-                if not can_modify_account(
-                    ctx.user, emp.employee_user_id, "employee.change_employee"
+                if not can_modify_employee_account(
+                    ctx.user, emp, "employee.change_employee"
                 ):
                     # check() refuses these rows; refuse again here so a row that
                     # was changed or replayed after checking still cannot get through

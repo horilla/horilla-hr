@@ -16,7 +16,7 @@ from django.utils.translation import gettext as _
 
 from employee.forms import BULK_UPDATE_FIELDS
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
-from horilla.privilege import can_modify_account
+from horilla.privilege import can_modify_employee_account
 
 # Prefix of the field name -> the record the field is stored on
 RELATED_MODELS = {
@@ -87,8 +87,9 @@ def bulk_update_employees(user, employee_ids, values):
     for employee in Employee.objects.filter(id__in=employee_ids).select_related(
         "employee_user_id"
     ):
-        account = employee.employee_user_id
-        if not all(can_modify_account(user, account, name) for name in permissions):
+        if not all(
+            can_modify_employee_account(user, employee, name) for name in permissions
+        ):
             skipped.append(employee.pk)
             continue
         try:

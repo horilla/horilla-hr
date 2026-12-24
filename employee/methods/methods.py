@@ -288,6 +288,11 @@ def process_employee_records(
     existing_usernames = frozenset(
         HorillaUser.objects.values_list("username", flat=True)
     )
+    login_addresses = frozenset(
+        address.lower()
+        for address in HorillaUser.objects.values_list("email", flat=True)
+        if address
+    )
     existing_name_emails = frozenset(
         (fname, lname, email)
         for fname, lname, email in Employee.objects.values_list(
@@ -386,7 +391,13 @@ def process_employee_records(
             # A sheet may hold it as a number
             emp["Username"] = given or None
         username = email or given or badge_id
-        if email and given and given != email and given in seen_usernames:
+        if given and given != email and given.lower() in login_addresses:
+            # Its owner would no longer be found when resetting by address
+            errors["User ID Error"] = (
+                "This username is the login address of another account."
+            )
+            save = False
+        elif email and given and given != email and given in seen_usernames:
             errors["User ID Error"] = "User with this username already exists."
             save = False
         elif username in seen_usernames:

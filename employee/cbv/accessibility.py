@@ -432,15 +432,14 @@ def allocation_edit_accessibility(request, instance=None, *, allow_manager=False
         return False
     if not allocation_accessibility(request, instance):
         return False
-    if isinstance(instance, Employee) and not can_modify_account(
+    if not isinstance(instance, Employee) or not can_modify_account(
         request.user, instance.employee_user_id
     ):
         return False
-    account = getattr(instance, "employee_user_id", None)
-    if holds_permission_over(request.user, "employee.change_employee", account):
+    if holds_permission_over(request.user, "employee.change_employee", instance):
         return True
     employee = getattr(request.user, "employee_get", None)
-    if not employee or not isinstance(instance, Employee):
+    if not employee:
         return False
     candidate = (
         instance.candidate_get.first() if apps.is_installed("recruitment") else None

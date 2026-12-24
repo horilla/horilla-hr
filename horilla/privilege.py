@@ -60,12 +60,13 @@ def permissions_by_company(user):
     }
 
 
-def holds_permission_over(actor, permission, user):
-    """True if ``actor`` holds ``permission`` in the company ``user`` works in.
+def holds_permission_over(actor, permission, employee):
+    """True if ``actor`` holds ``permission`` in the company ``employee`` works in.
 
     ``has_perm`` answers for the selected company, and with "All my companies"
     selected for all of them together. A role in company A must not count for
     somebody of company B, so the permission is looked up in that person's company.
+    Somebody without a company is shown in every company and managed from each.
     """
     from base.auth_backends import company_scoped_active
     from employee.models import EmployeeWorkInformation
@@ -74,12 +75,12 @@ def holds_permission_over(actor, permission, user):
         return False
     if actor.is_superuser or not company_scoped_active():
         return True
+    if employee is None:
+        return False
     company_id = (
-        EmployeeWorkInformation._base_manager.filter(employee_id__employee_user_id=user)
+        EmployeeWorkInformation._base_manager.filter(employee_id=employee)
         .values_list("company_id", flat=True)
         .first()
-        if user is not None
-        else None
     )
     if company_id is None:
         return True
@@ -87,7 +88,7 @@ def holds_permission_over(actor, permission, user):
     return permission in held.get(company_id, held.get(None, set()))
 
 
-def can_modify_account(actor, target_user, permission=None):
+def can_modify_account(actor, target_user):
     """True if ``actor`` may change the credentials, status or existence of the
     login account ``target_user``.
 
@@ -99,9 +100,6 @@ def can_modify_account(actor, target_user, permission=None):
       from an administrator of company A.
     * An account may always be changed by the person it belongs to.
     * No account to change (``None``) is not a privilege question: True.
-
-    ``permission`` is the one the action itself takes, if it takes one: it must be
-    held in the company the account's employee works in.
     """
     if target_user is None:
         return True
@@ -112,8 +110,6 @@ def can_modify_account(actor, target_user, permission=None):
     if target_user.pk == actor.pk:
         return True
     if target_user.is_superuser or target_user.is_staff:
-        return False
-    if permission and not holds_permission_over(actor, permission, target_user):
         return False
     needed = {
         company_id: names - BASELINE_PERMISSIONS
@@ -128,6 +124,15 @@ def can_modify_account(actor, target_user, permission=None):
     )
 
 
-def can_modify_employee_account(actor, employee):
-    """Same rule, starting from an Employee (whose login account may be missing)."""
-    return can_modify_account(actor, getattr(employee, "employee_user_id", None))
+def can_modify_employee_account(actor, employee, permission=None):
+    """Same rule, starting from an Employee (whose login account may be missing).
+
+    ``permission`` is the one the action itself takes. Unless it is about the
+    actor's own account, it must be held in the company the employee works in.
+    """
+    account = getattr(employee, "employee_user_id", None)
+    if not can_modify_account(actor, account):
+        return False
+    if permission is None or (account is not None and account.pk == actor.pk):
+        return True
+    return holds_permission_over(actor, permission, employee)
