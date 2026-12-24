@@ -2524,6 +2524,14 @@
 
             // ─── DAILY ATTENDANCE RATE ───
             function loadCalendarHeatmap() {
+                // The tooltip names a day of the month as "30th" in
+                // English; the axis keeps the bare number.
+                const ordinalRules = new Intl.PluralRules("en", { type: "ordinal" });
+                const ORDINAL_SUFFIX = { one: "st", two: "nd", few: "rd", other: "th" };
+                const dayOfMonth = (v) =>
+                    typeof v === "number" && uiLocale.startsWith("en")
+                        ? v + ORDINAL_SUFFIX[ordinalRules.select(v)]
+                        : v;
                 fetchP("{% url 'attendance-dashboard-calendar' %}")
                     .then((r) => r.json())
                     .then((data) => {
@@ -2631,6 +2639,7 @@
                                 dataLabels: { enabled: false },
                                 legend: { show: false },
                                 tooltip: {
+                                    x: { formatter: dayOfMonth },
                                     ...TOOLTIP_STYLE,
                                     y: {
                                         formatter: (v, { dataPointIndex: i }) => {
