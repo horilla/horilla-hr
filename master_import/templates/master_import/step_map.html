@@ -20,6 +20,11 @@
   </div>
 
   <div class="mi__body">
+    {% if refused %}
+    <div class="mi__alert mi__alert--bad" style="margin-bottom:1rem;">
+      {% blocktrans with columns=refused|join:", " %}You don't have permission to import these columns, so they are left out: {{ columns }}.{% endblocktrans %}
+    </div>
+    {% endif %}
     {% if matching and match_choices %}
     <div class="mi__fields" style="margin:0 0 1rem;">
       <div class="mi__fields-head"><b>{% if dataset.key == "employees" %}{% trans "Match Employees By" %}{% else %}{% trans "Match Records By" %}{% endif %}</b>

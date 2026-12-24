@@ -43,7 +43,12 @@ class AssignedLeaveDataset(Dataset):
         "Each row must find exactly one balance, by employee and leave type. Only the days and the date "
         "are changed, and blank cells leave the current value alone."
     )
+    group_models = {
+        "Assignment": "leave.availableleave",
+        "Balance": "leave.availableleave",
+    }
     created_models = {"leave_types": LeaveType}
+    created_from = {"leave_types": "Leave Type"}
     preview_columns = [
         "Badge ID",
         "Leave Type",
@@ -287,6 +292,9 @@ class AssignedLeaveDataset(Dataset):
         if progress:
             progress(100)
         return result
+
+    def rows_creating(self, key, checked):
+        return [r for r in checked.valid if r.get("__new_type")]
 
     @staticmethod
     def _changes(balance, available, carry, when):

@@ -63,7 +63,13 @@ class CandidatesDataset(Dataset):
     icon = "person-add-outline"
     permission = "recruitment.add_candidate"
     supports_update = False
+    group_models = {
+        "Candidate": "recruitment.candidate",
+        "Pipeline": "recruitment.candidate",
+        "Address": "recruitment.candidate",
+    }
     created_models = {"recruitments": Recruitment}
+    created_from = {"recruitments": "Recruitment"}
     preview_columns = [
         "Candidate Name",
         "Email",
@@ -360,6 +366,9 @@ class CandidatesDataset(Dataset):
         if progress:
             progress(100)
         return result
+
+    def rows_creating(self, key, checked):
+        return [r for r in checked.valid if r.get("__recruitment_new")]
 
     @staticmethod
     def _error_entry(row, errors):

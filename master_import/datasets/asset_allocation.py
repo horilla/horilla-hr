@@ -65,7 +65,9 @@ class AssetAllocationDataset(Dataset):
     hint_create = "Gives assets to employees, creating the asset, category and batch when they are new."
     hint_update = "Finds each allocation by Badge ID and Serial No., and changes only what the sheet fills in, on the allocation or the asset."
     hint_both = "Updates allocations that exist, and gives out the rest (creating assets, categories and batches as needed), in one import."
+    group_models = {"Allocation": "asset.assetassignment", "Asset": "asset.asset"}
     created_models = {"categories": AssetCategory, "batches": AssetLot, "assets": Asset}
+    created_from = {"categories": "Category", "batches": "Batch Number"}
     preview_columns = [
         "Badge ID",
         "Serial No.",
@@ -452,6 +454,17 @@ class AssetAllocationDataset(Dataset):
         if progress:
             progress(100)
         return result
+
+    def rows_creating(self, key, checked):
+        rows = super().rows_creating(key, checked)
+        # A later row that gives out another unit of an asset such a row creates.
+        serials = {r["Serial No."] for r in rows if r.get("__create_asset")}
+        found = {id(r) for r in rows}
+        return rows + [
+            r
+            for r in checked.valid
+            if r.get("Serial No.") in serials and id(r) not in found
+        ]
 
     def _update_row(
         self, row, alloc, asset, employees, categories, lots, item_ids, errors

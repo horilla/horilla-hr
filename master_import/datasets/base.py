@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass, field
 
+from horilla.import_permissions import may_import, refused_record_message
+
 
 @dataclass
 class Field:
@@ -67,8 +69,13 @@ class Dataset:
     hint_update = "Finds people by Badge ID, Email or Phone and changes only what the sheet fills in."
     hint_both = "Updates people the sheet finds by Badge ID, Email or Phone, and creates everyone else in the same import."
     fields: list = []
+    # {Field.group: "app.model"}: the model the columns of a group are written to. They
+    # need its add or change permission; a group that is not listed is never imported.
+    group_models: dict = {}
     # {will_create key: model}, so the review can name each kind by the model's own plural name.
     created_models: dict = {}
+    # {will_create key: field}: the column whose value names the record that is made.
+    created_from: dict = {}
     # A line under the fields on the upload page, in place of the company note.
     upload_note = ""
     # The columns shown for each record in the review tables.
@@ -76,6 +83,54 @@ class Dataset:
 
     def required_keys(self):
         return [f.key for f in self.fields if f.required]
+
+    def may_write(self, user, spec, mode):
+        """May ``user`` fill the column ``spec`` in this import mode?"""
+        model = self.group_models.get(spec.group)
+        return model is not None and may_import(user, model, mode)
+
+    def allowed_fields(self, user, *modes):
+        """The columns ``user`` may fill in at least one of ``modes``."""
+        return [
+            f for f in self.fields if any(self.may_write(user, f, m) for m in modes)
+        ]
+
+    def rows_creating(self, key, checked):
+        """The valid rows for which a new record of the kind ``key`` would be made."""
+        names = set(checked.will_create.get(key, []))
+        return [r for r in checked.valid if r.get(self.created_from[key]) in names]
+
+    def refuse_new_records(self, checked, user):
+        """Rows that would create a record ``user`` may not add become errors."""
+        for key, column in self.created_from.items():
+            model = self.created_models[key]
+            if may_import(user, model):
+                continue
+            refused = {id(r): r for r in self.rows_creating(key, checked)}
+            checked.valid = [r for r in checked.valid if id(r) not in refused]
+            checked.errors += [
+                self._refused_entry(
+                    r, column, refused_record_message(model, r.get(column))
+                )
+                for r in refused.values()
+            ]
+            checked.will_create.pop(key, None)
+        checked.errors.sort(key=lambda e: e["row"])
+        return checked
+
+    def _refused_entry(self, row, column, message):
+        def first(*keys):
+            return next((str(row[k]) for k in keys if row.get(k)), "-")
+
+        keys = {f.key for f in self.fields}
+        return {
+            "row": int(row.get("__row") or 0),
+            "name": first("First Name", "Candidate Name", "Asset Name"),
+            "badge": first("Badge ID", "Email", "Serial No."),
+            "messages": [message],
+            "by_field": {column: message},
+            "data": {k: v for k, v in row.items() if k in keys},
+        }
 
     def suggestions(self):
         """{suggest key: existing names}, for the fields that offer them."""

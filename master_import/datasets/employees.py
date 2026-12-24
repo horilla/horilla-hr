@@ -152,11 +152,34 @@ class EmployeesDataset(Dataset):
         "Job Position",
         "Date Joining",
     ]
+    group_models = {
+        "Person": "employee.employee",
+        "Login": "horilla_auth.horillauser",
+        "Work": "employee.employeeworkinformation",
+        "Pay": "payroll.contract",
+        "Bank": "employee.employeebankdetails",
+        # edited on the employee form, with the permission for the employee
+        "Additional Info": "employee.employee",
+    }
     created_models = {
         "companies": Company,
         "departments": Department,
         "job_positions": JobPosition,
+        "job_roles": JobRole,
+        "work_types": WorkType,
+        "shifts": EmployeeShift,
+        "employee_types": EmployeeType,
         "salary_structures": SalaryStructure,
+    }
+    created_from = {
+        "companies": "Company",
+        "departments": "Department",
+        "job_positions": "Job Position",
+        "job_roles": "Job Role",
+        "work_types": "Work Type",
+        "shifts": "Shift",
+        "employee_types": "Employee Type",
+        "salary_structures": "Salary Structure",
     }
 
     BASE_FIELDS = [
@@ -648,10 +671,80 @@ class EmployeesDataset(Dataset):
                     JobPosition.objects.entire().values_list("job_position", flat=True)
                 ),
             ),
+            "job_roles": new(
+                (r.get("Job Role") for r in valid),
+                set(JobRole.objects.entire().values_list("job_role", flat=True)),
+            ),
+            "work_types": new(
+                (r.get("Work Type") for r in valid),
+                set(WorkType.objects.entire().values_list("work_type", flat=True)),
+            ),
+            "shifts": new(
+                (r.get("Shift") for r in valid),
+                set(
+                    EmployeeShift.objects.entire().values_list(
+                        "employee_shift", flat=True
+                    )
+                ),
+            ),
+            "employee_types": new(
+                (r.get("Employee Type") for r in valid),
+                set(
+                    EmployeeType.objects.entire().values_list(
+                        "employee_type", flat=True
+                    )
+                ),
+            ),
             "salary_structures": sorted(
                 {r["__structure_new"] for r in valid if r.get("__structure_new")}
             ),
         }
+
+    def rows_creating(self, key, checked):
+        """A job position belongs to a department and a job role to a position, so a
+        known name under another department or position is a new record too."""
+        rows = super().rows_creating(key, checked)
+        if key not in ("job_positions", "job_roles"):
+            return rows
+        column, parent, known = (
+            (
+                "Job Position",
+                "Department",
+                JobPosition.objects.entire().values_list(
+                    "department_id__department", "job_position"
+                ),
+            )
+            if key == "job_positions"
+            else (
+                "Job Role",
+                "Job Position",
+                JobRole.objects.entire().values_list(
+                    "job_position_id__job_position", "job_role"
+                ),
+            )
+        )
+        known, found = set(known), {id(r) for r in rows}
+        # An update may leave the department or position to the person's own.
+        current = {
+            pk: {"Department": department, "Job Position": position}
+            for pk, department, position in EmployeeWorkInformation.objects.entire()
+            .filter(employee_id__in=[r["__pk"] for r in checked.valid if r.get("__pk")])
+            .values_list(
+                "employee_id",
+                "department_id__department",
+                "job_position_id__job_position",
+            )
+        }
+        for row in checked.valid:
+            if id(row) in found or not row.get(column):
+                continue
+            own = current.get(row.get("__pk"), {})
+            if row.get("__pk") and row[column] == own.get(column):
+                continue
+            above = row.get(parent) or own.get(parent)
+            if above and (above, row[column]) not in known:
+                rows.append(row)
+        return rows
 
     # ------------------------------------------------------------- commit
     @staticmethod

@@ -18,6 +18,7 @@ from django.utils.translation import gettext_lazy as _
 from base.methods import get_session_company
 from horilla.decorators import login_required
 from horilla.export_safety import safe_frame
+from horilla.import_permissions import refused_columns_message
 
 from .datasets import DATASETS, default_dataset, get_dataset
 from .datasets.base import Context
@@ -54,6 +55,33 @@ def _can_update(request, dataset):
     return request.user.is_superuser or all(
         request.user.has_perm(p) for p in getattr(dataset, "update_permissions", [])
     )
+
+
+def _fields_for(user, dataset, *modes):
+    """The columns this user may fill in: all pages, checks and files use only these."""
+    return dataset.allowed_fields(user, *modes)
+
+
+def _refused_in_mapping(user, job, dataset):
+    """Matched fields the user may not import, as when a permission was taken away."""
+    allowed = {f.key for f in _fields_for(user, dataset, job.mode)}
+    return [
+        f.label
+        for f in dataset.fields
+        if job.mapping.get(f.key) and f.key not in allowed
+    ]
+
+
+def _refused_in_file(user, job, dataset):
+    """Columns of the file that hold something the user may not import."""
+    allowed = {f.key for f in _fields_for(user, dataset, job.mode)}
+    found = suggest_mapping(job.columns, dataset.fields)
+    return [column for key, column in found.items() if column and key not in allowed]
+
+
+def _back_to_matching(request, job, refused):
+    messages.error(request, refused_columns_message(refused))
+    return redirect("master-import-map", job_id=job.pk)
 
 
 def _job_for(request, job_id):
@@ -106,7 +134,12 @@ def index(request):
         1,
         datasets=[d for d in DATASETS.values() if _allowed(request, d)],
         dataset=dataset,
-        fields=dataset.fields,
+        fields=_fields_for(
+            request.user,
+            dataset,
+            "create",
+            *(["update"] if dataset.supports_update else []),
+        ),
         can_update=_can_update(request, dataset),
         company=get_session_company(request),
     )
@@ -135,6 +168,13 @@ def upload(request):
         return redirect(f"{reverse('master-import')}?dataset={dataset.key}")
 
     file.seek(0)
+    mode = (
+        request.POST.get("mode")
+        if dataset.supports_update and request.POST.get("mode") in ("update", "both")
+        else "create"
+    )
+    allowed = {f.key for f in _fields_for(request.user, dataset, mode)}
+    suggested = suggest_mapping(list(frame.columns), dataset.fields)
     job = ImportJob(
         dataset=dataset.key,
         original_name=file.name,
@@ -142,13 +182,8 @@ def upload(request):
         row_count=len(frame),
         created_by=request.user,
         company_id=get_session_company(request),
-        mapping=suggest_mapping(list(frame.columns), dataset.fields),
-        mode=(
-            request.POST.get("mode")
-            if dataset.supports_update
-            and request.POST.get("mode") in ("update", "both")
-            else "create"
-        ),
+        mapping={k: v for k, v in suggested.items() if k in allowed},
+        mode=mode,
         match_keys=list(dataset.default_match_keys) if dataset.supports_update else [],
     )
     job.file.save(file.name, file, save=False)
@@ -161,8 +196,11 @@ def template_download(request, dataset):
     spec = get_dataset(dataset)
     if not _allowed(request, spec):
         raise Http404
+    fields = _fields_for(
+        request.user, spec, "create", *(["update"] if spec.supports_update else [])
+    )
     frame = pd.DataFrame(
-        [{f.key: f.sample for f in spec.fields}], columns=[f.key for f in spec.fields]
+        [{f.key: f.sample for f in fields}], columns=[f.key for f in fields]
     )
     return _xlsx_response(frame, f"{spec.key}_template.xlsx")
 
@@ -221,18 +259,19 @@ def map_columns(request, job_id):
         messages.error(request, str(exc))
         return redirect("master-import")
 
+    fields = _fields_for(request.user, dataset, job.mode)
     updating = job.mode == "update"
     matching = job.mode in ("update", "both")
 
     def required_keys():
         if updating:
             return set(job.match_keys)
-        return {f.key for f in dataset.fields if f.required}
+        return {f.key for f in fields if f.required}
 
     def unmatched():
         return [
             f.label
-            for f in dataset.fields
+            for f in fields
             if f.key in required_keys()
             and not job.mapping.get(f.key)
             and not (
@@ -241,9 +280,7 @@ def map_columns(request, job_id):
         ]
 
     if request.method == "POST":
-        job.mapping = {
-            f.key: request.POST.get(f"map__{f.key}", "") for f in dataset.fields
-        }
+        job.mapping = {f.key: request.POST.get(f"map__{f.key}", "") for f in fields}
         job.mapping = {k: v for k, v in job.mapping.items() if v in frame.columns}
         if matching:
             chosen = [
@@ -273,8 +310,9 @@ def map_columns(request, job_id):
                 "selected": job.mapping.get(f.key, ""),
                 "required": f.key in required_keys(),
             }
-            for f in dataset.fields
+            for f in fields
         ],
+        refused=_refused_in_file(request.user, job, dataset),
         updating=updating,
         matching=matching,
         match_choices=dataset.match_choices,
@@ -286,10 +324,13 @@ def map_columns(request, job_id):
     )
 
 
-def _rows(job, dataset, frame):
-    """The mapped rows, with whatever was corrected on the review page laid over them."""
-    rows = apply_mapping(frame, job.mapping, dataset.fields)
-    allowed = {f.key for f in dataset.fields}
+def _rows(job, dataset, frame, ctx):
+    """The mapped rows, with whatever was corrected on the review page laid over them.
+
+    A column the user may not import is empty here, whatever the job says."""
+    allowed = {f.key for f in _fields_for(ctx.user, dataset, job.mode)}
+    mapping = {k: v for k, v in job.mapping.items() if k in allowed}
+    rows = apply_mapping(frame, mapping, dataset.fields)
     for row in rows:
         for field, value in (job.edits or {}).get(str(row["__row"]), {}).items():
             if field in allowed:
@@ -299,19 +340,16 @@ def _rows(job, dataset, frame):
 
 def _split(job, dataset, frame, ctx, progress=None):
     """All rows, the ones skipped by choice, and the check of the rest."""
-    rows = _rows(job, dataset, frame)
+    rows = _rows(job, dataset, frame, ctx)
     skipped_numbers = {int(n) for n in (job.skipped or [])}
     skipped = [r for r in rows if r["__row"] in skipped_numbers]
     live = [r for r in rows if r["__row"] not in skipped_numbers]
     if progress:
         progress(5)
-    return (
-        rows,
-        skipped,
-        dataset.check(
-            live, ctx, progress=progress, mode=job.mode, match_keys=job.match_keys
-        ),
+    checked = dataset.check(
+        live, ctx, progress=progress, mode=job.mode, match_keys=job.match_keys
     )
+    return rows, skipped, dataset.refuse_new_records(checked, ctx.user)
 
 
 def _review(job, dataset, frame, ctx, progress=None):
@@ -443,6 +481,9 @@ def review(request, job_id):
         return redirect("master-import-done", job_id=job.pk)
     if not job.mapping:
         return redirect("master-import-map", job_id=job.pk)
+    refused = _refused_in_mapping(request.user, job, dataset)
+    if refused:
+        return _back_to_matching(request, job, refused)
     return _page(request, "master_import/step_review.html", 3, job=job, dataset=dataset)
 
 
@@ -457,7 +498,7 @@ def save_edits(request, job_id):
     except ValueError:
         return JsonResponse({"ok": False}, status=400)
     sent = payload.get("edits", {})
-    allowed = {f.key for f in dataset.fields}
+    allowed = {f.key for f in _fields_for(request.user, dataset, job.mode)}
     edits = dict(job.edits or {})
     for row, fields in sent.items():
         if not str(row).isdigit() or not isinstance(fields, dict):
@@ -482,6 +523,11 @@ def check(request, job_id):
     job, dataset = _job_for(request, job_id)
     if request.method != "POST" or job.status == ImportJob.DONE:
         raise Http404
+    refused = _refused_in_mapping(request.user, job, dataset)
+    if refused:
+        return JsonResponse(
+            {"ok": False, "error": refused_columns_message(refused)}, status=400
+        )
     try:
         frame = _frame(job)
     except UploadError as exc:
@@ -541,6 +587,11 @@ def run(request, job_id):
             JsonResponse({"ok": True, "url": done_url}) if ajax else redirect(done_url)
         )
 
+    refused = _refused_in_mapping(request.user, job, dataset)
+    if refused:
+        response = _back_to_matching(request, job, refused)
+        return JsonResponse({"ok": True, "url": response.url}) if ajax else response
+
     ImportJob.objects.filter(pk=job.pk).update(check_progress=0)
 
     def report(percent):
@@ -579,7 +630,13 @@ def run(request, job_id):
     if checked.errors:
         job.error_file.save(
             f"{dataset.key}_errors_{job.pk}.xlsx",
-            ContentFile(_error_workbook(checked.errors, dataset)),
+            ContentFile(
+                _error_workbook(
+                    checked.errors,
+                    dataset,
+                    _fields_for(request.user, dataset, job.mode),
+                )
+            ),
             save=False,
         )
     job.status = ImportJob.DONE
@@ -602,8 +659,8 @@ def _masked(row, key, secret):
     return MASK if key in secret and value else value
 
 
-def _error_workbook(errors, dataset):
-    keys = [f.key for f in dataset.fields]
+def _error_workbook(errors, dataset, fields):
+    keys = [f.key for f in fields]
     secret = _secret_keys(dataset)
     frame = pd.DataFrame(
         [
@@ -646,11 +703,15 @@ def download_records(request, job_id, kind):
     job, dataset = _job_for(request, job_id)
     if kind not in ("valid", "errors", "skipped") or not job.mapping or not job.file:
         raise Http404
+    refused = _refused_in_mapping(request.user, job, dataset)
+    if refused:
+        return _back_to_matching(request, job, refused)
     rows, skipped, checked = _split(job, dataset, _frame(job), _context(request))
-    keys = [f.key for f in dataset.fields]
+    fields = _fields_for(request.user, dataset, job.mode)
+    keys = [f.key for f in fields]
     if kind == "errors":
         frame = (
-            pd.read_excel(io.BytesIO(_error_workbook(checked.errors, dataset)))
+            pd.read_excel(io.BytesIO(_error_workbook(checked.errors, dataset, fields)))
             if checked.errors
             else pd.DataFrame(columns=["Row", *keys, "Errors"])
         )

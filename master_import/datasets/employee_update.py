@@ -30,6 +30,7 @@ from payroll.models.models import SalaryStructure
 
 from . import additional
 from .base import Checked
+from .login_address import change_login_address
 from .salary_structure import (
     contract_of,
     get_or_create_structure,
@@ -361,7 +362,6 @@ class EmployeeUpdater:
                     errors["Email Error"] = "Another user already has this email."
                 else:
                     new_emails.add(new_email)
-                    apply["person"]["email"] = new_email
                     apply["user"] = new_email
                     note("Email", emp.email, new_email)
 
@@ -586,13 +586,9 @@ class EmployeeUpdater:
                         **apply["person"]
                     )
                 if apply["user"]:
-                    HorillaUser.objects.filter(pk=emp.employee_user_id_id).update(
-                        username=apply["user"], email=apply["user"]
-                    )
+                    change_login_address(ctx.user, emp, apply["user"])
 
                 work = dict(apply["work"])
-                if apply["user"]:
-                    work["email"] = apply["user"]
                 names = apply["masters"]
                 for label, (fk, model, column) in MASTERS.items():
                     if label in names:

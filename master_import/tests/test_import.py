@@ -2075,7 +2075,9 @@ class AccessTests(TestCase):
     def test_passwords_are_not_kept_or_written_back_out(self):
         import io as _io
 
-        owner = self.user_with("keeper", "employee.add_employee")
+        owner = self.user_with(
+            "keeper", "employee.add_employee", "horilla_auth.add_horillauser"
+        )
         self.client.post(
             reverse("master-import-upload"),
             {

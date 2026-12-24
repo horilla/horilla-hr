@@ -34,7 +34,17 @@ class AssetsDataset(Dataset):
         "Finds each asset by Serial No. and changes only what the sheet fills in."
     )
     hint_both = "Updates assets that exist, and creates the rest with their categories and batches, in one import."
+    # Category and batch are chosen on the asset; making a new one is held to its own
+    # permission through ``created_from``.
+    group_models = {
+        "Asset": "asset.asset",
+        "Category": "asset.asset",
+        "Purchase": "asset.asset",
+        "Batch": "asset.asset",
+        "Warranty": "asset.asset",
+    }
     created_models = {"categories": AssetCategory, "batches": AssetLot, "assets": Asset}
+    created_from = {"categories": "Category", "batches": "Batch Number"}
     preview_columns = [
         "Serial No.",
         "Asset Name",
