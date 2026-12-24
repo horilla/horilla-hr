@@ -1,8 +1,8 @@
 import os
 import zipfile
 
-# Uploaded Google service account keys of earlier versions.
-KEY_FOLDERS = ("gdrive_service_account_file",)
+# Uploaded Google Drive credentials: today's folder and the one of earlier versions.
+KEY_FOLDERS = ("gdrive_oauth_credentials_file", "gdrive_service_account_file")
 
 
 def zip_folder(folder_path, output_zip_path):

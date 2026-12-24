@@ -18,6 +18,7 @@ class MediaBackup(SimpleTestCase):
                 ".generated_db_init_password",
                 ".hidden/note.txt",
                 "gdrive_service_account_file/account.json",
+                "gdrive_oauth_credentials_file/client.json",
                 "employee/profile/photo.png",
                 "employee/profile/.generated_secret_key",
             ):
