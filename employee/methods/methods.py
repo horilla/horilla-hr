@@ -11,6 +11,7 @@ from itertools import chain, groupby
 import pandas as pd
 from django.apps import apps
 from django.contrib.auth.hashers import make_password
+from django.core.exceptions import ValidationError
 from django.db import connection, models, transaction
 from django.utils.translation import gettext as _
 
@@ -380,8 +381,15 @@ def process_employee_records(
 
         # Username/email uniqueness; without an email the given username, else
         # the badge ID, signs in
-        username = email or emp.get("Username") or badge_id
-        if username in seen_usernames:
+        given = str(emp.get("Username") or "").strip()
+        if "Username" in emp:
+            # A sheet may hold it as a number
+            emp["Username"] = given or None
+        username = email or given or badge_id
+        if email and given and given != email and given in seen_usernames:
+            errors["User ID Error"] = "User with this username already exists."
+            save = False
+        elif username in seen_usernames:
             errors["User ID Error"] = (
                 "User with this email already exists."
                 if email
@@ -389,7 +397,7 @@ def process_employee_records(
             )
             save = False
         else:
-            seen_usernames.add(username)
+            seen_usernames.update({username, given} - {""})
 
         # Name+email uniqueness
         name_email_tuple = (first_name, last_name, email)
@@ -476,6 +484,9 @@ def bulk_create_user_import(success_lists):
 
     Returns:
         list: A list of created HorillaUser instances. If no new users are created, returns an empty list.
+
+    Raises ValidationError when a username is in use: a new employee never gets the
+    account of somebody else.
     """
     # A row may carry its own "Username" and "Password"; without them the email
     # is the username and the password is set afterwards.
@@ -497,6 +508,12 @@ def bulk_create_user_import(success_lists):
         )
     )
 
+    if existing_usernames:
+        raise ValidationError(
+            _("These usernames are already in use: %(names)s")
+            % {"names": ", ".join(sorted(existing_usernames))}
+        )
+
     users_to_create = [
         HorillaUser(
             username=row.get("Username") or row["Email"],
@@ -510,7 +527,6 @@ def bulk_create_user_import(success_lists):
             is_new_employee=True,
         )
         for row in success_lists
-        if (row.get("Username") or row["Email"]) not in existing_usernames
     ]
 
     created_users = []
