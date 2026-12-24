@@ -19,3 +19,7 @@ class EmployeeConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "employee"
+
+    def ready(self):
+        super().ready()
+        from employee import signals  # noqa: F401  (connects the receivers)

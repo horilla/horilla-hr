@@ -123,15 +123,17 @@ class EmployeeMatchTests(TestCase):
         found = methods.find_employee({"email": "ADA@Contoso.test"})
         self.assertEqual(found, self.employee)
 
-    def test_matches_work_email(self):
+    def test_matches_the_login_address_not_the_work_email(self):
         other = make_employee(
             company=self.company, email="grace.home@x.test", first_name="Grace"
         )
         other.employee_work_info.email = "grace@contoso.test"
         other.employee_work_info.save()
-        self.assertEqual(
-            methods.find_employee({"preferred_username": "grace@contoso.test"}), other
-        )
+        claims = {"preferred_username": "grace@contoso.test"}
+        self.assertIsNone(methods.find_employee(claims))
+        other.employee_user_id.email = "grace@contoso.test"
+        other.employee_user_id.save()
+        self.assertEqual(methods.find_employee(claims), other)
 
     def test_unknown_email_gives_none(self):
         self.assertIsNone(methods.find_employee({"email": "nobody@contoso.test"}))
@@ -150,7 +152,7 @@ class CallbackTests(TestCase):
         self.client = Client()
         self.config = make_config()
         self.company = make_company("Sso Co")
-        self.user = make_user("ada", password="x")
+        self.user = make_user("ada", password="x", email="ada@contoso.test")
         self.employee = make_employee(
             company=self.company,
             email="ada@contoso.test",

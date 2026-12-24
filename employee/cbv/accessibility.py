@@ -450,6 +450,7 @@ def allocation_edit_accessibility(request, instance=None, *, allow_manager=False
 
 
 def can_edit_login_email(request, instance):
-    """The e-mail on the Employee record can be used to reset the account's
-    password, so only HR and onboarding staff may change it, not a manager."""
+    """Whether the e-mail on the Employee record may be edited in the allocation
+    forms: by HR and onboarding staff, not by a manager. The login address itself
+    has its own rule, horilla/login_address.py."""
     return allocation_edit_accessibility(request, instance, allow_manager=False)

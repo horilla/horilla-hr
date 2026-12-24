@@ -83,6 +83,12 @@ def _patch_models(mod, existing=None, email_taken=False):
         mock.patch.object(
             mod.Command, "find_employee", staticmethod(lambda *a: existing)
         ),
+        # The service reads the stored address; these tests have no database
+        mock.patch.object(
+            mod,
+            "change_login_address",
+            lambda _actor, account, address: setattr(account, "email", address),
+        ),
     ]
     for p in patchers:
         p.start()

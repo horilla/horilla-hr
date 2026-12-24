@@ -103,18 +103,16 @@ def emails_in(claims, trust_email=True, provider="microsoft"):
 
 def find_employee(claims, trust_email=True, provider="microsoft"):
     """
-    The one employee this account belongs to, by email then work email, or ``None``.
+    The one employee whose login address this account has, or ``None``.
 
-    More than one employee for the same email counts as no match rather than a guess.
+    The addresses on the employee record are contact details that other people may
+    edit, so they do not sign anybody in. More than one employee for the same
+    address counts as no match rather than a guess.
     """
     for email in emails_in(claims, trust_email, provider):
-        matches = list(Employee.objects.entire().filter(email__iexact=email)[:2])
-        if not matches:
-            matches = list(
-                Employee.objects.entire().filter(
-                    employee_work_info__email__iexact=email
-                )[:2]
-            )
+        matches = list(
+            Employee.objects.entire().filter(employee_user_id__email__iexact=email)[:2]
+        )
         if len(matches) == 1:
             return matches[0]
     return None

@@ -13,6 +13,7 @@ from ldap3 import ALL, Connection, Server
 from ldap3.core.exceptions import LDAPException
 
 from employee.models import Employee
+from horilla.login_address import SYSTEM, change_login_address
 from horilla_ldap.models import LDAPSettings
 
 SEARCH_FILTER = "(objectClass=inetOrgPerson)"
@@ -186,10 +187,10 @@ class Command(BaseCommand):
 
             if user_id:
                 user.username = user_id
-            if email:
-                user.email = email
             # The existing Horilla password is intentionally left untouched.
             user.save()
+            if email:
+                change_login_address(SYSTEM, user, email)
 
         action = "Created" if created else "Updated"
         self.stdout.write(

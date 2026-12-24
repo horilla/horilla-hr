@@ -203,7 +203,7 @@ class WorkspaceRuleTests(TestCase):
         )
         self.assertIsNone(found)
 
-    def test_matches_email_ignoring_case_and_work_email(self):
+    def test_matches_the_login_address_ignoring_case(self):
         claims = {"email": "ADA@Contoso.Test", "email_verified": True}
         self.assertEqual(
             methods.find_employee(claims, provider="google"), self.employee
@@ -213,15 +213,13 @@ class WorkspaceRuleTests(TestCase):
         claims = {"email": "ada@contoso.test", "email_verified": False}
         self.assertIsNone(methods.find_employee(claims, provider="google"))
 
-    def test_two_employees_with_one_work_email_is_no_match(self):
+    def test_two_accounts_with_one_login_address_is_no_match(self):
         other = make_employee(
             company=self.company, email="grace@x.test", first_name="Grace"
         )
         for person in (self.employee, other):
-            person.employee_work_info.email = "shared@contoso.test"
-            person.employee_work_info.save()
-        self.employee.email = "different@contoso.test"
-        self.employee.save()
+            person.employee_user_id.email = "shared@contoso.test"
+            person.employee_user_id.save()
         self.assertIsNone(
             methods.find_employee(
                 {"email": "shared@contoso.test", "email_verified": True},
@@ -275,7 +273,7 @@ class CallbackTests(TestCase):
         self.client = Client()
         self.config = make_config()
         self.company = make_company("Sso Co")
-        self.user = make_user("ada", password="x")
+        self.user = make_user("ada", password="x", email="ada@contoso.test")
         self.employee = make_employee(
             company=self.company,
             email="ada@contoso.test",

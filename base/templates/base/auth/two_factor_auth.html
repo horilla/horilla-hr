@@ -63,7 +63,7 @@
                     {% else %}
                     <p class="text-muted text-center">
                         {% trans "Enter the OTP send to your email: " %}
-                        <b>{{ request.user.employee_get.get_mail }}</b>.
+                        <b>{{ request.user.email }}</b>.
                     </p>
                     <div id="OtpContainer">
                         {% if request.session.otp_code %}

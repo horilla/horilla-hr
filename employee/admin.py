@@ -65,6 +65,11 @@ class EmployeeAdmin(admin.ModelAdmin):
 
     ordering = ("employee_first_name", "employee_last_name")
 
+    def get_readonly_fields(self, request, obj=None):
+        """The account of an existing employee stays the same."""
+        fields = super().get_readonly_fields(request, obj)
+        return (*fields, "employee_user_id") if obj else fields
+
     def delete_view(self, request, object_id, extra_context=None):
         extra_context = extra_context or {}
         extra_context["custom_message"] = (

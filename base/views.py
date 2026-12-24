@@ -1527,8 +1527,11 @@ def two_factor_auth(request):
         logger.exception("two_factor_auth: could not read OTP from session")
         otp = None
 
-    employee = getattr(request.user, "employee_get", None)
-    if settings.TWO_FACTORS_AUTHENTICATION and employee and not employee.get_mail():
+    if (
+        settings.TWO_FACTORS_AUTHENTICATION
+        and request.user.is_authenticated
+        and not request.user.email
+    ):
         # The code goes by email, so without an address the user cannot get
         # past this page until an administrator adds one.
         return render(request, "base/auth/two_factor_auth.html", {"no_email": True})
@@ -1580,14 +1583,14 @@ def two_factor_auth(request):
 
 def send_otp(request):
     """
-    Function to send OTP to the user's email address.
+    Function to send OTP to the login address of the user.
     It generates a new OTP code, stores it in the session, and sends it via email.
     """
-    employee = getattr(getattr(request, "user", None), "employee_get", None)
-    if not employee:
+    user = getattr(request, "user", None)
+    if not user or not user.is_authenticated:
         return redirect("/login/")
 
-    email = employee.get_mail()
+    email = user.email
     if not email:
         return redirect("two-factor")
     email_backend = ConfiguredEmailBackend()

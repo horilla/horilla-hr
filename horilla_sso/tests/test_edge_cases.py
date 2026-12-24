@@ -35,7 +35,7 @@ class Base(TestCase):
         self.client = Client()
         self.config = make_config()
         self.company = make_company("Edge Co")
-        self.user = make_user("edge", password="x")
+        self.user = make_user("edge", password="x", email="ada@contoso.test")
         self.employee = make_employee(
             company=self.company,
             email="ada@contoso.test",
@@ -303,13 +303,13 @@ class IdentityTests(Base):
         state, nonce = self.start()
         return self.finish(id_token(nonce, **claims), state)
 
-    def test_two_employees_with_the_same_work_email_are_refused(self):
+    def test_two_accounts_with_the_same_login_address_are_refused(self):
         other = make_employee(
             company=self.company, email="grace@x.test", first_name="Grace"
         )
         for person in (self.employee, other):
-            person.employee_work_info.email = "shared@contoso.test"
-            person.employee_work_info.save()
+            person.employee_user_id.email = "shared@contoso.test"
+            person.employee_user_id.save()
         self.employee.email = "different@contoso.test"
         self.employee.save()
         self.refused(self.sign_in(email="shared@contoso.test"))
@@ -365,7 +365,7 @@ class IdentityTests(Base):
         self.assertNotIn(reverse("login"), [url for url, _ in page.redirect_chain])
 
     def test_a_second_sign_in_while_logged_in_as_someone_else_switches_user(self):
-        other_user = make_user("other_edge", password="x")
+        other_user = make_user("other_edge", password="x", email="bob@contoso.test")
         make_employee(
             company=self.company,
             email="bob@contoso.test",

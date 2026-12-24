@@ -4,6 +4,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from employee.models import Employee
+from horilla.login_address import SYSTEM, change_login_address
 from horilla_ldap.models import LDAPSettings
 
 
@@ -132,10 +133,10 @@ class Command(BaseCommand):
 
             if user_id:
                 user.username = user_id
-            if email:
-                user.email = email
             # The existing Horilla password is intentionally left untouched.
             user.save()
+            if email:
+                change_login_address(SYSTEM, user, email)
 
         action = "Created" if created else "Updated"
         self.stdout.write(self.style.SUCCESS(f"{action} employee {name}"))

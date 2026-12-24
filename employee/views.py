@@ -94,6 +94,7 @@ from employee.forms import (
     EmployeeTagForm,
     EmployeeWorkInformationForm,
     EmployeeWorkInformationUpdateForm,
+    LoginAddressForm,
     excel_columns,
 )
 from employee.methods.methods import (
@@ -138,6 +139,7 @@ from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
+from horilla.login_address import change_login_address, may_change_login_address
 from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_permission
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_account
@@ -1837,8 +1839,21 @@ def employee_view_update(request, obj_id, **kwargs):
             instance=EmployeeBankDetails.objects.filter(employee_id=employee).first()
         )
         additional_form = None
+        account = employee.employee_user_id
+        may_change_login = account is not None and may_change_login_address(
+            request.user, account
+        )
+        login_form = None
         if request.POST:
-            if request.POST.get("form") == "personal":
+            if request.POST.get("form") == "login" and may_change_login:
+                login_form = LoginAddressForm(request.POST)
+                if login_form.is_valid():
+                    change_login_address(
+                        request.user, account, login_form.cleaned_data["login_address"]
+                    )
+                    messages.success(request, _("Login email updated."))
+                    login_form = None
+            elif request.POST.get("form") == "personal":
                 form = EmployeeForm(request.POST, instance=employee)
                 if form.is_valid():
                     form.save()
@@ -1895,6 +1910,10 @@ def employee_view_update(request, obj_id, **kwargs):
             from additional_info.integration import edit_form
 
             additional_form = edit_form(request, employee)
+        if may_change_login and login_form is None:
+            # Read again: saving an address above may have moved it
+            account.refresh_from_db(fields=["email"])
+            login_form = LoginAddressForm(initial={"login_address": account.email})
         # Remember the page the edit form was opened from (list or a profile),
         # so Back returns there; later requests from the form itself reuse it.
         back_session_key = f"employee_edit_back_{obj_id}"
@@ -1924,6 +1943,8 @@ def employee_view_update(request, obj_id, **kwargs):
             else "employee/update_form/form_view.html"
         )
         submitted_form = request.POST.get("form", "") if request.POST else ""
+        if submitted_form == "login":
+            submitted_form = "personal"  # the tab it is on
         active_tab = (
             submitted_form
             if submitted_form in ("personal", "work", "bank", "additional")
@@ -1937,6 +1958,7 @@ def employee_view_update(request, obj_id, **kwargs):
                 "form": form,
                 "work_form": work_form,
                 "bank_form": bank_form,
+                "login_form": login_form,
                 "additional_form": additional_form,
                 "work_info_history": work_info_history,
                 "container_mode": container_mode,
@@ -2693,8 +2715,8 @@ def employee_send_invitation(request, emp_id):
             _("You can't manage an account with more privileges than your own."),
         )
         return HorillaRedirect(request)
-    if not employee.get_mail():
-        messages.error(request, _("This employee has no email address."))
+    if not employee.employee_user_id.email:
+        messages.error(request, _("This employee has no login email."))
         return HorillaRedirect(request)
 
     address = mail_base_address(request)

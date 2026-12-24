@@ -589,13 +589,13 @@ def send_employee_invitation(employee, host, is_secure):
     and by the auto-invite-on-create hooks in views.py.
 
     Returns True if the email was sent, False if it was skipped (no linked
-    account, no email address, invalid form data, or no mail server
+    account, no login address, invalid form data, or no mail server
     configured) -- never
     raises, so a failed/skipped invitation never breaks the caller's own
     success path (e.g. employee creation).
     """
     user = employee.employee_user_id
-    if not user or not employee.get_mail():
+    if not user or not user.email:
         return False
     email_backend = ConfiguredEmailBackend()
     if not email_backend.configuration:

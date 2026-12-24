@@ -236,7 +236,7 @@ class HostileCallbackTests(TestCase):
         self.client = Client()
         self.config = make_config()
         self.company = make_company("Hostile Co")
-        self.user = make_user("ada", password="x")
+        self.user = make_user("ada", password="x", email="ada@contoso.test")
         self.employee = make_employee(
             company=self.company,
             email="ada@contoso.test",

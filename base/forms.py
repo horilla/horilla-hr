@@ -3256,9 +3256,11 @@ UserModel = get_user_model()
 def find_reset_user(identifier):
     """
     The user a password reset is for, from what was typed in the forgot-password
-    form: a username, or an email address (the employee's personal or work
-    email, or the login's own). None when nothing matches, or when an email
-    matches more than one account -- then the username has to be used.
+    form: a username, or an email address (the login address, else the
+    employee's personal or work email). None when nothing matches, or when an
+    email matches more than one account -- then the username has to be used.
+
+    This only finds the account. The link always goes to its login address.
     """
     identifier = (identifier or "").strip()
     if not identifier:
@@ -3271,6 +3273,10 @@ def find_reset_user(identifier):
         return by_name.first()
     if "@" not in identifier:
         return None
+    # The login address goes first: anybody may have it as a contact address.
+    users = HorillaUser.objects.filter(email__iexact=identifier, is_active=True)
+    if users.exists():
+        return users.first() if users.count() == 1 else None
     user_ids = set(
         Employee._base_manager.filter(email__iexact=identifier).values_list(
             "employee_user_id", flat=True
@@ -3280,11 +3286,6 @@ def find_reset_user(identifier):
         Employee._base_manager.filter(
             employee_work_info__email__iexact=identifier
         ).values_list("employee_user_id", flat=True)
-    )
-    user_ids |= set(
-        HorillaUser.objects.filter(email__iexact=identifier).values_list(
-            "id", flat=True
-        )
     )
     user_ids.discard(None)
     users = HorillaUser.objects.filter(id__in=user_ids, is_active=True)
@@ -3399,15 +3400,9 @@ class PassWordResetForm(forms.Form):
         user = find_reset_user(self.cleaned_data["email"])
         if user is None:
             raise HorillaUser.DoesNotExist
-        employee = user.employee_get
-        email = employee.email
-        work_mail = None
-        try:
-            work_mail = employee.employee_work_info.email
-        except Exception as e:
-            pass
-        if work_mail:
-            email = work_mail
+        employee = getattr(user, "employee_get", None)
+        # Never an address of the employee record: other people may edit those
+        email = user.email
 
         if domain_override:
             site_name = domain = domain_override

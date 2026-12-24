@@ -1,4 +1,4 @@
-"""Two-factor sign-in for an employee without an email.
+"""Two-factor sign-in for an account without a login address.
 
 The two-factor code goes by email. Someone without an address cannot get
 one, so they stay on the two-factor page, which says why, rather than being
@@ -28,7 +28,10 @@ class TwoFactorWithoutEmailTests(TestCase):
             is_primary=True,
         )
         self.user = make_user("sam")
-        make_employee(company=company, email="", user=self.user)
+        # The code goes to the login address, not to one on the employee record
+        self.user.email = ""
+        self.user.save()
+        make_employee(company=company, email="sam@test.horilla", user=self.user)
         self.client.force_login(self.user)
 
     def test_the_app_stays_behind_the_two_factor_page(self):

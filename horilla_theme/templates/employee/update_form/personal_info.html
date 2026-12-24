@@ -191,6 +191,35 @@
             </div>
         </form>
     </div>
+
+    {% if login_form %}
+    <!-- Login email: only for those who may change it -->
+    <div class="bg-white rounded-2xl shadow-card px-6 py-5 mt-5">
+        <form
+            method="post"
+            hx-post="{% url 'employee-view-update' obj_id %}"
+            hx-target="#employee-update-form-root"
+            hx-swap="outerHTML"
+            action="{% url 'employee-view-update' obj_id %}"
+            id="employeeUpdateLoginForm"
+        >
+            <input type="hidden" name="form" value="login">
+            {% csrf_token %}
+            {% if container_mode %}<input type="hidden" name="container" value="true">{% endif %}
+            {% with field=login_form.login_address %}
+            <label class="block text-xs font-medium text-color-600 mb-1" for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field|add_class:"emp-input w-full h-9 px-3 text-xs border border-secondary-200 rounded-md bg-white text-dark-500" }}
+            {{ field.errors }}
+            <p class="text-xs text-dark-100 mt-0.5 mb-0">{{ field.help_text }}</p>
+            {% endwith %}
+            <div class="flex justify-end gap-3 mt-5 pt-4 border-t border-secondary-100">
+                <button type="submit" class="px-6 py-2 bg-primary-600 rounded-lg text-sm font-medium text-white hover:bg-primary-700 transition-colors shadow-sm">
+                    {% trans "Update Login Email" %}
+                </button>
+            </div>
+        </form>
+    </div>
+    {% endif %}
 </div>
 
 <!-- Upload Photo Modal -->
