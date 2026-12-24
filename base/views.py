@@ -122,7 +122,7 @@ from base.forms import (
     find_reset_user,
 )
 from base.import_template_data import import_template_frame, write_import_xlsx
-from base.media_access import user_can_access_media
+from base.media_access import is_open_media, user_can_access_media
 from base.methods import (
     can_view_shift_request,
     check_chart_permission,
@@ -206,6 +206,7 @@ from horilla.decorators import (
 )
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
+from horilla.horilla_middlewares import set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.menu import get_settings_menu
 from horilla.methods import (
@@ -214,6 +215,7 @@ from horilla.methods import (
     remove_dynamic_url,
 )
 from horilla.startup_secrets import setup_password_problem
+from horilla_api.authentication import resolve_company_id
 from horilla_audit.forms import HistoryTrackingFieldsForm
 from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingFields
 from horilla_auth.models import HorillaUser
@@ -9370,6 +9372,19 @@ def is_jwt_token_valid(auth_header):
         return None
 
 
+def _token_user_can_access_media(user, path):
+    """
+    A token request has no selected company, and without one the company filter
+    does not apply. Use the user's own company, as the API does; a user without
+    one gets only what every signed-in user may see.
+    """
+    company_id = resolve_company_id(user)
+    if company_id is None and not user.is_superuser:
+        return is_open_media(path)
+    set_selected_company(company_id)
+    return user_can_access_media(user, path)
+
+
 def protected_media(request, path):
     # Media-path prefixes that are safe to serve without authentication.
     # These are assets rendered on genuinely-public pages (login screen,
@@ -9390,6 +9405,10 @@ def protected_media(request, path):
 
     if not os.path.exists(media_path) or not os.path.isfile(media_path):
         raise Http404("File not found")
+
+    # Decide on the file that will be opened, not on another spelling of its path.
+    media_root = safe_join(settings.MEDIA_ROOT, ".")
+    path = os.path.relpath(media_path, media_root).replace(os.sep, "/")
 
     # Uploads never produce dot-files or dot-directories, but the Docker
     # entrypoint may keep the generated SECRET_KEY at media/.generated_secret_key
@@ -9413,8 +9432,15 @@ def protected_media(request, path):
         # requester may see (their own record, their report's, a record they
         # take part in, or a view permission). 404 rather than 403 so a denied
         # request does not confirm that the file exists. See GHSA / issue #3516.
-        requester = request.user if request.user.is_authenticated else jwt_user
-        if not user_can_access_media(requester, path):
+        if request.user.is_authenticated:
+            requester = request.user
+            allowed = user_can_access_media(requester, path)
+        else:
+            requester = jwt_user
+            allowed = _token_user_can_access_media(requester, path)
+        if not allowed:
+            # Lets an administrator find files that lost their readers.
+            logger.warning("Media file refused: path=%r user_id=%s", path, requester.pk)
             raise Http404("File not found")
 
     # Determine the content type from the extension and decide whether the

@@ -1,7 +1,7 @@
 """
-protected_media serves any file under MEDIA_ROOT to any authenticated user.
-The Docker entrypoint persists the generated SECRET_KEY at
-media/.generated_secret_key, so hidden paths must 404 even when logged in.
+protected_media never serves a hidden path, whoever asks. The Docker entrypoint
+persists the generated SECRET_KEY at media/.generated_secret_key, so hidden paths
+must 404 even when logged in.
 """
 
 import os
@@ -21,7 +21,9 @@ class HiddenMediaPathsTests(TestCase):
         os.makedirs(os.path.join(self.media_root, ".hidden"))
         with open(os.path.join(self.media_root, ".hidden", "x.txt"), "w") as fh:
             fh.write("hidden")
-        with open(os.path.join(self.media_root, "visible.txt"), "w") as fh:
+        avatars = os.path.join(self.media_root, "employee", "profile")
+        os.makedirs(avatars)
+        with open(os.path.join(avatars, "visible.txt"), "w") as fh:
             fh.write("visible")
         company = Company.objects.create(company="Acme", hq=True)
         user = make_user("emp", password="pw-not-real")
@@ -38,6 +40,6 @@ class HiddenMediaPathsTests(TestCase):
 
     def test_regular_upload_still_served(self):
         with override_settings(MEDIA_ROOT=self.media_root):
-            response = self.client.get("/media/visible.txt")
+            response = self.client.get("/media/employee/profile/visible.txt")
             self.assertEqual(response.status_code, 200)
             self.assertEqual(b"".join(response.streaming_content), b"visible")

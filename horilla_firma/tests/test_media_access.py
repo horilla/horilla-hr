@@ -1,9 +1,7 @@
 """Who may read a signed offer letter through Horilla's per-file media rule.
 
-base/media_access.py follows every foreign key of the record holding the file
-(and, from the holder only, every record pointing at it) and grants access on
-the view permission or the authorship of any of them. A signed offer letter
-must therefore hang only from the candidate.
+The rule for the signed PDF in base/media_access.py is that of the candidate it
+hangs from: neither the mail template nor the signature request opens it.
 """
 
 from unittest import mock

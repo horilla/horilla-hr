@@ -115,11 +115,8 @@ class FirmaSettings(models.Model):
 class FirmaSignatureRequest(HorillaModel):
     """One document sent to a candidate for signature through Firma."""
 
-    # The candidate is the only record this one hangs from. Horilla's per-file
-    # media rule (base/media_access.py) grants the signed PDF to anyone who may
-    # view, or who created, any record reached through a foreign key, so no
-    # other foreign key belongs here. The reverse link is hidden ("+") so that
-    # this model's permission or authorship never opens the candidate's files.
+    # The candidate is the only record this one hangs from, and decides who may
+    # read the signed PDF (MEDIA_RULES in base/media_access.py).
     candidate_id = models.ForeignKey(
         "recruitment.Candidate",
         on_delete=models.SET_NULL,

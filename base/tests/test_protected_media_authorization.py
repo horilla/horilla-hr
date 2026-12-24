@@ -189,10 +189,11 @@ class ProtectedMediaAuthorizationTests(TestCase):
     def test_company_policy_files_stay_visible_to_every_signed_in_user(self):
         self.assert_served(self.peer_user, POLICY_PATH, "company-handbook")
 
-    def test_files_outside_any_model_upload_directory_are_unchanged(self):
-        self.assert_served(self.peer_user, UNOWNED_PATH, "public-export")
-
     # -- deny by default -------------------------------------------------
+
+    def test_file_outside_every_upload_directory_is_refused(self):
+        self.assert_denied(self.peer_user, UNOWNED_PATH, "public-export")
+        self.assert_served(self.superuser, UNOWNED_PATH, "public-export")
 
     def test_file_under_a_model_directory_with_no_owner_is_refused(self):
         self.assert_denied(self.peer_user, ORPHAN_PATH, "orphan")

@@ -115,6 +115,21 @@ def can_manage_candidate_notes(request, candidate, perm="recruitment.change_stag
     )
 
 
+def is_interviewer_of(user, candidate):
+    """
+    Whether somebody else scheduled the user as an interviewer of this
+    candidate. An interview the user scheduled themselves does not count.
+    """
+    employee = getattr(user, "employee_get", None)
+    if employee is None or candidate is None:
+        return False
+    return (
+        candidate.candidate_interview.filter(employee_id=employee)
+        .exclude(created_by=user.pk)
+        .exists()
+    )
+
+
 def can_manage_note_file(request, stage_file, perm="recruitment.change_stagenote"):
     """The same rule for a note file, through the notes it is attached to."""
     from recruitment.models import StageNote
