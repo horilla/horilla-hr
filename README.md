@@ -92,7 +92,7 @@ docker compose up -d
 
 Then open <http://localhost:8000>. The first boot applies every migration before the web server starts, which takes a few minutes on an empty database.
 
-On a new database the sign-in page shows an **Initialize Database** button. It asks for `DB_INIT_PASSWORD` (in this development Compose file it is `dev-init-password-change-in-production`), then lets you create the first administrator. Full Docker guide, including production deployment: [docker/README.md](docker/README.md).
+On a new database the sign-in page shows an **Initialize Database** button. It asks for `DB_INIT_PASSWORD` (in this development Compose file it is `dev-init-password-change-in-production`), then lets you create the first administrator. The development stack answers on this computer only. Full Docker guide, including production deployment: [docker/README.md](docker/README.md).
 
 ### Run it in production with the official image
 
@@ -129,7 +129,9 @@ pip install -r requirements.txt
 
 # Set up the environment
 cp .env.dist .env
-# Edit .env with your configuration
+# Edit .env with your configuration. As shipped it starts for local use only:
+# DEBUG=True with localhost names. Without a .env file DEBUG is off and Horilla
+# does not start until SECRET_KEY, ALLOWED_HOSTS and DB_INIT_PASSWORD are set.
 
 # Initialise the database
 python manage.py migrate

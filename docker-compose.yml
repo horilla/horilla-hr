@@ -9,11 +9,14 @@ services:
   web:
     build: .
     ports:
-      - "8000:8000"
+      # This computer only: the values below are public. Production goes through
+      # nginx (docker-compose.prod.yml).
+      - "127.0.0.1:8000:8000"
     volumes:
       - .:/app
       - staticfiles:/app/staticfiles
       - media:/app/media
+      - secrets:/var/lib/horilla/secrets
     environment:
       - DEBUG=1
       - DB_HOST=db
@@ -49,6 +52,7 @@ services:
     volumes:
       - .:/app
       - media:/app/media
+      - secrets:/var/lib/horilla/secrets
     environment:
       - DEBUG=1
       - DB_HOST=db
@@ -118,5 +122,8 @@ services:
 volumes:
   staticfiles:
   media:
+  # The SECRET_KEY and setup password the container generated. Back it up
+  # separately from the media files.
+  secrets:
   postgres_data:
   redis_data:

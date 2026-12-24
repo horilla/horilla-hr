@@ -58,20 +58,20 @@ services:
       - "8000:8000"
     environment:
       DEBUG: "0"
-      SECRET_KEY: "replace-with-50-plus-random-characters"
       ALLOWED_HOSTS: "localhost,127.0.0.1"
       CSRF_TRUSTED_ORIGINS: "http://localhost:8000"
       DATABASE_URL: "postgres://horilla_user:change-me-db-password@db:5432/horilla_db"
       DB_HOST: db
       DB_PORT: "5432"
-      DB_INIT_PASSWORD: "replace-with-your-own-init-password"
     volumes:
       - media:/app/media
+      - secrets:/var/lib/horilla/secrets
       - staticfiles:/app/staticfiles
 
 volumes:
   postgres_data:
   media:
+  secrets:
   staticfiles:
 ```
 
@@ -83,11 +83,10 @@ Then open http://localhost:8000.
 
 **First boot takes several minutes** (around 3-4 minutes on a typical runner). The container applies the full migration set against the empty database before the web server binds. Watch it with `docker compose logs -f web`; the app is ready when `/health/` responds.
 
-Generate a real `SECRET_KEY`:
+The container generates the `SECRET_KEY` and the setup password on the first start and keeps them in the `secrets` volume. The sign-in page shows **Initialize Database**; it asks for the setup password:
 
 ```bash
-docker run --rm horilla/horilla-hr:__VERSION__ \
-  python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+docker compose exec web cat /var/lib/horilla/secrets/.generated_db_init_password
 ```
 
 ---
@@ -96,15 +95,15 @@ docker run --rm horilla/horilla-hr:__VERSION__ \
 
 ### Required
 
-The container refuses to start in production without these. There are no usable defaults — that is deliberate.
+In production the container does not start without `ALLOWED_HOSTS`, and it refuses the example values from our guides.
 
 | Variable | Notes |
 |---|---|
-| `SECRET_KEY` | Django signing key. 50+ random characters. Changing it invalidates all sessions. |
+| `SECRET_KEY` | Django signing key, 50+ random characters. Generated when not set. Changing it signs everybody out and makes secrets saved in Horilla unreadable. |
 | `DEBUG` | `0` in production. `1` exposes tracebacks and disables security checks. |
-| `ALLOWED_HOSTS` | Comma-separated hostnames. Do not use `*` in production. |
+| `ALLOWED_HOSTS` | Comma-separated hostnames. Keep `localhost` for the health check. Startup aborts if any entry contains `*`. |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated, **must include the scheme** (`https://hr.example.com`). |
-| `DB_INIT_PASSWORD` | Gates the first-run database setup screen. Startup aborts if left at the shipped default. |
+| `DB_INIT_PASSWORD` | Opens the first-run setup screen. Generated when not set. Your own value needs 12 or more characters. |
 
 ### Database
 
@@ -122,6 +121,7 @@ The container refuses to start in production without these. There are no usable 
 | Variable | Default | Notes |
 |---|---|---|
 | `HORILLA_ENV` | — | Set to `production` to force security checks even if `DEBUG` is accidentally `1`. |
+| `HORILLA_BASE_URL` | unset | The web address for links in mails (`https://hr.example.com`). When unset it is taken from `ALLOWED_HOSTS` and `CSRF_TRUSTED_ORIGINS`. |
 | `REDIS_URL` | unset | Enables Redis caching. |
 | `SECURE_SSL_REDIRECT` | `False` | Turn on when TLS terminates in front of the app. |
 | `TIME_ZONE` | `Asia/Kolkata` | |
@@ -132,7 +132,7 @@ The container refuses to start in production without these. There are no usable 
 ## What the container does at startup
 
 1. Waits for `DB_HOST:DB_PORT` (30 attempts, 1s apart)
-2. Generates and persists a random `SECRET_KEY` to `/app/media/.generated_secret_key` **if** the supplied one is empty or a known public default
+2. Generates a random `SECRET_KEY` and `DB_INIT_PASSWORD` **if** the supplied one is empty or a known public default, and keeps them in `/var/lib/horilla/secrets` (in `/app/media` when no volume is mounted there). A key that an earlier version saved in `/app/media/.generated_secret_key` stays in use
 3. Runs `migrate --noinput`
 4. Runs `collectstatic --noinput --clear`
 5. Starts gunicorn on port 8000
@@ -145,7 +145,8 @@ Step 4 uses `--clear` deliberately: `STATIC_ROOT` is a named volume that outlive
 
 | Path | Contents |
 |---|---|
-| `/app/media` | User uploads, and the generated `SECRET_KEY` if one was auto-created. **Back this up.** |
+| `/app/media` | User uploads. **Back this up.** |
+| `/var/lib/horilla/secrets` | The generated `SECRET_KEY` and setup password. **Keep a copy, apart from the media backup.** |
 | `/app/staticfiles` | Collected static assets. Rebuilt on every start; safe to discard. |
 
 ---
@@ -163,6 +164,8 @@ The image ships a `HEALTHCHECK` that polls `/health/` every 30s with a 10 minute
 
 ## Creating the first user
 
+Use **Initialize Database** on the sign-in page (see Quick start), or create the account on the command line and sign in with it. Horilla then asks for your employee details and goes on with the company.
+
 ```bash
 docker compose exec web python manage.py createsuperuser
 ```
@@ -173,7 +176,7 @@ docker compose exec web python manage.py createsuperuser
 
 - **Run behind a reverse proxy** that terminates TLS. Set `CSRF_TRUSTED_ORIGINS` to the public `https://` origin and enable `SECURE_SSL_REDIRECT`.
 - **Pin an exact version** (`horilla/horilla-hr:__VERSION__`), not `latest`, so a deploy cannot pick up a new major release unattended.
-- **Back up `/app/media` and your database together.** The auto-generated `SECRET_KEY` lives in the media volume; losing it invalidates every session and signed token.
+- **Back up `/app/media` and your database together.** Keep the generated `SECRET_KEY` as well, in a separate place (`/var/lib/horilla/secrets`, or `/app/media` on installations made before that volume existed); losing it signs everybody out and makes secrets saved in Horilla unreadable.
 - **Migrations run on every container start.** With more than one replica, start one first and let it finish before scaling up — there is no advisory lock coordinating concurrent migrations.
 - The image runs as a **non-root user** (`appuser`, uid 1000). Mounted volumes must be writable by uid 1000.
 

@@ -20,7 +20,8 @@ services:
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Set ALLOWED_HOSTS in .env}
       CSRF_TRUSTED_ORIGINS: ${CSRF_TRUSTED_ORIGINS:?Set CSRF_TRUSTED_ORIGINS in .env}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      DB_INIT_PASSWORD: ${DB_INIT_PASSWORD:?Set DB_INIT_PASSWORD in .env}
+      # Empty: the container generates one (docker/README.md, step 5).
+      DB_INIT_PASSWORD: ${DB_INIT_PASSWORD:-}
       REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
       SECURE_SSL_REDIRECT: ${SECURE_SSL_REDIRECT:-0}
       GUNICORN_WORKERS: ${GUNICORN_WORKERS:-}
@@ -31,6 +32,7 @@ services:
     volumes: !override
       - staticfiles:/app/staticfiles
       - media:/app/media
+      - secrets:/var/lib/horilla/secrets
     # nginx is the way in and reaches web over the Docker network. Published
     # on every interface, Django's port would bypass nginx (the login rate
     # limit, the /metrics/ block, the security headers), so it is kept on
@@ -51,11 +53,13 @@ services:
       SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:?Set ALLOWED_HOSTS in .env}
       DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env}
-      DB_INIT_PASSWORD: ${DB_INIT_PASSWORD:?Set DB_INIT_PASSWORD in .env}
+      # Empty: the container generates one (docker/README.md, step 5).
+      DB_INIT_PASSWORD: ${DB_INIT_PASSWORD:-}
       REDIS_URL: ${REDIS_URL:?Set REDIS_URL in .env}
       HORILLA_SKIP_RELEASE_TASKS: "1"
     volumes: !override
       - media:/app/media
+      - secrets:/var/lib/horilla/secrets
     deploy:
       replicas: 1
 

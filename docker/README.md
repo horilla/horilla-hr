@@ -160,6 +160,7 @@ make logs
 | `redis_data` | `/data` | Redis AOF persistence |
 | `staticfiles` | `/app/staticfiles` | Collected Django static files |
 | `media` | `/app/media` | User-uploaded files (photos, documents, attachments) |
+| `secrets` | `/var/lib/horilla/secrets` | The `SECRET_KEY` and setup password the container generated, if you did not set your own |
 
 ---
 
@@ -171,12 +172,13 @@ make logs
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `DEBUG` | `1` | Set to `0` for production |
+| `DEBUG` | `1` | Set to `0` for production. Off when it is not set |
 | `SECRET_KEY` | `dev-secret-key...` | **Change for production** — generate with `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
-| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated hostnames. Add your domain for production |
+| `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated hostnames. Add your domain for production and keep `localhost` for the health check. `*` is refused in production |
 | `CSRF_TRUSTED_ORIGINS` | `http://localhost:8000` | Full URLs for CSRF validation. Must include protocol |
 | `DATABASE_URL` | `postgres://...@db:5432/...` | PostgreSQL connection string. `db` is the Docker service name |
-| `DB_INIT_PASSWORD` | `dev-init-password...` | Initial database setup password — **change for production** |
+| `HORILLA_BASE_URL` | unset | The web address for links in mails, for example `https://hr.example.com`. When unset it is taken from the two settings above |
+| `DB_INIT_PASSWORD` | `dev-init-password...` | Opens the first-run setup. In production leave it empty and the container generates one, or set 12 or more characters of your own |
 | `REDIS_URL` | `redis://:...@redis:6379/0` | Redis connection string (includes password) |
 
 #### PostgreSQL Settings
@@ -295,8 +297,8 @@ cp .env.dist .env
 python3 -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
 ```
 
-Set strong `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS`, DB/Redis passwords, and `DB_INIT_PASSWORD`.
-With `DEBUG=False` (or `HORILLA_ENV=production`), Django refuses known-insecure secrets.
+Set strong `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and DB/Redis passwords. Leave `DB_INIT_PASSWORD` empty (the container generates one) or set your own.
+With `DEBUG=False` (or `HORILLA_ENV=production`), Horilla does not start with an example value from this repository or with `*` in `ALLOWED_HOSTS`.
 
 ### Step 2: Start production overlay
 
@@ -349,9 +351,21 @@ nginx:
 
 ### Step 5: Create Admin User
 
+Open Horilla in the browser and choose **Initialize Database**. If you did not set your own `DB_INIT_PASSWORD`, read the generated one:
+
+```bash
+docker compose exec web sh -c 'cat /var/lib/horilla/secrets/.generated_db_init_password'
+```
+
+The start-up log names the file and never shows the password. (Without the `secrets` volume the file is in `/app/media`.)
+
+Or create the account on the command line, then sign in with it: Horilla asks for your employee details and goes on with the company.
+
 ```bash
 docker compose exec web python manage.py createsuperuser
 ```
+
+The setup password stops working as soon as a superuser exists.
 
 ### Step 6: Verify Deployment
 
@@ -522,11 +536,19 @@ docker compose exec -T db pg_restore -U horilla_user -d horilla_db --clean < bac
 ### Media Backup
 
 ```bash
-# Backup media volume
-docker run --rm -v horilla_media:/data -v $(pwd):/backup alpine tar czf /backup/media_backup.tar.gz -C /data .
+# Backup media volume, without the generated secrets
+docker run --rm -v horilla_media:/data -v $(pwd):/backup alpine tar czf /backup/media_backup.tar.gz --exclude='.generated_*' -C /data .
 
 # Restore media volume
 docker run --rm -v horilla_media:/data -v $(pwd):/backup alpine tar xzf /backup/media_backup.tar.gz -C /data
+```
+
+### SECRET_KEY Backup
+
+If you did not set your own `SECRET_KEY`, keep a copy of the generated one in a password manager, apart from the other backups. Without it a restored installation signs everybody out, and secrets saved in Horilla must be entered again.
+
+```bash
+docker compose exec web sh -c 'cat /var/lib/horilla/secrets/.generated_secret_key || cat /app/media/.generated_secret_key'
 ```
 
 ---
@@ -664,7 +686,7 @@ Before going to production, verify the following:
 - [ ] `SECRET_KEY` is a unique, random 50+ character string
 - [ ] `ALLOWED_HOSTS` lists only your actual domain(s) (not `*`)
 - [ ] `CSRF_TRUSTED_ORIGINS` uses `https://` URLs
-- [ ] `DB_INIT_PASSWORD` is strong and unique (not the documented default)
+- [ ] `DB_INIT_PASSWORD` is left empty (generated) or is a private value of 12 or more characters
 - [ ] Database/Redis passwords are strong and unique
 - [ ] SSL/TLS configured; set `SECURE_SSL_REDIRECT=True` behind TLS
 - [ ] Database and Redis ports are NOT exposed to the host

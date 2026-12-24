@@ -18,9 +18,9 @@ from django.core.files.storage import FileSystemStorage
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 env = environ.Env(
-    DEBUG=(bool, True),
-    SECRET_KEY=(str, "django-insecure-default-key"),
-    ALLOWED_HOSTS=(list, ["*"]),
+    DEBUG=(bool, False),
+    SECRET_KEY=(str, ""),
+    ALLOWED_HOSTS=(list, []),
     CSRF_TRUSTED_ORIGINS=(list, ["http://localhost:8000"]),
     SECURE_SSL_REDIRECT=(bool, False),
 )
@@ -31,10 +31,14 @@ env.read_env(os.path.join(BASE_DIR, ".env"), overwrite=False)
 # ========================================
 # CORE DJANGO SETTINGS
 # ========================================
+# Missing values are completed and checked at the end of settings/__init__.py.
 SECRET_KEY = env("SECRET_KEY")
 DEBUG = env("DEBUG")
-ALLOWED_HOSTS = env("ALLOWED_HOSTS")
+ALLOWED_HOSTS = [host.strip() for host in env("ALLOWED_HOSTS") if host.strip()]
 CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
+# The web address of Horilla, used for the links in mails. Without it the address
+# is taken from ALLOWED_HOSTS / CSRF_TRUSTED_ORIGINS (see horilla/base_address.py).
+HORILLA_BASE_URL = env("HORILLA_BASE_URL", default="")
 HORILLA_ENV = env("HORILLA_ENV", default="")
 REDIS_URL = env("REDIS_URL", default=None)
 
@@ -494,15 +498,9 @@ AUDITLOG_EXCLUDE_TRACKING_MODELS = (
 
 EMAIL_BACKEND = "base.backends.ConfiguredEmailBackend"
 
-"""
-DB_INIT_PASSWORD: str
-
-The password used for database setup and initialization. This password is a
-48-character alphanumeric string generated using a UUID to ensure high entropy and security.
-"""
-DB_INIT_PASSWORD = env(
-    "DB_INIT_PASSWORD", default="d3f6a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d"
-)
+# Opens the first-run setup in the browser. Production has no default; the Docker
+# container makes one when it is not set (see horilla/startup_secrets.py).
+DB_INIT_PASSWORD = env("DB_INIT_PASSWORD", default="")
 
 # ========================================
 # PERMISSIONS / CUSTOM LOGIC
@@ -699,29 +697,6 @@ AXES_ENABLE_ADMIN = True
 # the header is ignored. Also used for the attendance office-IP restriction.
 HORILLA_TRUSTED_PROXIES = env.list("HORILLA_TRUSTED_PROXIES", default=[])
 AXES_CLIENT_IP_CALLABLE = "horilla.client_ip.client_ip"
-
-
-# ========================================
-# PRODUCTION SECURITY GATES
-# ========================================
-# Fail closed when DEBUG=False or HORILLA_ENV=production. Local DEBUG=True
-# tutorials keep insecure-but-documented defaults for open-source onboarding.
-from horilla.settings.security import (  # noqa: E402
-    apply_secure_defaults,
-    is_production_mode,
-    validate_production_secrets,
-)
-
-IS_PRODUCTION = is_production_mode(DEBUG, HORILLA_ENV)
-
-if IS_PRODUCTION:
-    validate_production_secrets(SECRET_KEY, ALLOWED_HOSTS, DB_INIT_PASSWORD)
-
-if IS_PRODUCTION:
-    # Same switch as the secrets gate above: HORILLA_ENV=production must not
-    # pass secret validation and then ship insecure cookies because DEBUG was
-    # left on.
-    globals().update(apply_secure_defaults(env, DEBUG))
 
 # Idle-session timeout. Django's default is a fixed two weeks from login;
 # saving the session on every request turns SESSION_COOKIE_AGE into an

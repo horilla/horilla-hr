@@ -143,8 +143,13 @@ RUN chmod +x /entrypoint.sh
 
 # Both COPYs above already set --chown, so only the new dirs need ownership;
 # a recursive chown over /app would duplicate a whole layer for no gain.
-RUN mkdir -p staticfiles media \
-    && chown appuser:appuser staticfiles media
+RUN mkdir -p staticfiles media /var/lib/horilla/secrets \
+    && chown appuser:appuser staticfiles media /var/lib/horilla/secrets \
+    && chmod 700 /var/lib/horilla/secrets
+
+# Generated secrets go here when a volume is mounted on it, otherwise they go to
+# the media volume (horilla/startup_secrets.py).
+ENV HORILLA_SECRETS_DIR=/var/lib/horilla/secrets
 
 USER appuser
 
