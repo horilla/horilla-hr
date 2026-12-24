@@ -139,7 +139,11 @@ from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
-from horilla.import_permissions import refused_columns_message
+from horilla.import_permissions import (
+    must_select_company,
+    refused_columns_message,
+    select_company_message,
+)
 from horilla.login_address import change_login_address, may_change_login_address
 from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_permission
 from horilla.posted_ids import parse_posted_id_list
@@ -1699,7 +1703,9 @@ def employee_account_block_unblock(request, emp_id):
     if not user:
         messages.info(request, _("Employee not found"))
         return redirect(f"{reverse('employee-view')}?view=list")
-    if not user.is_superuser and not can_modify_account(request.user, user):
+    if not user.is_superuser and not can_modify_account(
+        request.user, user, "employee.change_employee"
+    ):
         messages.info(
             request,
             _(
@@ -2430,7 +2436,7 @@ def employee_delete(request, obj_id):
         view = request.POST.get("view")
         employee = Employee.objects.get(id=obj_id)
         user = employee.employee_user_id
-        if not can_modify_account(request.user, user):
+        if not can_modify_account(request.user, user, "employee.delete_employee"):
             messages.error(
                 request,
                 _("You can't delete an account with more privileges than your own."),
@@ -2544,7 +2550,7 @@ def employee_bulk_delete(request):
     for employee in employees:
         user = employee.employee_user_id
         is_superuser = user is not None and user.is_superuser
-        if not can_modify_account(request.user, user):
+        if not can_modify_account(request.user, user, "employee.delete_employee"):
             failed += 1
             continue
         if employee.pk in blocked_ids or (is_superuser and active_superuser_count <= 1):
@@ -2587,7 +2593,7 @@ def employee_bulk_archive(request):
             failed += 1
             continue
         user = employee.employee_user_id
-        if not can_modify_account(request.user, user):
+        if not can_modify_account(request.user, user, "employee.delete_employee"):
             failed += 1
             continue
         if not is_active and user is not None and user.pk == request.user.pk:
@@ -2638,7 +2644,9 @@ def employee_reset_password_admin(request, emp_id):
                 "You can't reset your own password here — use Change Password from your profile menu instead."
             ),
         )
-    elif user and not can_modify_account(request.user, user):
+    elif user and not can_modify_account(
+        request.user, user, "employee.change_employee"
+    ):
         messages.warning(
             request,
             _(
@@ -2671,7 +2679,7 @@ def employee_bulk_reset_password_admin(request):
         user = employee.employee_user_id
         if not user:
             continue
-        if not can_modify_account(request.user, user):
+        if not can_modify_account(request.user, user, "employee.change_employee"):
             skipped_privileged += 1
             continue
         if user == request.user:
@@ -2713,7 +2721,9 @@ def employee_send_invitation(request, emp_id):
     if not employee.employee_user_id:
         messages.error(request, _("This employee has no linked login account."))
         return HorillaRedirect(request)
-    if not can_modify_account(request.user, employee.employee_user_id):
+    if not can_modify_account(
+        request.user, employee.employee_user_id, "employee.change_employee"
+    ):
         messages.error(
             request,
             _("You can't manage an account with more privileges than your own."),
@@ -2762,7 +2772,11 @@ def employee_bulk_send_invitation(request):
         return JsonResponse({"message": "Success"})
 
     allowed = [
-        e for e in employees if can_modify_account(request.user, e.employee_user_id)
+        e
+        for e in employees
+        if can_modify_account(
+            request.user, e.employee_user_id, "employee.change_employee"
+        )
     ]
     if len(allowed) != len(employees):
         messages.warning(
@@ -2791,7 +2805,9 @@ def employee_archive(request, obj_id):
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
-    if not can_modify_account(request.user, employee.employee_user_id):
+    if not can_modify_account(
+        request.user, employee.employee_user_id, "employee.delete_employee"
+    ):
         messages.error(
             request,
             _("You can't archive an account with more privileges than your own."),
@@ -2857,7 +2873,9 @@ def replace_employee(request, emp_id):
         # takes the same permission and the same account rule.
         if not request.user.has_perm("employee.delete_employee"):
             return handle_no_permission(request)
-        if not can_modify_account(request.user, employee.employee_user_id):
+        if not can_modify_account(
+            request.user, employee.employee_user_id, "employee.delete_employee"
+        ):
             return handle_no_permission(
                 request,
                 message=_(
@@ -2989,7 +3007,9 @@ def get_manager_in(request):
         if not request.user.has_perm("employee.delete_employee"):
             return handle_no_permission(request)
         # the same account rule as employee_archive: the two are one write
-        if not can_modify_account(request.user, employee.employee_user_id):
+        if not can_modify_account(
+            request.user, employee.employee_user_id, "employee.delete_employee"
+        ):
             return handle_no_permission(
                 request,
                 message=_(
@@ -3430,6 +3450,12 @@ def work_info_import(request):
         return render(request, "employee/employee_import.html")
 
     if request.method == "POST":
+        if must_select_company(request):
+            return render(
+                request,
+                "employee/employee_import.html",
+                {"error_message": select_company_message()},
+            )
         file = request.FILES.get("file")
         if not file:
             error_message = _("No file uploaded.")

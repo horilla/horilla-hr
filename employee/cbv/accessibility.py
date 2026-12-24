@@ -426,7 +426,7 @@ def allocation_edit_accessibility(request, instance=None, *, allow_manager=False
       onboarding staff for the candidate behind this employee, or, only when
       ``allow_manager`` is set, the employee's reporting manager.
     """
-    from horilla.privilege import can_modify_account
+    from horilla.privilege import can_modify_account, holds_permission_over
 
     if not instance or not request.user.is_authenticated:
         return False
@@ -436,7 +436,8 @@ def allocation_edit_accessibility(request, instance=None, *, allow_manager=False
         request.user, instance.employee_user_id
     ):
         return False
-    if request.user.has_perm("employee.change_employee"):
+    account = getattr(instance, "employee_user_id", None)
+    if holds_permission_over(request.user, "employee.change_employee", account):
         return True
     employee = getattr(request.user, "employee_get", None)
     if not employee or not isinstance(instance, Employee):

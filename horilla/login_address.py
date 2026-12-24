@@ -52,8 +52,8 @@ def _is_taken(user, address):
 def may_change_login_address(actor, user):
     """
     The owner of the account may, and so may an administrator who holds
-    ``employee.change_employee`` and passes ``can_modify_account``. Being the
-    employee's reporting manager is not enough.
+    ``employee.change_employee`` in the employee's company and passes
+    ``can_modify_account``. Being the employee's reporting manager is not enough.
     """
     if actor is SYSTEM:
         return True
@@ -61,9 +61,8 @@ def may_change_login_address(actor, user):
         return False
     if actor.pk == user.pk:
         return True
-    return actor.has_perm("employee.change_employee") and can_modify_account(
-        actor, user
-    )
+    permission = "employee.change_employee"
+    return actor.has_perm(permission) and can_modify_account(actor, user, permission)
 
 
 def change_login_address(actor, user, new_address):

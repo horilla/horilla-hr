@@ -82,11 +82,13 @@ def bulk_update_employees(user, employee_ids, values):
     like ``clean_values`` before anything is saved.
     """
     cleaned = clean_values(user, values)
+    permissions = [f"employee.change_{model._meta.model_name}" for model in cleaned]
     updated, skipped, failed = [], [], []
     for employee in Employee.objects.filter(id__in=employee_ids).select_related(
         "employee_user_id"
     ):
-        if not can_modify_account(user, employee.employee_user_id):
+        account = employee.employee_user_id
+        if not all(can_modify_account(user, account, name) for name in permissions):
             skipped.append(employee.pk)
             continue
         try:

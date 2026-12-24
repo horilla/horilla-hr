@@ -232,7 +232,7 @@ class EmployeeUpdater:
             errors = {}
             employee = self._match(row, match_keys, index, errors)
             if employee is not None and not can_modify_account(
-                ctx.user, employee.employee_user_id
+                ctx.user, employee.employee_user_id, "employee.change_employee"
             ):
                 # An update can rewrite the sign-in name, e-mail and pay of the
                 # matched employee, so it may not reach an account that has more
@@ -585,7 +585,9 @@ class EmployeeUpdater:
                     .select_related("employee_work_info")
                     .get(pk=row["__pk"])
                 )
-                if not can_modify_account(ctx.user, emp.employee_user_id):
+                if not can_modify_account(
+                    ctx.user, emp.employee_user_id, "employee.change_employee"
+                ):
                     # check() refuses these rows; refuse again here so a row that
                     # was changed or replayed after checking still cannot get through
                     raise PermissionDenied(

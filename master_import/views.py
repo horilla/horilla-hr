@@ -18,7 +18,12 @@ from django.utils.translation import gettext_lazy as _
 from base.methods import get_session_company
 from horilla.decorators import login_required
 from horilla.export_safety import safe_frame
-from horilla.import_permissions import refused_columns_message
+from horilla.import_permissions import (
+    must_select_company,
+    one_company_required,
+    refused_columns_message,
+    select_company_message,
+)
 
 from .datasets import DATASETS, default_dataset, get_dataset
 from .datasets.base import Context
@@ -142,10 +147,12 @@ def index(request):
         ),
         can_update=_can_update(request, dataset),
         company=get_session_company(request),
+        select_company=select_company_message() if must_select_company(request) else "",
     )
 
 
 @login_required
+@one_company_required("master-import")
 def upload(request):
     dataset = get_dataset(request.POST.get("dataset", ""))
     if request.method != "POST" or not _allowed(request, dataset):
@@ -249,6 +256,7 @@ def _xlsx_response(frame, filename):
 
 # ---------------------------------------------------------------- step 2
 @login_required
+@one_company_required("master-import")
 def map_columns(request, job_id):
     job, dataset = _job_for(request, job_id)
     if job.status == ImportJob.DONE:
@@ -474,6 +482,7 @@ def _review(job, dataset, frame, ctx, progress=None):
 
 
 @login_required
+@one_company_required("master-import")
 def review(request, job_id):
     """Step 3: check every row, fix what needs fixing, confirm the import."""
     job, dataset = _job_for(request, job_id)
@@ -488,6 +497,7 @@ def review(request, job_id):
 
 
 @login_required
+@one_company_required("master-import")
 def save_edits(request, job_id):
     """Keep corrections made on the review page; the next check applies them."""
     job, dataset = _job_for(request, job_id)
@@ -518,6 +528,7 @@ def save_edits(request, job_id):
 
 
 @login_required
+@one_company_required("master-import")
 def check(request, job_id):
     """Check the rows for the modal: saves the mapping, reports progress, answers with the review."""
     job, dataset = _job_for(request, job_id)
@@ -567,6 +578,7 @@ def check_progress(request, job_id):
 
 # ---------------------------------------------------------------- step 3
 @login_required
+@one_company_required("master-import")
 def run(request, job_id):
     job, dataset = _job_for(request, job_id)
     if request.method != "POST" or job.status == ImportJob.DONE:
@@ -698,6 +710,7 @@ def done(request, job_id):
 
 
 @login_required
+@one_company_required("master-import")
 def download_records(request, job_id, kind):
     """The valid, error or skipped rows as a sheet, with corrections applied."""
     job, dataset = _job_for(request, job_id)

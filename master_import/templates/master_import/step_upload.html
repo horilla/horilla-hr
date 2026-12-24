@@ -57,7 +57,7 @@
           <div class="mi__drop-title" id="mi-drop-title">{% trans "Drop your file here, or browse" %}</div>
           <div class="mi__drop-sub" id="mi-drop-sub">{% trans "CSV or Excel workbook, up to 10 MB. Nothing is saved until you confirm the import." %}</div>
         </label>
-        <input type="file" id="mi-file" name="file" accept=".csv,.xlsx,.xls" hidden>
+        <input type="file" id="mi-file" name="file" accept=".csv,.xlsx,.xls" hidden {% if select_company %}disabled{% endif %}>
       </div>
 
     </div>
@@ -83,7 +83,9 @@
     </details>
 
     <div class="mi__note" style="margin-top:.8rem;">
-      {% if dataset.upload_note %}
+      {% if select_company %}
+      <div>{{ select_company }}</div>
+      {% elif dataset.upload_note %}
       <div>{{ dataset.upload_note }}</div>
       {% elif not company %}
       <div>{% trans "All companies are selected, so rows can name any company and a company that does not exist yet is created from its name. New departments are created too; names are matched exactly, capitals included." %}</div>

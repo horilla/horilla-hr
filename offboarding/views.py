@@ -79,6 +79,7 @@ from offboarding.models import (
     ResignationLetter,
 )
 from offboarding.scope import (
+    CHANGE_PERM,
     can_manage_offboarding_employee,
     can_update_employee_task,
     scope_stage_move,
@@ -508,7 +509,9 @@ def _movable_to_stage(request, employees, stage):
     allowed = [
         leaver.pk
         for leaver in employees.select_related("employee_id__employee_user_id")
-        if can_modify_account(request.user, leaver.employee_id.employee_user_id)
+        if can_modify_account(
+            request.user, leaver.employee_id.employee_user_id, CHANGE_PERM
+        )
     ]
     if len(allowed) != employees.count():
         messages.warning(

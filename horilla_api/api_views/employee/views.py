@@ -239,7 +239,9 @@ class EmployeeAPIView(APIView):
     def delete(self, request, pk):
         try:
             employee = Employee.objects.get(pk=pk)
-            if not can_modify_account(request.user, employee.employee_user_id):
+            if not can_modify_account(
+                request.user, employee.employee_user_id, "employee.delete_employee"
+            ):
                 return Response(
                     {"error": _("Account has more privileges than yours.")}, status=403
                 )
@@ -1114,7 +1116,9 @@ class EmployeeBulkArchiveView(APIView):
         error = []
         for employee_id in ids:
             employee = Employee.objects.get(id=employee_id)
-            if not can_modify_account(request.user, employee.employee_user_id):
+            if not can_modify_account(
+                request.user, employee.employee_user_id, "employee.delete_employee"
+            ):
                 error.append(
                     {
                         "employee": str(employee),
@@ -1141,7 +1145,9 @@ class EmployeeArchiveView(APIView):
     @method_decorator(permission_required("employee.delete_employee"))
     def post(self, request, id, is_active):
         employee = Employee.objects.get(id=id)
-        if not can_modify_account(request.user, employee.employee_user_id):
+        if not can_modify_account(
+            request.user, employee.employee_user_id, "employee.delete_employee"
+        ):
             return Response(
                 {"error": _("Account has more privileges than yours.")}, status=403
             )
