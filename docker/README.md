@@ -173,7 +173,7 @@ make logs
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DEBUG` | `1` | Set to `0` for production. Off when it is not set |
-| `SECRET_KEY` | `dev-secret-key...` | **Change for production** — generate with `python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"` |
+| `SECRET_KEY` | `dev-secret-key...` | **Change for production** — generate with `python -c "import secrets; print(secrets.token_urlsafe(50))"` |
 | `ALLOWED_HOSTS` | `localhost,127.0.0.1` | Comma-separated hostnames. Add your domain for production and keep `localhost` for the health check. `*` is refused in production |
 | `CSRF_TRUSTED_ORIGINS` | `http://localhost:8000` | Full URLs for CSRF validation. Must include protocol |
 | `DATABASE_URL` | `postgres://...@db:5432/...` | PostgreSQL connection string. `db` is the Docker service name |
@@ -294,7 +294,7 @@ Production uses a Compose **overlay** so the zero-config `make dev` path stays i
 
 ```bash
 cp .env.dist .env
-python3 -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+python3 -c "import secrets; print(secrets.token_urlsafe(50))"
 ```
 
 Set strong `SECRET_KEY`, `ALLOWED_HOSTS`, `CSRF_TRUSTED_ORIGINS` and DB/Redis passwords. Leave `DB_INIT_PASSWORD` empty (the container generates one) or set your own.

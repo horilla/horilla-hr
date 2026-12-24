@@ -24,11 +24,8 @@ LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
 LOCAL_SECRET_KEY = "django-insecure-default-key"
 LOCAL_DB_INIT_PASSWORD = "dev-init-password-change-in-production"
 
-NEW_KEY_COMMAND = (
-    "python -c "
-    '"from django.core.management.utils import get_random_secret_key; '
-    'print(get_random_secret_key())"'
-)
+# Letters, digits, "-" and "_" only: a key that starts with "$" cannot be read from .env.
+NEW_KEY_COMMAND = 'python -c "import secrets; print(secrets.token_urlsafe(50))"'
 KEY_CHANGE_NOTE = (
     "A new key signs everybody out, and secrets saved in Horilla (single sign-on, "
     "e-signature) and registered faces must be entered again."

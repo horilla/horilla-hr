@@ -168,7 +168,7 @@ See [Discussion #1127](https://github.com/horilla/horilla-hr/discussions/1127) f
 
 1. Read [CHANGELOG.md](CHANGELOG.md) and the [GitHub releases](https://github.com/horilla/horilla-hr/releases) for the versions you are skipping.
 2. Back up the database and the media volume.
-3. **Docker image:** change the pinned tag in your Compose file, then `docker compose pull && docker compose up -d`. Migrations are applied automatically when the container starts.
+3. **Docker image:** change the pinned tag in your Compose file, then `docker compose pull && docker compose up -d`. Migrations are applied automatically when the container starts. With the nginx container from this repository, run `docker compose restart nginx` afterwards: it keeps the old address of the web container and can answer 502.
 4. **Docker Compose from this repository** (it builds the image locally): `git pull`, then `docker compose up -d --build`.
 5. **From source:** `git pull`, `pip install -r requirements.txt`, `python manage.py migrate`, `python manage.py compilemessages`, `python manage.py collectstatic`, then restart the web server and the scheduler.
 
