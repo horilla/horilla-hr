@@ -176,6 +176,7 @@ class TestDashboardsOnLeave(TestCase):
 
         page = self.client.get(reverse("attendance-dashboard")).content.decode()
         self.assertIn(
-            reverse("employee-view") + "?checked_in_on=${data.date}&is_active=True",
+            reverse("employee-view")
+            + "?checked_in_on=${escHtml(data.date)}&is_active=True",
             page,
         )
