@@ -13,6 +13,7 @@ from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 from django.views import View
 from django.views.generic import TemplateView
@@ -732,7 +733,7 @@ class CandidateList(HorillaListView):
                     f"""
                         <div class="group w-full flex items-center justify-between transition duration-300">
                             <span class="px-2 py-1 text-xs">
-                                {task.task_title}
+                                {escape(task.task_title)}
                             </span>
                             <div class="flex items-center transition duration-300 gap-1 p-1 rounded z-10 bg-white"
                                 onclick="event.stopPropagation()"

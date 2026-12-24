@@ -16,7 +16,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
-from django.utils.html import escapejs
+from django.utils.html import escape, escapejs
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 from django.views import View
@@ -1252,7 +1252,7 @@ class OffboardingEmployeeList(HorillaListView):
                     f"""
                         <div class="group w-full flex items-center justify-between transition duration-300">
                             <span class="px-2 py-1 text-xs">
-                                {task.title}
+                                {escape(task.title)}
                             </span>
                             <div class="flex items-center transition duration-300 gap-1 p-1 rounded z-10 bg-white"
                                 onclick="event.stopPropagation()"

@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.forms import ValidationError
 from django.urls import reverse_lazy
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 from google.oauth2.credentials import Credentials
 
@@ -308,7 +309,7 @@ class GoogleMeeting(HorillaModel):
                         <span title="Reveal"><ion-icon class="oh-permission-table__collapse-down" name="chevron-down-outline"></ion-icon></span>
                         <span title="Collapse"><ion-icon class="oh-permission-table__collapse-up" name="chevron-up-outline"></ion-icon></span>
                     </button>
-                    <span class="oh-permission-table__user">{self.title}</span>
+                    <span class="oh-permission-table__user">{escape(self.title)}</span>
                 </div>
             </div>
         """
