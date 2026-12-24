@@ -584,12 +584,7 @@ class DefaultTemplates(SecurityProofCase):
     def make_records(cls):
         """One realistic record per model the default automations watch."""
         from attendance.models import Attendance, AttendanceLateComeEarlyOut
-        from base.models import (
-            EmployeeShift,
-            ShiftRequest,
-            WorkType,
-            WorkTypeRequest,
-        )
+        from base.models import EmployeeShift, ShiftRequest, WorkType, WorkTypeRequest
         from helpdesk.models import Comment, Ticket, TicketType
         from horilla.testkit.factories import make_leave_type
         from leave.models import LeaveAllocationRequest, LeaveRequest

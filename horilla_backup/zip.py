@@ -1,7 +1,6 @@
 import os
 import zipfile
 
-
 # Uploaded Google service account keys of earlier versions.
 KEY_FOLDERS = ("gdrive_service_account_file",)
 

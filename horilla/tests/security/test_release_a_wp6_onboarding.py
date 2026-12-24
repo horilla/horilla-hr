@@ -13,13 +13,13 @@ from django.urls import reverse
 from django.utils import timezone
 
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
-from horilla.tests.security.base import PASSWORD, SecurityProofCase
 from horilla.testkit import make_employee, make_user
 from horilla.testkit.factories import (
     make_candidate,
     make_job_position,
     make_recruitment,
 )
+from horilla.tests.security.base import PASSWORD, SecurityProofCase
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.models import Notification

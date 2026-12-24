@@ -16,11 +16,7 @@ from django.db.models.query import QuerySet
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
-from base.mail_text import (
-    drop_template_syntax,
-    render_mail_subject,
-    render_mail_text,
-)
+from base.mail_text import drop_template_syntax, render_mail_subject, render_mail_text
 from base.templatetags.basefilters import sanitize_html
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import has_xss
