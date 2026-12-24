@@ -2,6 +2,7 @@
 horilla_api/api_serializers/recruitment/serializers.py
 """
 
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from base.models import Company, JobPosition
@@ -396,6 +397,13 @@ class SkillZoneCandidateSerializer(serializers.ModelSerializer):
         return None
 
 
+def candidate_in_company(candidate):
+    """Refuse a candidate outside the caller's company, as if it did not exist."""
+    if not Candidate.objects.filter(pk=candidate.pk).exists():
+        raise serializers.ValidationError(_("Candidate not found"))
+    return candidate
+
+
 class CandidateRatingSerializer(serializers.ModelSerializer):
     candidate_id = serializers.SerializerMethodField()
     candidate_id_write = serializers.PrimaryKeyRelatedField(
@@ -408,6 +416,9 @@ class CandidateRatingSerializer(serializers.ModelSerializer):
     class Meta:
         model = CandidateRating
         fields = "__all__"
+
+    def validate_candidate_id_write(self, value):
+        return candidate_in_company(value)
 
     def get_candidate_id(self, obj):
         if obj.candidate_id:
@@ -482,6 +493,9 @@ class CandidateDocumentRequestSerializer(serializers.ModelSerializer):
     class Meta:
         model = CandidateDocumentRequest
         fields = "__all__"
+
+    def validate_candidate_id_write(self, value):
+        return candidate_in_company(value)
 
     def get_candidate_id(self, obj):
         if obj.candidate_id:

@@ -854,7 +854,8 @@ class CandidateRatingGetUpdateDeleteAPIView(APIView):
     @permission_required("recruitment.change_candidaterating")
     def put(self, request, pk):
         rating = object_check(CandidateRating, pk)
-        if rating is None:
+        # A rating has no company of its own; its candidate has.
+        if rating is None or object_check(Candidate, rating.candidate_id_id) is None:
             return Response({"error": _("CandidateRating not found")}, status=404)
         serializer = CandidateRatingSerializer(rating, data=request.data, partial=True)
         if serializer.is_valid():

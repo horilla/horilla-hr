@@ -120,6 +120,7 @@ from recruitment.methods import (
     can_manage_note_file,
     can_manage_recruitment,
     can_move_candidate,
+    can_rate_candidate,
     can_view_candidate,
     manageable_candidates,
     recruitment_manages,
@@ -2823,6 +2824,8 @@ def create_candidate_rating(request, cand_id):
     """
     candidate = Candidate.find(cand_id)
     if candidate:
+        if not can_rate_candidate(request, candidate):
+            return handle_no_permission(request)
         employee_id = request.user.employee_get
         rating = request.POST.get("rating")
         CandidateRating.objects.create(
@@ -3282,6 +3285,10 @@ def update_candidate_rating(request, cand_id):
     """
     candidate = Candidate.find(cand_id)
     if candidate:
+        if not can_rate_candidate(
+            request, candidate, "recruitment.change_candidaterating"
+        ):
+            return handle_no_permission(request)
         employee_id = request.user.employee_get
         rating = request.POST.get("rating")
         rate = CandidateRating.objects.get(
@@ -4769,19 +4776,29 @@ def hired_candidate_chart(request):
 @hx_request_required
 def candidate_document_request(request):
     """
-    This function is used to create document requests of an employee in employee requests view.
+    This function is used to request documents from candidates: any of them for a
+    permission holder, otherwise those of the recruitments the user manages or
+    has a stage in.
 
     Parameters:
     request (HttpRequest): The HTTP request object.
 
     Returns: return document_request_create_form template
     """
+    permission = "recruitment.add_candidatedocumentrequest"
+    candidates = manageable_candidates(
+        request, permission, Candidate.objects.get_queryset()
+    )
+    if not request.user.has_perm(permission) and not candidates.exists():
+        return handle_no_permission(request)
     candidate_id = (
         request.GET.get("candidate_id") if request.GET.get("candidate_id") else None
     )
-    form = CandidateDocumentRequestForm(initial={"candidate_id": candidate_id})
+    form = CandidateDocumentRequestForm(
+        initial={"candidate_id": candidate_id}, candidates=candidates
+    )
     if request.method == "POST":
-        form = CandidateDocumentRequestForm(request.POST)
+        form = CandidateDocumentRequestForm(request.POST, candidates=candidates)
         if form.is_valid():
             form.save()
             messages.success(request, _("Document request created successfully"))

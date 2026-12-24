@@ -130,6 +130,44 @@ def is_interviewer_of(user, candidate):
     )
 
 
+def can_rate_candidate(request, candidate, perm="recruitment.add_candidaterating"):
+    """
+    May the user rate this candidate? The permission holder, a manager or stage
+    manager of the candidate's recruitment, or one of the interviewers.
+    """
+    return can_manage_candidate_notes(request, candidate, perm) or is_interviewer_of(
+        request.user, candidate
+    )
+
+
+def can_save_interview(request, candidate, interview=None):
+    """
+    May the user schedule an interview with ``candidate``, or save ``interview``
+    for them? They must manage the candidate, and the interview's current
+    candidate too. An interviewer may change an interview, not its candidate.
+    """
+
+    def manages(target):
+        return any(
+            can_manage_candidate(request, target, perm)
+            for perm in (
+                "recruitment.add_interviewschedule",
+                "recruitment.change_interviewschedule",
+            )
+        )
+
+    if interview is None:
+        return manages(candidate)
+    if manages(interview.candidate_id) and manages(candidate):
+        return True
+    employee = getattr(request.user, "employee_get", None)
+    return bool(
+        employee
+        and interview.candidate_id == candidate
+        and interview.employee_id.filter(pk=employee.pk).exists()
+    )
+
+
 def can_manage_note_file(request, stage_file, perm="recruitment.change_stagenote"):
     """The same rule for a note file, through the notes it is attached to."""
     from recruitment.models import StageNote
@@ -187,16 +225,17 @@ def can_move_candidate(request, candidate, stage=None):
     return bool(current and current.stage_managers.filter(pk=employee.pk).exists())
 
 
-def manageable_candidates(request, perm="recruitment.change_candidate"):
+def manageable_candidates(request, perm="recruitment.change_candidate", queryset=None):
     """
     The candidates the user may act on: all of them for the permission holder,
     otherwise those of the recruitments the user manages or has a stage in.
+    ``queryset`` defaults to the active candidates.
     """
     from django.db.models import Q
 
     from recruitment.models import Candidate
 
-    candidates = Candidate.objects.all()
+    candidates = Candidate.objects.all() if queryset is None else queryset
     if request.user.has_perm(perm):
         return candidates
     employee = getattr(request.user, "employee_get", None)

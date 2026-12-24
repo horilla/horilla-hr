@@ -12,6 +12,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
@@ -24,6 +25,7 @@ from notifications.signals import notify
 from recruitment.decorators import manager_can_enter, recruitment_manager_can_enter
 from recruitment.filters import InterviewFilter
 from recruitment.forms import ScheduleInterviewForm
+from recruitment.methods import can_save_interview, manageable_candidates
 from recruitment.models import Candidate, InterviewSchedule
 
 
@@ -204,6 +206,12 @@ class InterviewForm(HorillaFormView):
                 id=cand_id
             )
             self.form.fields["candidate_id"].initial = cand_id
+        elif not self.form.instance.pk:
+            self.form.fields["candidate_id"].queryset = manageable_candidates(
+                self.request,
+                "recruitment.add_interviewschedule",
+                Candidate.objects.get_queryset(),
+            )
         if self.form.instance.pk:
             self.form_class.verbose_name = _("Schedule Interview")
         context["form"] = self.form
@@ -232,6 +240,11 @@ class InterviewForm(HorillaFormView):
         if form.is_valid():
             emp_ids = self.form.cleaned_data["employee_id"]
             cand_id = self.form.cleaned_data["candidate_id"]
+            saved = None
+            if form.instance.pk:
+                saved = InterviewSchedule.objects.filter(pk=form.instance.pk).first()
+            if not can_save_interview(self.request, cand_id, saved):
+                return handle_no_permission(self.request)
             interview_date = self.form.cleaned_data["interview_date"]
             interview_time = self.form.cleaned_data["interview_time"]
             users = [employee.employee_user_id for employee in emp_ids]

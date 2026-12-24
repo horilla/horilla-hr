@@ -1518,9 +1518,11 @@ class CandidateDocumentRequestForm(ModelForm):
         fields = "__all__"
         exclude = ["is_active"]
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, candidates, **kwargs):
+        """``candidates`` are the ones the user may request documents from."""
         super().__init__(*args, **kwargs)
         self.fields["candidate_id"].label = _("Candidates")
+        self.fields["candidate_id"].queryset = candidates
 
 
 class CandidateDocumentUpdateForm(ModelForm):
