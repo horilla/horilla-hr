@@ -1183,7 +1183,7 @@
                     {% if request|is_check_in_enabled %}
                     kpiCard('green',  iconPresent, '{% trans "Present"|escapejs %}',
                             d.present_this_month,
-                            '<span class="ess-badge ess-badge--blue">' + d.late_this_month + ' ' + '{% trans "late"|escapejs %}' + '</span>',
+                            '<span class="ess-badge ess-badge--blue">' + escHtml(d.late_this_month) + ' ' + '{% trans "late"|escapejs %}' + '</span>',
                             '{% url "view-my-attendance" %}?attendance_date__gte=' + fromInput.value +
                                 '&attendance_date__lte=' + toInput.value + '&filter_applied=1') +
                     {% endif %}
@@ -1206,10 +1206,10 @@
             }
 
             function kpiCard(color, icon, label, value, sub, href) {
-                return '<a href="' + href + '" class="ess-kpi-card">' +
-                '<div class="ess-kpi-card__icon ess-kpi-card__icon--' + color + '">' + icon + '</div>' +
-                '<div class="ess-kpi-card__label">' + label + '</div>' +
-                '<div class="ess-kpi-card__value">' + value + '</div>' +
+                return '<a href="' + escHtml(href) + '" class="ess-kpi-card">' +
+                '<div class="ess-kpi-card__icon ess-kpi-card__icon--' + escHtml(color) + '">' + icon + '</div>' +
+                '<div class="ess-kpi-card__label">' + escHtml(label) + '</div>' +
+                '<div class="ess-kpi-card__value">' + escHtml(value) + '</div>' +
                 '<div class="ess-kpi-card__sub">'   + sub   + '</div>' +
                 '</a>';
             }
@@ -1264,10 +1264,10 @@
                     return;
                     }
                     container.innerHTML = d.announcements.map(function (a) {
-                    return '<div class="ess-list-row ess-list-row--link" tabindex="0" role="button" data-ann-id="' + esc(a.id) + '">' +
-                        '<div class="ess-list-row__title">' + esc(a.title) + '</div>' +
-                        '<div class="ess-list-row__sub">'   + esc(a.date)  +
-                        (a.expire_date ? ' &middot; expires ' + esc(a.expire_date) : '') +
+                    return '<div class="ess-list-row ess-list-row--link" tabindex="0" role="button" data-ann-id="' + escHtml(a.id) + '">' +
+                        '<div class="ess-list-row__title">' + escHtml(a.title) + '</div>' +
+                        '<div class="ess-list-row__sub">'   + escHtml(a.date)  +
+                        (a.expire_date ? ' &middot; expires ' + escHtml(a.expire_date) : '') +
                         '</div>' +
                         '</div>';
                     }).join('');
@@ -1311,10 +1311,10 @@
                     container.innerHTML = d.birthdays.map(function (b) {
                     var isToday = b.days_away === 0;
                     return '<div class="ess-bday-row' + (isToday ? ' ess-bday-row--today' : '') + '">' +
-                        '<img src="' + esc(b.avatar) + '" alt="">' +
-                        '<span class="ess-bday-row__name">' + esc(b.name) + '</span>' +
+                        '<img src="' + escHtml(b.avatar) + '" alt="">' +
+                        '<span class="ess-bday-row__name">' + escHtml(b.name) + '</span>' +
                         '<span class="ess-bday-row__date">' +
-                        (isToday ? '{% trans "Today"|escapejs %}' : esc(b.date)) + '</span>' +
+                        (isToday ? '{% trans "Today"|escapejs %}' : escHtml(b.date)) + '</span>' +
                         '</div>';
                     }).join('');
                 })
@@ -1332,9 +1332,9 @@
                     setCountBadge('essInterviewsCount', list.length);
                     document.getElementById('essInterviewsList').innerHTML = list.map(function (i) {
                     return '<div class="ess-bday-row' + (i.is_today ? ' ess-bday-row--today' : '') + '">' +
-                        '<span class="ess-bday-row__name">' + esc(i.candidate) + '</span>' +
+                        '<span class="ess-bday-row__name">' + escHtml(i.candidate) + '</span>' +
                         '<span class="ess-bday-row__date">' +
-                        (i.is_today ? '{% trans "Today"|escapejs %}' : esc(i.date)) + ', ' + esc(i.time) + '</span>' +
+                        (i.is_today ? '{% trans "Today"|escapejs %}' : escHtml(i.date)) + ', ' + escHtml(i.time) + '</span>' +
                         '</div>';
                     }).join('');
                 })
@@ -1351,9 +1351,9 @@
                     var svgHoliday  = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
                     d.holidays.forEach(function (h) {
                     html += '<div class="ess-upcoming-row ess-upcoming-row--holiday">' + svgHoliday + '<span>' +
-                            esc(h.name) + ' &mdash; ' + esc(h.start) +
-                            (h.end !== h.start ? ' to ' + esc(h.end) : '') +
-                            ' (' + h.days_away + ' days)</span></div>';
+                            escHtml(h.name) + ' &mdash; ' + escHtml(h.start) +
+                            (h.end !== h.start ? ' to ' + escHtml(h.end) : '') +
+                            ' (' + escHtml(h.days_away) + ' days)</span></div>';
                     });
                     setCountBadge('essUpcomingCount', d.holidays.length);
                     if (!html) html = '<div class="ess-empty-sm">' + '{% trans "No upcoming holidays"|escapejs %}' + '</div>';
@@ -1367,15 +1367,6 @@
                 var b = document.getElementById(id);
                 b.textContent = n;
                 b.hidden = !n;
-            }
-
-            function esc(str) {
-                return String(str)
-                .replace(/&/g,  '&amp;')
-                .replace(/</g,  '&lt;')
-                .replace(/>/g,  '&gt;')
-                .replace(/"/g,  '&quot;')
-                .replace(/'/g,  '&#x27;');
             }
 
             // ── Initial load ──────────────────────────────────────────────────────────────

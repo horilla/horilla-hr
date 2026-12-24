@@ -90,7 +90,7 @@
 
               for (let i = 0; i < response.data.length; i++) {
                   const element = response.data[i];
-                  $("#project_stage").append("<option value="+ element.id + ">"+element.title+"</option>");
+                  $("#project_stage").append("<option value="+ escHtml(element.id) + ">"+escHtml(element.title)+"</option>");
                 }
                 $("#project_stage").append( "<option value='create_new_stage'>{% trans 'Create a new Stage'|escapejs %}</option>");
             }

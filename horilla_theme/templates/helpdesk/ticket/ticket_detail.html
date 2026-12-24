@@ -756,8 +756,8 @@
                     if (response.errors != "noChange") {
                         $("#ohMessages").append(`
                         <div class="oh-alert-container">
-                            <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-                            ${response.message}
+                            <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+                            ${escHtml(response.message)}
                             </div>
                         </div>`
                         );
@@ -765,10 +765,10 @@
                         $('#ticketContainer').append(
                             `<div class="flex flex-wrap items-center justify-between mb-3">
                             <p class="text-sm">
-                                <i>${response.user}</i> changed the ticket Status from
-                                <strong>${response.pre_status}</strong> to <strong>${response.cur_status}</strong>
+                                <i>${escHtml(response.user)}</i> changed the ticket Status from
+                                <strong>${escHtml(response.pre_status)}</strong> to <strong>${escHtml(response.cur_status)}</strong>
                             </p>
-                            <p class="text-sm text-primary-600 font-semibold">${response.time}</p>
+                            <p class="text-sm text-primary-600 font-semibold">${escHtml(response.time)}</p>
                         </div>`
                         )
                     }
@@ -814,8 +814,8 @@
                         if (response.errors != "noChange") {
                             $("#ohMessages").append(`
                             <div class="oh-alert-container">
-                                <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-                                ${response.message}
+                                <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+                                ${escHtml(response.message)}
                                 </div>
                             </div>`
                             );
@@ -833,7 +833,7 @@
 
             if (files.length > 0) {
                 $.each(files, function (index, file) {
-                    $fileNameList.append(`<li>${file.name}</li>`);
+                    $fileNameList.append(`<li>${escHtml(file.name)}</li>`);
                 });
                 $fileNameList.removeClass('hidden');
             } else {

@@ -834,16 +834,16 @@
                     if (response.errors != "noChange") {
                         $("#ohMessages").append(`
                 <div class="oh-alert-container">
-                <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-                ${response.message}
+                <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+                ${escHtml(response.message)}
                 </div>
                 </div>`);
                         duration = 1500;
                         $('.oh-helpdesk__chat-container').append(
                             `<div class="oh-helpdesk__chat-update">
-                      <span>${response.user} changed the ticket Status from
-                        <strong>${response.pre_status}</strong> to <strong>${response.cur_status}</strong></span>
-                      <span>${response.time}</span>
+                      <span>${escHtml(response.user)} changed the ticket Status from
+                        <strong>${escHtml(response.pre_status)}</strong> to <strong>${escHtml(response.cur_status)}</strong></span>
+                      <span>${escHtml(response.time)}</span>
                     </div>`
                         )
                     }
@@ -886,8 +886,8 @@
                         if (response.errors != "noChange") {
                             $("#ohMessages").append(`
                   <div class="oh-alert-container">
-                    <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-                    ${response.message}
+                    <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+                    ${escHtml(response.message)}
                     </div>
                   </div>`);
                             duration = 1500;

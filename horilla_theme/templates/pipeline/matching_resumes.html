@@ -53,7 +53,7 @@
                                 <div class="truncate" title="{% trans 'Resume' %} {{ resume.resume.pk }}">
                                     <a
                                         href="{{ resume.resume.file.url }}"
-                                        onmouseover="enlargeImage('{{ resume.resume.file.url }}',$(this))"
+                                        onmouseover="enlargeImage('{{ resume.resume.file.url|escapejs }}',$(this))"
                                         rel="noopener noreferrer"
                                         target="_blank"
                                         class="hover:text-primary-600 [transition:.2s]"

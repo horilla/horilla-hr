@@ -5,7 +5,7 @@
 <script>
     var task_id = "{{ task_id }}"
     if (task_id === "dynamic_create") {
-        var project_id = "{{ project_id }}"
+        var project_id = "{{ project_id|escapejs }}"
         var buttonId = "#modalButtontask_id"
         var formId = "#modalButtontask_idForm"
         var hxVals = {

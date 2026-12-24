@@ -228,7 +228,7 @@
             const options = [`<option value="">${emptyText}</option>`];
 
             $.each(data.job_positions || data.job_roles, function (key, value) {
-              options.push(`<option value="${key}">${value}</option>`);
+              options.push(`<option value="${escHtml(key)}">${escHtml(value)}</option>`);
             });
 
             options.push(`<option value="create">${createText}</option>`);

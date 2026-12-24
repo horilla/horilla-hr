@@ -160,9 +160,9 @@ $(document).ready(function () {
                     $("#employee_canvas_body").html(
                         `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
                         <div style="" class="">
-                        <img style="display: block;width: 70px;margin: 10px auto ;" src="${staticUrl + "images/ui/no-money.png"
+                        <img style="display: block;width: 70px;margin: 10px auto ;" src="${escHtml(staticUrl + "images/ui/no-money.png")
                         }" class="" alt=""/>
-                        <h3 style="font-size:16px" class="oh-404__subtitle">${response.message
+                        <h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)
                         }</h3>
                         </div>
                     </div>`
@@ -265,7 +265,7 @@ $(document).ready(function () {
                     $("#department_total_empty").hide();
                     $.each(department_total, function (key, value) {
                         $("#department_total").append(
-                            `<li class='m-3 department' style = 'cursor: pointer;''><span class='department_item'>${value["department"]}</span>: <span> ${value["amount"].toFixed(2)}</span></li>`
+                            `<li class='m-3 department' style = 'cursor: pointer;''><span class='department_item'>${escHtml(value["department"])}</span>: <span> ${value["amount"].toFixed(2)}</span></li>`
                         );
                     });
                 } else {
@@ -274,9 +274,9 @@ $(document).ready(function () {
                     $("#department_total_empty").html(
                         `<div style="display:flex;align-items: center;justify-content: center; padding-top:50px" class="">
                         <div style="" class="">
-                        <img style="display: block;width: 70px;margin: 10px auto ;" src="${staticUrl + "images/ui/money.png"
+                        <img style="display: block;width: 70px;margin: 10px auto ;" src="${escHtml(staticUrl + "images/ui/money.png")
                         }" class="" alt=""/>
-                        <h3 style="font-size:16px" class="oh-404__subtitle">${response.message
+                        <h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)
                         }</h3>
                         </div>
                     </div>`
@@ -287,9 +287,9 @@ $(document).ready(function () {
                     $("#department_canvas_body").html(
                         `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
                         <div style="" class="">
-                        <img style="display: block;width: 70px;margin: 10px auto ;" src="${staticUrl + "images/ui/no-money.png"
+                        <img style="display: block;width: 70px;margin: 10px auto ;" src="${escHtml(staticUrl + "images/ui/no-money.png")
                         }" class="" alt=""/>
-                        <h3 style="font-size:16px" class="oh-404__subtitle">${response.message
+                        <h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)
                         }</h3>
                         </div>
                     </div>`

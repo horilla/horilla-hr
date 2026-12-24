@@ -87,7 +87,7 @@
                             >
                                 <span
                                     class="oh-file-icon oh-file-icon--pdf"
-                                    onmouseover="enlargeImage('{{ file.file.url }}',$(this))"
+                                    onmouseover="enlargeImage('{{ file.file.url|escapejs }}',$(this))"
                                     style="width: 40px; height: 40px"
                                 >
                                     {% if request.user.employee_get == comment.employee_id or perms.payroll.delete_reimbursementfile or request.user|is_reportingmanager %}

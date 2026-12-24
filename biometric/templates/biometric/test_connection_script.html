@@ -1,8 +1,8 @@
 <script>
     Swal.fire({
-        title: "{{ title }}",
-        text: "{{ text }}",
-        icon: "{{ icon }}",
+        title: "{{ title|escapejs }}",
+        text: "{{ text|escapejs }}",
+        icon: "{{ icon|escapejs }}",
         showConfirmButton: false,
         timer: 3500,
         timerProgressBar: true,

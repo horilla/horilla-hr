@@ -92,7 +92,7 @@
                             <li>
                                 <a href="#"
                                     class="search-field-option block px-3 py-2 text-xs text-color-600 hover:bg-gray-50"
-                                    onmousedown="event.preventDefault(); $('[name=search_field]').val('{{option.0}}'); $(this).closest('.search-field-dropdown').addClass('hidden'); $(this).closest('form')[0].requestSubmit();"
+                                    onmousedown="event.preventDefault(); $('[name=search_field]').val('{{option.0|escapejs}}'); $(this).closest('.search-field-dropdown').addClass('hidden'); $(this).closest('form')[0].requestSubmit();"
                                 >
                                     {% trans "Search" %} <b>{{option.1}}</b> {% trans "for:" %}
                                     <b class="search-field-text"></b>
@@ -115,7 +115,7 @@
                                 hx-get="{% url 'active-hnv-view-type' %}?view={{ type.type }}&path={{ request.path }}"
                                 class="tab-btn bg-white px-4 py-2 rounded-md text-xs flex items-center gap-2 border transition duration-300 border-primary-500 nav-view-btn"
                                 title="{{ type.type|title }}"
-                                onclick="$(this).closest('form').attr('hx-get','{{ type.url }}'); $(this).closest('form').find('#applyFilter').click()"
+                                onclick="$(this).closest('form').attr('hx-get','{{ type.url|escapejs }}'); $(this).closest('form').find('#applyFilter').click()"
                             >
                                 <a {{ type.attrs|safe }}><ion-icon name="{{ type.icon }}"></ion-icon></a>
                                 {% if active_view.type == type.type %}

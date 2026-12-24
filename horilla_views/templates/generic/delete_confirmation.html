@@ -1,4 +1,4 @@
-{% load generic_template_filters i18n %}
+{% load basefilters %}{% load generic_template_filters i18n %}
 <script>
     $("#reloadMessagesButton").click()
 </script>
@@ -202,7 +202,7 @@
                                                 >
                                                     <a
                                                         id="{{item.0.verbose_name|lower}}"
-                                                        onclick="$(`[data-target='#{{key}}']`).click();$(this).parent().find('button').click()"
+                                                        onclick="$(`[data-target='#{{key|escapejs_template}}']`).click();$(this).parent().find('button').click()"
                                                         class="oh-inner-sidebar__link confirmation-sidebar--item"
                                                     >{{ item.0.verbose_name }}</a>
                                                     <button

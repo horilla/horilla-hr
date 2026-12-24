@@ -1,4 +1,4 @@
-{% load static i18n %}
+{% load basefilters %}{% load static i18n %}
 
 <style>
     .oh-onboarding-card {
@@ -52,7 +52,7 @@
         (function () {
             var btn = document.getElementById("payrollFormBackButton");
             if (!btn) return;
-            var backUrl = "{{ back_url|default:'' }}";
+            var backUrl = "{{ back_url|default:''|escapejs }}";
             btn.onclick = function (event) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -162,11 +162,11 @@
                         <div class="row">
                             <div class="col-12 col-md-4 condition-highlight">
                             ${$("[for=id_field]").clone().attr("class", "style-widget form-control oh-label__info").prop("outerHTML")}
-                            ${$("#id_field").clone().attr("data-initial-value", "{{condition.field}}").attr("name", "other_fields").attr("class", "style-widget form-control").prop("outerHTML")}
+                            ${$("#id_field").clone().attr("data-initial-value", "{{condition.field|escapejs_template}}").attr("name", "other_fields").attr("class", "style-widget form-control").prop("outerHTML")}
                             </div>
                             <div class="col-12 col-md-4 condition-highlight">
                             ${$("[for=id_condition]").clone().attr("class", "style-widget form-control oh-label__info").prop("outerHTML")}
-                            ${$("#id_condition").clone().attr("data-initial-value", "{{condition.condition}}").attr("class", "style-widget form-control").attr("name", "other_conditions").attr("class", "style-widget form-control").prop("outerHTML")}
+                            ${$("#id_condition").clone().attr("data-initial-value", "{{condition.condition|escapejs_template}}").attr("class", "style-widget form-control").attr("name", "other_conditions").attr("class", "style-widget form-control").prop("outerHTML")}
                             </div>
                             <div class="col-12 col-md-4 condition-highlight">
                             <div class="d-flex">
@@ -175,7 +175,7 @@
                                 -
                                 </div>
                             </div>
-                            ${$("#id_value").clone().attr("data-initial-value", "{{condition.value}}").attr("name", "other_values").attr("value", "{{condition.value}}").change().attr("class", "style-widget form-control").prop("outerHTML")}
+                            ${$("#id_value").clone().attr("data-initial-value", "{{condition.value|escapejs_template}}").attr("name", "other_values").attr("value", "{{condition.value|escapejs_template}}").change().attr("class", "style-widget form-control").prop("outerHTML")}
                             </div>
                         </div>
                     `

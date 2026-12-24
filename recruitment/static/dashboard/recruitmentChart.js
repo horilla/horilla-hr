@@ -215,8 +215,8 @@ $(document).ready(function () {
 
 				const $item = $(`
 					<div style="display: flex; align-items: center; margin-bottom: 6px; cursor: pointer;">
-						<span style="display: inline-block; width: 12px; height: 12px; border-radius: 50%; background-color: ${color}; margin-right: 8px;"></span>
-						<span class="legend-label">${label}</span>
+						<span style="display: inline-block; width: 12px; height: 12px; border-radius: 50%; background-color: ${escHtml(color)}; margin-right: 8px;"></span>
+						<span class="legend-label">${escHtml(label)}</span>
 					</div>
 				`);
 

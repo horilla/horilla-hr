@@ -119,7 +119,7 @@
 					{% for file in note.stage_files.all %}
 						<a href="{{ file.files.url }}" rel="noopener noreferrer" target="_blank" id="candidateNoteFile{{file.id}}" class="fade-me-out">
 							<span class="oh-file-icon oh-file-icon--pdf"
-								onmouseover="enlargeImage('{{ file.files.url }}',$(this))"
+								onmouseover="enlargeImage('{{ file.files.url|escapejs }}',$(this))"
 								style="width: 40px; height: 40px"
 							>
 								<img src="{% static 'images/ui/minus-icon.png' %}"

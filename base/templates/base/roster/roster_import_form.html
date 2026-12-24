@@ -68,8 +68,8 @@
 </div>
 
 <script>
-    var _rosterDefaultStart = '{{ default_start }}';
-    var _rosterDefaultEnd   = '{{ default_end }}';
+    var _rosterDefaultStart = '{{ default_start|escapejs }}';
+    var _rosterDefaultEnd   = '{{ default_end|escapejs }}';
 
 function rosterAskDownload() {
   Swal.fire({

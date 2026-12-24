@@ -12,7 +12,7 @@
               employees.each(function () {
                   var value = $(this).val();
                   var text = $(this).text();
-                  var option = `<option value="${value}"> ${text}</option>`;
+                  var option = `<option value="${escHtml(value)}"> ${escHtml(text)}</option>`;
                   $("#id_answer_employees").append(option);
               });
               $("#id_answer_employees").val(values).change();

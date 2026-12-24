@@ -24,7 +24,7 @@
         $('#{{ root_view_id|default:view_id }} .list-table-row').prop('checked',false);
         $('#{{ root_view_id|default:view_id }} .highlight-selected').removeClass('highlight-selected');
         $('#{{ root_view_id|default:view_id }} .bulk-list-table-row').prop('checked',false);
-        $.ajax({url: '{{ request.path }}?show_all=true', headers: {'HX-Request': 'true'}})"
+        $.ajax({url: '{{ request.path|escapejs }}?show_all=true', headers: {'HX-Request': 'true'}})"
             >
                 <span class="label">{% trans 'Unselect' %}</span>
                 (<span id="count_{{ view_id }}">0</span>)

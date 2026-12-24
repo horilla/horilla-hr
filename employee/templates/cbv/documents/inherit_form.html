@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load basefilters %}{% load i18n %}
 <div id="documentForm">
     {% include 'generic/horilla_form.html' %}
 </div>
@@ -32,8 +32,8 @@
     var infoBox = `
           <div class="file-validation col-12">
             <ul style="list-style-type: disc;">
-                <li>{% trans "Upload"|escapejs %} {{ form.instance.document_request_id.format|upper }} {% trans "file"|escapejs %}</li>
-                <li>{% trans "Max size of the file"|escapejs %}: {{ form.instance.document_request_id.max_size|default:"any" }} MB</li>
+                <li>{% trans "Upload"|escapejs %} {{ form.instance.document_request_id.format|upper|force_escape|escapejs_template }} {% trans "file"|escapejs %}</li>
+                <li>{% trans "Max size of the file"|escapejs %}: {{ form.instance.document_request_id.max_size|default:"any"|force_escape|escapejs_template }} MB</li>
             </ul>
       </div>
     `;

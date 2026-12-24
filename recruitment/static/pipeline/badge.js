@@ -23,8 +23,8 @@ $(document).ready(function () {
           if (response.type != "noChange") {
             $("#ohMessages").append(`
               <div class="oh-alert-container">
-              <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-              ${response.message}
+              <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+              ${escHtml(response.message)}
               </div>
               </div>`);
             duration = 1500;

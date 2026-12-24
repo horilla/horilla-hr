@@ -363,13 +363,13 @@ function initializeKanbanSortable(sectionSelector, stageSelector) {
 						Swal.fire({
 							title: typeof gettext !== "undefined" ? gettext("Confirm Stage Change") : "Confirm Stage Change",
 							html: `
-                                <p class="mb-2">${typeof interpolate !== "undefined" && typeof gettext !== "undefined"
+                                <p class="mb-2">${escHtml(typeof interpolate !== "undefined" && typeof gettext !== "undefined"
 									? interpolate(
 										gettext("The candidate is being moved from %(from)s to the %(to)s stage. Do you want to proceed?"),
 										{ from: preStage.stage, to: currentStage.stage },
 										true
 									)
-									: `The candidate is being moved from ${preStage.stage} to the ${currentStage.stage} stage. Do you want to proceed?`
+									: `The candidate is being moved from ${preStage.stage} to the ${currentStage.stage} stage. Do you want to proceed?`)
 								}</p>
                                 <label><input type="checkbox" id="doNotShowAgain"> ${typeof gettext !== "undefined" ? gettext("Don't show this again in this session") : "Don't show this again in this session"}</label>
                             `,

@@ -201,7 +201,7 @@
                         // looping all raised_on
                         var options = $(
                             '<option value="' +
-                            obj.id +
+                            escHtml(obj.id) +
                             '" ' +
                             (obj.id == cur_raised_on
                                 ? 'selected="selected"'
@@ -233,7 +233,7 @@
                     $("#id_raised_on").append(options);
                     $.each(raised_on, function (id, obj) {
                         // looping all raised_on
-                        var options = $(`<option value=" ${obj.id}">`).text(
+                        var options = $(`<option value=" ${escHtml(obj.id)}">`).text(
                             obj.name
                         );
                         $("#id_raised_on").append(options);

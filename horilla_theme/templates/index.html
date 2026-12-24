@@ -40,6 +40,7 @@
            scans the DOM via MutationObserver, so it doesn't need to run
            before other content loads) -- it doesn't change what gets
            styled. {% endcomment %}
+        <script src="{% static 'base/esc_html.js' %}"></script>
         <script src='{% static "horilla_theme/assets/js/tailwindcdn.js" %}' defer></script>
         {% include "horilla_theme/components/header_scripts.html" %}
 

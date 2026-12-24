@@ -68,7 +68,7 @@
                 for (const error of errors[key]) {
                   // Extract the error message from the error object
                   var errorMessage = error.message;
-                  var errorListItem = $(`<li>${errorMessage}</li>`);
+                  var errorListItem = $(`<li>${escHtml(errorMessage)}</li>`);
                   errorElement.append(errorListItem);
                 }
 

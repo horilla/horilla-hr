@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load basefilters %}{% load i18n %}
 <div id="{{ view_id }}">
   <div class="oh-layout_horizontal">
     {% for allowance in assigned_allowances %}
@@ -21,7 +21,7 @@
   {% if not request.GET.card_only %}
   {% include 'generic/horilla_list_table.html' %}
   {% elif not queryset.exists %}
-    <div class="oh-checkpoint-badge text-success quick-bulk-action" onclick="$(`[hx-get='{% url "allocation-allowance" %}?instance_id={{request.GET.instance_id}}']`).click();" style="cursor: pointer;">
+    <div class="oh-checkpoint-badge text-success quick-bulk-action" onclick="$(`[hx-get='{% url "allocation-allowance" %}?instance_id={{request.GET.instance_id|escapejs_template}}']`).click();" style="cursor: pointer;">
       <span class="label">+ {% trans "Allocate" %}</span>
     </div>
   {% endif %}

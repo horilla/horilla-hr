@@ -191,7 +191,7 @@ body.dark #cal-modal-close:hover { background: #2e2e2e; color: #ffffff; }
   function _calSpinner(msg) {
     return '<div style="padding:14px 20px;font-size:.8rem;color:#92400e;display:flex;align-items:center;gap:8px;">'
       + '<span style="width:14px;height:14px;border:2px solid #fb923c;border-top-color:#92400e;border-radius:50%;display:inline-block;animation:ms-spin .6s linear infinite;flex-shrink:0;"></span>'
-      + ' ' + (msg || 'Loading...') + '</div>';
+      + ' ' + escHtml(msg || 'Loading...') + '</div>';
   }
 
   // Position the popover (position:fixed, viewport-relative) just under the

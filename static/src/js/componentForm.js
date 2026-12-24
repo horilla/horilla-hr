@@ -301,14 +301,14 @@
 
     if (!source) {
       body.innerHTML =
-        '<span class="oh-limit-note__muted">' + (note.dataset.nothing || "") + "</span>";
+        '<span class="oh-limit-note__muted">' + escHtml(note.dataset.nothing) + "</span>";
       return;
     }
 
     var value = (source.value || "").trim();
     if (value === "") {
       body.innerHTML =
-        '<span class="oh-limit-note__muted">' + (note.dataset.empty || "") + "</span>";
+        '<span class="oh-limit-note__muted">' + escHtml(note.dataset.empty) + "</span>";
       return;
     }
 
@@ -328,7 +328,7 @@
       .then(function (data) {
         if (!data.ok) {
           body.innerHTML =
-            '<span class="oh-limit-note__muted">' + (data.error || "") + "</span>";
+            '<span class="oh-limit-note__muted">' + escHtml(data.error) + "</span>";
           return;
         }
         body.innerHTML = data.rows
@@ -337,14 +337,14 @@
               data.flat || row.factor === 1
                 ? ""
                 : ' <span class="oh-limit-note__share">(&times;' +
-                  row.factor.toLocaleString(undefined, {maximumFractionDigits: 4}) +
+                  Number(row.factor).toLocaleString(undefined, {maximumFractionDigits: 4}) +
                   ")</span>";
             return (
               '<div class="oh-limit-note__row">' +
-              '<span class="oh-limit-note__label">' + row.label + "</span>" +
+              '<span class="oh-limit-note__label">' + escHtml(row.label) + "</span>" +
               '<span class="oh-limit-note__dots"></span>' +
               '<span class="oh-limit-note__value">' +
-              row.amount.toLocaleString(undefined, {
+              Number(row.amount).toLocaleString(undefined, {
                 minimumFractionDigits: 2, maximumFractionDigits: 2
               }) +
               "</span>" + share +

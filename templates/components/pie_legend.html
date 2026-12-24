@@ -144,17 +144,11 @@ Usage:
 </style>
 <script>
     window.PieLegend = window.PieLegend || (function () {
-        var esc = function (v) {
-            return String(v).replace(/[&<>"']/g, function (c) {
-                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
-            });
-        };
-
         function create(opts) {
             var el = opts.el, getChart = opts.getChart, noun = opts.noun || 'more', topN = opts.topN || 5, onChange = opts.onChange;
             var prefId = opts.id || noun;
             var items = [], selected = null, visible = 0;
-            var dot = function (c) { return '<span class="pl-chip__dot" style="background:' + c + '"></span>'; };
+            var dot = function (c) { return '<span class="pl-chip__dot" style="background:' + escHtml(c) + '"></span>'; };
             var series = function () {
                 return items.map(function (it) { return selected.has(it.name) ? it.value : 0; });
             };
@@ -170,9 +164,9 @@ Usage:
             function chipsHtml(k) {
                 return items.slice(0, k).map(function (it) {
                     var on = selected.has(it.name);
-                    return '<button type="button" class="pl-chip' + (on ? '' : ' is-off') + '" data-name="' + esc(it.name)
-                        + '" data-tip="' + esc(it.name) + ': ' + esc(it.value) + '">' + dot(it.color)
-                        + '<span class="pl-chip__name">' + esc(it.name) + '</span></button>';
+                    return '<button type="button" class="pl-chip' + (on ? '' : ' is-off') + '" data-name="' + escHtml(it.name)
+                        + '" data-tip="' + escHtml(it.name) + ': ' + escHtml(it.value) + '">' + dot(it.color)
+                        + '<span class="pl-chip__name">' + escHtml(it.name) + '</span></button>';
                 }).join('');
             }
             // Toggling only touches chips and checkbox states, never the popover
@@ -199,13 +193,13 @@ Usage:
                 var rest = items.slice(k);
                 var html = '<span class="pl-chips">' + chipsHtml(k) + '</span>';
                 if (rest.length) {
-                    html += '<span class="pl-more"><button type="button" class="pl-chip pl-chip--more">+' + rest.length + ' ' + esc(noun) + '</button>'
+                    html += '<span class="pl-more"><button type="button" class="pl-chip pl-chip--more">+' + rest.length + ' ' + escHtml(noun) + '</button>'
                         + '<div class="pl-pop"><div class="pl-pop__box"><div class="pl-pop__list">'
                         + rest.map(function (it) {
-                            return '<label class="pl-pop__row"><input type="checkbox" data-name="' + esc(it.name) + '"'
+                            return '<label class="pl-pop__row"><input type="checkbox" data-name="' + escHtml(it.name) + '"'
                                 + (selected.has(it.name) ? ' checked' : '') + '>' + dot(it.color)
-                                + '<span class="pl-pop__text"><span>' + esc(it.name) + '</span></span>'
-                                + '<span class="pl-pop__count">' + esc(it.value) + '</span></label>';
+                                + '<span class="pl-pop__text"><span>' + escHtml(it.name) + '</span></span>'
+                                + '<span class="pl-pop__count">' + escHtml(it.value) + '</span></label>';
                         }).join('')
                         + '</div></div></div></span>';
                 }

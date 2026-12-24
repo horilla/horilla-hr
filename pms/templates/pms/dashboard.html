@@ -1176,8 +1176,7 @@
             const themePrimary = getComputedStyle(document.documentElement).getPropertyValue('--primary-600').trim() || '#E54F38';
             const COLORS = [themePrimary,'#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
             const statusColors = { 'Not Started': '#94a3b8', 'On Track': '#22c55e', 'Behind': '#f59e0b', 'At Risk': '#ef4444', 'Closed': themePrimary };
-            const esc = (v) => String(v ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
-            const emptyHtml = (msg) => `<div class="pm-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+            const emptyHtml = (msg) => `<div class="pm-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
             const objectiveListUrl = "{% url 'employee-objective-list-view' %}";
             const objectiveListUrlFor = id => id ? `${objectiveListUrl}?employee_id=${id}` : '#';
 
@@ -1299,7 +1298,7 @@
                 const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
                 Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
                 let html = ''; ordered.forEach((item, idx) => {
-                    html += `<div class="pm-cust-item" draggable="true" data-cust-id="${item.id}"><span class="pm-cust-item__handle">&#x2630;</span><div class="pm-cust-item__label">${item.label}</div><button class="pm-cust-item__toggle ${item.visible ? 'pm-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+                    html += `<div class="pm-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="pm-cust-item__handle">&#x2630;</span><div class="pm-cust-item__label">${escHtml(item.label)}</div><button class="pm-cust-item__toggle ${item.visible ? 'pm-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
                 });
                 custList.innerHTML = html;
                 initCustDrag();
@@ -1397,26 +1396,26 @@
                 <a href="{% url 'employee-objective-list-view' %}?exclude_status=Closed" class="pm-kpi-card">
                     <div class="pm-kpi-card__icon pm-kpi-card__icon--indigo"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></svg></div>
                     <div class="pm-kpi-card__label">{% trans "Objectives"|escapejs %}</div>
-                    <div class="pm-kpi-card__value">${data.total_objectives}</div>
+                    <div class="pm-kpi-card__value">${escHtml(data.total_objectives)}</div>
                     <div class="pm-kpi-card__sub"><span class="pm-badge pm-badge--green">{% trans "Open Assignments"|escapejs %}</span></div>
                 </a>
-                <div class="pm-kpi-card" title="{% trans "Average progress across all employee key results,"|escapejs %}&#10;{% trans "Avg Progress"|escapejs %} = {% trans "Total Key Result Progress"|escapejs %} / {% trans "Total Key Results"|escapejs %} = ${data.avg_progress}%">
+                <div class="pm-kpi-card" title="{% trans "Average progress across all employee key results,"|escapejs %}&#10;{% trans "Avg Progress"|escapejs %} = {% trans "Total Key Result Progress"|escapejs %} / {% trans "Total Key Results"|escapejs %} = ${escHtml(data.avg_progress)}%">
                     <div class="pm-kpi-card__icon pm-kpi-card__icon--green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
                     <div class="pm-kpi-card__label">{% trans "Avg Progress"|escapejs %}</div>
-                    <div class="pm-kpi-card__value">${data.avg_progress}%</div>
-                    <div class="pm-kpi-card__sub"><span class="pm-badge pm-badge--blue">${data.total_key_results} {% trans "Key Results"|escapejs %}</span></div>
+                    <div class="pm-kpi-card__value">${escHtml(data.avg_progress)}%</div>
+                    <div class="pm-kpi-card__sub"><span class="pm-badge pm-badge--blue">${escHtml(data.total_key_results)} {% trans "Key Results"|escapejs %}</span></div>
                 </div>
                 <a href="{% url 'employee-objective-list-view' %}?status=At+Risk" class="pm-kpi-card">
                     <div class="pm-kpi-card__icon pm-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
                     <div class="pm-kpi-card__label">{% trans "At Risk"|escapejs %}</div>
-                    <div class="pm-kpi-card__value">${data.at_risk}</div>
+                    <div class="pm-kpi-card__value">${escHtml(data.at_risk)}</div>
                     <div class="pm-kpi-card__sub"><span class="pm-badge pm-badge--red">{% trans "Objectives Need Attention"|escapejs %}</span></div>
                 </a>
                 <a href="{% url 'feedback-view' %}?open_tab=Feedbacks%20to%20Review" class="pm-kpi-card">
                     <div class="pm-kpi-card__icon pm-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg></div>
                     <div class="pm-kpi-card__label">{% trans "Feedback"|escapejs %}</div>
-                    <div class="pm-kpi-card__value">${data.total_feedbacks}</div>
-                    <div class="pm-kpi-card__sub">${data.pending_feedback > 0 ? '<span class="pm-badge pm-badge--amber">' + data.pending_feedback + ' {% trans "Pending"|escapejs %}</span>' : '<span class="pm-badge pm-badge--green">{% trans "All Reviewed"|escapejs %}</span>'}</div>
+                    <div class="pm-kpi-card__value">${escHtml(data.total_feedbacks)}</div>
+                    <div class="pm-kpi-card__sub">${data.pending_feedback > 0 ? '<span class="pm-badge pm-badge--amber">' + escHtml(data.pending_feedback) + ' {% trans "Pending"|escapejs %}</span>' : '<span class="pm-badge pm-badge--green">{% trans "All Reviewed"|escapejs %}</span>'}</div>
                 </a>`;
                 });
             }
@@ -1433,15 +1432,15 @@
             function makeOverflowLegend(el, { items, noun, isOff, onToggle }) {
                 el.style.color = textColor;
                 let visible = items.length;
-                const dot = (color) => `<span class="pm-pill__dot" style="background:${color};"></span>`;
-                const chipsHtml = (k) => items.slice(0, k).map((item, i) => `<button type="button" class="pm-pill${isOff(i) ? ' pm-pill--off' : ''}" data-idx="${i}" data-tip="${esc(item.label)}">${dot(item.color)}<span class="pm-pill__name">${esc(item.label)}</span></button>`).join('');
+                const dot = (color) => `<span class="pm-pill__dot" style="background:${escHtml(color)};"></span>`;
+                const chipsHtml = (k) => items.slice(0, k).map((item, i) => `<button type="button" class="pm-pill${isOff(i) ? ' pm-pill--off' : ''}" data-idx="${i}" data-tip="${escHtml(item.label)}">${dot(item.color)}<span class="pm-pill__name">${escHtml(item.label)}</span></button>`).join('');
                 const build = (k) => {
                     visible = k;
                     const rest = items.slice(k);
                     let html = `<span class="pm-pill-chips">${chipsHtml(k)}</span>`;
                     if (rest.length) {
-                        html += `<span class="pm-pill-more"><button type="button" class="pm-pill pm-pill--more">+${rest.length} ${esc(noun)}</button><div class="pm-pill-pop"><div class="pm-pill-pop__box"><div class="pm-pill-pop__list">`
-                            + rest.map((item, j) => `<label class="pm-pill-pop__row"><input type="checkbox" data-idx="${k + j}"${isOff(k + j) ? '' : ' checked'}>${dot(item.color)}<span class="pm-pill-pop__text">${esc(item.label)}</span>${item.count != null ? `<span class="pm-pill-pop__count">${esc(item.count)}</span>` : ''}</label>`).join('')
+                        html += `<span class="pm-pill-more"><button type="button" class="pm-pill pm-pill--more">+${rest.length} ${escHtml(noun)}</button><div class="pm-pill-pop"><div class="pm-pill-pop__box"><div class="pm-pill-pop__list">`
+                            + rest.map((item, j) => `<label class="pm-pill-pop__row"><input type="checkbox" data-idx="${escHtml(k + j)}"${isOff(k + j) ? '' : ' checked'}>${dot(item.color)}<span class="pm-pill-pop__text">${escHtml(item.label)}</span>${item.count != null ? `<span class="pm-pill-pop__count">${escHtml(item.count)}</span>` : ''}</label>`).join('')
                             + '</div></div></div></span>';
                     }
                     el.innerHTML = html;
@@ -1656,23 +1655,23 @@
                         const color = statusColors[o.status] || '#94a3b8';
                         html += `<div style="margin-bottom:16px;">
                     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                        <div style="font-size:13px;font-weight:600;">${esc(o.objective)} -- ${esc(o.employee)}</div>
+                        <div style="font-size:13px;font-weight:600;">${escHtml(o.objective)} -- ${escHtml(o.employee)}</div>
                         <div style="display:flex;align-items:center;gap:6px;">
-                            <span class="pm-badge" style="background:${color}20;color:${color};">${esc(o.status)}</span>
+                            <span class="pm-badge" style="background:${escHtml(color)}20;color:${escHtml(color)};">${escHtml(o.status)}</span>
                         </div>
                     </div>
                     <div style="width:100%;height:8px;border-radius:4px;background:rgba(128,128,128,0.1);margin-bottom:8px;">
-                        <div style="width:${Math.min(o.progress, 100)}%;height:100%;border-radius:4px;background:${color};transition:width 0.5s;"></div>
+                        <div style="width:${Math.min(o.progress, 100)}%;height:100%;border-radius:4px;background:${escHtml(color)};transition:width 0.5s;"></div>
                     </div>`;
                         if (o.key_results.length) {
                             html += '<div style="padding-left:16px;">';
                             o.key_results.forEach(kr => {
                                 const krColor = statusColors[kr.status] || '#94a3b8';
                                 html += `<div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-                            <div style="width:6px;height:6px;border-radius:50%;background:${krColor};flex-shrink:0;"></div>
-                            <div style="font-size:11px;flex:1;opacity:0.7;">${esc(kr.title)}</div>
-                            <div style="font-size:11px;font-weight:600;">${kr.current}/${kr.target}</div>
-                            <div style="font-size:10px;font-weight:700;color:${krColor};">${kr.progress}%</div>
+                            <div style="width:6px;height:6px;border-radius:50%;background:${escHtml(krColor)};flex-shrink:0;"></div>
+                            <div style="font-size:11px;flex:1;opacity:0.7;">${escHtml(kr.title)}</div>
+                            <div style="font-size:11px;font-weight:600;">${escHtml(kr.current)}/${escHtml(kr.target)}</div>
+                            <div style="font-size:10px;font-weight:700;color:${escHtml(krColor)};">${escHtml(kr.progress)}%</div>
                         </div>`;
                             });
                             html += '</div>';
@@ -1700,15 +1699,15 @@
                     setCountBadge('pm-performers-count', data.total);
                     if (!data.performers.length) { el.innerHTML = '<div class="pm-info-panel__empty">{% trans "No data"|escapejs %}</div>'; return; }
                     el.innerHTML = data.performers.map(p => {
-                        const initials = esc(String(p.name).split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase());
-                        const avatarInner = p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : initials;
-                        return `<a href="${objectiveListUrlFor(p.id)}" class="pm-performer-item">
+                        const initials = String(p.name).split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
+                        const avatarInner = p.avatar ? `<img src="${escHtml(p.avatar)}" alt="">` : escHtml(initials);
+                        return `<a href="${escHtml(objectiveListUrlFor(p.id))}" class="pm-performer-item">
                     <div class="pm-performer-item__avatar">${avatarInner}</div>
                     <div class="pm-performer-item__info">
-                        <div class="pm-performer-item__name">${esc(p.name)}</div>
-                        <div class="pm-performer-item__detail">${p.completed}/${p.objectives} {% trans "completed"|escapejs %}${p.bonus_points > 0 ? ' · ' + p.bonus_points + ' pts' : ''}</div>
+                        <div class="pm-performer-item__name">${escHtml(p.name)}</div>
+                        <div class="pm-performer-item__detail">${escHtml(p.completed)}/${escHtml(p.objectives)} {% trans "completed"|escapejs %}${escHtml(p.bonus_points > 0 ? ' · ' + p.bonus_points + ' pts' : '')}</div>
                     </div>
-                    <div class="pm-performer-item__score">${p.avg_progress}%</div>
+                    <div class="pm-performer-item__score">${escHtml(p.avg_progress)}%</div>
                 </a>`;
                     }).join('');
                 }).catch(() => { document.getElementById('pm-performers').innerHTML = '<div class="pm-info-panel__empty">{% trans "No data"|escapejs %}</div>'; });
@@ -1726,10 +1725,10 @@
                     el.innerHTML = data.meetings.map(m => `
                 <a href="{% url 'view-meetings' %}?id=${encodeURIComponent(m.id)}" class="pm-meeting-item">
                     <div class="pm-meeting-item__info">
-                        <div class="pm-meeting-item__title">${esc(m.title)}</div>
-                        <div class="pm-meeting-item__meta">${esc(m.attendees)} {% trans "attendees"|escapejs %}</div>
+                        <div class="pm-meeting-item__title">${escHtml(m.title)}</div>
+                        <div class="pm-meeting-item__meta">${escHtml(m.attendees)} {% trans "attendees"|escapejs %}</div>
                     </div>
-                    <div class="pm-meeting-item__when">${esc(m.date)}${m.time ? ' · ' + esc(m.time) : ''}</div>
+                    <div class="pm-meeting-item__when">${escHtml(m.date)}${m.time ? ' · ' + escHtml(m.time) : ''}</div>
                 </a>`).join('');
                 }).catch(() => { document.getElementById('pm-meetings').innerHTML = '<div class="pm-info-panel__empty">{% trans "No upcoming meetings"|escapejs %}</div>'; });
             }

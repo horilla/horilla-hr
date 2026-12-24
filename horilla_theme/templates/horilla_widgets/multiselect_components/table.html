@@ -241,7 +241,7 @@
 
     			$("#{{section_id}} #avatarsContainer").append(
     				$(
-    				`<a href="#" class="avatars__item" title="${valueOfElement.label}"><img class="avatar" src="${imgUrl}" alt=""></a>`
+    				`<a href="#" class="avatars__item" title="${escHtml(valueOfElement.label)}"><img class="avatar" src="${escHtml(imgUrl)}" alt=""></a>`
     				)
     			);
     		});
@@ -277,7 +277,7 @@
     		// Loop through the selected options
     		selectedOptions.each(function (indexInArray, valueOfElement) {
     			// Get the HTML content of each selected option
-    			var optionHtml = $(this).html();
+    			var optionLabel = $(this).text();
     			// Append the selected option's HTML to the avatarsContainer
     			var imgUrl = $(
     				`#{{section_id}} .oh-sticky-table__tr.oh-sticky-table__tr--custom[data-instance-id=${$(
@@ -287,7 +287,7 @@
 
     			$("#{{section_id}} #avatarsContainer").append(
     				$(
-    				`<a href="#" class="avatars__item" title="${optionHtml}"><img class="avatar" src="${imgUrl}" alt=""></a>`
+    				`<a href="#" class="avatars__item" title="${escHtml(optionLabel)}"><img class="avatar" src="${escHtml(imgUrl)}" alt=""></a>`
     				)
     			);
 

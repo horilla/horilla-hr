@@ -488,7 +488,7 @@
             type: "get",
             url: "{% url 'active-tab' %}",
             data: {
-                "path":"{{request.path}}",
+                "path":"{{request.path|escapejs}}",
                 "target":target,
             },
             success: function (response) {}

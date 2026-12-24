@@ -192,7 +192,7 @@
         $("#ohMessages").html(`
         <div class="oh-alert-container">
           <div class="oh-alert oh-alert--animated oh-alert--info">
-            No candidates are selected on '${$(`[hx-post="/recruitment/stage-title-update/${currentStageId}/"]`).val()}' stage
+            No candidates are selected on '${escHtml($(`[hx-post="/recruitment/stage-title-update/${currentStageId}/"]`).val())}' stage
           </div>
         </div>
         `);

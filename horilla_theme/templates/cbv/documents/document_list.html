@@ -1,4 +1,4 @@
-{% load static i18n generic_template_filters horillafilters %}
+{% load basefilters %}{% load static i18n generic_template_filters horillafilters %}
 {% get_company as theme_obj %}
 
 <div id="{{view_id}}" class="hlv-container" style="
@@ -289,7 +289,7 @@
     	}
     	});
 
-    	form = $(`form[hx-get="{{search_url}}"]`)
+    	form = $(`form[hx-get="{{search_url|escapejs_template}}"]`)
     	pageInput = form.find("#pageInput")
     	pageInput.attr("name",lastPageParam)
     	pageInput.attr("value",lastPageValue)

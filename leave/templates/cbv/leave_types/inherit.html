@@ -37,15 +37,15 @@
                     '<td class="text-sm text-left px-1.5 py-1.5 text-[#666]">' +
                     '<div class="oh-profile oh-profile--md w-full justify-normal">' +
                     '<div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">' +
-                    '<img src="' + getAvatar(id) + '" class="oh-profile__image oh-table-img avatar-thumb" width="22">' +
+                    '<img src="' + escHtml(getAvatar(id)) + '" class="oh-profile__image oh-table-img avatar-thumb" width="22">' +
                     '</div>' +
-                    '<span class="truncate flex-1 min-w-0">' + name + '</span>' +
+                    '<span class="truncate flex-1 min-w-0">' + escHtml(name) + '</span>' +
                     '</div>' +
                     '</td>' +
                     '<td class="text-sm text-left px-1.5 py-1.5 text-[#666]">' +
                     '<input type="number" step="any" min="0" inputmode="decimal" ' +
                     'class="oh-input leave-days-input" ' +
-                    'data-employee-id="' + id + '" name="leave_days_' + id + '" value="' + value + '">' +
+                    'data-employee-id="' + escHtml(id) + '" name="leave_days_' + escHtml(id) + '" value="' + escHtml(value) + '">' +
                     '</td>' +
                     '</tr>';
             });

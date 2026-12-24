@@ -1109,7 +1109,6 @@
     // ───────────────────────────────────────────────────────────────────────
     const IS_TURNOVER = page.dataset.slug === "turnover-attrition";
     const TR = { root: null, charts: [], selected: null };
-    const trEsc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     const GREEN = "#22c55e", RED = "#ef4444", AMBER = "#f59e0b";
 
     function trRoot() {
@@ -1154,12 +1153,12 @@
         const rate = (kpis[0] || {}).value;
 
         const kpi = (icon, tone, label, value, hint, click) => `
-            <div class="tr-kpi${click ? " tr-kpi--click" : ""}" style="--tone:${tone}" ${click ? `data-open="${click}"` : ""}>
-                <div class="tr-kpi__icon"><ion-icon name="${icon}"></ion-icon></div>
+            <div class="tr-kpi${click ? " tr-kpi--click" : ""}" style="--tone:${escHtml(tone)}" ${click ? `data-open="${escHtml(click)}"` : ""}>
+                <div class="tr-kpi__icon"><ion-icon name="${escHtml(icon)}"></ion-icon></div>
                 <div class="tr-kpi__body">
-                    <div class="tr-kpi__label">${trEsc(label)}</div>
-                    <div class="tr-kpi__value">${trEsc(value)}</div>
-                    <div class="tr-kpi__hint">${trEsc(hint)}</div>
+                    <div class="tr-kpi__label">${escHtml(label)}</div>
+                    <div class="tr-kpi__value">${escHtml(value)}</div>
+                    <div class="tr-kpi__hint">${escHtml(hint)}</div>
                 </div>
             </div>`;
 
@@ -1185,10 +1184,10 @@
                         <div class="tr-card__sub">{% trans "Click a department to see who left."|escapejs %}</div></div></div>
                     <div class="tr-rank">
                         ${depts.length ? depts.map((d, i) => `
-                            <button type="button" class="tr-rank__row" data-open="department|${trEsc(d.name)}">
-                                <span class="tr-rank__name">${trEsc(d.name)}</span>
+                            <button type="button" class="tr-rank__row" data-open="department|${escHtml(d.name)}">
+                                <span class="tr-rank__name">${escHtml(d.name)}</span>
                                 <span class="tr-rank__bar"><i style="width:${Math.max(6, d.n / depts[0].n * 100)}%"></i></span>
-                                <span class="tr-rank__n">${d.n}</span>
+                                <span class="tr-rank__n">${escHtml(d.n)}</span>
                             </button>`).join("") : `<div class="tr-empty">{% trans "No exits in this window."|escapejs %}</div>`}
                     </div>
                 </div>
@@ -1201,9 +1200,9 @@
                         ${months.map((m, i) => {
                             const h = Number(hires[i]) || 0, x = Number(exits[i]) || 0, nt = h - x;
                             return `<tr>
-                                <td>${trEsc(m)}</td>
-                                <td class="tr-num">${h ? `<button type="button" class="tr-count tr-count--hire" data-open="hires|${trEsc(m)}">${h}</button>` : `<span class="tr-zero">0</span>`}</td>
-                                <td class="tr-num">${x ? `<button type="button" class="tr-count tr-count--exit" data-open="exits|${trEsc(m)}">${x}</button>` : `<span class="tr-zero">0</span>`}</td>
+                                <td>${escHtml(m)}</td>
+                                <td class="tr-num">${h ? `<button type="button" class="tr-count tr-count--hire" data-open="hires|${escHtml(m)}">${h}</button>` : `<span class="tr-zero">0</span>`}</td>
+                                <td class="tr-num">${x ? `<button type="button" class="tr-count tr-count--exit" data-open="exits|${escHtml(m)}">${x}</button>` : `<span class="tr-zero">0</span>`}</td>
                                 <td class="tr-num"><span class="tr-net ${nt > 0 ? "is-up" : nt < 0 ? "is-down" : ""}">${nt > 0 ? "+" : ""}${nt}</span></td>
                             </tr>`;
                         }).join("")}
@@ -1273,17 +1272,17 @@
             const tone = dimension === "hires" ? GREEN : RED;
             box.innerHTML = `
                 <div class="tr-card__head">
-                    <div><div class="tr-card__title">${trEsc(d.title || "")}</div>
-                    <div class="tr-card__sub">${d.count != null ? d.count + " {% trans 'people'|escapejs %}" : ""}${d.message ? " · " + trEsc(d.message) : ""}</div></div>
+                    <div><div class="tr-card__title">${escHtml(d.title || "")}</div>
+                    <div class="tr-card__sub">${d.count != null ? escHtml(d.count) + " {% trans 'people'|escapejs %}" : ""}${d.message ? " · " + escHtml(d.message) : ""}</div></div>
                     <button type="button" class="tr-close" aria-label="{% trans 'Close'|escapejs %}">&times;</button>
                 </div>
-                ${(d.rows || []).length ? `<table class="tr-table"><thead><tr>${cols.map((c) => `<th>${trEsc(c.label)}</th>`).join("")}<th></th></tr></thead>
-                <tbody>${d.rows.map((r) => `<tr>${cols.map((c, i) => `<td>${i === 0 ? `<span class="tr-dot" style="background:${tone}"></span>` : ""}${trEsc(r[c.key])}</td>`).join("")}
-                    <td class="tr-num">${r.url ? `<a class="tr-open" href="${trEsc(r.url)}" target="_blank" rel="noopener">{% trans "Open"|escapejs %} <ion-icon name="open-outline"></ion-icon></a>` : ""}</td></tr>`).join("")}</tbody></table>`
+                ${(d.rows || []).length ? `<table class="tr-table"><thead><tr>${cols.map((c) => `<th>${escHtml(c.label)}</th>`).join("")}<th></th></tr></thead>
+                <tbody>${d.rows.map((r) => `<tr>${cols.map((c, i) => `<td>${i === 0 ? `<span class="tr-dot" style="background:${escHtml(tone)}"></span>` : ""}${escHtml(r[c.key])}</td>`).join("")}
+                    <td class="tr-num">${r.url ? `<a class="tr-open" href="${escHtml(r.url)}" target="_blank" rel="noopener">{% trans "Open"|escapejs %} <ion-icon name="open-outline"></ion-icon></a>` : ""}</td></tr>`).join("")}</tbody></table>`
                   : `<div class="tr-empty">{% trans "No matching records."|escapejs %}</div>`}`;
             box.querySelector(".tr-close").addEventListener("click", () => { box.hidden = true; TR.selected = null; });
         } catch (err) {
-            box.innerHTML = `<div class="tr-card__head"><div class="tr-card__title">${trEsc(err.message || err)}</div></div>`;
+            box.innerHTML = `<div class="tr-card__head"><div class="tr-card__title">${escHtml(err.message || err)}</div></div>`;
         }
     }
 

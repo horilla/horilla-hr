@@ -1154,7 +1154,7 @@
             const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
             const COLORS = ['#E54F38','#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
 
-            const emptyHtml = (msg) => `<div class="rd-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+            const emptyHtml = (msg) => `<div class="rd-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
 
             document.getElementById('rd-date').textContent = new Date().toLocaleDateString('en-US', {
                 weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
@@ -1186,7 +1186,7 @@
                 const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
                 Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
                 let html = ''; ordered.forEach((item, idx) => {
-                    html += `<div class="rd-cust-item" draggable="true" data-cust-id="${item.id}"><span class="rd-cust-item__handle">&#x2630;</span><div class="rd-cust-item__label">${item.label}</div><button class="rd-cust-item__toggle ${item.visible ? 'rd-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+                    html += `<div class="rd-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="rd-cust-item__handle">&#x2630;</span><div class="rd-cust-item__label">${escHtml(item.label)}</div><button class="rd-cust-item__toggle ${item.visible ? 'rd-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
                 });
                 custList.innerHTML = html;
                 initCustDrag();
@@ -1279,31 +1279,31 @@
                 <a href="{% url 'recruitment-view' %}" class="rd-kpi-card">
                     <div class="rd-kpi-card__icon rd-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg></div>
                     <div class="rd-kpi-card__label">{% trans "Total Vacancies"|escapejs %}</div>
-                    <div class="rd-kpi-card__value">${data.total_vacancy}</div>
+                    <div class="rd-kpi-card__value">${escHtml(data.total_vacancy)}</div>
                     <div class="rd-kpi-card__sub"><span class="rd-badge rd-badge--blue">{% trans "Open Positions"|escapejs %}</span></div>
                 </a>
                 <a href="{% url 'recruitment-view' %}" class="rd-kpi-card">
                     <div class="rd-kpi-card__icon rd-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></div>
                     <div class="rd-kpi-card__label">{% trans "Ongoing"|escapejs %}</div>
-                    <div class="rd-kpi-card__value">${data.ongoing_recruitments}</div>
+                    <div class="rd-kpi-card__value">${escHtml(data.ongoing_recruitments)}</div>
                     <div class="rd-kpi-card__sub"><span class="rd-badge rd-badge--amber">{% trans "Active Recruitments"|escapejs %}</span></div>
                 </a>
-                <a href="{% url 'candidate-view' %}?hired=true&created_at_from=${data.period_from_date}&created_at_till=${data.period_to_date}&filter_applied=1" class="rd-kpi-card">
+                <a href="{% url 'candidate-view' %}?hired=true&created_at_from=${escHtml(data.period_from_date)}&created_at_till=${escHtml(data.period_to_date)}&filter_applied=1" class="rd-kpi-card">
                     <div class="rd-kpi-card__icon rd-kpi-card__icon--green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg></div>
                     <div class="rd-kpi-card__label">{% trans "Shortlisted"|escapejs %} <span class="rd-kpi-card__period">· {% trans "This month"|escapejs %}</span></div>
-                    <div class="rd-kpi-card__value">${data.total_hired}</div>
-                    <div class="rd-kpi-card__sub"><span class="rd-badge rd-badge--green">{% trans "Of"|escapejs %} ${data.total_candidates} {% trans "Candidates"|escapejs %}</span></div>
+                    <div class="rd-kpi-card__value">${escHtml(data.total_hired)}</div>
+                    <div class="rd-kpi-card__sub"><span class="rd-badge rd-badge--green">{% trans "Of"|escapejs %} ${escHtml(data.total_candidates)} {% trans "Candidates"|escapejs %}</span></div>
                 </a>
-                <div class="rd-kpi-card rd-kpi-card--static" title="{% trans "Conversion Rate"|escapejs %} = {% trans "Shortlisted"|escapejs %} (${data.total_hired}) / {% trans "Total Candidates"|escapejs %} (${data.total_candidates}) × 100 = ${data.conversion_rate}%">
+                <div class="rd-kpi-card rd-kpi-card--static" title="{% trans "Conversion Rate"|escapejs %} = {% trans "Shortlisted"|escapejs %} (${escHtml(data.total_hired)}) / {% trans "Total Candidates"|escapejs %} (${escHtml(data.total_candidates)}) × 100 = ${escHtml(data.conversion_rate)}%">
                     <div class="rd-kpi-card__icon rd-kpi-card__icon--blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"/><polyline points="17 6 23 6 23 12"/></svg></div>
                     <div class="rd-kpi-card__label">{% trans "Conversion Rate"|escapejs %} <span class="rd-kpi-card__period">· {% trans "This month"|escapejs %}</span></div>
-                    <div class="rd-kpi-card__value">${data.conversion_rate}%</div>
+                    <div class="rd-kpi-card__value">${escHtml(data.conversion_rate)}%</div>
                     <div class="rd-kpi-card__sub"><span class="rd-badge rd-badge--purple">{% trans "Shortlisted / Total"|escapejs %}</span></div>
                 </div>
-                <div class="rd-kpi-card rd-kpi-card--static" title="{% trans "Acceptance Rate"|escapejs %} = {% trans "Accepted Offers"|escapejs %} (${data.accepted_count}) / {% trans "Shortlisted"|escapejs %} (${data.total_hired}) × 100 = ${data.acceptance_rate}%">
+                <div class="rd-kpi-card rd-kpi-card--static" title="{% trans "Acceptance Rate"|escapejs %} = {% trans "Accepted Offers"|escapejs %} (${escHtml(data.accepted_count)}) / {% trans "Shortlisted"|escapejs %} (${escHtml(data.total_hired)}) × 100 = ${escHtml(data.acceptance_rate)}%">
                     <div class="rd-kpi-card__icon rd-kpi-card__icon--purple"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 18 2 2 4-4"/></svg></div>
                     <div class="rd-kpi-card__label">{% trans "Acceptance Rate"|escapejs %} <span class="rd-kpi-card__period">· {% trans "This month"|escapejs %}</span></div>
-                    <div class="rd-kpi-card__value">${data.acceptance_rate}%</div>
+                    <div class="rd-kpi-card__value">${escHtml(data.acceptance_rate)}%</div>
                     <div class="rd-kpi-card__sub"><span class="rd-badge rd-badge--green">{% trans "Offer Accepted"|escapejs %}</span></div>
                 </div>`;
                 });
@@ -1317,7 +1317,7 @@
             let stageData = [];
             const stageLabel = c => c.type === 'hired' ? '{% trans "Shortlisted"|escapejs %}' : c.stage;
             function drawStageChart() {
-                stageLegend.innerHTML = stageData.map(c => `<button type="button" class="rd-stage-chip ${stageHidden.has(c.type) ? 'rd-stage-chip--off' : ''}" data-stage-type="${c.type}"><span class="rd-stage-chip__dot" style="background:${stageColors[c.type] || '#E54F38'}"></span>${stageLabel(c)}</button>`).join('');
+                stageLegend.innerHTML = stageData.map(c => `<button type="button" class="rd-stage-chip ${stageHidden.has(c.type) ? 'rd-stage-chip--off' : ''}" data-stage-type="${escHtml(c.type)}"><span class="rd-stage-chip__dot" style="background:${escHtml(stageColors[c.type] || '#E54F38')}"></span>${escHtml(stageLabel(c))}</button>`).join('');
                 const el = document.querySelector("#chart-conversion-funnel");
                 const visible = stageData.filter(c => !stageHidden.has(c.type));
                 if (!visible.length) {
@@ -1341,13 +1341,12 @@
                     legend: { show: false },
                     tooltip: { theme: isDark ? 'dark' : 'light', custom: ({ dataPointIndex }) => {
                         const c = visible[dataPointIndex];
-                        const esc = s => String(s).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
                         const entries = Object.entries(c.by_position || {}).sort((a, b) => b[1] - a[1]);
                         const shown = entries.slice(0, 6);
                         const rest = entries.slice(6).reduce((sum, e) => sum + e[1], 0);
                         if (rest) shown.push(['{% trans "Others"|escapejs %}', rest]);
-                        const rows = shown.map(([name, n], i) => `<div style="display:flex;align-items:center;gap:8px;margin-top:4px;"><span style="width:8px;height:8px;border-radius:50%;background:${COLORS[i % COLORS.length]};flex-shrink:0;"></span><span style="flex:1;">${esc(name)}</span><span>${n}</span></div>`).join('');
-                        return `<div style="padding:10px 12px;min-width:220px;font-size:12px;"><div style="font-weight:700;font-size:13px;margin-bottom:6px;">${esc(stageLabel(c))}</div><div style="display:flex;justify-content:space-between;"><span>{% trans "Total candidates"|escapejs %}</span><strong>${c.count}</strong></div>${rows}</div>`;
+                        const positionRows = shown.map(([name, n], i) => `<div style="display:flex;align-items:center;gap:8px;margin-top:4px;"><span style="width:8px;height:8px;border-radius:50%;background:${escHtml(COLORS[i % COLORS.length])};flex-shrink:0;"></span><span style="flex:1;">${escHtml(name)}</span><span>${escHtml(n)}</span></div>`).join('');
+                        return `<div style="padding:10px 12px;min-width:220px;font-size:12px;"><div style="font-weight:700;font-size:13px;margin-bottom:6px;">${escHtml(stageLabel(c))}</div><div style="display:flex;justify-content:space-between;"><span>{% trans "Total candidates"|escapejs %}</span><strong>${escHtml(c.count)}</strong></div>${positionRows}</div>`;
                     } },
                 });
             }
@@ -1525,12 +1524,12 @@
                     document.getElementById('rd-interviews-count').textContent = data.interviews.length;
                     if (!data.interviews.length) { el.innerHTML = '<div class="rd-info-panel__empty">{% trans "No interviews scheduled"|escapejs %}</div>'; return; }
                     el.innerHTML = data.interviews.map(iv => `
-                <a class="rd-interview-item" title="{% trans 'Open candidate'|escapejs %}" href="${iv.candidate_id ? candidateDetailUrl.replace('/0/', '/' + iv.candidate_id + '/') + candidateInterviewsTab : interviewListUrl}">
+                <a class="rd-interview-item" title="{% trans 'Open candidate'|escapejs %}" href="${escHtml(iv.candidate_id ? candidateDetailUrl.replace('/0/', '/' + iv.candidate_id + '/') + candidateInterviewsTab : interviewListUrl)}">
                     <div class="rd-interview-item__info">
-                        <div class="rd-interview-item__name">${iv.candidate}</div>
-                        <div class="rd-interview-item__stage">${iv.stage}</div>
+                        <div class="rd-interview-item__name">${escHtml(iv.candidate)}</div>
+                        <div class="rd-interview-item__stage">${escHtml(iv.stage)}</div>
                     </div>
-                    <div class="rd-interview-item__when">${iv.date}${iv.time ? ' · ' + iv.time : ''}</div>
+                    <div class="rd-interview-item__when">${escHtml(iv.date)}${escHtml(iv.time ? ' · ' + iv.time : '')}</div>
                 </a>`).join('');
                 }).catch(() => { document.getElementById('rd-interviews').innerHTML = '<div class="rd-info-panel__empty">{% trans "No interviews scheduled"|escapejs %}</div>'; });
             }

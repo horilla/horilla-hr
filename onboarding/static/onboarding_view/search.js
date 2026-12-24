@@ -50,7 +50,7 @@ $(document).ready(function () {
     if (search != "") {
       $(".oh-filter-tag-container.filter-value").append(
         '<span class="oh-filter-tag filter-field search" onclick="closeTag(this)">Search : ' +
-          search +
+          escHtml(search) +
           '<button class="oh-filter-tag__close" id="close"><ion-icon name="close-outline" role="img" class="md hydrated" aria-label="close outline"></ion-icon></button></span>'
       );
     }
@@ -73,7 +73,7 @@ $(document).ready(function () {
       $(".oh-filter-tag.filter-field.job_position_id").remove();
       $(".oh-filter-tag-container.filter-value").append(
         '<span class="oh-filter-tag filter-field job_position_id" onclick="closeTag(this)">Job position : ' +
-          search +
+          escHtml(search) +
           '<button class="oh-filter-tag__close" id="close"><ion-icon name="close-outline" role="img" class="md hydrated" aria-label="close outline"></ion-icon></button></span>'
       );
       count_element();
@@ -119,7 +119,7 @@ $(document).ready(function () {
       $(".oh-filter-tag.filter-field.join_date").remove();
       $(".oh-filter-tag-container.filter-value").append(
         '<span class="oh-filter-tag filter-field join_date" onclick="closeTag(this)">Join date : ' +
-          search +
+          escHtml(search) +
           '<button class="oh-filter-tag__close" id="close"><ion-icon name="close-outline" role="img" class="md hydrated" aria-label="close outline"></ion-icon></button></span>'
       );
       count_element();
@@ -143,7 +143,7 @@ $(document).ready(function () {
       $(".oh-filter-tag.filter-field.portal_stage").remove();
       $(".oh-filter-tag-container.filter-value").append(
         '<span class="oh-filter-tag filter-field portal_stage" onclick="closeTag(this)">Portal stage : ' +
-          search +
+          escHtml(search) +
           '<button class="oh-filter-tag__close" id="close"><ion-icon name="close-outline" role="img" class="md hydrated" aria-label="close outline"></ion-icon></button></span>'
       );
       count_element();
@@ -191,14 +191,14 @@ $(document).ready(function () {
     if (start_date.length) {
       $(".oh-filter-tag-container.filter-value").append(
         '<span class="oh-filter-tag filter-field join_date_start" onclick="closeTag(this)">Join date from : ' +
-          start_date +
+          escHtml(start_date) +
           '<button class="oh-filter-tag__close" id="close"><ion-icon name="close-outline" role="img" class="md hydrated" aria-label="close outline"></ion-icon></button></span>'
       );
     }
     if (end_date.length) {
       $(".oh-filter-tag-container.filter-value").append(
         '<span class="oh-filter-tag filter-field join_date_end" onclick="closeTag(this)">Join date to : ' +
-          end_date +
+          escHtml(end_date) +
           '<button class="oh-filter-tag__close" id="close"><ion-icon name="close-outline" role="img" class="md hydrated" aria-label="close outline"></ion-icon></button></span>'
       );
     }

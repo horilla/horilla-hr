@@ -1,4 +1,4 @@
-{% load static %}
+{% load generic_template_filters %}{% load static %}
 <style>
     .note-hint-popover {
         display: none;
@@ -47,7 +47,7 @@
          const input = document.querySelector('[name=title]');
          const popover = document.getElementById('hint-popover');
          const content = document.getElementById('hint-content');
-         const suggestion = {{ hints|safe }};
+         const suggestion = {{ hints|js_literal }};
          const hints = Object.keys(suggestion);
 
          input.addEventListener('input', function (e) {
@@ -98,7 +98,7 @@
 
          function renderHints(filtered, cursorPos) {
              content.innerHTML = filtered.map((h, i) =>
-                 `<div class="note-hint-item ${i === selectedIndex ? 'active' : ''}">${h}</div>`
+                 `<div class="note-hint-item ${i === selectedIndex ? 'active' : ''}">${escHtml(h)}</div>`
              ).join('');
 
              const rect = input.getBoundingClientRect();

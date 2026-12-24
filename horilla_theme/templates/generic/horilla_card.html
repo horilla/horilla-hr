@@ -30,7 +30,7 @@
                     {% if group.dynamic_name in request.GET %}
                         <script>
                             (function() {
-                                var el = document.getElementById("accordion-group-{{ group.dynamic_name }}");
+                                var el = document.getElementById("accordion-group-{{ group.dynamic_name|escapejs }}");
                                 if (el) {
                                     el.scrollIntoView({ behavior: "instant", block: "center" });
                                 }

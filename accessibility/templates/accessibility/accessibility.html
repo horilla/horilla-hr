@@ -1,4 +1,5 @@
 {% extends "settings.html" %}
+{% load basefilters %}
 {% block settings %}
 {% load i18n %}
 <div id="response" hidden>
@@ -54,10 +55,10 @@
                           confirmButtonText: `{% trans "Yes, Clear it"|escapejs %}!`
                           }).then((result) => {
                           if (result.isConfirmed) {
-                             $('#{{accessibility}}_body select').val('')
-                             $('#{{accessibility}}_body').find('input[type=submit]').click()
-                             $('#{{accessibility}}_body select').parent().find('span').remove()
-                             $('#{{accessibility}}_body select').select2()
+                             $('#{{accessibility|escapejs}}_body select').val('')
+                             $('#{{accessibility|escapejs}}_body').find('input[type=submit]').click()
+                             $('#{{accessibility|escapejs}}_body select').parent().find('span').remove()
+                             $('#{{accessibility|escapejs}}_body select').select2()
                           }
                         });
 
@@ -81,7 +82,7 @@
                       <input data-accessibility="{{accessibility}}" type="checkbox" class="oh-switch__checkbox" name="exclude_all" onchange="
                       $(this).closest('form').find('input[type=submit]').click();
                       value = $(this).is(':checked');
-                      container = $('#{{accessibility}}formcontainer')
+                      container = $('#{{accessibility|escapejs}}formcontainer')
                       if (value=='true') {
                         container.hide();
                       }else{
@@ -112,12 +113,12 @@
                 $(document).ready(function () {
                     setTimeout(() => {
                       $.ajax({
-                        url: "{% url 'get-initial-accessibility-data' %}?feature={{accessibility}}",
+                        url: "{% url 'get-initial-accessibility-data' %}?feature={{accessibility|escapejs}}",
                         success: function (response) {
                                 for (let key in response) {
                                     if (response.hasOwnProperty(key)) {
                                         let values = response[key];
-                                        let field = document.querySelector(`#{{accessibility}}_body [name="${key}"]`);
+                                        let field = document.querySelector(`#{{accessibility|escapejs_template}}_body [name="${key}"]`);
                                         if (field) {
                                           if (field.tagName === 'SELECT') {
                                             if (field.multiple) {
@@ -135,7 +136,7 @@
                                         }
                                       }
                                     }
-                                    select = $("#accessibilityContainer #{{accessibility}}_body").find("select")
+                                    select = $("#accessibilityContainer #{{accessibility|escapejs}}_body").find("select")
                                     select.parent().find('span').remove()
                                     select.select2()
 

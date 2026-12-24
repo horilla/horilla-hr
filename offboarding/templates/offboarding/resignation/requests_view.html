@@ -1,4 +1,5 @@
 {% extends "index.html" %}
+{% load basefilters %}
 {% load static i18n %}
 {% block content %}
     <style>
@@ -55,7 +56,7 @@
                 openResignationReject(target);
                 return;
             }
-            let html = '<p>' + params + '</p>'
+            let html = '<p>' + escHtml(params) + '</p>'
             let notice_starts = $(`#${target
                 .siblings("input[name=notice_period_starts]")
                 .first()
@@ -79,7 +80,7 @@
                             </div>
                             <select id="offboardingSelect" class="oh-select oh-select2 w-100" name="reason" title="{% trans 'Add to offboarding'|escapejs %}">
                                 {% for offboarding in offboardings %}
-                                    <option value="{{offboarding.id}}">{{offboarding.title}}</option>
+                                    <option value="{{offboarding.id}}">{{offboarding.title|force_escape|escapejs_template}}</option>
                                 {% endfor %}
                             </select>
                         </div>
@@ -89,10 +90,10 @@
                             </div>
                             <input type="date" name="notice_period_starts"
                                 class="oh-input w-100 form-control"
-                                value="${notice_starts.val()}"
+                                value="${escHtml(notice_starts.val())}"
                                 onchange="
                                     noticePeriodUpdate(this, $('#noticeEndDate'));
-                                    $('#${noticeStartsId}').val(this.value);
+                                    $('#${escHtml(noticeStartsId)}').val(this.value);
                                 "
                                 required
                             />
@@ -105,8 +106,8 @@
                                 name="notice_period_ends"
                                 id="noticeEndDate"
                                 class="oh-input w-100 form-control"
-                                value="${notice_ends.val()}"
-                                onchange="$('#${noticeEndsId}').val(this.value)"
+                                value="${escHtml(notice_ends.val())}"
+                                onchange="$('#${escHtml(noticeEndsId)}').val(this.value)"
                                 required
                             />
                         </div>

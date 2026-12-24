@@ -1044,8 +1044,7 @@
             const COLORS = ['#E54F38','#22c55e','#f59e0b','#3b82f6','#a855f7','#06b6d4','#ec4899','#ef4444','#84cc16','#0ea5e9'];
             const employeeListUrl = "{% url 'employee-view' %}";
 
-            const esc = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-            const emptyHtml = (msg) => `<div class="em-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+            const emptyHtml = (msg) => `<div class="em-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
             const fetchJson = (url) => fetch(url, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
             // Active-employee list filtered by one work-information field
             const employeeUrlFor = (field, id) => `${employeeListUrl}?${field}=${encodeURIComponent(id)}&is_active=True&filter_applied=on`;
@@ -1085,10 +1084,10 @@
                 Object.keys(GROUPS).forEach(group => {
                     const els = Array.from(document.querySelector(GROUPS[group].container).querySelectorAll(`[data-cust-group="${group}"]`)).filter(customizable);
                     if (!els.length) return;
-                    html += `<div class="em-cust-group">${GROUPS[group].title}</div>`;
+                    html += `<div class="em-cust-group">${escHtml(GROUPS[group].title)}</div>`;
                     els.forEach(el => {
                         const visible = el.style.display !== 'none';
-                        html += `<div class="em-cust-item" draggable="true" data-cust-id="${esc(el.dataset.custId)}" data-cust-group="${group}"><span class="em-cust-item__handle">&#x2630;</span><div class="em-cust-item__label">${esc(el.dataset.custLabel)}</div><button type="button" class="em-cust-item__toggle ${visible ? 'em-cust-item__toggle--on' : ''}"></button></div>`;
+                        html += `<div class="em-cust-item" draggable="true" data-cust-id="${escHtml(el.dataset.custId)}" data-cust-group="${escHtml(group)}"><span class="em-cust-item__handle">&#x2630;</span><div class="em-cust-item__label">${escHtml(el.dataset.custLabel)}</div><button type="button" class="em-cust-item__toggle ${visible ? 'em-cust-item__toggle--on' : ''}"></button></div>`;
                     });
                 });
                 custList.innerHTML = html;
@@ -1412,12 +1411,12 @@
                                         .map((row, rank) => ({ cell: row[dataPointIndex], color: cellColor(rank, dataPointIndex) }))
                                         .filter(r => r.cell && r.cell.count > 0)
                                         .map(r => `<div class="apexcharts-tooltip-series-group apexcharts-active" style="display:flex;order:1;">
-                                            <span class="apexcharts-tooltip-marker" style="background-color:${r.color};"></span>
+                                            <span class="apexcharts-tooltip-marker" style="background-color:${escHtml(r.color)};"></span>
                                             <div class="apexcharts-tooltip-text"><div class="apexcharts-tooltip-y-group">
-                                                <span class="apexcharts-tooltip-text-y-label">${esc(posLabel[r.cell.key] || r.cell.key)}: </span>
-                                                <span class="apexcharts-tooltip-text-y-value">${r.cell.count}</span>
+                                                <span class="apexcharts-tooltip-text-y-label">${escHtml(posLabel[r.cell.key] || r.cell.key)}: </span>
+                                                <span class="apexcharts-tooltip-text-y-value">${escHtml(r.cell.count)}</span>
                                             </div></div></div>`).join('');
-                                    return `<div class="apexcharts-tooltip-title">${esc(w.globals.labels[dataPointIndex])}</div>${rows}`;
+                                    return `<div class="apexcharts-tooltip-title">${escHtml(w.globals.labels[dataPointIndex])}</div>${rows}`;
                                 } },
                             states: { hover: { filter: { type: 'darken', value: 0.9 } } },
                         });
@@ -1460,15 +1459,15 @@
                     if (!data.employees.length) { container.innerHTML = `<div class="em-panel__empty">{% trans "No new employees in the last 30 days"|escapejs %}</div>`; return; }
                     container.innerHTML = data.employees.map(emp => {
                         const initials = emp.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-                        const avatar = emp.avatar ? `<img src="${esc(emp.avatar)}" alt="${esc(emp.name)}">` : esc(initials);
-                        const detail = [emp.position, emp.department].filter(Boolean).map(esc).join(' · ') || '—';
-                        return `<a href="${esc(emp.url)}" class="em-emp-item">
+                        const avatar = emp.avatar ? `<img src="${escHtml(emp.avatar)}" alt="${escHtml(emp.name)}">` : escHtml(initials);
+                        const detail = [emp.position, emp.department].filter(Boolean).map(escHtml).join(' · ') || '—';
+                        return `<a href="${escHtml(emp.url)}" class="em-emp-item">
                             <div class="em-emp-item__avatar">${avatar}</div>
                             <div class="em-emp-item__info">
-                                <div class="em-emp-item__name">${esc(emp.name)}</div>
+                                <div class="em-emp-item__name">${escHtml(emp.name)}</div>
                                 <div class="em-emp-item__detail">${detail}</div>
                             </div>
-                            <span class="em-emp-item__date">${esc(emp.date_joining)}</span>
+                            <span class="em-emp-item__date">${escHtml(emp.date_joining)}</span>
                         </a>`;
                     }).join('');
                 }).catch(() => { setCount(0); container.innerHTML = `<div class="em-panel__empty">{% trans "No data"|escapejs %}</div>`; });
@@ -1485,16 +1484,16 @@
                     if (!data.documents.length) { container.innerHTML = `<div class="em-panel__empty">{% trans "No documents expiring soon"|escapejs %}</div>`; return; }
                     container.innerHTML = data.documents.map(doc => {
                         const initials = doc.employee.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
-                        const avatar = doc.avatar ? `<img src="${esc(doc.avatar)}" alt="${esc(doc.employee)}">` : esc(initials);
+                        const avatar = doc.avatar ? `<img src="${escHtml(doc.avatar)}" alt="${escHtml(doc.employee)}">` : escHtml(initials);
                         return `<div class="em-emp-item">
                             <div class="em-emp-item__avatar">${avatar}</div>
                             <div class="em-emp-item__info">
-                                <div class="em-emp-item__name">${esc(doc.title)}</div>
-                                <div class="em-emp-item__detail">${esc(doc.employee)}</div>
+                                <div class="em-emp-item__name">${escHtml(doc.title)}</div>
+                                <div class="em-emp-item__detail">${escHtml(doc.employee)}</div>
                             </div>
                             <div class="em-emp-item__expiry">
-                                <span class="em-emp-item__date">${esc(doc.expiry_date)}</span>
-                                <span class="em-emp-item__days">${doc.days_left === 0 ? "{% trans 'Expires today'|escapejs %}" : doc.days_left === 1 ? "{% trans '1 day left'|escapejs %}" : doc.days_left + " {% trans 'days left'|escapejs %}"}</span>
+                                <span class="em-emp-item__date">${escHtml(doc.expiry_date)}</span>
+                                <span class="em-emp-item__days">${escHtml(doc.days_left === 0 ? "{% trans 'Expires today'|escapejs %}" : doc.days_left === 1 ? "{% trans '1 day left'|escapejs %}" : doc.days_left + " {% trans 'days left'|escapejs %}")}</span>
                             </div>
                         </div>`;
                     }).join('');

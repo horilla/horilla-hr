@@ -47,6 +47,6 @@
 </div>
 {% if request.GET.key_result_id %}
     <script>
-        $('#id_key_result_id').val({{request.GET.key_result_id}}).change()
+        $('#id_key_result_id').val({{request.GET.key_result_id|escapejs}}).change()
     </script>
 {% endif %}

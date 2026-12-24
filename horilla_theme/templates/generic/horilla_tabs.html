@@ -87,7 +87,7 @@
 								}
 								var tabContentEl = document.querySelector('#{{view_id}}{{forloop.counter}}');
 								if (!$(this).attr('data-loaded') || !tabContentEl || !tabContentEl.innerHTML.trim()) {
-									htmx.ajax('GET', '{{tab.url}}', {target: '#{{view_id}}{{forloop.counter}}', source: this});
+									htmx.ajax('GET', '{{tab.url|escapejs}}', {target: '#{{view_id}}{{forloop.counter}}', source: this});
 									this.setAttribute('data-loaded', 'true');
 								}"
                         >

@@ -47,7 +47,7 @@
                 <div class="d-flex mt-2 mb-2">
                     {% for file in note.stage_files.all %}
                         <a href="{{ file.files.url }}" rel="noopener noreferrer" id="candidateNoteFile{{file.id}}" target="_blank">
-                            <span class="oh-file-icon oh-file-icon--pdf" onmouseover="enlargeImage('{{ file.files.url }}',$(this))
+                            <span class="oh-file-icon oh-file-icon--pdf" onmouseover="enlargeImage('{{ file.files.url|escapejs }}',$(this))
                                                         $('#showImageContainer').addClass('enlarge-image-container');"
                                 onmouseleave="hideEnlargeImage()
                                                         $('#showImageContainer').removeClass('enlarge-image-container');"

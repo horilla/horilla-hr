@@ -96,7 +96,7 @@
                             target="_blank"
                         ><span
                                 class="oh-file-icon oh-file-icon--pdf"
-                                onmouseover="enlargeImage('{{ file.file.url }}',$(this))"
+                                onmouseover="enlargeImage('{{ file.file.url|escapejs }}',$(this))"
                                 style="width: 40px; height: 40px"
                             ><img
                                     src="{% static 'images/ui/minus-icon.png' %}"

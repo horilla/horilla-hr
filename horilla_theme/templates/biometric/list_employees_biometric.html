@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters %}{% load i18n %}
 
 <script>
     function highlightFinger(fingers, handId) {
@@ -250,7 +250,7 @@
                                 </svg>
                             </div>
                             <script>
-                                highlightFinger({{employee.finger|safe}},"hand{{employee.user_id}}")
+                                highlightFinger({{employee.finger|js_literal}},"hand{{employee.user_id}}")
                             </script>
                         </td>
                         <td class="text-sm text-left p-3 text-[#666] h-[45px] truncate">

@@ -15,7 +15,7 @@
     <div id="attachmentContainer{{ forloop.counter }}">
         <div class="oh-btn-group" style="width: 10%">
             <button
-                onclick="window.open('{{ protocol }}://{{ host }}{{ attachment.attachment.url }}', '_blank')"
+                onclick="window.open('{{ protocol }}://{{ host }}{{ attachment.attachment.url|escapejs }}', '_blank')"
                 class="oh-btn oh-btn--light text-dark"
             >
                 <ion-icon name="eye-outline"></ion-icon>

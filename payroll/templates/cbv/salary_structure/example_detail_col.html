@@ -272,30 +272,30 @@ have), and components that measure attendance report that instead of a guess.
     // An informational line states a figure without it being part of any
     // total, so it has to look unlike the lines that are.
     if (line.informational) {
-      return '<tr class="ss-example__informational"><td>' + line.title +
-        ' <span class="ss-example__code">' + (line.code || "") + "</span></td>" +
-        '<td class="ss-example__calc">' + line.calculation + "</td>" +
+      return '<tr class="ss-example__informational"><td>' + escHtml(line.title) +
+        ' <span class="ss-example__code">' + escHtml(line.code || "") + "</span></td>" +
+        '<td class="ss-example__calc">' + escHtml(line.calculation) + "</td>" +
         '<td class="ss-example__amount">' + money(line.amount) + "</td>" +
-        '<td class="ss-example__note">' + (line.note || "") + "</td></tr>";
+        '<td class="ss-example__note">' + escHtml(line.note || "") + "</td></tr>";
     }
     var right = line.amount === null
-      ? '<td class="ss-example__note" colspan="2">' + (line.note || "") + "</td>"
+      ? '<td class="ss-example__note" colspan="2">' + escHtml(line.note || "") + "</td>"
       : '<td class="ss-example__amount">' + money(line.amount) + "</td>" +
         '<td class="ss-example__employer">' +
         (line.employer ? "+" + money(line.employer) : "") + "</td>";
     return (
-      "<tr><td>" + line.title +
-      ' <span class="ss-example__code">' + (line.code || "") + "</span></td>" +
-      '<td class="ss-example__calc">' + line.calculation + "</td>" + right + "</tr>"
+      "<tr><td>" + escHtml(line.title) +
+      ' <span class="ss-example__code">' + escHtml(line.code || "") + "</span></td>" +
+      '<td class="ss-example__calc">' + escHtml(line.calculation) + "</td>" + right + "</tr>"
     );
   }
 
   function group(label) {
-    return '<tr><td class="ss-example__group" colspan="4">' + label + "</td></tr>";
+    return '<tr><td class="ss-example__group" colspan="4">' + escHtml(label) + "</td></tr>";
   }
 
   function subtotal(label, value, cls) {
-    return '<tr class="' + (cls || "ss-example__sub") + '"><td>' + label +
+    return '<tr class="' + escHtml(cls || "ss-example__sub") + '"><td>' + escHtml(label) +
       '</td><td></td><td class="ss-example__amount">' + money(value) +
       "</td><td></td></tr>";
   }
@@ -308,8 +308,8 @@ have), and components that measure attendance report that instead of a guess.
   function headBlock(head, taxBase) {
     var terms = head.terms.map(function (term) {
       return '<div class="ss-example__term">' +
-        '<span class="ss-example__term-sign">' + term.sign + "</span>" +
-        "<span>" + term.label + "</span>" +
+        '<span class="ss-example__term-sign">' + escHtml(term.sign) + "</span>" +
+        "<span>" + escHtml(term.label) + "</span>" +
         '<span class="ss-example__term-amount">' + money(term.amount) + "</span>" +
         "</div>";
     }).join("");
@@ -324,12 +324,12 @@ have), and components that measure attendance report that instead of a guess.
 
     return '<div class="ss-example__head">' +
       '<div class="ss-example__head-top">' +
-      '<span class="ss-example__head-name">' + head.label + "</span>" + tag +
+      '<span class="ss-example__head-name">' + escHtml(head.label) + "</span>" + tag +
       '<span class="ss-example__head-value">' + money(head.amount) + "</span>" +
       "</div>" +
-      '<div class="ss-example__head-formula">' + head.formula + "</div>" +
+      '<div class="ss-example__head-formula">' + escHtml(head.formula) + "</div>" +
       '<div class="ss-example__head-terms">' + terms + "</div>" +
-      (head.note ? '<div class="ss-example__head-note">' + head.note + "</div>" : "") +
+      (head.note ? '<div class="ss-example__head-note">' + escHtml(head.note) + "</div>" : "") +
       "</div>";
   }
 
@@ -363,7 +363,7 @@ have), and components that measure attendance report that instead of a guess.
 
   function noteRow(label, value) {
     return '<div class="ss-example__note-row">' +
-      '<span class="ss-example__note-label">' + label + "</span>" +
+      '<span class="ss-example__note-label">' + escHtml(label) + "</span>" +
       '<span class="ss-example__note-value">' + value + "</span></div>";
   }
 
@@ -381,11 +381,11 @@ have), and components that measure attendance report that instead of a guess.
       "{% trans 'Deductions Come Out Of Gross Pay, So They Are Not Added.'|escapejs %}"
     ));
 
-    var period = "<b>" + data.calendar_days + "</b> {% trans 'calendar days'|escapejs %}, " +
-      "<b>" + data.worked_days + "</b> {% trans 'of'|escapejs %} " + data.working_days +
+    var period = "<b>" + escHtml(data.calendar_days) + "</b> {% trans 'calendar days'|escapejs %}, " +
+      "<b>" + escHtml(data.worked_days) + "</b> {% trans 'of'|escapejs %} " + escHtml(data.working_days) +
       " {% trans 'working days'|escapejs %}";
     if (data.lop_days) {
-      period += " — {% trans 'after'|escapejs %} <b>" + data.lop_days +
+      period += " — {% trans 'after'|escapejs %} <b>" + escHtml(data.lop_days) +
         "</b> {% trans 'loss-of-pay days'|escapejs %}";
     }
     rows.push(noteRow("{% trans 'Sample period'|escapejs %}", period));
@@ -495,7 +495,7 @@ have), and components that measure attendance report that instead of a guess.
       .then(function (data) {
         if (!data.ok) {
           publishWorking("");
-          body.innerHTML = '<div class="ss-example__error">' + (data.error || "") + "</div>";
+          body.innerHTML = '<div class="ss-example__error">' + escHtml(data.error || "") + "</div>";
           return;
         }
         render(data);

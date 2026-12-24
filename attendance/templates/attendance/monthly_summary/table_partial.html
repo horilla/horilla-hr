@@ -1170,7 +1170,7 @@ reloadSelectedCount($('.count_msAttendance'),'selectedInstances');">
     bar.dataset.undoUrl = MS_UNDO_URL;
     bar.innerHTML =
       '<ion-icon name="checkmark-circle" style="font-size:1.2rem;color:#10b981;flex-shrink:0;"></ion-icon>' +
-      '<span style="flex:1;"><strong>' + count + '</strong> record' + (count !== 1 ? 's' : '') + ' updated</span>' +
+      '<span style="flex:1;"><strong>' + escHtml(count) + '</strong> record' + (count !== 1 ? 's' : '') + ' updated</span>' +
       '<button id="ms-undo-btn" style="background:#6366f1;color:#fff;border:none;border-radius:6px;' +
               'padding:4px 13px;font-size:.78rem;font-weight:600;cursor:pointer;white-space:nowrap;">' +
         '{% trans "Undo"|escapejs %}' +

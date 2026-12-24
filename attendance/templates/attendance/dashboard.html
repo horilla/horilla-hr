@@ -1617,7 +1617,7 @@
             };
 
             const emptyHtml = (msg) =>
-                `<div class="am-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+                `<div class="am-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
 
             const attendanceUrl = "{% url 'attendance-view' %}";
             const attendanceUrlFor = (id) =>
@@ -1748,14 +1748,14 @@
                 let lastSection = "";
                 ordered.forEach((item) => {
                     if (item.section !== lastSection) {
-                        html += `<div class="am-cust-section-title">${SECTION_LABELS[item.section] || item.section}</div>`;
+                        html += `<div class="am-cust-section-title">${escHtml(SECTION_LABELS[item.section] || item.section)}</div>`;
                         lastSection = item.section;
                     }
                     html += `
-                    <div class="am-cust-item" draggable="true" data-cust-id="${item.id}">
+                    <div class="am-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}">
                         <span class="am-cust-item__handle">&#x2630;</span>
-                        <div class="am-cust-item__label">${item.label}</div>
-                        <button class="am-cust-item__toggle ${item.visible ? "am-cust-item__toggle--on" : ""}" data-cust-toggle="${item.id}" title="{% trans "Toggle visibility"|escapejs %}"></button>
+                        <div class="am-cust-item__label">${escHtml(item.label)}</div>
+                        <button class="am-cust-item__toggle ${item.visible ? "am-cust-item__toggle--on" : ""}" data-cust-toggle="${escHtml(item.id)}" title="{% trans "Toggle visibility"|escapejs %}"></button>
                     </div>`;
                 });
 
@@ -2068,31 +2068,31 @@
                     .then((r) => r.json())
                     .then((data) => {
                         document.getElementById("am-kpi-grid").innerHTML = `
-                    <a href="{% url 'employee-view' %}?checked_in_on=${data.date}&is_active=True&filter_applied=on" class="am-kpi-card">
+                    <a href="{% url 'employee-view' %}?checked_in_on=${escHtml(data.date)}&is_active=True&filter_applied=on" class="am-kpi-card">
                         <div class="am-kpi-card__icon am-kpi-card__icon--green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg></div>
                         <div class="am-kpi-card__label">{% trans "Checked In Today"|escapejs %}</div>
-                        <div class="am-kpi-card__value">${data.present_today}</div>
+                        <div class="am-kpi-card__value">${escHtml(data.present_today)}</div>
                     </a>
-                    <a href="{% url 'request-attendance-view' %}?open_tab=All%20Attendances&attendance_date=${data.date}&attendance_status=on_time&filter_applied=on" class="am-kpi-card">
+                    <a href="{% url 'request-attendance-view' %}?open_tab=All%20Attendances&attendance_date=${escHtml(data.date)}&attendance_status=on_time&filter_applied=on" class="am-kpi-card">
                         <div class="am-kpi-card__icon am-kpi-card__icon--blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
                         <div class="am-kpi-card__label">{% trans "On Time"|escapejs %}</div>
-                        <div class="am-kpi-card__value">${data.on_time}</div>
+                        <div class="am-kpi-card__value">${escHtml(data.on_time)}</div>
                     </a>
-                    <a href="{% url 'late-come-early-out-view' %}?type=late_come&attendance_date=${data.date}&filter_applied=on" class="am-kpi-card">
+                    <a href="{% url 'late-come-early-out-view' %}?type=late_come&attendance_date=${escHtml(data.date)}&filter_applied=on" class="am-kpi-card">
                         <div class="am-kpi-card__icon am-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
                         <div class="am-kpi-card__label">{% trans "Late Arrival"|escapejs %}</div>
-                        <div class="am-kpi-card__value">${data.late_come}</div>
+                        <div class="am-kpi-card__value">${escHtml(data.late_come)}</div>
                     </a>
-                    <a href="{% url 'employee-view' %}?expected_to_check_in=${data.date}&is_active=True&filter_applied=on" class="am-kpi-card">
+                    <a href="{% url 'employee-view' %}?expected_to_check_in=${escHtml(data.date)}&is_active=True&filter_applied=on" class="am-kpi-card">
                         <div class="am-kpi-card__icon am-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/></svg></div>
                         <div class="am-kpi-card__label">{% trans "Not Checked In Today"|escapejs %}</div>
-                        <div class="am-kpi-card__value">${data.expected_to_check_in}</div>
+                        <div class="am-kpi-card__value">${escHtml(data.expected_to_check_in)}</div>
 
                     </a>
-                    <a href="{% url 'attendance-view' %}?open_tab=OT%20Attendances&attendance_overtime_approve=False&attendance_validated=True&attendance_date=${data.date}&filter_applied=on" class="am-kpi-card">
+                    <a href="{% url 'attendance-view' %}?open_tab=OT%20Attendances&attendance_overtime_approve=False&attendance_validated=True&attendance_date=${escHtml(data.date)}&filter_applied=on" class="am-kpi-card">
                         <div class="am-kpi-card__icon am-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
                         <div class="am-kpi-card__label">{% trans "Pending OT Requests"|escapejs %}</div>
-                        <div class="am-kpi-card__value">${data.pending_overtime}</div>
+                        <div class="am-kpi-card__value">${escHtml(data.pending_overtime)}</div>
                     </a>`;
                     })
                     .catch(() => {
@@ -2675,19 +2675,18 @@
 
             // One tooltip card for every chart: bold title, then a coloured-dot row per value.
             const tipCard = (title, rows) => `<div class="md-tip"><div class="md-tip__title">${escHtml(title)}</div>`
-                + rows.map(r => `<div class="md-tip__row"${r.indent ? ' style="padding-left:14px;font-size:11px;opacity:.8"' : ''}><span class="md-tip__label">${r.color ? `<i class="md-tip__dot" style="background:${r.color}"></i>` : ''}${escHtml(r.label)}</span><span${r.total ? ' style="font-weight:700"' : ''}>${escHtml(String(r.value))}${r.sub ? ` <span class="md-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
+                + rows.map(r => `<div class="md-tip__row"${r.indent ? ' style="padding-left:14px;font-size:11px;opacity:.8"' : ''}><span class="md-tip__label">${r.color ? `<i class="md-tip__dot" style="background:${escHtml(r.color)}"></i>` : ''}${escHtml(r.label)}</span><span${r.total ? ' style="font-weight:700"' : ''}>${escHtml(String(r.value))}${r.sub ? ` <span class="md-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
                 + '</div>';
             // ─── Shared pie/donut legend ───
             // One row only: as many chips as fit, then a "+N" chip whose hover
             // popover lists the rest with checkboxes. Every item starts selected, minus
             // whatever the user unticked before (see LegendPrefs). Unselected items are
             // zeroed out of the series, so the canvas never carries extra labels.
-            const escHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             function createPieLegend({ el, chartKey, noun, topN = 5, maxChips = null, toSeries = null, onChange = null }) {
                 const prefId = el.id || chartKey;
                 let items = [];
                 let selected = null;
-                const dot = (c) => `<span class="md-pie-chip__dot" style="background:${c}"></span>`;
+                const dot = (c) => `<span class="md-pie-chip__dot" style="background:${escHtml(c)}"></span>`;
 
                 function series() {
                     return items.map(it => selected.has(it.name) ? it.value : 0);
@@ -2701,7 +2700,7 @@
                 function chipsHtml(k) {
                     return items.slice(0, k).map(it => {
                         const on = selected.has(it.name);
-                        return `<button type="button" class="md-pie-chip${on ? '' : ' is-off'}" data-name="${escHtml(it.name)}" data-tip="${escHtml(it.name)}: ${it.detail != null ? escHtml(it.detail) : it.value}">${dot(it.color)}<span class="md-pie-chip__name">${escHtml(it.name)}</span></button>`;
+                        return `<button type="button" class="md-pie-chip${on ? '' : ' is-off'}" data-name="${escHtml(it.name)}" data-tip="${escHtml(it.name)}: ${escHtml(it.detail != null ? it.detail : it.value)}">${dot(it.color)}<span class="md-pie-chip__name">${escHtml(it.name)}</span></button>`;
                     }).join('');
                 }
                 // Toggling only touches the chips and checkbox states, never the
@@ -2730,7 +2729,7 @@
                     if (rest.length) {
                         html += `<span class="md-pie-more"><button type="button" class="md-pie-chip md-pie-chip--more">+${rest.length} ${escHtml(noun)}</button>`
                             + `<div class="md-pie-pop"><div class="md-pie-pop__box"><div class="md-pie-pop__list">`
-                            + rest.map(it => `<label class="md-pie-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="md-pie-pop__text"><span>${escHtml(it.name)}</span>${it.detail != null ? `<small>${escHtml(it.detail)}</small>` : ''}</span><span class="md-pie-pop__count">${it.value}</span></label>`).join('')
+                            + rest.map(it => `<label class="md-pie-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="md-pie-pop__text"><span>${escHtml(it.name)}</span>${it.detail != null ? `<small>${escHtml(it.detail)}</small>` : ''}</span><span class="md-pie-pop__count">${escHtml(it.value)}</span></label>`).join('')
                             + `</div></div></div></span>`;
                     }
                     el.innerHTML = html;
@@ -3208,16 +3207,16 @@
                                     .slice(0, 2)
                                     .toUpperCase();
                                 const avatarInner = a.avatar
-                                    ? `<img src="${a.avatar}" alt="" onerror="this.parentElement.textContent='${initials}'">`
-                                    : initials;
+                                    ? `<img src="${escHtml(a.avatar)}" alt="" data-initials="${escHtml(initials)}" onerror="this.parentElement.textContent=this.dataset.initials">`
+                                    : escHtml(initials);
                                 return `
-                    <a href="${attendanceUrlFor(a.id)}" class="am-absentee-item">
+                    <a href="${escHtml(attendanceUrlFor(a.id))}" class="am-absentee-item">
                         <div class="am-absentee-item__avatar">${avatarInner}</div>
                         <div class="am-absentee-item__info">
-                            <div class="am-absentee-item__name">${a.name}</div>
-                            <div class="am-absentee-item__detail">${a.present_days}/${a.total_days} {% trans "days present"|escapejs %}</div>
+                            <div class="am-absentee-item__name">${escHtml(a.name)}</div>
+                            <div class="am-absentee-item__detail">${escHtml(a.present_days)}/${escHtml(a.total_days)} {% trans "days present"|escapejs %}</div>
                         </div>
-                        <div class="am-absentee-item__days">${a.absent_days}d</div>
+                        <div class="am-absentee-item__days">${escHtml(a.absent_days)}d</div>
                     </a>`;
                             })
                             .join("");
@@ -3239,7 +3238,7 @@
                 const el = document.getElementById(`am-${key}`);
                 const showEmpty = () => {
                     el.innerHTML =
-                        '<div class="am-info-panel__empty">' + empty + "</div>";
+                        '<div class="am-info-panel__empty">' + escHtml(empty) + "</div>";
                 };
                 fetchP(url)
                     .then((r) => r.json())
@@ -3252,7 +3251,6 @@
                         if (!data.employees.length) return showEmpty();
                         el.innerHTML = data.employees
                             .map((a) => {
-                                // Letters only: they go into the inline onerror.
                                 const initials =
                                     (a.name || "")
                                         .split(" ")
@@ -3261,8 +3259,8 @@
                                         .slice(0, 2)
                                         .toUpperCase() || "?";
                                 const avatarInner = a.avatar
-                                    ? `<img src="${escHtml(a.avatar)}" alt="" onerror="this.parentElement.textContent='${initials}'">`
-                                    : initials;
+                                    ? `<img src="${escHtml(a.avatar)}" alt="" data-initials="${escHtml(initials)}" onerror="this.parentElement.textContent=this.dataset.initials">`
+                                    : escHtml(initials);
                                 const href =
                                     `${lateEarlyUrl}?` +
                                     new URLSearchParams({
@@ -3277,9 +3275,9 @@
                         <div class="am-absentee-item__avatar">${avatarInner}</div>
                         <div class="am-absentee-item__info">
                             <div class="am-absentee-item__name">${escHtml(a.name)}</div>
-                            <div class="am-absentee-item__detail">${a.days}/${a.attended_days} ${detail}</div>
+                            <div class="am-absentee-item__detail">${escHtml(a.days)}/${escHtml(a.attended_days)} ${escHtml(detail)}</div>
                         </div>
-                        <div class="am-absentee-item__days">${a.days}d</div>
+                        <div class="am-absentee-item__days">${escHtml(a.days)}d</div>
                     </a>`;
                             })
                             .join("");

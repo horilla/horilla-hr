@@ -98,7 +98,7 @@
                             var dateerror = errorDataJson["__all__"];
                             var errorMessage = dateerror[0].message;
                         }
-                        $('#error-container').html('<div class="error text-danger">' + errorMessage + '</div>');
+                        $('#error-container').html('<div class="error text-danger">' + escHtml(errorMessage) + '</div>');
                     }
 
                     else {

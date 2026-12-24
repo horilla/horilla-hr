@@ -1,4 +1,4 @@
-{% load static i18n generic_template_filters %}
+{% load basefilters %}{% load static i18n generic_template_filters %}
 <div id="{{ view_id }}" class="hlv-container" data-total-count="{{queryset.paginator.count}}">
     <div
         class="oh-modal"
@@ -328,7 +328,7 @@
                 }
               });
 
-              const form = $(`form[hx-get="{{search_url}}"]`);
+              const form = $(`form[hx-get="{{search_url|escapejs_template}}"]`);
               const pageInput = form.find("#pageInput");
               if (pageInput.length) {
                 pageInput.attr("name", lastPageParam);

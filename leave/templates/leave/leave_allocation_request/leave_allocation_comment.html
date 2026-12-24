@@ -55,7 +55,7 @@
 				<div class="d-flex mt-2 mb-2">
 					{% for file in comment.files.all %}
 						<a href="{{ file.file.url }}" rel="noopener noreferrer" target="_blank" id="leaveAlloCommentFile{{file.id}}">
-							<span class="oh-file-icon oh-file-icon--pdf" onmouseover="enlargeImage('{{ file.file.url }}',$(this))" style="width: 40px; height: 40px">
+							<span class="oh-file-icon oh-file-icon--pdf" onmouseover="enlargeImage('{{ file.file.url|escapejs }}',$(this))" style="width: 40px; height: 40px">
 								{% if request.user.employee_get == comment.employee_id or perms.leave.delete_leaverequestfile or request.user|is_reportingmanager %}
 									<img src="{% static 'images/ui/minus-icon.png' %}" style="display: block; width: 50%; height: 50%"
 										hx-get="{% url 'delete-allocation-comment-file' %}?ids={{ file.id }}&leave_id={{ request_id }}&comment_id={{comment.id}}"

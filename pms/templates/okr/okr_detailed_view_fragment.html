@@ -15,7 +15,7 @@
           if (listContainer) {
             listContainer.innerHTML = '';
           }
-          htmx.ajax('GET', '{{ back_url }}', { target: '#listContainer', swap: 'innerHTML' });
+          htmx.ajax('GET', '{{ back_url|escapejs }}', { target: '#listContainer', swap: 'innerHTML' });
           setTimeout(function () {
             const applyFilter = document.querySelector('#applyFilter');
             if (applyFilter) {

@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters %}{% load i18n %}
 <div class="oh-modal__dialog-header">
     <h2 class="text-md font-semibold" id="createTitle">
         {{ form.instance.title|default:_("Add Template") }}
@@ -73,7 +73,7 @@
 </div>
 <script>
     function initializeSummernote() {
-            var searchWords = {{ searchWords|safe }};
+            var searchWords = {{ searchWords|js_literal }};
             var mentions = Object.keys(searchWords);
             $("#id_body").summernote({
                 hint: {

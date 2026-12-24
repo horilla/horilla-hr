@@ -115,7 +115,7 @@
                         class="oh-input oh-input__icon"
                         aria-label="{% trans 'Search Input' %}"
                         onkeyup="$('.filterButton')[0].click();if(this.value) {
-                            $('.search_text').html(this.value)
+                            $('.search_text').text(this.value)
                             $(this).parent().find('#dropdown').show()
                         }else{
                             $(this).parent().find('#dropdown').hide()

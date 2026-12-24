@@ -41,7 +41,7 @@ function fill_notification_list(data) {
             if (typeof item.timestamp !== 'undefined') {
                 message = message + " " + item.timestamp;
             }
-            return '<li>' + message + '</li>';
+            return '<li>' + escHtml(message) + '</li>';
         }).join('')
 
         for (var i = 0; i < menus.length; i++) {

@@ -18,7 +18,7 @@
                 <script>
                     document.addEventListener('DOMContentLoaded', function() {
                       const errorMessage = '{{ error_message|escapejs }}';
-                      const formattedErrorMessage = errorMessage.replace(/,\s*/g, '<br>');
+                      const formattedErrorMessage = escHtml(errorMessage).replace(/,\s*/g, '<br>');
                       const finalErrorMessage = formattedErrorMessage.replace(/-\s*/g, '<span class="material-symbols-outlined me-2" style="font-size: 14px;"">adjust</span>');
                       Swal.fire({
                         icon: 'error',

@@ -1388,10 +1388,10 @@
 
         if ($("#no-data-" + chartId).length === 0) {
             const emptyHTML = `
-      <div id="no-data-${chartId}" class="h-[350px] flex items-center justify-center">
+      <div id="no-data-${escHtml(chartId)}" class="h-[350px] flex items-center justify-center">
         <div class="flex flex-col items-center justify-center">
           <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="300" class="mb-4">
-          <p class="text-[#666] mb-5">${message}</p>
+          <p class="text-[#666] mb-5">${escHtml(message)}</p>
         </div>
       </div>
     `;

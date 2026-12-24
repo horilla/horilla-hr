@@ -85,7 +85,7 @@ function ensureSelectionStore(storeKey) {
     var $store = $(`#${storeKey}`);
     if (!$store.length) {
         $("body").append(
-            `<div id="${storeKey}" class="oh-checkpoint-badge mb-2" data-ids="[]" data-clicked="" style="display:none"></div>`
+            `<div id="${escHtml(storeKey)}" class="oh-checkpoint-badge mb-2" data-ids="[]" data-clicked="" style="display:none"></div>`
         );
         $store = $(`#${storeKey}`);
     }
@@ -406,9 +406,9 @@ function getAssignedLeave(employeeElement) {
                 rows =
                     rows +
                     `<tr class="toggle-highlight">
-                        <td class="text-sm p-3 text-[#666] rounded-lg">${element.leave_type_id__name}</td>
-                        <td class="text-sm p-3 text-[#666] rounded-lg">${element.available_days}</td>
-                        <td class="text-sm p-3 text-[#666] rounded-lg">${element.carryforward_days}</td>
+                        <td class="text-sm p-3 text-[#666] rounded-lg">${escHtml(element.leave_type_id__name)}</td>
+                        <td class="text-sm p-3 text-[#666] rounded-lg">${escHtml(element.available_days)}</td>
+                        <td class="text-sm p-3 text-[#666] rounded-lg">${escHtml(element.carryforward_days)}</td>
                     </tr>`;
             }
             $("#availableTableBody").html($(rows));
@@ -417,7 +417,7 @@ function getAssignedLeave(employeeElement) {
                 const leave = response[index];
                 newLeaves =
                     newLeaves +
-                    `<option value="${leave.leave_type_id__id}">${leave.leave_type_id__name}</option>`;
+                    `<option value="${escHtml(leave.leave_type_id__id)}">${escHtml(leave.leave_type_id__name)}</option>`;
             }
             $("#id_leave_type_id").html(newLeaves);
             removeHighlight();
@@ -1150,9 +1150,9 @@ function renderLoadFailure(targetSelector, evt, retryOnClick) {
     }
     $target.html(
         `<div class="oh-load-error d-flex flex-column align-items-center justify-content-center text-center p-4">
-            <p class="mb-2">${reason}</p>
-            <button type="button" class="oh-btn oh-btn--secondary oh-btn--small" onclick="${retryOnClick || "$('#applyFilter').click();"}">
-                ${i18nMessages.retry || "Retry"}
+            <p class="mb-2">${escHtml(reason)}</p>
+            <button type="button" class="oh-btn oh-btn--secondary oh-btn--small" onclick="${escHtml(retryOnClick || "$('#applyFilter').click();")}">
+                ${escHtml(i18nMessages.retry || "Retry")}
             </button>
         </div>`
     );
@@ -2034,8 +2034,8 @@ function hlvBulkDeleteProgress(count, title) {
         html:
             '<style>@keyframes hlvSlide{0%{margin-left:-40%}100%{margin-left:100%}}</style>' +
             (count
-                ? '<div style="margin:0 0 6px;color:#6b7280;font-size:13px">' + count + " " +
-                  (m.recordsCount || "record(s)") + "</div>"
+                ? '<div style="margin:0 0 6px;color:#6b7280;font-size:13px">' + escHtml(count) + " " +
+                  escHtml(m.recordsCount || "record(s)") + "</div>"
                 : "") +
             '<div style="height:6px;border-radius:6px;background:#eceef2;overflow:hidden;margin-bottom:18px">' +
             '<div style="width:40%;height:100%;border-radius:6px;background:#e54f38;animation:hlvSlide 1.1s ease-in-out infinite"></div></div>',
@@ -2148,10 +2148,10 @@ function hlvShowBulkDeleteSummary(r, kind) {
     }
     var card = function (value, label, border, bg, color) {
         return (
-            '<div style="flex:1;border:1px solid ' + border + ";background:" + bg +
-            ';border-radius:8px;padding:8px 0"><div style="font-size:18px;font-weight:600;color:' + color + '">' +
-            value + '</div><div style="font-size:10px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:' +
-            color + '">' + label + "</div></div>"
+            '<div style="flex:1;border:1px solid ' + escHtml(border) + ";background:" + escHtml(bg) +
+            ';border-radius:8px;padding:8px 0"><div style="font-size:18px;font-weight:600;color:' + escHtml(color) + '">' +
+            escHtml(value) + '</div><div style="font-size:10px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:' +
+            escHtml(color) + '">' + escHtml(label) + "</div></div>"
         );
     };
     var failedOn = r.failed > 0;
@@ -2161,7 +2161,7 @@ function hlvShowBulkDeleteSummary(r, kind) {
         width: "24rem",
         customClass: { icon: "oh-hlv-result-icon" },
         html:
-            '<p style="color:#6b7280;font-size:13px;margin:0">' + text + "</p>" +
+            '<p style="color:#6b7280;font-size:13px;margin:0">' + escHtml(text) + "</p>" +
             '<div style="display:flex;gap:8px;margin-top:12px">' +
             card(total, m.total || "Total", "#e5e7eb", "#f9fafb", "#1f2937") +
             card(r.deleted, words.done, "#bbf7d0", "#f0fdf4", "#15803d") +
@@ -2292,7 +2292,7 @@ function hlvExportResult(ok, text) {
         customClass: { icon: "oh-hlv-result-icon" },
         html:
             '<p style="color:#6b7280;font-size:13px;margin:0">' +
-            hlvEscape(
+            escHtml(
                 text ||
                     (ok
                         ? hlvExportText("Your file has been exported.", "Your file has been exported.")
@@ -2328,7 +2328,7 @@ function hlvExportStart(token) {
         html:
             '<style>@keyframes hlvSlide{0%{margin-left:-40%}100%{margin-left:100%}}</style>' +
             '<div style="margin:0 0 6px;color:#6b7280;font-size:13px">' +
-            hlvExportText("Preparing your file, please wait...", "Preparing your file, please wait...") +
+            escHtml(hlvExportText("Preparing your file, please wait...", "Preparing your file, please wait...")) +
             "</div>" +
             '<div style="height:6px;border-radius:6px;background:#eceef2;overflow:hidden;margin-bottom:18px">' +
             '<div style="width:40%;height:100%;border-radius:6px;background:#e54f38;animation:hlvSlide 1.1s ease-in-out infinite"></div></div>',
@@ -2416,12 +2416,12 @@ function hlvExportOptionsHtml(id) {
     return (
         '<div class="hlv-export-options" style="display:grid;grid-template-columns:2fr 1fr;gap:16px;margin:0 0 16px">' +
         "<div>" +
-        '<label for="' + id + 'Name" style="' + label + '">' + hlvExportText("File name", "File name") + "</label>" +
-        '<input type="text" id="' + id + 'Name" name="hlv_export_name" maxlength="100" autocomplete="off" ' +
-        'placeholder="' + hlvExportText("Leave blank for the default name", "Leave blank for the default name") + '" style="' + field + '">' +
+        '<label for="' + escHtml(id) + 'Name" style="' + escHtml(label) + '">' + escHtml(hlvExportText("File name", "File name")) + "</label>" +
+        '<input type="text" id="' + escHtml(id) + 'Name" name="hlv_export_name" maxlength="100" autocomplete="off" ' +
+        'placeholder="' + escHtml(hlvExportText("Leave blank for the default name", "Leave blank for the default name")) + '" style="' + field + '">' +
         "</div><div>" +
-        '<label for="' + id + 'Format" style="' + label + '">' + hlvExportText("Format", "Format") + "</label>" +
-        '<select id="' + id + 'Format" name="hlv_export_format" style="' + field + '">' +
+        '<label for="' + escHtml(id) + 'Format" style="' + escHtml(label) + '">' + escHtml(hlvExportText("Format", "Format")) + "</label>" +
+        '<select id="' + escHtml(id) + 'Format" name="hlv_export_format" style="' + field + '">' +
         '<option value="xlsx">Excel (.xlsx)</option><option value="csv">CSV (.csv)</option><option value="pdf">PDF (.pdf)</option>' +
         "</select></div></div>"
     );
@@ -2571,20 +2571,20 @@ function hlvBuildExportSplit(form) {
         '<div class="hlv-export-split">' +
             '<div class="hlv-export-pane hlv-export-pane--left">' +
                 '<div class="hlv-export-pane-head">' +
-                    '<span class="hlv-export-pane-title">' + t("Available fields", "Available fields") + "</span>" +
+                    '<span class="hlv-export-pane-title">' + escHtml(t("Available fields", "Available fields")) + "</span>" +
                     '<input type="search" class="hlv-export-search" autocomplete="off" placeholder="' +
-                        t("Search fields", "Search fields") + '">' +
+                        escHtml(t("Search fields", "Search fields")) + '">' +
                 "</div>" +
                 '<div class="hlv-export-pane-body"></div>' +
             "</div>" +
             '<div class="hlv-export-pane hlv-export-pane--right">' +
                 '<div class="hlv-export-pane-head">' +
-                    '<span class="hlv-export-pane-title">' + t("Export order", "Export order") +
+                    '<span class="hlv-export-pane-title">' + escHtml(t("Export order", "Export order")) +
                         ' <span class="hlv-export-count"></span></span>' +
-                    '<button type="button" class="hlv-export-clear">' + t("Clear", "Clear") + "</button>" +
+                    '<button type="button" class="hlv-export-clear">' + escHtml(t("Clear", "Clear")) + "</button>" +
                 "</div>" +
                 '<p class="hlv-export-hint"><ion-icon name="reorder-two-outline"></ion-icon><span>' +
-                    t("Drag the fields to rearrange the column order before exporting", "Drag the fields to rearrange the column order before exporting") +
+                    escHtml(t("Drag the fields to rearrange the column order before exporting", "Drag the fields to rearrange the column order before exporting")) +
                 "</span></p>" +
                 '<ul class="hlv-export-list"></ul>' +
             "</div>" +
@@ -2638,12 +2638,12 @@ function hlvRenderExportList(form) {
         n += 1;
         var $li = $(
             '<li class="hlv-export-list-item">' +
-                '<span class="hlv-export-drag-handle" title="' + hlvExportText("Drag to reorder", "Drag to reorder") +
+                '<span class="hlv-export-drag-handle" title="' + escHtml(hlvExportText("Drag to reorder", "Drag to reorder")) +
                     '"><ion-icon name="reorder-two-outline"></ion-icon></span>' +
                 '<span class="hlv-export-order-badge"></span>' +
                 '<span class="hlv-export-list-label"></span>' +
                 '<button type="button" class="hlv-export-remove" aria-label="' +
-                    hlvExportText("Remove", "Remove") + '"><ion-icon name="close-outline"></ion-icon></button>' +
+                    escHtml(hlvExportText("Remove", "Remove")) + '"><ion-icon name="close-outline"></ion-icon></button>' +
             "</li>"
         );
         $li.find(".hlv-export-order-badge").text(n);
@@ -2654,7 +2654,7 @@ function hlvRenderExportList(form) {
     if (!n) {
         $list.append(
             '<li class="hlv-export-empty">' +
-            hlvExportText("No fields selected", "No fields selected") + "</li>"
+            escHtml(hlvExportText("No fields selected", "No fields selected")) + "</li>"
         );
     }
     $(form).find(".hlv-export-count").text("(" + n + ")");
@@ -2852,10 +2852,6 @@ function hlvAddParams(data, extra) {
     return $.extend({}, data, extra);
 }
 
-function hlvEscape(text) {
-    return $("<div>").text(text).html();
-}
-
 function hlvDownloadName(xhr, fallback) {
     var header = (xhr && xhr.getResponseHeader && xhr.getResponseHeader("Content-Disposition")) || "";
     var match = header.match(/filename\*=UTF-8''([^;]+)/i) || header.match(/filename="?([^";]+)"?/i);
@@ -2890,26 +2886,26 @@ function hlvExportDialog(info) {
                 return (
                     '<div class="col-sm-12 col-md-6 col-lg-4"><div class="oh-input-group"><label class="oh-label">' +
                     '<input type="checkbox" class="hlv-quick-col" name="selected_fields" value="' + index + '" checked> ' +
-                    hlvEscape(label) + "</label></div></div>"
+                    escHtml(label) + "</label></div></div>"
                 );
             })
             .join("");
         var $modal = $(
-            '<div class="oh-modal oh-modal--show" id="' + id + 'Modal" role="dialog" aria-hidden="false">' +
+            '<div class="oh-modal oh-modal--show" id="' + escHtml(id) + 'Modal" role="dialog" aria-hidden="false">' +
             '<div class="oh-modal__dialog">' +
             '<div class="oh-modal__dialog-header">' +
-            '<h2 class="oh-modal__dialog-title">' + hlvExportText("Export", "Export") + "</h2>" +
-            '<button type="button" class="oh-modal__close" aria-label="' + hlvExportText("Close", "Close") + '"><ion-icon name="close-outline"></ion-icon></button>' +
+            '<h2 class="oh-modal__dialog-title">' + escHtml(hlvExportText("Export", "Export")) + "</h2>" +
+            '<button type="button" class="oh-modal__close" aria-label="' + escHtml(hlvExportText("Close", "Close")) + '"><ion-icon name="close-outline"></ion-icon></button>' +
             "</div>" +
             '<div class="oh-modal__dialog-body">' +
             // data-hlv-quick: never submitted, the handler below takes over
             '<form action="#export" data-hlv-quick="1">' +
             hlvExportOptionsHtml(id) +
             '<div class="row"><div class="col-sm-12 col-md-12 col-lg-12"><div class="oh-input-group"><label class="oh-label">' +
-            '<input type="checkbox" id="select-all-' + id + '" checked> ' + hlvExportText("Select All", "Select All") + "</label></div></div></div>" +
+            '<input type="checkbox" id="select-all-' + escHtml(id) + '" checked> ' + escHtml(hlvExportText("Select All", "Select All")) + "</label></div></div></div>" +
             '<div class="row">' + boxes + "</div>" +
             '<div class="oh-dropdown__filter-footer"><button type="submit" class="oh-btn oh-btn--secondary oh-btn--small">' +
-            hlvExportText("Export", "Export") + "</button></div>" +
+            escHtml(hlvExportText("Export", "Export")) + "</button></div>" +
             "</form></div></div></div>"
         );
         var finish = function (value) {
@@ -2940,7 +2936,7 @@ function hlvExportDialog(info) {
             if (!columns.length) {
                 $modal.find("#select-all-" + id).closest(".row").after(
                     '<p class="hlv-quick-error" style="color:#dc2626;font-size:13px;margin:0 0 8px">' +
-                    hlvExportText("Select at least one column", "Select at least one column") + "</p>"
+                    escHtml(hlvExportText("Select at least one column", "Select at least one column")) + "</p>"
                 );
                 $modal.find(".hlv-quick-error").slice(1).remove();
                 return;

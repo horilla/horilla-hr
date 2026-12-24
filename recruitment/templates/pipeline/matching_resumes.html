@@ -14,7 +14,7 @@
 			{% for resume in matched_resumes %}
 			<div class="oh-sticky-table__tr" draggable="true">
 				<div class="oh-sticky-table__td" align="center">
-                    <a href="{{ resume.resume.file.url }}" onmouseover="enlargeImage('{{ resume.resume.file.url }}',$(this))" rel="noopener noreferrer" target="_blank"> {{resume.resume}} </a>
+                    <a href="{{ resume.resume.file.url }}" onmouseover="enlargeImage('{{ resume.resume.file.url|escapejs }}',$(this))" rel="noopener noreferrer" target="_blank"> {{resume.resume}} </a>
                 </div>
 				<div class="oh-sticky-table__td" align="center">{% if resume.image_pdf %}<p class="text-danger">{% trans "Need verification" %}</p>{% else %}{{resume.matching_skills_count}}{% endif %}</div>
 				{% if perms.base.change_department or perms.base.delete_department %}

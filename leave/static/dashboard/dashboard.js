@@ -234,9 +234,9 @@ $(document).ready(function () {
         $("#employee_leave_canvas").html(
           `<div style="height: 380px; display:flex;align-items: center;justify-content: center;" class="">
 					<div style="" class="">
-					<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/attendance.png"
+					<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/attendance.png")
           }" class="" alt=""/>
-					<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+					<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 					</div>
 				</div>`
         );
@@ -259,9 +259,9 @@ $(document).ready(function () {
         $("#availableLeaveContainer").html(
           `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
 					<div style="" class="">
-					<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/sunbed outline.png"
+					<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/sunbed outline.png")
           }" class="" alt=""/>
-					<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+					<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 					</div>
 				</div>`
         );
@@ -327,9 +327,9 @@ $(document).ready(function () {
           $("#employee_leave_canvas").html(
             `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
 					<div style="" class="">
-					<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/attendance.png"
+					<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/attendance.png")
             }" class="" alt=""/>
-					<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+					<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 					</div>
 				</div>`
           );
@@ -448,9 +448,9 @@ $(document).ready(function () {
         $("#department_leave_canvas").html(
           `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
 							<div style="" class="">
-							<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/attendance.png"
+							<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/attendance.png")
           }" class="" alt=""/>
-							<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+							<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 						</div>
 					</div>`
         );
@@ -480,9 +480,9 @@ $(document).ready(function () {
           $("#department_leave_canvas").html(
             `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
 								<div style="" class="">
-								<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/attendance.png"
+								<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/attendance.png")
             }" class="" alt=""/>
-								<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+								<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 							</div>
 						</div>`
           );
@@ -511,9 +511,9 @@ $(document).ready(function () {
         $("#leave_type_canvas").html(
           `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
 							<div style="" class="">
-							<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/leave_types.png"
+							<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/leave_types.png")
           }" class="" alt=""/>
-							<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+							<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 						</div>
 					</div>`
         );
@@ -543,9 +543,9 @@ $(document).ready(function () {
           $("#leave_type_canvas").html(
             `<div style="height: 310px; display:flex;align-items: center;justify-content: center;" class="">
 								<div style="" class="">
-								<img style=" display: block;width: 70px;margin: 20px auto ;" src="${staticUrl + "images/ui/leave_types.png"
+								<img style=" display: block;width: 70px;margin: 20px auto ;" src="${escHtml(staticUrl + "images/ui/leave_types.png")
             }" class="" alt=""/>
-								<h3 style="font-size:16px" class="oh-404__subtitle">${response.message}</h3>
+								<h3 style="font-size:16px" class="oh-404__subtitle">${escHtml(response.message)}</h3>
 							</div>
 						</div>`
           );

@@ -401,7 +401,7 @@ $(document).on("click", "#resetPasswordEmployees", function (e) {
                     html:
                         '<style>@keyframes rpSlide{0%{margin-left:-40%}100%{margin-left:100%}}</style>' +
                         '<div style="margin:14px 0 6px;color:#6b7280;font-size:14px">' +
-                        ids.length + " " + (i18nMessages.resettingCount || "employee(s)") + "</div>" +
+                        ids.length + " " + escHtml(i18nMessages.resettingCount || "employee(s)") + "</div>" +
                         '<div style="height:8px;border-radius:6px;background:#eceef2;overflow:hidden">' +
                         '<div style="width:40%;height:100%;border-radius:6px;background:#e54f38;animation:rpSlide 1.1s ease-in-out infinite"></div></div>',
                     allowOutsideClick: false,

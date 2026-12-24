@@ -5,7 +5,7 @@ $('.candidate-table').each(function() {
     let table = $(`#candidateTable${id}`)
     let container = $(`#candidateContainer${id} .change-cand`)
     var navId = id
-table.after(`<div id="nav${navId}"></div>`);
+table.after(`<div id="nav${escHtml(navId)}"></div>`);
 var rowsShown = 1;
 var rowsTotal = container.length;
 var numPages = rowsTotal / rowsShown;

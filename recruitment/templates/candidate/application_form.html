@@ -390,7 +390,7 @@
     <script src="{% static '/index/country.js' %}"></script>
     <script>
         {% include 'select2.js' %}
-        var resume = "{{resume.file.url}}"
+        var resume = "{{resume.file.url|escapejs}}"
         {% if resume %}
             $("#resume").val(resume)
         {% endif %}
@@ -411,7 +411,7 @@
         $('form label').each(function () {
             var text = $(this).text();
             if (text.startsWith('*')) {
-                $(this).html('<strong>' + text + '</strong>');
+                $(this).html('<strong>' + escHtml(text) + '</strong>');
             }
         });
         function validateForm(event) {

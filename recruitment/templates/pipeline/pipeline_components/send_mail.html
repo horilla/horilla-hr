@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters %}{% load i18n %}
 <div id="ack-message-{{cand.id}}"></div>
 
 <div class="oh-modal__dialog-header">
@@ -276,6 +276,6 @@
         setModalLabel("{{ form.instance.title|escapejs }}", "#viewTemplateModalLabel");
     {% endif %}
     {% if cand %}
-        initializeSummernote({{ cand.id }}, {{ searchWords| safe }});
+        initializeSummernote({{ cand.id }}, {{ searchWords|js_literal }});
     {% endif %}
 </script>

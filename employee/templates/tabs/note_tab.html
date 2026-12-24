@@ -114,7 +114,7 @@
                                     <span
                                         class="oh-file-icon oh-file-icon--pdf"
                                         id="noteFile{{file.id}}"
-                                        onmouseover="enlargeDoc('{{ file.files.url }}',$(this))"
+                                        onmouseover="enlargeDoc('{{ file.files.url|escapejs }}',$(this))"
                                         onmouseout="hideEnlargeDoc()"
                                         style="width: 40px; height: 40px"
                                     >

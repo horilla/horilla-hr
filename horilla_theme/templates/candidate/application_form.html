@@ -10,6 +10,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link href="{% static 'horilla_theme/assets/css/tailwind.css' %}" rel="stylesheet">
     {# Same theme as the open-recruitments page: its light/dark choice is kept in localStorage (public page, no login), falling back to a signed-in user's saved theme. Applied before first paint. #}
+    <script src="{% static 'base/esc_html.js' %}"></script>
     <script>
         (function () {
             var stored = null;
@@ -557,7 +558,7 @@
     <script src="{% static '/index/country.js' %}"></script>
     <script>
         {% include 'select2.js' %}
-        var resume = "{{resume.file.url}}"
+        var resume = "{{resume.file.url|escapejs}}"
         {% if resume %}
           $("#resume").val(resume)
         {% endif %}
@@ -565,7 +566,7 @@
         $('form label').each(function() {
           var text = $(this).text();
           if (text.startsWith('*')) {
-              $(this).html('<strong>' + text + '</strong>');
+              $(this).html('<strong>' + escHtml(text) + '</strong>');
             }
         });
         $(document).ready(function(){

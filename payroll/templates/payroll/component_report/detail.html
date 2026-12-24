@@ -92,7 +92,7 @@
           </thead>
           <tbody>
             {% for line in lines %}
-            <tr class="cursor-pointer hover:bg-[#fafafa]" onclick="window.location.href='{% url 'view-created-payslip' line.payslip.pk %}?highlight={{ highlight }}'">
+            <tr class="cursor-pointer hover:bg-[#fafafa]" onclick="window.location.href='{% url 'view-created-payslip' line.payslip.pk %}?highlight={{ highlight|escapejs }}'">
               <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ line.employee.get_full_name }}</div></td>
               <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ line.employee.badge_id|default:"—" }}</div></td>
               <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ line.start_date|date:"j M" }} &ndash; {{ line.end_date|date:"j M Y" }}</div></td>

@@ -45,7 +45,7 @@ $(document).ready(function () {
         // add the recruitment description
         // Add the recruitment description with line breaks
         var description = recruitmentInfo[0].fields.description;
-        var formattedDescription = description.replace(/\n/g, "<br>");
+        var formattedDescription = escHtml(description).replace(/\n/g, "<br>");
         $("#recruitmentInfoBody").html(formattedDescription);
       },
     });

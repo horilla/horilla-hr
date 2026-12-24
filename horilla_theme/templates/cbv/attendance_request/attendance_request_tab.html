@@ -1,4 +1,4 @@
-{% load static i18n generic_template_filters i18n %}
+{% load basefilters %}{% load static i18n generic_template_filters i18n %}
 
 <div id="{{ view_id }}" class="hlv-container">
     <div
@@ -453,7 +453,7 @@
             }
           });
 
-          form = $(`form[hx-get="{{search_url}}"]`)
+          form = $(`form[hx-get="{{search_url|escapejs_template}}"]`)
           pageInput = form.find("#pageInput")
           pageInput.attr("name",lastPageParam)
           pageInput.attr("value",lastPageValue)

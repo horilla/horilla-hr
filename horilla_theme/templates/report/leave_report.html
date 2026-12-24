@@ -864,7 +864,7 @@
                 const headerRows = [];
 
                 // Add company details first (if not 'all')
-                if ('{{company}}' !== 'all') {
+                if ('{{company|escapejs}}' !== 'all') {
                     const companyDetails = {
                         name: "{{ company.company|escapejs }}",
                         address: "{{ company.address|escapejs }}",
@@ -885,7 +885,7 @@
                             }));
                     }
 
-                    const logoUrl = "{{ protocol }}://{{ host }}{{ company.icon.url }}";
+                    const logoUrl = "{{ protocol }}://{{ host }}{{ company.icon.url|escapejs }}";
                     await getBase64FromUrl(logoUrl).then((base64) => {
                         const base64Data = base64.split(',')[1];
                         const imageId = workbook.addImage({
@@ -1083,7 +1083,7 @@
                 // data: the 60px logo floats over column A and the name/address
                 // block fills the merged A:B (indented past the logo), so a
                 // narrow pivot must not shrink these two columns below that.
-                if ('{{company}}' !== 'all') {
+                if ('{{company|escapejs}}' !== 'all') {
                     const logoColumn = worksheet.getColumn(baseCol);
                     const addressColumn = worksheet.getColumn(baseCol + 1);
                     logoColumn.width = Math.max(logoColumn.width || 0, 12);
@@ -1155,7 +1155,7 @@
 
                 var lines = [];
 
-                if ('{{company}}' !== 'all') {
+                if ('{{company|escapejs}}' !== 'all') {
                     lines.push(csvField("{{ company.company|escapejs }}"));
                     lines.push(csvField("{{ company.address|escapejs }}"));
                     lines.push(csvField("{{ company.country|escapejs }}, {{ company.state|escapejs }}, {{ company.city|escapejs }}"));
@@ -1238,9 +1238,9 @@
                 var margin = 40;
                 var cursorY = 40;
 
-                if ('{{company}}' !== 'all') {
+                if ('{{company|escapejs}}' !== 'all') {
                     try {
-                        var logoUrl = "{{ protocol }}://{{ host }}{{ company.icon.url }}";
+                        var logoUrl = "{{ protocol }}://{{ host }}{{ company.icon.url|escapejs }}";
                         var base64 = await fetch(logoUrl)
                             .then(function (response) { return response.blob(); })
                             .then(function (blob) {
@@ -1433,7 +1433,7 @@
         function buildFieldOptionsHtml() {
             var html = '<option value="">{% trans "Select Field"|escapejs %}</option>';
             getFilterFields().forEach(function (f) {
-                html += '<option value="' + f.value + '">' + f.label + '</option>';
+                html += '<option value="' + escHtml(f.value) + '">' + escHtml(f.label) + '</option>';
             });
             return html;
         }
@@ -1442,7 +1442,7 @@
             var operators = FILTER_OPERATORS_BY_TYPE[fieldType] || FILTER_OPERATORS_BY_TYPE.text;
             var html = '<option value="">{% trans "Select Operator"|escapejs %}</option>';
             operators.forEach(function (op) {
-                html += '<option value="' + op.value + '">' + op.label + '</option>';
+                html += '<option value="' + escHtml(op.value) + '">' + escHtml(op.label) + '</option>';
             });
             return html;
         }

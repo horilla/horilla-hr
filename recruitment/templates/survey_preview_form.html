@@ -326,7 +326,7 @@
                         // Check if the server response indicates success
                         if (response.success) {
                             // Display the success message
-                            $('.oh-alert-container').html('<div class="oh-alert oh-alert--animated oh-alert--success">' + response.message + '</div>');
+                            $('.oh-alert-container').html('<div class="oh-alert oh-alert--animated oh-alert--success">' + escHtml(response.message) + '</div>');
                         }
                     },
                     error: function(xhr, status, error) {

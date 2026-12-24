@@ -181,7 +181,7 @@
                 tagContainer.append(
                   $(`
                 <span class="oh-filter-tag" id="tag-{{self.attrs.id}}"
-                  >${valueOfElement.name}<button class="oh-filter-tag__close" onclick="closeFilterTag(event, ${formData[indexInArray].name}, '#{{section_id}} #tag-{{self.attrs.id}}')">
+                  >${escHtml(valueOfElement.name)}<button class="oh-filter-tag__close" onclick="closeFilterTag(event, ${escHtml(formData[indexInArray].name)}, '#{{section_id}} #tag-{{self.attrs.id}}')">
                     <ion-icon name="close-outline"></ion-icon></button
                   >
                 </span>`)

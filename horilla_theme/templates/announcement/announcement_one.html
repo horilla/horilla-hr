@@ -258,7 +258,7 @@
                                         {% else %} oh-file-icon--default
                                         {% endif %}
                                     "
-                                    onmouseover="enlargeDoc('{{ attachment.file.url }}',$(this))"
+                                    onmouseover="enlargeDoc('{{ attachment.file.url|escapejs }}',$(this))"
                                 >
                                 </span>
                             </a>

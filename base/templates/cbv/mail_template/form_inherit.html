@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters %}{% load i18n %}
 <div>
     {% include 'generic/horilla_form.html'%}
 
@@ -27,7 +27,7 @@
                 $("#dynamic_field_body").after(hintHtml);
             }
 
-            var searchWords = {{ searchWords|safe }};
+            var searchWords = {{ searchWords|js_literal }};
             var mentions = Object.keys(searchWords);
             $body.summernote({
                 height: 300,

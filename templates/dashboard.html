@@ -1,4 +1,5 @@
 ﻿{% extends "index.html" %}
+{% load generic_template_filters %}
 {% load static i18n %}
 
 {% block content %}
@@ -2314,7 +2315,7 @@
             const tipCard = (title, rows) => `<div class="md-tip"><div class="md-tip__title">${escHtml(title)}</div>`
                 + rows.map(r => r.note
                     ? `<div class="md-tip__note">${escHtml(r.note)}</div>`
-                    : `<div class="md-tip__row"${r.indent ? ' style="padding-left:14px;font-size:11px;opacity:.8"' : ''}><span class="md-tip__label">${r.color ? `<i class="md-tip__dot" style="background:${r.color}"></i>` : ''}${escHtml(r.label)}</span><span style="white-space:nowrap;flex-shrink:0${r.total ? ';font-weight:700' : ''}">${escHtml(String(r.value))}${r.sub ? ` <span class="md-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
+                    : `<div class="md-tip__row"${r.indent ? ' style="padding-left:14px;font-size:11px;opacity:.8"' : ''}><span class="md-tip__label">${r.color ? `<i class="md-tip__dot" style="background:${escHtml(r.color)}"></i>` : ''}${escHtml(r.label)}</span><span style="white-space:nowrap;flex-shrink:0${r.total ? ';font-weight:700' : ''}">${escHtml(String(r.value))}${r.sub ? ` <span class="md-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
                 + '</div>';
             const stdTooltip = ({ unit = '', decimals = 0, rowLabel = '' } = {}) => ({
                 // fillSeriesColor off: a pie/donut tooltip is otherwise painted in the
@@ -2376,13 +2377,13 @@
                 candidate:   {% if perms.recruitment.view_candidate or request.user.is_superuser %}true{% else %}false{% endif %},
             };
 
-            const emptyHtml = (msg) => `<div class="md-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+            const emptyHtml = (msg) => `<div class="md-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
             const hideCard  = id => document.querySelector(`[data-chart-id="${id}"]`)?.classList.add('md-chart-card--hidden');
             const kpiCard   = (href, perm, colorClass, svg, label, value, sub, extra = '') => {
-                const body = `<div class="md-kpi-card__icon ${colorClass}">${svg}</div><div class="md-kpi-card__label">${label}</div><div class="md-kpi-card__value">${value}</div>`;
+                const body = `<div class="md-kpi-card__icon ${escHtml(colorClass)}">${svg}</div><div class="md-kpi-card__label">${escHtml(label)}</div><div class="md-kpi-card__value">${escHtml(value)}</div>`;
                 const subHtml = `<div class="md-kpi-card__sub">${sub}</div>${extra}`;
                 if (!perm) return `<div class="md-kpi-card">${body}${subHtml}</div>`;
-                return `<div class="md-kpi-card"><a href="${href}" class="md-kpi-card__hit">${body}</a>${subHtml}</div>`;
+                return `<div class="md-kpi-card"><a href="${escHtml(href)}" class="md-kpi-card__hit">${body}</a>${subHtml}</div>`;
             };
 
             document.getElementById('md-date').textContent = new Date().toLocaleDateString('en-US', {
@@ -2571,7 +2572,7 @@
             // ═══════════════════════════════════════════
 
             function getDefaultOrder() {
-                const roleDefaults = {{ role_default_prefs|default:"[]"|safe }};
+                const roleDefaults = {{ role_default_prefs|default:"[]"|js_json_text }};
                 const byId = {};
                 if (Array.isArray(roleDefaults)) {
                     roleDefaults.forEach(p => { if (p && p.id) byId[p.id] = !!p.visible; });
@@ -2641,7 +2642,7 @@
 
             // Apply saved preferences on load (localStorage first, DB fallback, else role defaults)
             // DB prefs are embedded in the page context by the server (already normalized)
-            let _dbPrefsRaw = {{ employee_chart_prefs|safe }};
+            let _dbPrefsRaw = {{ employee_chart_prefs|js_json_text }};
             if (!Array.isArray(_dbPrefsRaw) || (_dbPrefsRaw.length && typeof _dbPrefsRaw[0] === 'string')) {
                 _dbPrefsRaw = [];
             }
@@ -2718,14 +2719,14 @@
                 let lastSection = '';
                 ordered.forEach((item, idx) => {
                     if (item.section !== lastSection) {
-                        html += `<div class="md-cust-section-title">${SECTION_LABELS[item.section] || item.section}</div>`;
+                        html += `<div class="md-cust-section-title">${escHtml(SECTION_LABELS[item.section] || item.section)}</div>`;
                         lastSection = item.section;
                     }
                     html += `
-                <div class="md-cust-item" draggable="true" data-cust-id="${item.id}" data-cust-idx="${idx}">
+                <div class="md-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}" data-cust-idx="${idx}">
                     <span class="md-cust-item__handle">&#x2630;</span>
-                    <div class="md-cust-item__label">${item.label}</div>
-                    <button class="md-cust-item__toggle ${item.visible ? 'md-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}" title="{% trans 'Toggle visibility'|escapejs %}"></button>
+                    <div class="md-cust-item__label">${escHtml(item.label)}</div>
+                    <button class="md-cust-item__toggle ${item.visible ? 'md-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}" title="{% trans 'Toggle visibility'|escapejs %}"></button>
                 </div>`;
                 });
 
@@ -2938,10 +2939,10 @@
                         const leaveSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>';
                         const offlineSvg = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="18" y1="8" x2="23" y2="13"/><line x1="23" y1="8" x2="18" y2="13"/></svg>';
                         document.getElementById('md-kpi-grid').innerHTML =
-                            kpiCard("{% url 'employee-view' %}?is_active=True&filter_applied=on",   PERM.employee,    'md-kpi-card__icon--indigo', empSvg,   '{% trans "Total Employees"|escapejs %}',   data.total_employees,   data.new_joiners > 0 ? '<span class="md-badge md-badge--green">+' + data.new_joiners + ' {% trans "This Month"|escapejs %}</span>' : '') +
-                            kpiCard("{% url 'employee-view' %}?checked_in_on={% now 'Y-m-d' %}&is_active=True&filter_applied=on",  PERM.employee,    'md-kpi-card__icon--green',  attSvg,   '{% trans "Checked In Today"|escapejs %}',     data.present_today,     data.week_off_today ? '<span class="md-badge md-badge--amber">' + data.week_off_count + ' {% trans "on week off"|escapejs %}</span>' : '') +
-                            kpiCard("{% url 'employee-view' %}?expected_to_check_in={% now 'Y-m-d' %}&is_active=True&filter_applied=on", PERM.employee, 'md-kpi-card__icon--red', offlineSvg, '{% trans "Not Checked In Today"|escapejs %}', data.not_checked_in, data.no_shift_count > 0 ? '<span class="md-badge md-badge--red">' + data.no_shift_count + ' {% trans "No Shift Assigned"|escapejs %}</span>' : '') +
-                            kpiCard(`{% url 'request-view' %}?status=approved&today_leave=true&filter_applied=on`,     PERM.leave,       'md-kpi-card__icon--amber',  leaveSvg, '{% trans "On Leave"|escapejs %}',           data.on_leave,          data.half_day_today > 0 ? '<span class="md-badge md-badge--amber">' + data.half_day_today + ' {% trans "Half Day"|escapejs %}</span>' : '');
+                            kpiCard("{% url 'employee-view' %}?is_active=True&filter_applied=on",   PERM.employee,    'md-kpi-card__icon--indigo', empSvg,   '{% trans "Total Employees"|escapejs %}',   data.total_employees,   data.new_joiners > 0 ? '<span class="md-badge md-badge--green">+' + escHtml(data.new_joiners) + ' {% trans "This Month"|escapejs %}</span>' : '') +
+                            kpiCard("{% url 'employee-view' %}?checked_in_on={% now 'Y-m-d' %}&is_active=True&filter_applied=on",  PERM.employee,    'md-kpi-card__icon--green',  attSvg,   '{% trans "Checked In Today"|escapejs %}',     data.present_today,     data.week_off_today ? '<span class="md-badge md-badge--amber">' + escHtml(data.week_off_count) + ' {% trans "on week off"|escapejs %}</span>' : '') +
+                            kpiCard("{% url 'employee-view' %}?expected_to_check_in={% now 'Y-m-d' %}&is_active=True&filter_applied=on", PERM.employee, 'md-kpi-card__icon--red', offlineSvg, '{% trans "Not Checked In Today"|escapejs %}', data.not_checked_in, data.no_shift_count > 0 ? '<span class="md-badge md-badge--red">' + escHtml(data.no_shift_count) + ' {% trans "No Shift Assigned"|escapejs %}</span>' : '') +
+                            kpiCard(`{% url 'request-view' %}?status=approved&today_leave=true&filter_applied=on`,     PERM.leave,       'md-kpi-card__icon--amber',  leaveSvg, '{% trans "On Leave"|escapejs %}',           data.on_leave,          data.half_day_today > 0 ? '<span class="md-badge md-badge--amber">' + escHtml(data.half_day_today) + ' {% trans "Half Day"|escapejs %}</span>' : '');
                     });
             }
             loadKpiCards();
@@ -2963,9 +2964,9 @@
                         setMdCount('md-announcements-count', data.announcements.length);
                         if (!data.announcements.length) { el.innerHTML = '<div class="md-info-panel__empty">{% trans "No announcements"|escapejs %}</div>'; return; }
                         el.innerHTML = data.announcements.map(a => `
-                    <div class="md-ann-item" data-ann-id="${a.id}" style="cursor:pointer;">
-                        <div class="md-ann-item__title">${a.title}</div>
-                        <div class="md-ann-item__meta">${a.date}${a.expire_date ? '<span class="md-ann-item__expire">{% trans "Expires"|escapejs %} ' + a.expire_date + '</span>' : ''}</div>
+                    <div class="md-ann-item" data-ann-id="${escHtml(a.id)}" style="cursor:pointer;">
+                        <div class="md-ann-item__title">${escHtml(a.title)}</div>
+                        <div class="md-ann-item__meta">${escHtml(a.date)}${a.expire_date ? '<span class="md-ann-item__expire">{% trans "Expires"|escapejs %} ' + escHtml(a.expire_date) + '</span>' : ''}</div>
                     </div>`).join('');
 
                         // Clicking opens the announcement in the standard Horilla detail modal
@@ -3058,14 +3059,14 @@
                     badge.style.display = '';
                     const detailBase = "{% url 'ticket-detail' 0 %}";
                     list.innerHTML = data.tickets.map(t => `
-                        <a class="md-tkt-row" href="${detailBase.replace(/0\/$/, t.id + '/')}">
+                        <a class="md-tkt-row" href="${escHtml(detailBase.replace(/0\/$/, t.id + '/'))}">
                             <img class="md-tkt-row__avatar" src="${escHtml(t.avatar || '/static/images/ui/default_avatar.jpg')}" alt="">
                             <div class="md-tkt-row__main">
                                 <div class="md-tkt-row__title"><span class="md-tkt-row__id">${escHtml(t.ticket_id)}</span>${escHtml(t.title)}</div>
                                 <div class="md-tkt-row__meta">${escHtml(t.owner)}${t.assignee ? ' · {% trans "Assigned to"|escapejs %} ' + escHtml(t.assignee) : ' · {% trans "Unassigned"|escapejs %}'} · ${escHtml(t.status_label)}</div>
                             </div>
                             <div class="md-tkt-row__side">
-                                <span class="md-tkt-late">${t.days_overdue} {% trans "d overdue"|escapejs %}</span>
+                                <span class="md-tkt-late">${escHtml(t.days_overdue)} {% trans "d overdue"|escapejs %}</span>
                                 <span class="md-tkt-prio md-tkt-prio--${escHtml(t.priority)}">${escHtml(t.priority_label)}</span>
                             </div>
                         </a>`).join('');
@@ -3080,12 +3081,11 @@
             // whatever the user unticked before (see LegendPrefs); pass selectAll: false (or
             // initialCount: N) to start with only the first `topN` (N). Unselected items are
             // zeroed out of the series, so the canvas never carries extra labels.
-            const escHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             function createPieLegend({ el, chartKey, noun, topN = 5, maxChips = null, toSeries = null, onChange = null, selectAll = true, initialCount = null }) {
                 const prefId = el.id || chartKey;
                 let items = [];
                 let selected = null;
-                const dot = (c) => `<span class="md-pie-chip__dot" style="background:${c}"></span>`;
+                const dot = (c) => `<span class="md-pie-chip__dot" style="background:${escHtml(c)}"></span>`;
 
                 function series() {
                     return items.map(it => selected.has(it.name) ? it.value : 0);
@@ -3099,7 +3099,7 @@
                 function chipsHtml(k) {
                     return items.slice(0, k).map(it => {
                         const on = selected.has(it.name);
-                        return `<button type="button" class="md-pie-chip${on ? '' : ' is-off'}" data-name="${escHtml(it.name)}" data-tip="${escHtml(it.name)}: ${it.detail != null ? escHtml(it.detail) : it.value}">${dot(it.color)}<span class="md-pie-chip__name">${escHtml(it.name)}</span></button>`;
+                        return `<button type="button" class="md-pie-chip${on ? '' : ' is-off'}" data-name="${escHtml(it.name)}" data-tip="${escHtml(it.name)}: ${escHtml(it.detail != null ? it.detail : it.value)}">${dot(it.color)}<span class="md-pie-chip__name">${escHtml(it.name)}</span></button>`;
                     }).join('');
                 }
                 // Toggling only touches the chips and checkbox states, never the
@@ -3128,7 +3128,7 @@
                     if (rest.length) {
                         html += `<span class="md-pie-more"><button type="button" class="md-pie-chip md-pie-chip--more">+${rest.length} ${escHtml(noun)}</button>`
                             + `<div class="md-pie-pop"><div class="md-pie-pop__box"><div class="md-pie-pop__list">`
-                            + rest.map(it => `<label class="md-pie-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="md-pie-pop__text"><span>${escHtml(it.name)}</span>${it.detail != null ? `<small>${escHtml(it.detail)}</small>` : ''}</span><span class="md-pie-pop__count">${it.value}</span></label>`).join('')
+                            + rest.map(it => `<label class="md-pie-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="md-pie-pop__text"><span>${escHtml(it.name)}</span>${it.detail != null ? `<small>${escHtml(it.detail)}</small>` : ''}</span><span class="md-pie-pop__count">${escHtml(it.value)}</span></label>`).join('')
                             + `</div></div></div></span>`;
                     }
                     el.innerHTML = html;
@@ -3796,20 +3796,20 @@
                         return;
                     }
                     el.innerHTML = items.slice(0, 8).map(item => {
-                        const badge = item.days_away === 0
+                        const badgeHtml = item.days_away === 0
                             ? '<span class="md-bday-item__badge md-bday-item__badge--today">{% trans "Today"|escapejs %}</span>'
-                            : `<span class="md-bday-item__badge md-bday-item__badge--soon">${item.date}</span>`;
+                            : `<span class="md-bday-item__badge md-bday-item__badge--soon">${escHtml(item.date)}</span>`;
                         const avatar = item.avatar
-                            ? `<img src="${item.avatar}" alt="">`
-                            : (item.name || '?').charAt(0);
+                            ? `<img src="${escHtml(item.avatar)}" alt="">`
+                            : escHtml((item.name || '?').charAt(0));
                         return `
                     <div class="md-bday-item">
                         <div class="md-bday-item__avatar">${avatar}</div>
                         <div class="md-bday-item__info">
-                            <div class="md-bday-item__name">${item.name}</div>
-                            <div class="md-bday-item__detail"><ion-icon name="${item.kind === 'birthday' ? 'gift-outline' : 'ribbon-outline'}" class="md-bday-item__kind md-bday-item__kind--${item.kind}"></ion-icon>${item.detail}</div>
+                            <div class="md-bday-item__name">${escHtml(item.name)}</div>
+                            <div class="md-bday-item__detail"><ion-icon name="${item.kind === 'birthday' ? 'gift-outline' : 'ribbon-outline'}" class="md-bday-item__kind md-bday-item__kind--${escHtml(item.kind)}"></ion-icon>${escHtml(item.detail)}</div>
                         </div>
-                        ${badge}
+                        ${badgeHtml}
                     </div>`;
                     }).join('');
                 }).catch(() => {
@@ -3824,27 +3824,27 @@
                 return `
                 <div class="md-pending-grid">
                     <a href="{% url 'request-view' %}?status=requested&filter_applied=1" class="md-pending-card md-pending-card--amber">
-                        <div class="md-pending-card__count">${p.leave_requests}</div>
+                        <div class="md-pending-card__count">${escHtml(p.leave_requests)}</div>
                         <div class="md-pending-card__label">{% trans "Leave"|escapejs %}</div>
                     </a>
                     <a href="{% url 'request-attendance-view' %}?open_tab=Requested%20Attendances&is_validate_request_approved=False&filter_applied=1" class="md-pending-card md-pending-card--blue">
-                        <div class="md-pending-card__count">${p.attendance_requests}</div>
+                        <div class="md-pending-card__count">${escHtml(p.attendance_requests)}</div>
                         <div class="md-pending-card__label">{% trans "Attendance"|escapejs %}</div>
                     </a>
                     <a href="{% url 'asset-request-allocation-view' %}?open_tab=Asset%20Request&asset_request_status=Requested&filter_applied=1" class="md-pending-card md-pending-card--green">
-                        <div class="md-pending-card__count">${p.asset_requests}</div>
+                        <div class="md-pending-card__count">${escHtml(p.asset_requests)}</div>
                         <div class="md-pending-card__label">{% trans "Assets"|escapejs %}</div>
                     </a>
                     <a href="{% url 'shift-request-view' %}?open_tab=Shift%20Requests&status=requested&filter_applied=1" class="md-pending-card md-pending-card--teal">
-                        <div class="md-pending-card__count" style="color:#0d9488;">${p.shift_requests}</div>
+                        <div class="md-pending-card__count" style="color:#0d9488;">${escHtml(p.shift_requests)}</div>
                         <div class="md-pending-card__label">{% trans "Shift"|escapejs %}</div>
                     </a>
                     <a href="{% url 'work-type-request-view' %}?status=requested&filter_applied=1" class="md-pending-card md-pending-card--indigo">
-                        <div class="md-pending-card__count" style="color:#4f46e5;">${p.work_type_requests}</div>
+                        <div class="md-pending-card__count" style="color:#4f46e5;">${escHtml(p.work_type_requests)}</div>
                         <div class="md-pending-card__label">{% trans "Work Type"|escapejs %}</div>
                     </a>
                     <a href="{% url 'view-reimbursement' %}?open_tab=Reimbursements&status=requested&type=reimbursement&filter_applied=1" class="md-pending-card md-pending-card--purple">
-                        <div class="md-pending-card__count">${p.reimbursements}</div>
+                        <div class="md-pending-card__count">${escHtml(p.reimbursements)}</div>
                         <div class="md-pending-card__label">{% trans "Reimbursements"|escapejs %}</div>
                     </a>
                 </div>`;

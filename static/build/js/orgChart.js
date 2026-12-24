@@ -1351,8 +1351,8 @@
             if (opts.nodeTemplate) {
                 $nodeDiv.append(opts.nodeTemplate(data));
             } else {
-                $nodeDiv.append('<div class="title">' + data[opts.nodeTitle] + '</div>')
-                    .append(typeof opts.nodeContent !== 'undefined' ? '<div class="content">' + (data[opts.nodeContent] || '') + '</div>' : '');
+                $nodeDiv.append('<div class="title">' + escHtml(data[opts.nodeTitle]) + '</div>')
+                    .append(typeof opts.nodeContent !== 'undefined' ? '<div class="content">' + escHtml(data[opts.nodeContent] || '') + '</div>' : '');
             }
             //
             var nodeData = $.extend({}, data);

@@ -9,7 +9,7 @@
             <a href="{{doc.image.url}}" rel="noopener noreferrer" target="_blank">
                 <span
                     class="oh-file-icon oh-file-icon--pdf"
-                    onmouseover="enlargeattachment('{{doc.image.url}}')"
+                    onmouseover="enlargeattachment('{{doc.image.url|escapejs}}')"
                     style="width: 40px; height: 40px"
                 ></span>
             </a>

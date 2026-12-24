@@ -19,7 +19,7 @@
                         <div class="d-flex mt-2 mb-2">
                             {% for file in form.instance.attachments.all %}
                                 <a href="{{ file.file.url }}" rel="noopener noreferrer" target="_blank" id="objectFileItem{{ file.id }}">
-                                    <span class="oh-file-icon oh-file-icon--pdf" onmouseover="enlargeImage('{{ file.file.url }}',$(this))"
+                                    <span class="oh-file-icon oh-file-icon--pdf" onmouseover="enlargeImage('{{ file.file.url|escapejs }}',$(this))"
                                         style="width: 40px; height: 40px">
                                         <img src="{% static 'images/ui/minus-icon.png' %}" style="display: block; width: 50%; height: 50%"
                                             hx-confirm="{% trans 'Are you sure do you want to delete this file ?' %}"

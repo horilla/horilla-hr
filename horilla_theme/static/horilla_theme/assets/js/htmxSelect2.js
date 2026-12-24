@@ -4381,9 +4381,9 @@ $(document).on("htmx:afterSettle", function (e) {
         let labelEl = null;
         if (labelText) {
             if (count > 1) {
-                labelEl = `<span class='oh-permission-count'>${count} ${labelText}s</span>`;
+                labelEl = `<span class='oh-permission-count'>${escHtml(count)} ${escHtml(labelText)}s</span>`;
             } else {
-                labelEl = `<span class='oh-permission-count'>${count} ${labelText}</span>`;
+                labelEl = `<span class='oh-permission-count'>${escHtml(count)} ${escHtml(labelText)}</span>`;
             }
         }
         // Collapse / Hide Permission Panels

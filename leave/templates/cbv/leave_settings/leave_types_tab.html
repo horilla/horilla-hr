@@ -58,25 +58,20 @@
 		var t = function (text) {
 			return typeof gettext === "function" ? gettext(text) : text;
 		};
-		var esc = function (value) {
-			return $("<div>")
-				.text(value === null || value === undefined ? "" : value)
-				.html();
-		};
 		var card = function (value, label, border, bg, color) {
 			return (
 				'<div style="flex:1;border:1px solid ' +
-				border +
+				escHtml(border) +
 				";background:" +
-				bg +
+				escHtml(bg) +
 				';border-radius:8px;padding:8px 0"><div style="font-size:18px;font-weight:600;color:' +
-				color +
+				escHtml(color) +
 				'">' +
-				value +
+				escHtml(value) +
 				'</div><div style="font-size:10px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:' +
-				color +
+				escHtml(color) +
 				'">' +
-				label +
+				escHtml(label) +
 				"</div></div>"
 			);
 		};
@@ -104,9 +99,9 @@
 			var failedOn = data.failed > 0;
 			var html =
 				'<p style="color:#6b7280;font-size:13px;margin:0">' +
-				esc(name) +
+				escHtml(name) +
 				" - " +
-				esc(text) +
+				escHtml(text) +
 				"</p>" +
 				'<div style="display:flex;gap:8px;margin-top:12px">' +
 				card(data.reset, t("Reset"), "#bbf7d0", "#f0fdf4", "#15803d") +
@@ -134,11 +129,11 @@
 								'<div style="' +
 								rowStyle +
 								'"><span style="color:#1f2937">' +
-								esc(row.name) +
+								escHtml(row.name) +
 								'</span><span style="color:#6b7280;white-space:nowrap">' +
-								esc(row.before) +
+								escHtml(row.before) +
 								" &rarr; " +
-								esc(row.after) +
+								escHtml(row.after) +
 								"</span></div>"
 							);
 						})
@@ -149,7 +144,7 @@
 							'color:#6b7280">+ ' +
 							(data.reset - data.reset_rows.length) +
 							" " +
-							t("more") +
+							escHtml(t("more")) +
 							"</div>"
 						: "") +
 					"</div>";
@@ -163,9 +158,9 @@
 								'<div style="' +
 								rowStyle +
 								'flex-direction:column;gap:0"><span style="color:#1f2937">' +
-								esc(row.name) +
+								escHtml(row.name) +
 								'</span><span style="color:#dc2626;font-size:12px">' +
-								esc(row.error) +
+								escHtml(row.error) +
 								"</span></div>"
 							);
 						})

@@ -261,9 +261,9 @@
     	  $("#portal_stage").select2();
       $("#is_closed").on("change", function() {
           if ($(this).is(":checked")) {
-              window.location.href = "{% url 'pipeline' %}?view={{view}}&closed=closed";
+              window.location.href = "{% url 'pipeline' %}?view={{view|escapejs}}&closed=closed";
           } else {
-              window.location.href = "{% url 'pipeline' %}?view={{view}}";
+              window.location.href = "{% url 'pipeline' %}?view={{view|escapejs}}";
           }
       });
     })
@@ -388,7 +388,7 @@
                                     Swal.fire({
                                         title: "{% trans 'Confirm Stage Change'|escapejs %}",
                                         html: `
-                                            <p>The candidate is being moved from ${preStage.stage} to the ${currentStage.stage} stage. Do you want to proceed?</p>
+                                            <p>The candidate is being moved from ${escHtml(preStage.stage)} to the ${escHtml(currentStage.stage)} stage. Do you want to proceed?</p>
                                             <label><input type="checkbox" id="doNotShowAgain"> {% trans "Don't show this again in this session"|escapejs %}</label>
                                         `,
                                         icon: "warning",

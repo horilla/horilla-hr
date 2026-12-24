@@ -228,7 +228,7 @@
 	// keeps collapsed columns collapsed. Only columns the user toggled are stored,
 	// so server-side `folded_groups` still applies to the rest.
 	var kanbanFoldKey = (root) => {
-		var model = $(root).closest("[data-model]").attr("data-model") || "{{ model_name }}";
+		var model = $(root).closest("[data-model]").attr("data-model") || "{{ model_name|escapejs }}";
 		return "kanbanFolded:" + model + ":" + window.location.pathname;
 	};
 	var kanbanFoldRead = (key) => {
@@ -255,7 +255,7 @@
 
     {% if not view.show_kanban_confirmation %}
         sessionStorage.setItem(
-            "showKanban{{model_name}}Confirmation",
+            "showKanban{{model_name|escapejs}}Confirmation",
             "false"
         );
     {% endif %}

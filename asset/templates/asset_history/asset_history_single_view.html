@@ -118,7 +118,7 @@
                                     target="_blank"
                                 ><span
                                         class="oh-file-icon oh-file-icon--pdf"
-                                        onmouseover="enlargeImage('{{doc.image.url}}')"
+                                        onmouseover="enlargeImage('{{doc.image.url|escapejs}}')"
                                         style="width: 40px; height: 40px"
                                     ></span></a>
                             {% endfor %}
@@ -136,7 +136,7 @@
                                     target="_blank"
                                 ><span
                                         class="oh-file-icon oh-file-icon--pdf"
-                                        onmouseover="enlargeImage('{{doc.image.url}}')"
+                                        onmouseover="enlargeImage('{{doc.image.url|escapejs}}')"
                                         style="width: 40px; height: 40px"
                                     ></span></a>
                             {% endfor %}

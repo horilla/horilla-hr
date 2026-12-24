@@ -96,7 +96,7 @@
             $("#id_task_id").html("<option>---------</option>");
             for (let i = 0; i < response.data.length; i++) {
               const element = response.data[i];
-              $("#id_task_id").append("<option value="+ element.id + ">"+element.title+"</option>");
+              $("#id_task_id").append("<option value="+ escHtml(element.id) + ">"+escHtml(element.title)+"</option>");
             }
             $("#id_task_id").append( "<option value='create_new_task'>{% trans 'Create a new task'|escapejs %}</option>");
           },

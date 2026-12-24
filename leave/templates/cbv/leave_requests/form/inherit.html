@@ -109,10 +109,10 @@
                     var interviews = response.interviews;
                     title = "{% trans 'Leave Request Alert.'|escapejs %}";
                     var content = `<div>
-                        <p>${employeeName} {% trans "has interview in the requested date."|escapejs %}</p>
+                        <p>${escHtml(employeeName)} {% trans "has interview in the requested date."|escapejs %}</p>
                         <ol style="margin-left:5%">`;
                             interviews.forEach(function (interview, index) {
-                                content += `<li style="text-align:left; font-size:14px">${interview}</li>`;
+                                content += `<li style="text-align:left; font-size:14px">${escHtml(interview)}</li>`;
                             });
                             content += `</ol>
                             <p style="font-weight:700">{% trans "Are you sure you want to proceed with the request?"|escapejs %}</p>

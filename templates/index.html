@@ -13,6 +13,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
+    <script src="{% static 'base/esc_html.js' %}"></script>
     <script>
         window.CURRENT_LANGUAGE = "{{ LANGUAGE_CODE }}";
         // Empty for a user with no employee record or when attendance is not installed.
@@ -238,7 +239,7 @@
         })
     </script>
     <!-- this is the master js  -->
-    <script src="{% static '/index/index.js' %}?v=40"></script>
+    <script src="{% static '/index/index.js' %}?v=41"></script>
     <script src="{% static '/index/saveFilters.js' %}"></script>
     <script src="{% static 'build/js/htmxSelect2.js' %}"></script>
     <script src="{% static 'build/js/summernote-lite.min.js' %}"></script>
@@ -296,12 +297,12 @@
             }
             // accessing initial worked hours from the user
             $(".time-runner").not("title").html(secondsToDuration(at_work_seconds));
-            $("title.time-runner").html("{{white_label_company_name}} | " + secondsToDuration(at_work_seconds));
+            $("title.time-runner").html("{{white_label_company_name|force_escape|escapejs}} | " + secondsToDuration(at_work_seconds));
             setInterval(() => {
                 if (run) {
                     at_work_seconds = at_work_seconds + 1
                     $("div.time-runner").html(secondsToDuration(at_work_seconds));
-                    $("title").html("{{white_label_company_name}} | " + secondsToDuration(at_work_seconds));
+                    $("title").html("{{white_label_company_name|force_escape|escapejs}} | " + secondsToDuration(at_work_seconds));
                 }
             }, 1000);
 

@@ -22,7 +22,7 @@
       </div>
     {% endif %}
 
-    <form method="post" x-data="{ scope: '{{ form.scope.value|default:'all' }}' }">
+    <form method="post" x-data="{ scope: '{{ form.scope.value|default:'all'|escapejs }}' }">
       {% csrf_token %}
 
       <div class="pb__panel mb-3">

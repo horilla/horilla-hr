@@ -223,8 +223,7 @@
     const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
     const cardBg = isDark ? '#242424' : '#ffffff';
     const COLORS = ['#E54F38','#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
-    const escHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, (c) => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-    const emptyHtml = (msg) => `<div class="on-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+    const emptyHtml = (msg) => `<div class="on-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
 
     document.getElementById('on-date').textContent = new Date().toLocaleDateString('en-US', {
         weekday: 'long', year: 'numeric', month: 'long', day: 'numeric'
@@ -315,7 +314,7 @@
         const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
         Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
         let html = ''; ordered.forEach((item, idx) => {
-            html += `<div class="on-cust-item" draggable="true" data-cust-id="${item.id}"><span class="on-cust-item__handle">&#x2630;</span><div class="on-cust-item__label">${item.label}</div><button class="on-cust-item__toggle ${item.visible ? 'on-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+            html += `<div class="on-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="on-cust-item__handle">&#x2630;</span><div class="on-cust-item__label">${escHtml(item.label)}</div><button class="on-cust-item__toggle ${item.visible ? 'on-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
         });
         custList.innerHTML = html;
         initCustDrag();
@@ -417,25 +416,25 @@
                 <a href="{% url 'candidates-view' %}?in_onboarding_pipeline=true&filter_applied=on" class="on-kpi-card">
                     <div class="on-kpi-card__icon on-kpi-card__icon--blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><line x1="20" y1="8" x2="20" y2="14"/><line x1="23" y1="11" x2="17" y2="11"/></svg></div>
                     <div class="on-kpi-card__label">{% trans "Onboarding Candidates"|escapejs %}</div>
-                    <div class="on-kpi-card__value">${data.total_candidates}</div>
+                    <div class="on-kpi-card__value">${escHtml(data.total_candidates)}</div>
                 </a>
-                <div class="on-kpi-card on-kpi-card--static" title="${'Candidate Rate In Final Stage = Finished (' + data.completed_all_time + ') / Total Onboarding (' + data.total_candidates + ') × 100 = ' + data.completion_rate + '%'}">
+                <div class="on-kpi-card on-kpi-card--static" title="${escHtml('Candidate Rate In Final Stage = Finished (' + data.completed_all_time + ') / Total Onboarding (' + data.total_candidates + ') × 100 = ' + data.completion_rate + '%')}">
                     <div class="on-kpi-card__icon on-kpi-card__icon--green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
                     <div class="on-kpi-card__label">{% trans "Candidate Rate In Final Stage"|escapejs %}</div>
-                    <div class="on-kpi-card__value">${data.completion_rate}%</div>
-                    <div class="on-kpi-card__sub"><span class="on-badge on-badge--green">${data.completed_all_time}/${data.total_candidates} {% trans "Finished"|escapejs %}</span></div>
+                    <div class="on-kpi-card__value">${escHtml(data.completion_rate)}%</div>
+                    <div class="on-kpi-card__sub"><span class="on-badge on-badge--green">${escHtml(data.completed_all_time)}/${escHtml(data.total_candidates)} {% trans "Finished"|escapejs %}</span></div>
                 </div>
                 <a href="{% url 'candidate-tasks-view' %}?status=stuck&filter_applied=on" class="on-kpi-card">
                     <div class="on-kpi-card__icon on-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/><path d="M9 14l2 2 4-4"/></svg></div>
                     <div class="on-kpi-card__label">{% trans "Stucked Tasks"|escapejs %}</div>
-                    <div class="on-kpi-card__value">${data.stuck_tasks}</div>
-                    <div class="on-kpi-card__sub">${data.stuck_tasks > 0 ? '<span class="on-badge on-badge--red">' + data.stuck_tasks + '/' + data.total_tasks + ' {% trans "Tasks"|escapejs %}</span>' : ''}</div>
+                    <div class="on-kpi-card__value">${escHtml(data.stuck_tasks)}</div>
+                    <div class="on-kpi-card__sub">${data.stuck_tasks > 0 ? '<span class="on-badge on-badge--red">' + escHtml(data.stuck_tasks) + '/' + escHtml(data.total_tasks) + ' {% trans "Tasks"|escapejs %}</span>' : ''}</div>
                 </a>
                 <a href="{% url 'candidates-view' %}?portal_incomplete=true&filter_applied=on" class="on-kpi-card">
                     <div class="on-kpi-card__icon on-kpi-card__icon--purple"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg></div>
                     <div class="on-kpi-card__label">{% trans "Portal Incomplete"|escapejs %}</div>
-                    <div class="on-kpi-card__value">${data.portal_incomplete}</div>
-                    <div class="on-kpi-card__sub"><span class="on-badge on-badge--purple">${data.portal_incomplete}/${data.portal_sent} {% trans "Pending"|escapejs %}</span></div>
+                    <div class="on-kpi-card__value">${escHtml(data.portal_incomplete)}</div>
+                    <div class="on-kpi-card__sub"><span class="on-badge on-badge--purple">${escHtml(data.portal_incomplete)}/${escHtml(data.portal_sent)} {% trans "Pending"|escapejs %}</span></div>
                 </a>`;
         });
     }
@@ -591,14 +590,14 @@
             if (!data.tasks.length) { el.innerHTML = '<div class="on-info-panel__empty">{% trans "No pending tasks"|escapejs %}</div>'; return; }
             el.innerHTML = data.tasks.map(t => {
                 const color = t.progress >= 80 ? '#22c55e' : t.progress >= 40 ? '#f59e0b' : '#3b82f6';
-                return `<a class="on-cand-item" href="{% url 'candidate-tasks-view' %}?onboarding_task_id=${t.id}&task_manager={{ request.user.employee_get.id }}&filter_applied=on" style="text-decoration:none;color:inherit;">
+                return `<a class="on-cand-item" href="{% url 'candidate-tasks-view' %}?onboarding_task_id=${escHtml(t.id)}&task_manager={{ request.user.employee_get.id }}&filter_applied=on" style="text-decoration:none;color:inherit;">
                     <div class="on-cand-item__info">
                         <div class="on-cand-item__name">${escHtml(t.title)}</div>
-                        <div class="on-cand-item__detail">${escHtml(t.stage)} · ${t.done}/${t.total} {% trans "done"|escapejs %}</div>
+                        <div class="on-cand-item__detail">${escHtml(t.stage)} · ${escHtml(t.done)}/${escHtml(t.total)} {% trans "done"|escapejs %}</div>
                     </div>
                     <div class="on-cand-item__progress">
-                        <div class="on-cand-item__bar"><div class="on-cand-item__fill" style="width:${t.progress}%;background:${color};"></div></div>
-                        <div class="on-cand-item__pct" style="color:${color};">${t.progress}%</div>
+                        <div class="on-cand-item__bar"><div class="on-cand-item__fill" style="width:${escHtml(t.progress)}%;background:${color};"></div></div>
+                        <div class="on-cand-item__pct" style="color:${color};">${escHtml(t.progress)}%</div>
                     </div>
                 </a>`;
             }).join('');

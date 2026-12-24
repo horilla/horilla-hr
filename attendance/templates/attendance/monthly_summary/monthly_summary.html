@@ -1318,7 +1318,7 @@ window.msCalHoursSave = function (empPk, dateStr, fromDate, toDate, computedSec)
       var calCell = document.getElementById('cal-day-hours-' + empPk + '-' + dateStr);
       if (calCell) {
         var label = h + 'h ' + (m < 10 ? '0' + m : m) + 'm';
-        calCell.innerHTML = '<span class="cal-hours-label edited">' + label + '</span>'
+        calCell.innerHTML = '<span class="cal-hours-label edited">' + escHtml(label) + '</span>'
           + '<span style="color:#7c3aed;font-size:.52rem;line-height:1;">&#9998;</span>';
       }
 
@@ -1349,15 +1349,15 @@ window.msCalHoursSave = function (empPk, dateStr, fromDate, toDate, computedSec)
         var hasOT = otSec > 0;
         var excessHtml = excessSec > 0
           ? '<span style="font-size:.68rem;color:#9ca3af;">+</span>' +
-            '<span style="font-size:.7rem;background:#fdf4ff;color:#7e22ce;border-radius:4px;padding:2px 7px;border:1px solid #e9d5ff;font-weight:600;" title="Hours beyond the OT cap">&#9663; ' + eH + 'h ' + eM + 'm</span>'
+            '<span style="font-size:.7rem;background:#fdf4ff;color:#7e22ce;border-radius:4px;padding:2px 7px;border:1px solid #e9d5ff;font-weight:600;" title="Hours beyond the OT cap">&#9663; ' + eH + 'h ' + escHtml(eM) + 'm</span>'
           : '';
         attEl.innerHTML =
-          '<span style="font-size:.7rem;background:#f0fdf4;color:#166534;border-radius:4px;padding:2px 7px;border:1px solid #bbf7d0;font-weight:600;">Reg ' + rH + 'h ' + rM + 'm</span>' +
+          '<span style="font-size:.7rem;background:#f0fdf4;color:#166534;border-radius:4px;padding:2px 7px;border:1px solid #bbf7d0;font-weight:600;">Reg ' + rH + 'h ' + escHtml(rM) + 'm</span>' +
           '<span style="font-size:.68rem;color:#9ca3af;">+</span>' +
-          '<span style="font-size:.7rem;background:' + (hasOT ? '#fef3c7' : '#f9fafb') + ';color:' + (hasOT ? '#92400e' : '#9ca3af') + ';border-radius:4px;padding:2px 7px;border:1px solid ' + (hasOT ? '#fde68a' : '#e5e7eb') + ';font-weight:600;">OT ' + oH + 'h ' + oM + 'm</span>' +
+          '<span style="font-size:.7rem;background:' + (hasOT ? '#fef3c7' : '#f9fafb') + ';color:' + (hasOT ? '#92400e' : '#9ca3af') + ';border-radius:4px;padding:2px 7px;border:1px solid ' + (hasOT ? '#fde68a' : '#e5e7eb') + ';font-weight:600;">OT ' + oH + 'h ' + escHtml(oM) + 'm</span>' +
           excessHtml +
           '<span style="font-size:.68rem;color:#9ca3af;">=</span>' +
-          '<span style="font-size:.7rem;background:#eff6ff;color:#1e40af;border-radius:4px;padding:2px 7px;border:1px solid #bfdbfe;font-weight:700;">' + tH + 'h ' + tM + 'm total</span>';
+          '<span style="font-size:.7rem;background:#eff6ff;color:#1e40af;border-radius:4px;padding:2px 7px;border:1px solid #bfdbfe;font-weight:700;">' + tH + 'h ' + escHtml(tM) + 'm total</span>';
       }
     });
 };

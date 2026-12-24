@@ -18,7 +18,7 @@
         onclick="
         switchTab(event);
         if (!$(this).attr('data-loaded')) {
-            htmx.ajax('GET', '{{tab.url}}', {target: '#{{view_id}}{{forloop.counter}}'});
+            htmx.ajax('GET', '{{tab.url|escapejs}}', {target: '#{{view_id}}{{forloop.counter}}'});
             this.setAttribute('data-loaded', 'true');
         }
         "
@@ -103,7 +103,7 @@
         type: "get",
         url: "{% url 'active-tab' %}",
         data: {
-          "path":"{{request.path}}",
+          "path":"{{request.path|escapejs}}",
           "target":target,
         },
         success: function (response) {

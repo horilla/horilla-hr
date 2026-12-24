@@ -511,10 +511,10 @@
     			}">
                     <a class="block" href="#">
                         <div class="member-view-box relative h-full">
-                            <div class="member-avatar" style="background-color:${colorForName(person.name)}">${initialsForName(person.name)}</div>
-                            <div class="member-header">${person.name}</div>
+                            <div class="member-avatar" style="background-color:${escHtml(colorForName(person.name))}">${escHtml(initialsForName(person.name))}</div>
+                            <div class="member-header">${escHtml(person.name)}</div>
                             <div class="member-footer">
-                                <div class="name">${person.title}</div>
+                                <div class="name">${escHtml(person.title)}</div>
                             </div>
 							<span class="expand-toggle">
 								<ion-icon name="chevron-down-outline"></ion-icon>

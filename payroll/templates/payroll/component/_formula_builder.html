@@ -493,7 +493,7 @@ document.querySelectorAll("[data-formula-builder]").forEach(function (root) {
       notes.hidden = !used.length;
       notes.innerHTML = used.length
         ? "<strong>{% trans 'Note'|escapejs %}</strong><ul>" + used.map(function (code) {
-            return "<li><code>" + code + "</code> - " + NOTES[code] + "</li>";
+            return "<li><code>" + escHtml(code) + "</code> - " + NOTES[code] + "</li>";
           }).join("") + "</ul>"
         : "";
     }

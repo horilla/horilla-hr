@@ -1,4 +1,4 @@
-{% load static i18n generic_template_filters %}
+{% load basefilters %}{% load static i18n generic_template_filters %}
 
 <div id="{{view_id}}">
     <div
@@ -455,13 +455,13 @@
           $(this).attr("data-open", !open);
           var field =  $(this).attr("data-field");
           var groupIndex = $(this).attr("data-group");
-          var target = `[data-group="${groupIndex}"][data-field="${field}"][data-path="{{request.path}}"][data-open="${open}"]`;
+          var target = `[data-group="${groupIndex}"][data-field="${field}"][data-path="{{request.path|escapejs_template}}"][data-open="${open}"]`;
           e.preventDefault();
           $.ajax({
             type: "get",
             url: "{% url 'cbv-active-group' %}",
             data: {
-              "path":"{{request.path}}",
+              "path":"{{request.path|escapejs}}",
               "target":target,
               "field":field,
             },

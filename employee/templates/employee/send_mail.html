@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load generic_template_filters %}{% load i18n %}
 {% comment %} # 875 {% endcomment %}
 
 <div id="ack-message-{{ employee.id }}"></div>
@@ -110,7 +110,7 @@
 <script>
     // ---------- UTILITIES ----------
     function showError(message) {
-        $("#messages").html(`<div class="oh-alert oh-alert--animated oh-alert--danger" role="alert">${message}</div>`);
+        $("#messages").html(`<div class="oh-alert oh-alert--animated oh-alert--danger" role="alert">${escHtml(message)}</div>`);
     }
     function clearErrors() { $("#messages").empty(); }
 
@@ -236,7 +236,7 @@
 
         {% if employee %}
         if ($('#writeField').length && typeof initializeSummernote === 'function') {
-            initializeSummernote({{ employee.id }}, {{ searchWords|safe }});
+            initializeSummernote({{ employee.id }}, {{ searchWords|js_literal }});
         }
         {% else %}
         // Bulk Mail (nav dropdown) opens with nothing pre-selected -- recipients
@@ -246,7 +246,7 @@
         // data; get-template-hint already handles a missing candidate_id
         // gracefully, so null here doesn't break the hint dropdown itself.
         if ($('#writeField').length && typeof initializeSummernote === 'function') {
-            initializeSummernote(selectedIds[0] || null, {{ searchWords|safe }});
+            initializeSummernote(selectedIds[0] || null, {{ searchWords|js_literal }});
         }
         {% endif %}
     }

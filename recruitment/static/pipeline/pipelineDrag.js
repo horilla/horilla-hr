@@ -145,8 +145,8 @@ function countSequence(letmessage=true) {
 
       $("#ohMessages").append(`
         <div class="oh-alert-container">
-              <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-                ${response.message}
+              <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+                ${escHtml(response.message)}
         </div>`);
     }},
     error: (response) => {
@@ -185,8 +185,8 @@ $('[data-container-list = "candidate"]').on("DOMNodeInserted", function (e) {
                 setTimeout(() => {
                   $("#ohMessages").append(`
                     <div class="oh-alert-container">
-                    <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-                    ${response.message}
+                    <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+                    ${escHtml(response.message)}
                     </div>
                     </div>`);
                 }, 1000);
@@ -222,8 +222,8 @@ $(`.change-cand`).not('[data-container-list = "candidate"]').mouseup(function (e
           if (response.type != "noChange") {
               $("#ohMessages").append(`
               <div class="oh-alert-container">
-              <div class="oh-alert oh-alert--animated oh-alert--${response.type}">
-              ${response.message}
+              <div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">
+              ${escHtml(response.message)}
               </div>
               </div>`);
               duration = 1500;

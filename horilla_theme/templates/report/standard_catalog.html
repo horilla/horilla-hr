@@ -1056,7 +1056,7 @@ function initStandardCatalog() {
             div.className = "sr-saved-view";
             div.dataset.viewId = data.view.id;
             div.dataset.viewSlugs = JSON.stringify(data.view.report_slugs);
-            div.innerHTML = '<span class="sr-saved-view__name"></span><span class="sr-saved-view__del" data-view-id="' + data.view.id + '" title="{% trans "Delete view"|escapejs %}">×</span>';
+            div.innerHTML = '<span class="sr-saved-view__name"></span><span class="sr-saved-view__del" data-view-id="' + escHtml(data.view.id) + '" title="{% trans "Delete view"|escapejs %}">×</span>';
             div.querySelector(".sr-saved-view__name").textContent = data.view.name;
             list.appendChild(div);
             bindSavedViewToggle(div);
@@ -1312,7 +1312,7 @@ function initStandardCatalog() {
                 div.className = "sr-saved-view";
                 div.dataset.viewId = data.view.id;
                 div.dataset.viewSlugs = JSON.stringify(data.view.report_slugs);
-                div.innerHTML = '<span class="sr-saved-view__name"></span><span class="sr-saved-view__del" data-view-id="' + data.view.id + '" title="{% trans "Delete view"|escapejs %}">×</span>';
+                div.innerHTML = '<span class="sr-saved-view__name"></span><span class="sr-saved-view__del" data-view-id="' + escHtml(data.view.id) + '" title="{% trans "Delete view"|escapejs %}">×</span>';
                 div.querySelector(".sr-saved-view__name").textContent = data.view.name;
                 list.appendChild(div);
                 bindSavedViewToggle(div);

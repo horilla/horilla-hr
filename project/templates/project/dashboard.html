@@ -356,7 +356,7 @@
     const textColor = isDark ? '#e2e8f0' : '#334155';
     const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
     const cardBg = isDark ? '#242424' : '#ffffff';
-    const emptyHtml = (msg) => `<div class="pr-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+    const emptyHtml = (msg) => `<div class="pr-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
     const taskAllUrlFor = id => id ? `{% url 'task-all' %}?task_members=${id}&status=completed&end_from=${prFromDate}&end_till=${prToDate}` : '#';
 
     const PR_URLS = {
@@ -433,7 +433,7 @@
         const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
         Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
         let html = ''; ordered.forEach((item, idx) => {
-            html += `<div class="pr-cust-item" draggable="true" data-cust-id="${item.id}"><span class="pr-cust-item__handle">&#x2630;</span><div class="pr-cust-item__label">${item.label}</div><button class="pr-cust-item__toggle ${item.visible ? 'pr-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+            html += `<div class="pr-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="pr-cust-item__handle">&#x2630;</span><div class="pr-cust-item__label">${escHtml(item.label)}</div><button class="pr-cust-item__toggle ${item.visible ? 'pr-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
         });
         custList.innerHTML = html;
         initCustDrag();
@@ -472,21 +472,20 @@
         return chart;
     }
 
-    const prEsc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     function prCreateLegend({ el, noun, topN = 6 }) {
         const prefId = el.id || noun;
         let items = [], selected = new Set(), onToggle = null;
-        const dot = c => `<span class="pr-pill__dot" style="background:${c}"></span>`;
+        const dot = c => `<span class="pr-pill__dot" style="background:${escHtml(c)}"></span>`;
         function pillsHtml(k) {
-            return items.slice(0, k).map(it => `<button type="button" class="pr-pill${selected.has(it.name) ? '' : ' is-off'}" data-name="${prEsc(it.name)}" title="${prEsc(it.name)}${it.detail != null ? ': ' + prEsc(it.detail) : ''}">${dot(it.color)}<span class="pr-pill__name">${prEsc(it.name)}</span>${it.detail != null ? `<span class="pr-pill__detail">${prEsc(it.detail)}</span>` : ''}</button>`).join('');
+            return items.slice(0, k).map(it => `<button type="button" class="pr-pill${selected.has(it.name) ? '' : ' is-off'}" data-name="${escHtml(it.name)}" title="${escHtml(it.name)}${it.detail != null ? ': ' + escHtml(it.detail) : ''}">${dot(it.color)}<span class="pr-pill__name">${escHtml(it.name)}</span>${it.detail != null ? `<span class="pr-pill__detail">${escHtml(it.detail)}</span>` : ''}</button>`).join('');
         }
         function build(k) {
             const rest = items.slice(k);
             let html = `<span class="pr-pills">${pillsHtml(k)}</span>`;
             if (rest.length) {
-                html += `<span class="pr-pill-more"><button type="button" class="pr-pill pr-pill--more">+${rest.length} ${prEsc(noun)}</button>`
+                html += `<span class="pr-pill-more"><button type="button" class="pr-pill pr-pill--more">+${rest.length} ${escHtml(noun)}</button>`
                     + `<div class="pr-pop"><div class="pr-pop__box"><div class="pr-pop__list">`
-                    + rest.map(it => `<label class="pr-pop__row"><input type="checkbox" data-name="${prEsc(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="pr-pop__text">${prEsc(it.name)}</span>${it.detail != null ? `<span class="pr-pop__count">${prEsc(it.detail)}</span>` : ''}</label>`).join('')
+                    + rest.map(it => `<label class="pr-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="pr-pop__text">${escHtml(it.name)}</span>${it.detail != null ? `<span class="pr-pop__count">${escHtml(it.detail)}</span>` : ''}</label>`).join('')
                     + `</div></div></div></span>`;
             }
             el.innerHTML = html;
@@ -553,28 +552,28 @@
             const ta = PR_URLS.taskAll;
             const pv = PR_URLS.projectView;
             document.getElementById('pr-task-kpi-grid').innerHTML = `
-                <a href="${ta}?is_open=true&end_date=${todayStr}&filter_applied=on" class="pr-kpi-card">
+                <a href="${escHtml(ta)}?is_open=true&end_date=${escHtml(todayStr)}&filter_applied=on" class="pr-kpi-card">
                     <div class="pr-kpi-card__icon pr-kpi-card__icon--blue"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></div>
                     <div class="pr-kpi-card__label">{% trans "Today's Tasks"|escapejs %}</div>
-                    <div class="pr-kpi-card__value">${d.today_tasks}</div>
+                    <div class="pr-kpi-card__value">${escHtml(d.today_tasks)}</div>
                     <div class="pr-kpi-card__sub"><span class="pr-badge pr-badge--blue">{% trans "Due Today"|escapejs %}</span></div>
                 </a>
-                <a href="${ta}?is_open=true&end_from=${tomorrowStr}&end_till=${soonStr}&filter_applied=on" class="pr-kpi-card">
+                <a href="${escHtml(ta)}?is_open=true&end_from=${escHtml(tomorrowStr)}&end_till=${escHtml(soonStr)}&filter_applied=on" class="pr-kpi-card">
                     <div class="pr-kpi-card__icon pr-kpi-card__icon--amber"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
                     <div class="pr-kpi-card__label">{% trans "Nearing Deadline"|escapejs %}</div>
-                    <div class="pr-kpi-card__value">${d.nearing_deadline_tasks}</div>
+                    <div class="pr-kpi-card__value">${escHtml(d.nearing_deadline_tasks)}</div>
                     <div class="pr-kpi-card__sub"><span class="pr-badge pr-badge--amber">{% trans "Next 14 Days"|escapejs %}</span></div>
                 </a>
-                <a href="${ta}?is_open=true&end_till=${yesterdayStr}&filter_applied=on" class="pr-kpi-card">
+                <a href="${escHtml(ta)}?is_open=true&end_till=${escHtml(yesterdayStr)}&filter_applied=on" class="pr-kpi-card">
                     <div class="pr-kpi-card__icon pr-kpi-card__icon--red"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
                     <div class="pr-kpi-card__label">{% trans "Overdue Tasks"|escapejs %}</div>
-                    <div class="pr-kpi-card__value">${d.overdue_tasks}</div>
+                    <div class="pr-kpi-card__value">${escHtml(d.overdue_tasks)}</div>
                     <div class="pr-kpi-card__sub"><span class="pr-badge pr-badge--red">{% trans "Past End Date"|escapejs %}</span></div>
                 </a>
-                <a href="${pv}?status=in_progress&end_from=${todayStr}&end_till=${soonStr}&filter_applied=on" class="pr-kpi-card">
+                <a href="${escHtml(pv)}?status=in_progress&end_from=${escHtml(todayStr)}&end_till=${escHtml(soonStr)}&filter_applied=on" class="pr-kpi-card">
                     <div class="pr-kpi-card__icon pr-kpi-card__icon--purple"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 7h7l-5.5 4.5L18.5 21 12 16.5 5.5 21 7.5 13.5 2 9h7z"/></svg></div>
                     <div class="pr-kpi-card__label">{% trans "Projects Ending Soon"|escapejs %}</div>
-                    <div class="pr-kpi-card__value">${d.projects_ending_soon}</div>
+                    <div class="pr-kpi-card__value">${escHtml(d.projects_ending_soon)}</div>
                     <div class="pr-kpi-card__sub"><span class="pr-badge pr-badge--purple">{% trans "Next 14 Days"|escapejs %}</span></div>
                 </a>`;
         });
@@ -705,13 +704,13 @@
             if (!d.contributors.length) { el.innerHTML = '<div class="pr-info-panel__empty">{% trans "No completed tasks in this period"|escapejs %}</div>'; return; }
             el.innerHTML = d.contributors.map(c => {
                 const initials = c.name.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-                const avatarInner = c.avatar ? `<img src="${c.avatar}" alt="">` : initials;
-                return `<a href="${taskAllUrlFor(c.id)}" class="pr-list-item">
+                const avatarInner = c.avatar ? `<img src="${escHtml(c.avatar)}" alt="">` : escHtml(initials);
+                return `<a href="${escHtml(taskAllUrlFor(c.id))}" class="pr-list-item">
                     <div class="pr-list-item__avatar">${avatarInner}</div>
                     <div class="pr-list-item__info">
-                        <div class="pr-list-item__name">${c.name}</div>
+                        <div class="pr-list-item__name">${escHtml(c.name)}</div>
                     </div>
-                    <div class="pr-list-item__value" style="color:var(--pr-green);">${c.completed_count}</div>
+                    <div class="pr-list-item__value" style="color:var(--pr-green);">${escHtml(c.completed_count)}</div>
                 </a>`;
             }).join('');
         }).catch(() => { document.getElementById('pr-contributors').innerHTML = '<div class="pr-info-panel__empty">{% trans "No data"|escapejs %}</div>'; });
@@ -730,11 +729,11 @@
             el.innerHTML = items.map(t => {
                 const badge = t.kind === 'overdue'
                     ? `<span class="pr-badge pr-badge--red">{% trans "Overdue"|escapejs %}</span>`
-                    : `<span class="pr-badge ${t.days_left <= 3 ? 'pr-badge--red' : 'pr-badge--amber'}">${t.days_left}d</span>`;
-                return `<a href="${PR_URLS.projectDetail.replace('__ID__', t.project_id || '')}" class="pr-list-item">
+                    : `<span class="pr-badge ${t.days_left <= 3 ? 'pr-badge--red' : 'pr-badge--amber'}">${escHtml(t.days_left)}d</span>`;
+                return `<a href="${escHtml(PR_URLS.projectDetail.replace('__ID__', t.project_id || ''))}" class="pr-list-item">
                     <div class="pr-list-item__info">
-                        <div class="pr-list-item__name">${t.title}</div>
-                        <div class="pr-list-item__detail">${t.project} · ${t.end_date}</div>
+                        <div class="pr-list-item__name">${escHtml(t.title)}</div>
+                        <div class="pr-list-item__detail">${escHtml(t.project)} · ${escHtml(t.end_date)}</div>
                     </div>
                     ${badge}
                 </a>`;

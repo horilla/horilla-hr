@@ -50,7 +50,7 @@ function countSequence(element) {
         var alertContainer = $('<div class="oh-alert-container">');
         if (response.type == "info") {
           var alertDiv = $(
-            `<div class="oh-alert oh-alert--animated oh-alert--${response.type}">`
+            `<div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">`
           ).text(response.message);
 
           alertContainer.append(alertDiv);
@@ -82,7 +82,7 @@ function updateStageSequence(parentElement) {
       var alertContainer = $('<div class="oh-alert-container">');
       if (response.type == "success") {
         var alertDiv = $(
-          `<div class="oh-alert oh-alert--animated oh-alert--${response.type}">`
+          `<div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">`
         ).text(response.message);
 
         alertContainer.append(alertDiv);
@@ -123,7 +123,7 @@ $(document).ready(function () {
           success: function (response) {
             var alertContainer = $('<div class="oh-alert-container">');
             var alertDiv = $(
-              `<div class="oh-alert oh-alert--animated oh-alert--${response.type}">`
+              `<div class="oh-alert oh-alert--animated oh-alert--${escHtml(response.type)}">`
             ).text(response.message);
 
             alertContainer.append(alertDiv);

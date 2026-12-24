@@ -96,7 +96,7 @@
             if (!result.isConfirmed) return;
             var btn = form.querySelector("button");
             btn.disabled = true;
-            btn.innerHTML = '<ion-icon name="sync-outline" class="animate-spin"></ion-icon>' + loadingText;
+            btn.innerHTML = '<ion-icon name="sync-outline" class="animate-spin"></ion-icon>' + escHtml(loadingText);
             form.submit();
         });
         return false;

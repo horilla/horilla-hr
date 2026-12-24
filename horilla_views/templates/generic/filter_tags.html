@@ -1,4 +1,4 @@
-{% load i18n %} {% load basefilters %}
+{% load generic_template_filters %}{% load i18n %} {% load basefilters %}
 
 <!-- filter items showing here -->
 <div
@@ -105,7 +105,7 @@
 
 <script>
 	function fieldLabel(value, field) {
-		if (`{{keys_to_remove|safe}}`.includes(field)) {
+		if ({{ keys_to_remove|js_literal }}.includes(field)) {
 			return "";
 		}
 		const fiedlElem = $(`#applyFilter`).closest(`form`).find(`[name=${field}]`);

@@ -77,7 +77,7 @@
                 for (let i = 0; i < response.data.length; i++) {
                   const element = response.data[i];
                   let newOption = $("<option></option>");
-                  newOption.html(element.task_title);
+                  newOption.text(element.task_title);
                   newOption.val(element.id);
                   $("#id_task_id").append(newOption);
                 }

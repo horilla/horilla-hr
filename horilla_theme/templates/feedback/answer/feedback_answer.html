@@ -203,10 +203,10 @@
                 event.preventDefault();
                 const counts = countAnswers();
                 const card = function (value, label, border, bg, color) {
-                    return '<div style="flex:1;border:1px solid ' + border + ';background:' + bg +
-                        ';border-radius:8px;padding:8px 0"><div style="font-size:18px;font-weight:600;color:' + color + '">' +
-                        value + '</div><div style="font-size:10px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:' +
-                        color + '">' + label + '</div></div>';
+                    return '<div style="flex:1;border:1px solid ' + escHtml(border) + ';background:' + escHtml(bg) +
+                        ';border-radius:8px;padding:8px 0"><div style="font-size:18px;font-weight:600;color:' + escHtml(color) + '">' +
+                        escHtml(value) + '</div><div style="font-size:10px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:' +
+                        escHtml(color) + '">' + escHtml(label) + '</div></div>';
                 };
                 const pendingOn = counts.pending > 0;
                 const text = pendingOn

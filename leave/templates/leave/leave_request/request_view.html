@@ -352,7 +352,7 @@
         // Define the select box options
         event.preventDefault()
         var question = '<p> {% trans "Would you like to proceed?"|escapejs %}</p>'
-        html = '<p>' + message + '</p>'
+        html = '<p>' + escHtml(message) + '</p>'
         html = html + "<div align='center'>" + question + "</div>"
         Swal.fire({
             html: html,

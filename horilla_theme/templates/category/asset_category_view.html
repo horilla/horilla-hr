@@ -17,13 +17,13 @@
                     if (!container) return;
                     var tags = '<span class="oh-titlebar__tag oh-titlebar__tag--custom">{% trans "Filters"|escapejs %}: </span>';
                     {% if request.GET.asset_purchase_date_from %}
-                        tags += '<span class="oh-titlebar__tag filter-field"><span class="filter-value">{% trans "Purchase date from"|escapejs %}: {{ request.GET.asset_purchase_date_from }}</span></span>';
+                        tags += '<span class="oh-titlebar__tag filter-field"><span class="filter-value">{% trans "Purchase date from"|escapejs %}: {{ request.GET.asset_purchase_date_from|force_escape|escapejs }}</span></span>';
                     {% endif %}
                     {% if request.GET.asset_purchase_date_till %}
-                        tags += '<span class="oh-titlebar__tag filter-field"><span class="filter-value">{% trans "Purchase date till"|escapejs %}: {{ request.GET.asset_purchase_date_till }}</span></span>';
+                        tags += '<span class="oh-titlebar__tag filter-field"><span class="filter-value">{% trans "Purchase date till"|escapejs %}: {{ request.GET.asset_purchase_date_till|force_escape|escapejs }}</span></span>';
                     {% endif %}
                     {% if request.GET.asset_status %}
-                        tags += '<span class="oh-titlebar__tag filter-field"><span class="filter-value">{% trans "Status"|escapejs %}: {{ request.GET.asset_status }}</span></span>';
+                        tags += '<span class="oh-titlebar__tag filter-field"><span class="filter-value">{% trans "Status"|escapejs %}: {{ request.GET.asset_status|force_escape|escapejs }}</span></span>';
                     {% endif %}
                     tags += '<a href="javascript:void(0)" class="oh-titlebar__tag oh-titlebar__tag--custom" title="{% trans "Clear"|escapejs %}" onclick="document.getElementById(\'filterTagContainerSectionNav\').innerHTML=\'\'; window.location.href=\'{% url "asset-category-view" %}\';"><ion-icon class="close-icon" name="close-outline"></ion-icon></a>';
                     container.innerHTML = tags;

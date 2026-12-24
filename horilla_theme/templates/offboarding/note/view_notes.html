@@ -150,7 +150,7 @@
 							<span
 								class="oh-file-icon oh-file-icon--pdf"
 								id="commentFile{{file.id}}"
-								onmouseover="enlargeDoc('{{ file.attachment.url }}',$(this))"
+								onmouseover="enlargeDoc('{{ file.attachment.url|escapejs }}',$(this))"
 								onmouseout="hideEnlargeDoc()"
 								style="width: 40px; height: 40px"
 							>

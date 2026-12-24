@@ -32,7 +32,7 @@ $(document).ready(function () {
                         const element = stages[index];
                         stage = element['fields']
                         if (element['pk']) {
-                            optionData += `<option value="${element['pk']}">${stage['stage']}</option>`
+                            optionData += `<option value="${escHtml(element['pk'])}">${escHtml(stage['stage'])}</option>`
                         }
                     }
                     $("#stage").html(optionData);

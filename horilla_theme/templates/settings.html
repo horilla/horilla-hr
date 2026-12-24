@@ -313,7 +313,7 @@
         });
         (function () {
             {% settings_search_index as settingsIndex %}
-            const SETTINGS_INDEX = {{ settingsIndex|safe }};
+            const SETTINGS_INDEX = {{ settingsIndex|js_json_text }};
 
             const $input    = $("#settings-content-search");
             const $clear    = $("#settings-search-clear");
@@ -367,9 +367,9 @@
 
             // ── Highlight matched text ────────────────────────────────────────
             function hl(text, q) {
-                if (!q) return $("<span>").text(text).html();
-                const esc = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-                return text.replace(new RegExp("(" + esc + ")", "gi"),
+                if (!q) return escHtml(text);
+                const pattern = escHtml(q).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+                return escHtml(text).replace(new RegExp("(" + pattern + ")", "gi"),
                     "<mark style='background:var(--color-primary-200,#fde8e4);color:var(--color-primary-700,#b91c1c);font-weight:600;border-radius:2px;padding:0 2px;font-style:normal;'>$1</mark>");
             }
 

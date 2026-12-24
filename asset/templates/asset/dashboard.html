@@ -1045,12 +1045,11 @@
             const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
             const cardBg = isDark ? '#242424' : '#ffffff';
             const COLORS = ['#E54F38','#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
-            const emptyHtml = (msg) => `<div class="as-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+            const emptyHtml = (msg) => `<div class="as-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
             const fmt = v => Number(v).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
             const TOOLTIP_STYLE = { theme: isDark ? 'dark' : 'light', style: { fontSize: '12px' } };
-            const tipEsc = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-            const tipCard = (title, rows) => `<div class="as-tip"><div class="as-tip__title">${tipEsc(title)}</div>`
-                + rows.map(r => `<div class="as-tip__row"><span class="as-tip__label">${r.color ? `<i class="as-tip__dot" style="background:${r.color}"></i>` : ''}${tipEsc(r.label)}</span><span${r.total ? ' style="font-weight:700"' : ''}>${tipEsc(String(r.value))}${r.sub ? ` <span class="as-tip__sub">${tipEsc(r.sub)}</span>` : ''}</span></div>`).join('')
+            const tipCard = (title, rows) => `<div class="as-tip"><div class="as-tip__title">${escHtml(title)}</div>`
+                + rows.map(r => `<div class="as-tip__row"><span class="as-tip__label">${r.color ? `<i class="as-tip__dot" style="background:${escHtml(r.color)}"></i>` : ''}${escHtml(r.label)}</span><span${r.total ? ' style="font-weight:700"' : ''}>${escHtml(String(r.value))}${r.sub ? ` <span class="as-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
                 + '</div>';
             // One tooltip for every chart. `total` adds a Total row to a stacked chart; `sub` names
             // something to show beside a donut slice instead of its share.
@@ -1177,7 +1176,7 @@
                 const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
                 Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
                 let html = ''; ordered.forEach((item, idx) => {
-                    html += `<div class="as-cust-item" draggable="true" data-cust-id="${item.id}"><span class="as-cust-item__handle">&#x2630;</span><div class="as-cust-item__label">${item.label}</div><button class="as-cust-item__toggle ${item.visible ? 'as-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+                    html += `<div class="as-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="as-cust-item__handle">&#x2630;</span><div class="as-cust-item__label">${escHtml(item.label)}</div><button class="as-cust-item__toggle ${item.visible ? 'as-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
                 });
                 custList.innerHTML = html;
                 initCustDrag();
@@ -1287,25 +1286,25 @@
                 <a href="{% url 'asset-category-view' %}?nested_fields=" class="as-kpi-card">
                     <div class="as-kpi-card__icon as-kpi-card__icon--blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg></div>
                     <div class="as-kpi-card__label">{% trans "Total Assets"|escapejs %}</div>
-                    <div class="as-kpi-card__value">${data.total_assets}</div>
-                    <div class="as-kpi-card__sub"><span class="as-badge as-badge--green">${data.in_use} {% trans "In Use"|escapejs %}</span> <span class="as-badge as-badge--amber">${data.available} {% trans "Available"|escapejs %}</span> <span class="as-badge as-badge--red">${data.not_available} {% trans "Not Available"|escapejs %}</span></div>
+                    <div class="as-kpi-card__value">${escHtml(data.total_assets)}</div>
+                    <div class="as-kpi-card__sub"><span class="as-badge as-badge--green">${escHtml(data.in_use)} {% trans "In Use"|escapejs %}</span> <span class="as-badge as-badge--amber">${escHtml(data.available)} {% trans "Available"|escapejs %}</span> <span class="as-badge as-badge--red">${escHtml(data.not_available)} {% trans "Not Available"|escapejs %}</span></div>
                 </a>
-                <a href="{% url 'asset-request-allocation-view' %}?open_tab=Asset%20Request&asset_request_status=Requested&custom_field=asset_request_date&custom_lookup=gte&custom_value=${data.period_from_date}&custom_field=asset_request_date&custom_lookup=lte&custom_value=${data.period_to_date}&filter_applied=1" class="as-kpi-card">
+                <a href="{% url 'asset-request-allocation-view' %}?open_tab=Asset%20Request&asset_request_status=Requested&custom_field=asset_request_date&custom_lookup=gte&custom_value=${escHtml(data.period_from_date)}&custom_field=asset_request_date&custom_lookup=lte&custom_value=${escHtml(data.period_to_date)}&filter_applied=1" class="as-kpi-card">
                     <div class="as-kpi-card__icon as-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></div>
                     <div class="as-kpi-card__label">{% trans "Pending Requests"|escapejs %}</div>
-                    <div class="as-kpi-card__value">${data.pending_requests}</div>
+                    <div class="as-kpi-card__value">${escHtml(data.pending_requests)}</div>
                     <div class="as-kpi-card__sub"><span class="as-badge as-badge--amber">{% trans "Awaiting Approval"|escapejs %}</span></div>
                 </a>
                 <a href="{% url 'asset-request-allocation-view' %}?open_tab=Service%20Request&status=Requested&filter_applied=1" class="as-kpi-card">
                     <div class="as-kpi-card__icon as-kpi-card__icon--green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg></div>
                     <div class="as-kpi-card__label">{% trans "Service Requests"|escapejs %}</div>
-                    <div class="as-kpi-card__value">${data.service_requests}</div>
+                    <div class="as-kpi-card__value">${escHtml(data.service_requests)}</div>
                     <div class="as-kpi-card__sub"><span class="as-badge as-badge--blue">{% trans "Requested"|escapejs %}</span></div>
                 </a>
-                <a href="{% url 'asset-category-view' %}?expiry_date__gte=${data.expiring_soon_from_date}&expiry_date__lte=${data.expiring_soon_to_date}&filter_applied=1" class="as-kpi-card">
+                <a href="{% url 'asset-category-view' %}?expiry_date__gte=${escHtml(data.expiring_soon_from_date)}&expiry_date__lte=${escHtml(data.expiring_soon_to_date)}&filter_applied=1" class="as-kpi-card">
                     <div class="as-kpi-card__icon as-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
                     <div class="as-kpi-card__label">{% trans "Warranty Expiring Soon"|escapejs %}</div>
-                    <div class="as-kpi-card__value">${data.expiring_soon}</div>
+                    <div class="as-kpi-card__value">${escHtml(data.expiring_soon)}</div>
                     <div class="as-kpi-card__sub"><span class="as-badge as-badge--amber">{% trans "Next 30 Days"|escapejs %}</span></div>
                 </a>`;
                 })
@@ -1367,13 +1366,12 @@
             }
             loadRequestStatus();
 
-            const escHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
             function createPieLegend({ el, chartKey, noun, topN = 5, format = v => v, onChange = null }) {
                 const prefId = el.id || chartKey;
                 let items = [];
                 let selected = null;
                 let visible = 0;
-                const dot = (c) => `<span class="as-pie-chip__dot" style="background:${c}"></span>`;
+                const dot = (c) => `<span class="as-pie-chip__dot" style="background:${escHtml(c)}"></span>`;
 
                 function series() {
                     return items.map(it => selected.has(it.name) ? it.value : 0);
@@ -1689,13 +1687,13 @@
                     if (!data.assets.length) { el.innerHTML = '<div class="as-info-panel__empty">{% trans "No assets expiring soon"|escapejs %}</div>'; return; }
                     el.innerHTML = data.assets.map(a => {
                         let badge = '';
-                        if (a.days_left <= 7) badge = `<span class="as-badge as-badge--red">${a.days_left}d</span>`;
-                        else if (a.days_left <= 30) badge = `<span class="as-badge as-badge--amber">${a.days_left}d</span>`;
-                        else badge = `<span class="as-badge as-badge--green">${a.days_left}d</span>`;
+                        if (a.days_left <= 7) badge = `<span class="as-badge as-badge--red">${escHtml(a.days_left)}d</span>`;
+                        else if (a.days_left <= 30) badge = `<span class="as-badge as-badge--amber">${escHtml(a.days_left)}d</span>`;
+                        else badge = `<span class="as-badge as-badge--green">${escHtml(a.days_left)}d</span>`;
                         return `<div class="as-list-item">
                     <div class="as-list-item__info">
-                        <div class="as-list-item__name">${a.name}</div>
-                        <div class="as-list-item__detail">${a.category} · ${a.tracking_id}</div>
+                        <div class="as-list-item__name">${escHtml(a.name)}</div>
+                        <div class="as-list-item__detail">${escHtml(a.category)} · ${escHtml(a.tracking_id)}</div>
                     </div>
                     <div class="as-list-item__badge">${badge}</div>
                 </div>`;
@@ -1714,12 +1712,12 @@
                     if (!data.allocations.length) { el.innerHTML = '<div class="as-info-panel__empty">{% trans "No recent allocations"|escapejs %}</div>'; return; }
                     el.innerHTML = data.allocations.map(a => {
                         const initials = a.employee.split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
-                        const avatarInner = a.avatar ? `<img src="${a.avatar}" alt="">` : initials;
-                        return `<a href="${assetAllocationUrlFor(a.id)}" class="as-list-item">
+                        const avatarInner = a.avatar ? `<img src="${escHtml(a.avatar)}" alt="">` : escHtml(initials);
+                        return `<a href="${escHtml(assetAllocationUrlFor(a.id))}" class="as-list-item">
                     <div class="as-list-item__avatar">${avatarInner}</div>
                     <div class="as-list-item__info">
-                        <div class="as-list-item__name">${a.employee}</div>
-                        <div class="as-list-item__detail">${a.asset} · ${a.date}</div>
+                        <div class="as-list-item__name">${escHtml(a.employee)}</div>
+                        <div class="as-list-item__detail">${escHtml(a.asset)} · ${escHtml(a.date)}</div>
                     </div>
                 </a>`;
                     }).join('');

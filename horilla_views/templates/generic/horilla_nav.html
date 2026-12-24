@@ -48,7 +48,7 @@
         $(this).closest('form').find('#applyFilter').click();
         {% if search_in %}
         $('#applyFilter')[0].click();if(this.value) {
-          $('.search_text').html(this.value)
+          $('.search_text').text(this.value)
           $(this).parent().find('#dropdown').show()
         }else{
           $(this).parent().find('#dropdown').hide()
@@ -74,7 +74,7 @@
         <ul class="search_content">
           {% for option in search_in %}
           <li>
-            <a href="#" onclick="$('[name=search_field]').val('{{option.0}}'); $(this).closest('form').find('#applyFilter').click()">
+            <a href="#" onclick="$('[name=search_field]').val('{{option.0|escapejs}}'); $(this).closest('form').find('#applyFilter').click()">
               {% trans "Search" %} <b>{{option.1}}</b> {% trans "for:" %}
               <b class="search_text"></b>
             </a>
@@ -90,7 +90,7 @@
       {% if view_types %}
       <ul class="oh-view-types">
         {% for type in view_types %}
-        <li class="oh-view-type" data-url="{{type.url}}" data-type="{{type.type}}" hx-get="{% url "active-hnv-view-type" %}?view={{type.type}}&path={{request.path}}" hx-swap="none" onclick="$(this).closest('form').attr('hx-get','{{type.url}}?&referrer={{request.META.HTTP_REFERER}}&{{request.GET.urlencode}}');$(this).closest('form').find('#applyFilter').click();
+        <li class="oh-view-type" data-url="{{type.url}}" data-type="{{type.type}}" hx-get="{% url "active-hnv-view-type" %}?view={{type.type}}&path={{request.path}}" hx-swap="none" onclick="$(this).closest('form').attr('hx-get','{{type.url|escapejs}}?&referrer={{request.META.HTTP_REFERER|escapejs}}&{{request.GET.urlencode}}');$(this).closest('form').find('#applyFilter').click();
            ">
           <a class="oh-btn oh-btn--view" {{type.attrs|safe}}
           ><ion-icon name="{{type.icon}}"></ion-icon
@@ -248,7 +248,7 @@
     var data ={{last_filter|js_literal}}
     for (const key in data) {
       const field = form.elements[key];
-      if ({{empty_inputs|safe}}.includes(key)) {
+      if ({{empty_inputs|js_literal}}.includes(key)) {
         continue
       }
       const value = data[key][0];  // Get the first element in the array

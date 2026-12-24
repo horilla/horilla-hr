@@ -81,11 +81,11 @@ $(document).ready(function () {
 							width: 12px;
 							height: 12px;
 							border-radius: 50%;
-							background-color: ${color};
+							background-color: ${escHtml(color)};
 							margin-right: 8px;
 							transition: opacity 0.3s;
 						"></span>
-						<span class="legend-label" style="font-size: 14px;">${label}</span>
+						<span class="legend-label" style="font-size: 14px;">${escHtml(label)}</span>
 					</div>
 				`);
 

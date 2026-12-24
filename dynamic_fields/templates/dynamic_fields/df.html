@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load basefilters %}{% load i18n %}
 <div class="oh-hover-btn-container" style="width: 100%;">
     {% if widget.attrs.type != "text_area" %}
     <input type="{% if not widget.attrs.type %}{{ widget.type }}{% else %}{{widget.attrs.type}}{% endif %}" name="{{ widget.name }}"{% if widget.value != None %} value="{{ widget.value }}"{% endif %}{% include "django/forms/widgets/attrs.html" %}>
@@ -17,7 +17,7 @@
         <button
         hx-get="{% url "edit-verbose-name" widget.attrs.pk %}?df_model_path={{form.df_form_model_path}}"
         hx-target="[id='dfModalBody{{ form.df_form_model_path }}']"
-        onclick="$(`[id='dfModal{{ form.df_form_model_path }}']:first`).addClass('oh-modal--show')"
+        onclick="$(`[id='dfModal{{ form.df_form_model_path|escapejs_template }}']:first`).addClass('oh-modal--show')"
         type="button"
         class="oh-hover-btn__small"
         onclick=""><ion-icon name="create-outline"></ion-icon></button>

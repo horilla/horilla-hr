@@ -145,7 +145,7 @@
         stopPolling();
         progress.style.display = "none";
         body.style.display = "";
-        body.innerHTML = '<div class="mi__alert mi__alert--bad">{% trans "The check could not be completed."|escapejs %} ' + (e.message || "") + "</div>";
+        body.innerHTML = '<div class="mi__alert mi__alert--bad">{% trans "The check could not be completed."|escapejs %} ' + escHtml(e.message || "") + "</div>";
       });
   }
 

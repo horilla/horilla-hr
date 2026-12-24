@@ -353,7 +353,7 @@ function pdInit() {
     const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)';
     const cardBg = isDark ? '#242424' : '#ffffff';
     const COLORS = ['#E54F38','#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
-    const emptyHtml = (msg) => `<div class="pd-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+    const emptyHtml = (msg) => `<div class="pd-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
     const fmt = v => Number(v).toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: 0 });
     const CURRENCY_SYMBOL = "{{ currency|escapejs }}";
     const CURRENCY_POSITION = "{{ position|escapejs }}";
@@ -457,7 +457,7 @@ function pdInit() {
         const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
         Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
         let html = ''; ordered.forEach((item, idx) => {
-            html += `<div class="pd-cust-item" draggable="true" data-cust-id="${item.id}"><span class="pd-cust-item__handle">&#x2630;</span><div class="pd-cust-item__label">${item.label}</div><button class="pd-cust-item__toggle ${item.visible ? 'pd-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+            html += `<div class="pd-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="pd-cust-item__handle">&#x2630;</span><div class="pd-cust-item__label">${escHtml(item.label)}</div><button class="pd-cust-item__toggle ${item.visible ? 'pd-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
         });
         custList.innerHTML = html;
         initCustDrag();
@@ -487,12 +487,11 @@ function pdInit() {
 
     // ── Standard tooltip and chip legend (same as the main dashboard) ──
     const subTextColor = isDark ? '#64748b' : '#94a3b8';
-    const escHtml = v => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const fmtMoneyHtml = v => escHtml(fmtMoney(v));
     const TOOLTIP_STYLE = { theme: isDark ? 'dark' : 'light', style: { fontSize: '12px' } };
     const LEGEND_STYLE = { position: 'bottom', labels: { colors: textColor }, fontSize: '11px', fontWeight: 500, markers: { width: 8, height: 8, radius: 3 }, itemMargin: { horizontal: 8 } };
     const tipCard = (title, rows) => `<div class="pd-tip"><div class="pd-tip__title">${escHtml(title)}</div>`
-        + rows.map(r => `<div class="pd-tip__row"><span class="pd-tip__label">${r.color ? `<i class="pd-tip__dot" style="background:${r.color}"></i>` : ''}${escHtml(r.label)}</span><span${r.total ? ' style="font-weight:700"' : ''}>${escHtml(String(r.value))}${r.sub ? ` <span class="pd-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
+        + rows.map(r => `<div class="pd-tip__row"><span class="pd-tip__label">${r.color ? `<i class="pd-tip__dot" style="background:${escHtml(r.color)}"></i>` : ''}${escHtml(r.label)}</span><span${r.total ? ' style="font-weight:700"' : ''}>${escHtml(String(r.value))}${r.sub ? ` <span class="pd-tip__sub">${escHtml(r.sub)}</span>` : ''}</span></div>`).join('')
         + '</div>';
     // `intersect: false` + a custom card is what keeps the tooltip reliable:
     // the default one only shows while the pointer is exactly on a thin bar.
@@ -524,7 +523,7 @@ function pdInit() {
         const prefId = el.id || chartKey;
         let items = [];
         let selected = null;
-        const dot = c => c ? `<span class="pd-pie-chip__dot" style="background:${c}"></span>` : '';
+        const dot = c => c ? `<span class="pd-pie-chip__dot" style="background:${escHtml(c)}"></span>` : '';
         const series = () => items.map(it => selected.has(it.name) ? it.value : 0);
         function syncChart() {
             const chart = chartInstances[chartKey];
@@ -533,7 +532,7 @@ function pdInit() {
         let visible = 0;
         const chipsHtml = k => items.slice(0, k).map(it => {
             const on = selected.has(it.name);
-            return `<button type="button" class="pd-pie-chip${on ? '' : ' is-off'}" data-name="${escHtml(it.name)}" data-tip="${escHtml(it.name)}: ${it.detail != null ? escHtml(it.detail) : it.value}">${dot(it.color)}<span class="pd-pie-chip__name">${escHtml(it.name)}</span></button>`;
+            return `<button type="button" class="pd-pie-chip${on ? '' : ' is-off'}" data-name="${escHtml(it.name)}" data-tip="${escHtml(it.name)}: ${escHtml(it.detail != null ? it.detail : it.value)}">${dot(it.color)}<span class="pd-pie-chip__name">${escHtml(it.name)}</span></button>`;
         }).join('');
         function refreshState() {
             const chips = el.querySelector('.pd-pie-chips');
@@ -552,7 +551,7 @@ function pdInit() {
             if (rest.length) {
                 html += `<span class="pd-pie-more"><button type="button" class="pd-pie-chip pd-pie-chip--more">+${rest.length} ${escHtml(noun)}</button>`
                     + `<div class="pd-pie-pop"><div class="pd-pie-pop__box"><div class="pd-pie-pop__list">`
-                    + rest.map(it => `<label class="pd-pie-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="pd-pie-pop__text"><span>${escHtml(it.name)}</span>${it.detail != null ? `<small>${escHtml(it.detail)}</small>` : ''}</span><span class="pd-pie-pop__count">${it.value}</span></label>`).join('')
+                    + rest.map(it => `<label class="pd-pie-pop__row"><input type="checkbox" data-name="${escHtml(it.name)}"${selected.has(it.name) ? ' checked' : ''}>${dot(it.color)}<span class="pd-pie-pop__text"><span>${escHtml(it.name)}</span>${it.detail != null ? `<small>${escHtml(it.detail)}</small>` : ''}</span><span class="pd-pie-pop__count">${escHtml(it.value)}</span></label>`).join('')
                     + `</div></div></div></span>`;
             }
             el.innerHTML = html;
@@ -674,37 +673,37 @@ function pdInit() {
             const changeIcon = !hasPrev || data.change_pct === 0 ? '→' : data.change_pct > 0 ? '↑' : '↓';
             const changeClass = !hasPrev ? 'pd-badge--muted' : data.change_pct > 0 ? 'pd-badge--amber' : data.change_pct < 0 ? 'pd-badge--green' : 'pd-badge--blue';
             const netCompare = hasPrev
-                ? `<span class="pd-badge ${changeClass}">${changeIcon} ${Math.abs(data.change_pct)}%</span><span class="pd-kpi-card__vs">{% trans "vs"|escapejs %} ${data.prev_month} · ${fmtMoneyHtml(data.prev_net)}</span>`
-                : `<span class="pd-kpi-card__vs">{% trans "No paid payslips in"|escapejs %} ${data.prev_month}</span>`;
+                ? `<span class="pd-badge ${changeClass}">${changeIcon} ${Math.abs(data.change_pct)}%</span><span class="pd-kpi-card__vs">{% trans "vs"|escapejs %} ${escHtml(data.prev_month)} · ${fmtMoneyHtml(data.prev_net)}</span>`
+                : `<span class="pd-kpi-card__vs">{% trans "No paid payslips in"|escapejs %} ${escHtml(data.prev_month)}</span>`;
             document.getElementById('pd-kpi-grid').innerHTML = `
-                <a href="{% url 'view-payslip' %}?start_date_from=${fromInput.value}&start_date_till=${toInput.value}&filter_applied=1" class="pd-kpi-card">
+                <a href="{% url 'view-payslip' %}?start_date_from=${escHtml(fromInput.value)}&start_date_till=${escHtml(toInput.value)}&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--green" style="font-weight:700;">${escHtml(CURRENCY_SYMBOL)}</div>
                     <div class="pd-kpi-card__label">{% trans "Net Payroll"|escapejs %}</div>
                     <div class="pd-kpi-card__value">${fmtMoneyHtml(data.total_net)}</div>
                     <div class="pd-kpi-card__sub pd-kpi-card__sub--compare">${netCompare}</div>
                 </a>
-                <a href="{% url 'view-payslip' %}?start_date_from=${fromInput.value}&start_date_till=${toInput.value}&filter_applied=1" class="pd-kpi-card">
+                <a href="{% url 'view-payslip' %}?start_date_from=${escHtml(fromInput.value)}&start_date_till=${escHtml(toInput.value)}&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="20" x2="12" y2="10"/><line x1="18" y1="20" x2="18" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg></div>
                     <div class="pd-kpi-card__label">{% trans "Gross Pay"|escapejs %}</div>
                     <div class="pd-kpi-card__value">${fmtMoneyHtml(data.total_gross)}</div>
-                    <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--blue">${data.total_payslips} {% trans "Payslips"|escapejs %}</span></div>
+                    <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--blue">${escHtml(data.total_payslips)} {% trans "Payslips"|escapejs %}</span></div>
                 </a>
-                <a href="{% url 'view-payslip' %}?start_date_from=${fromInput.value}&start_date_till=${toInput.value}&filter_applied=1" class="pd-kpi-card">
+                <a href="{% url 'view-payslip' %}?start_date_from=${escHtml(fromInput.value)}&start_date_till=${escHtml(toInput.value)}&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/></svg></div>
                     <div class="pd-kpi-card__label">{% trans "Deductions"|escapejs %}</div>
                     <div class="pd-kpi-card__value">${fmtMoneyHtml(data.total_deductions)}</div>
-                    <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--blue">${data.month}</span></div>
+                    <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--blue">${escHtml(data.month)}</span></div>
                 </a>
                 <a href="{% url 'view-loan' %}?open_tab=Loan&settled=False&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg></div>
                     <div class="pd-kpi-card__label">{% trans "Active Loans"|escapejs %}</div>
-                    <div class="pd-kpi-card__value">${data.active_loans}</div>
+                    <div class="pd-kpi-card__value">${escHtml(data.active_loans)}</div>
                     <div class="pd-kpi-card__sub">${data.loan_amount > 0 ? '<span class="pd-badge pd-badge--amber">' + fmtMoneyHtml(data.loan_amount) + ' {% trans "Total"|escapejs %}</span>' : '<span class="pd-badge pd-badge--green">{% trans "No Active Loans"|escapejs %}</span>'}</div>
                 </a>
                 <a href="{% url 'view-reimbursement' %}?open_tab=Reimbursements&status=requested&type=reimbursement&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--purple"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
                     <div class="pd-kpi-card__label">{% trans "Reimbursements"|escapejs %}</div>
-                    <div class="pd-kpi-card__value">${data.pending_reimbursements}</div>
+                    <div class="pd-kpi-card__value">${escHtml(data.pending_reimbursements)}</div>
                     <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--amber">{% trans "Pending Requests"|escapejs %}</span></div>
                 </a>`;
         });
@@ -720,9 +719,9 @@ function pdInit() {
             if (data.total === 0) { el.innerHTML = emptyHtml('{% trans "No payslips this month"|escapejs %}'); return; }
             const colors = { draft: 'rgba(148,163,184,0.15)', review_ongoing: 'rgba(59,130,246,0.15)', confirmed: 'rgba(245,158,11,0.15)', paid: 'rgba(34,197,94,0.15)' };
             el.innerHTML = '<div class="pd-pipeline">' + data.statuses.map(s =>
-                `<a href="{% url 'view-payslip' %}?status=${s.status}&start_date_from=${fromInput.value}&start_date_till=${toInput.value}&filter_applied=1" class="pd-pipeline-step" style="background:${colors[s.status]};">
-                    <div class="pd-pipeline-step__count pd-pipeline-step__count--${s.status}">${s.count}</div>
-                    <div class="pd-pipeline-step__label">${s.label}</div>
+                `<a href="{% url 'view-payslip' %}?status=${escHtml(s.status)}&start_date_from=${escHtml(fromInput.value)}&start_date_till=${escHtml(toInput.value)}&filter_applied=1" class="pd-pipeline-step" style="background:${escHtml(colors[s.status])};">
+                    <div class="pd-pipeline-step__count pd-pipeline-step__count--${escHtml(s.status)}">${escHtml(s.count)}</div>
+                    <div class="pd-pipeline-step__label">${escHtml(s.label)}</div>
                 </a>`
             ).join('<div style="display:flex;align-items:center;opacity:0.3;font-size:18px;">→</div>') + '</div>';
         });
@@ -986,15 +985,15 @@ function pdInit() {
             setCountBadge('pd-contracts-count', items.length);
             if (!items.length) { el.innerHTML = '<div class="pd-info-panel__empty">{% trans "No contracts ending soon"|escapejs %}</div>'; return; }
             el.innerHTML = items.map(c => {
-                const badge = c.type === 'ending'
-                    ? `<span class="pd-badge pd-badge--amber">${c.days_left}d</span>`
+                const badgeHtml = c.type === 'ending'
+                    ? `<span class="pd-badge pd-badge--amber">${escHtml(c.days_left)}d</span>`
                     : `<span class="pd-badge pd-badge--red">{% trans "Expired"|escapejs %}</span>`;
-                return `<a href="${contractUrlFor(c.id)}" class="pd-list-item">
+                return `<a href="${escHtml(contractUrlFor(c.id))}" class="pd-list-item">
                     <div class="pd-list-item__info">
-                        <div class="pd-list-item__name">${c.name}</div>
-                        <div class="pd-list-item__detail">${c.contract} · ${c.end_date}</div>
+                        <div class="pd-list-item__name">${escHtml(c.name)}</div>
+                        <div class="pd-list-item__detail">${escHtml(c.contract)} · ${escHtml(c.end_date)}</div>
                     </div>
-                    ${badge}
+                    ${badgeHtml}
                 </a>`;
             }).join('');
         }).catch(() => { document.getElementById('pd-contracts').innerHTML = '<div class="pd-info-panel__empty">{% trans "No data"|escapejs %}</div>'; });
@@ -1018,14 +1017,14 @@ function pdInit() {
             setCountBadge('pd-loans-count', data.loans.length);
             if (!data.loans.length) { el.innerHTML = '<div class="pd-info-panel__empty">{% trans "No active loans"|escapejs %}</div>'; return; }
             el.innerHTML = data.loans.map(l => {
-                return `<a href="${loanUrlFor(l.employee_id)}" class="pd-list-item" title="{% trans "Remaining"|escapejs %}: ${fmtMoneyHtml(l.remaining)} / ${fmtMoneyHtml(l.amount)}">
+                return `<a href="${escHtml(loanUrlFor(l.employee_id))}" class="pd-list-item" title="{% trans "Remaining"|escapejs %}: ${fmtMoneyHtml(l.remaining)} / ${fmtMoneyHtml(l.amount)}">
                     <div class="pd-list-item__info">
-                        <div class="pd-list-item__name">${l.employee}</div>
-                        <div class="pd-list-item__detail">${l.title} · ${l.type}</div>
+                        <div class="pd-list-item__name">${escHtml(l.employee)}</div>
+                        <div class="pd-list-item__detail">${escHtml(l.title)} · ${escHtml(l.type)}</div>
                     </div>
                     <div style="display:flex;align-items:center;gap:8px;">
-                        <div class="pd-loan-progress"><div class="pd-loan-progress__fill" style="width:${l.progress}%;"></div></div>
-                        <div class="pd-loan-count">${l.installments_paid}/${l.installments_total}</div>
+                        <div class="pd-loan-progress"><div class="pd-loan-progress__fill" style="width:${escHtml(l.progress)}%;"></div></div>
+                        <div class="pd-loan-count">${escHtml(l.installments_paid)}/${escHtml(l.installments_total)}</div>
                     </div>
                 </a>`;
             }).join('');

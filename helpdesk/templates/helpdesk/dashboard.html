@@ -265,7 +265,7 @@
     const COLORS = ['#E54F38','#22c55e','#f59e0b','#ef4444','#3b82f6','#a855f7','#06b6d4','#ec4899','#14b8a6','#f97316'];
     const statusColors = { new: '#3b82f6', in_progress: '#f59e0b', on_hold: '#ef4444', resolved: '#22c55e', canceled: '#94a3b8' };
     const priorityColors = { low: '#22c55e', medium: '#f59e0b', high: '#ef4444' };
-    const emptyHtml = (msg) => `<div class="hd-empty"><img src="/static/images/ui/no_records.svg" alt="">${msg}</div>`;
+    const emptyHtml = (msg) => `<div class="hd-empty"><img src="/static/images/ui/no_records.svg" alt="">${escHtml(msg)}</div>`;
 
     function dateRangeParams(field, fromDate, toDate) {
         if (!fromDate || !toDate) return '';
@@ -404,7 +404,7 @@
         const ordered = []; prefs.forEach(p => { if (allCards[p.id]) ordered.push({ ...allCards[p.id], visible: p.visible !== false }); });
         Object.keys(allCards).forEach(id => { if (!ordered.find(o => o.id === id)) ordered.push({ ...allCards[id], visible: true }); });
         let html = ''; ordered.forEach((item, idx) => {
-            html += `<div class="hd-cust-item" draggable="true" data-cust-id="${item.id}"><span class="hd-cust-item__handle">&#x2630;</span><div class="hd-cust-item__label">${item.label}</div><button class="hd-cust-item__toggle ${item.visible ? 'hd-cust-item__toggle--on' : ''}" data-cust-toggle="${item.id}"></button></div>`;
+            html += `<div class="hd-cust-item" draggable="true" data-cust-id="${escHtml(item.id)}"><span class="hd-cust-item__handle">&#x2630;</span><div class="hd-cust-item__label">${escHtml(item.label)}</div><button class="hd-cust-item__toggle ${item.visible ? 'hd-cust-item__toggle--on' : ''}" data-cust-toggle="${escHtml(item.id)}"></button></div>`;
         });
         custList.innerHTML = html;
         initCustDrag();
@@ -515,25 +515,25 @@
                 <a href="{% url 'ticket-view' %}?ticket_tab=all_tickets&open_tab=All%20Tickets&is_open=true&filter_applied=1${createdDateRangeParams(data.period_from_date, data.period_to_date)}" class="hd-kpi-card">
                     <div class="hd-kpi-card__icon hd-kpi-card__icon--blue"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/></svg></div>
                     <div class="hd-kpi-card__label">{% trans "Open Tickets"|escapejs %}</div>
-                    <div class="hd-kpi-card__value">${data.open_tickets}</div>
-                    <div class="hd-kpi-card__sub"><span class="hd-badge hd-badge--amber">${data.new_tickets} {% trans "New"|escapejs %}</span><span class="hd-badge hd-badge--blue">${data.in_progress} {% trans "In Progress"|escapejs %}</span><span class="hd-badge hd-badge--red">${data.on_hold} {% trans "On Hold"|escapejs %}</span></div>
+                    <div class="hd-kpi-card__value">${escHtml(data.open_tickets)}</div>
+                    <div class="hd-kpi-card__sub"><span class="hd-badge hd-badge--amber">${escHtml(data.new_tickets)} {% trans "New"|escapejs %}</span><span class="hd-badge hd-badge--blue">${escHtml(data.in_progress)} {% trans "In Progress"|escapejs %}</span><span class="hd-badge hd-badge--red">${escHtml(data.on_hold)} {% trans "On Hold"|escapejs %}</span></div>
                 </a>
-                <div class="hd-kpi-card hd-kpi-card--static" title="${'Resolution Rate (selected period) = Resolved in period (' + data.month_resolved + ') / Created in period (' + data.month_created + ') × 100 = ' + data.resolution_rate + '%'}">
+                <div class="hd-kpi-card hd-kpi-card--static" title="${escHtml('Resolution Rate (selected period) = Resolved in period (' + data.month_resolved + ') / Created in period (' + data.month_created + ') × 100 = ' + data.resolution_rate + '%')}">
                     <div class="hd-kpi-card__icon hd-kpi-card__icon--green"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
                     <div class="hd-kpi-card__label">{% trans "Resolution Rate"|escapejs %}</div>
-                    <div class="hd-kpi-card__value">${data.resolution_rate}%</div>
-                    <div class="hd-kpi-card__sub"><span class="hd-badge hd-badge--green">${data.month_resolved} {% trans "Resolved Of"|escapejs %} ${data.month_created} {% trans "Created"|escapejs %}</span></div>
+                    <div class="hd-kpi-card__value">${escHtml(data.resolution_rate)}%</div>
+                    <div class="hd-kpi-card__sub"><span class="hd-badge hd-badge--green">${escHtml(data.month_resolved)} {% trans "Resolved Of"|escapejs %} ${escHtml(data.month_created)} {% trans "Created"|escapejs %}</span></div>
                 </div>
                 <a href="{% url 'ticket-view' %}?ticket_tab=all_tickets&open_tab=All%20Tickets&is_overdue=true&filter_applied=1" class="hd-kpi-card">
                     <div class="hd-kpi-card__icon hd-kpi-card__icon--red"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
                     <div class="hd-kpi-card__label">{% trans "Overdue"|escapejs %}</div>
-                    <div class="hd-kpi-card__value">${data.overdue}</div>
+                    <div class="hd-kpi-card__value">${escHtml(data.overdue)}</div>
                     <div class="hd-kpi-card__sub"><span class="hd-badge hd-badge--amber">{% trans "Past Deadline"|escapejs %}</span></div>
                 </a>
                 <a href="{% url 'ticket-view' %}?ticket_tab=all_tickets&open_tab=All%20Tickets&is_unassigned=true&filter_applied=1" class="hd-kpi-card">
                     <div class="hd-kpi-card__icon hd-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="11" x2="23" y2="11"/></svg></div>
                     <div class="hd-kpi-card__label">{% trans "Unassigned"|escapejs %}</div>
-                    <div class="hd-kpi-card__value">${data.unassigned}</div>
+                    <div class="hd-kpi-card__value">${escHtml(data.unassigned)}</div>
                     <div class="hd-kpi-card__sub"><span class="hd-badge hd-badge--amber">{% trans "Awaiting Assignment"|escapejs %}</span></div>
                 </a>`;
         });
@@ -601,13 +601,12 @@
     loadPriorityBreakdown();
 
     // ─── Shared pie/donut legend ───
-    const escHtml = (v) => String(v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     function createPieLegend({ el, chartKey, noun }) {
         const prefId = el.id || chartKey;
         let items = [];
         let selected = new Set();
         let visible = 0;
-        const dot = (c) => `<span class="hd-pie-chip__dot" style="background:${c}"></span>`;
+        const dot = (c) => `<span class="hd-pie-chip__dot" style="background:${escHtml(c)}"></span>`;
 
         function series() {
             return items.map(it => selected.has(it.key) ? it.value : 0);
@@ -615,7 +614,7 @@
         function chipsHtml(k) {
             return items.slice(0, k).map(it => {
                 const on = selected.has(it.key);
-                return `<button type="button" class="hd-pie-chip${on ? '' : ' is-off'}" data-key="${escHtml(it.key)}" title="${escHtml(it.name)}: ${it.value}">${dot(it.color)}<span class="hd-pie-chip__name">${escHtml(it.name)}</span></button>`;
+                return `<button type="button" class="hd-pie-chip${on ? '' : ' is-off'}" data-key="${escHtml(it.key)}" title="${escHtml(it.name)}: ${escHtml(it.value)}">${dot(it.color)}<span class="hd-pie-chip__name">${escHtml(it.name)}</span></button>`;
             }).join('');
         }
         function refreshState() {
@@ -641,7 +640,7 @@
             if (rest.length) {
                 html += `<span class="hd-pie-more"><button type="button" class="hd-pie-chip hd-pie-chip--more">+${rest.length} ${escHtml(noun)}</button>`
                     + `<div class="hd-pie-pop"><div class="hd-pie-pop__box"><div class="hd-pie-pop__list">`
-                    + rest.map(it => `<label class="hd-pie-pop__row"><input type="checkbox" data-key="${escHtml(it.key)}"${selected.has(it.key) ? ' checked' : ''}>${dot(it.color)}<span class="hd-pie-pop__text"><span>${escHtml(it.name)}</span></span><span class="hd-pie-pop__count">${it.value}</span></label>`).join('')
+                    + rest.map(it => `<label class="hd-pie-pop__row"><input type="checkbox" data-key="${escHtml(it.key)}"${selected.has(it.key) ? ' checked' : ''}>${dot(it.color)}<span class="hd-pie-pop__text"><span>${escHtml(it.name)}</span></span><span class="hd-pie-pop__count">${escHtml(it.value)}</span></label>`).join('')
                     + `</div></div></div></span>`;
             }
             el.innerHTML = html;
@@ -789,13 +788,13 @@
             const sc = { new: 'hd-badge--amber', in_progress: 'hd-badge--amber', on_hold: 'hd-badge--red', resolved: 'hd-badge--green', canceled: '' };
             const sl = { new: '{% trans "New"|escapejs %}', in_progress: '{% trans "In Progress"|escapejs %}', on_hold: '{% trans "On Hold"|escapejs %}', resolved: '{% trans "Resolved"|escapejs %}', canceled: '{% trans "Canceled"|escapejs %}' };
             el.innerHTML = data.tickets.map(t => `
-                <a href="/helpdesk/ticket-detail/${t.id}/" class="hd-ticket-item">
-                    <div class="hd-priority-dot hd-priority-dot--${t.priority}"></div>
+                <a href="/helpdesk/ticket-detail/${escHtml(t.id)}/" class="hd-ticket-item">
+                    <div class="hd-priority-dot hd-priority-dot--${escHtml(t.priority)}"></div>
                     <div class="hd-ticket-item__info">
-                        <div class="hd-ticket-item__title">${t.title}</div>
-                        <div class="hd-ticket-item__meta">${t.ticket_id} · ${t.employee} · ${t.date}</div>
+                        <div class="hd-ticket-item__title">${escHtml(t.title)}</div>
+                        <div class="hd-ticket-item__meta">${escHtml(t.ticket_id)} · ${escHtml(t.employee)} · ${escHtml(t.date)}</div>
                     </div>
-                    <span class="hd-badge ${sc[t.status] || ''}">${sl[t.status] || t.status}</span>
+                    <span class="hd-badge ${escHtml(sc[t.status] || '')}">${escHtml(sl[t.status] || t.status)}</span>
                 </a>`).join('');
         }).catch(() => { document.getElementById('hd-recent').innerHTML = '<div class="hd-info-panel__empty">{% trans "No data"|escapejs %}</div>'; });
     }
