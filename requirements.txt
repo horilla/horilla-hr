@@ -25,7 +25,7 @@
 # Do not "tidy" the ranges into exact pins.
 
 # Core Django
-Django~=5.2.17  # ~= keeps 5.2.x security patches (CVE-2025-64459 fixed in 5.2.8)
+Django~=5.2.20  # ~= keeps 5.2.x security patches; 5.2.17 to 5.2.19 have known CVEs
 django-environ==0.14.0
 psycopg2-binary>=2.9.13,<3
 
@@ -75,11 +75,11 @@ XlsxWriter==3.2.9
 # which XSS-checks the rendered body before wkhtmltopdf sees it.
 pdfkit==1.0.0
 PyMuPDF>=1.28.2,<2
-# svglib arrives through xhtml2pdf and is pinned because 1.5.1 has an unbounded
-# <use> expansion in svg2rlg() (CVE-2026-132275); 2.3.1 fixes it and needs
-# reportlab 4.4.3 or newer, which xhtml2pdf 0.2.17 allows (reportlab<5).
+# svglib arrives through xhtml2pdf (which asks for svglib>=1.2.1, no upper
+# limit). The floor is here because 1.5.1 has an unbounded <use> expansion in
+# svg2rlg() (CVE-2026-132275) and versions before 2.5.0 have CVE-2026-137952.
 reportlab==4.4.10
-svglib==2.3.1
+svglib>=2.5.0,<3
 xhtml2pdf==0.2.17
 
 # Web scraping & HTML
