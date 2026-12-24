@@ -47,8 +47,12 @@ else:
     ALLOWED_HOSTS = ALLOWED_HOSTS or list(LOCAL_HOSTS)
     validate_debug_secrets(SECRET_KEY, ALLOWED_HOSTS)
 
-# DEBUG on and reachable from this computer only: the documented development
-# values are good enough here, and nowhere else.
+# A development server that answers to local names only. The caller writes the Host
+# header, so this does not say where a request comes from (see base/views.py,
+# _is_same_computer).
 IS_LOCAL_DEBUG = not IS_PRODUCTION and all(map(is_local_host, ALLOWED_HOSTS))
+# Set by the development docker-compose.yml only, whose port is bound to this
+# computer: there every browser arrives with the address of the Docker gateway.
+HORILLA_DEV_COMPOSE = HORILLA_DEV_COMPOSE and not IS_PRODUCTION
 if IS_LOCAL_DEBUG:
     DB_INIT_PASSWORD = DB_INIT_PASSWORD or LOCAL_DB_INIT_PASSWORD

@@ -501,6 +501,9 @@ EMAIL_BACKEND = "base.backends.ConfiguredEmailBackend"
 # Opens the first-run setup in the browser. Production has no default; the Docker
 # container makes one when it is not set (see horilla/startup_secrets.py).
 DB_INIT_PASSWORD = env("DB_INIT_PASSWORD", default="")
+# Accept the documented development setup password from the Docker gateway. Only for
+# the development docker-compose.yml; never in effect in production.
+HORILLA_DEV_COMPOSE = env.bool("HORILLA_DEV_COMPOSE", default=False)
 
 # ========================================
 # PERMISSIONS / CUSTOM LOGIC

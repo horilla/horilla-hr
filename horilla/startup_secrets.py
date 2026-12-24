@@ -56,7 +56,8 @@ def is_published_key(value):
     )
 
 
-def _is_published_password(value):
+def is_published_password(value):
+    """Whether this DB_INIT_PASSWORD is an example that anybody can read."""
     return value in INSECURE_DB_INIT_PASSWORDS or _is_placeholder(value)
 
 
@@ -64,7 +65,7 @@ def setup_password_problem(value):
     """Why this DB_INIT_PASSWORD protects nothing, or None when it is fine."""
     if not value:
         return "is not set"
-    if _is_published_password(value):
+    if is_published_password(value):
         return "is an example value that anybody can read"
     if len(value) < DB_INIT_PASSWORD_MIN_LENGTH:
         return f"is shorter than {DB_INIT_PASSWORD_MIN_LENGTH} characters"
@@ -88,7 +89,7 @@ def _is_replaceable(name, value):
             or value.startswith("django-insecure-")
             or value.startswith("change-me")
         )
-    return _is_published_password(value)
+    return is_published_password(value)
 
 
 def _kept_file(name, env):

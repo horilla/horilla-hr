@@ -6,11 +6,18 @@ overrides, so what is checked is what the server really runs with.
 """
 
 import ipaddress
+import logging
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ImproperlyConfigured
 
-from horilla.startup_secrets import is_published_key, setup_password_problem
+from horilla.startup_secrets import (
+    is_published_key,
+    is_published_password,
+    setup_password_problem,
+)
+
+logger = logging.getLogger(__name__)
 
 # Used when DEBUG is on and nothing else is configured.
 LOCAL_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
@@ -67,7 +74,14 @@ def validate_production_secrets(secret_key, allowed_hosts, db_init_password):
         )
 
     problem = setup_password_problem(db_init_password)
-    if problem:
+    if problem and db_init_password and not is_published_password(db_init_password):
+        # Too short, but their own. An installation that finished its setup has no
+        # more use for the password and must start; the setup page refuses it.
+        logger.warning(
+            "DB_INIT_PASSWORD %s. The first-run setup stays closed until it is longer.",
+            problem,
+        )
+    elif problem:
         errors.append(
             f"DB_INIT_PASSWORD {problem}. Set a random value of your own; it opens "
             "the first-run setup."

@@ -94,11 +94,10 @@ class StartUp(SimpleTestCase):
             "['.example.test', 'hr.other.test']",
         )
 
-    def test_a_known_or_short_setup_password_is_refused_in_production(self):
+    def test_a_known_or_missing_setup_password_is_refused_in_production(self):
         for value in (
             "",
-            "x",
-            "short-one",
+            "change-me",
             "change-me-db-init-password",
             "Change-Me-something-else",
             "replace-with-your-own-init-password",
@@ -109,6 +108,25 @@ class StartUp(SimpleTestCase):
                 self.assertRefused(
                     {**GOOD, "DB_INIT_PASSWORD": value}, "DB_INIT_PASSWORD"
                 )
+
+    def test_a_short_setup_password_of_their_own_gives_a_warning(self):
+        # Installations that finished their setup long ago must start after an upgrade.
+        code, out = start({**GOOD, "DB_INIT_PASSWORD": "qz7-Kp"})
+        self.assertEqual(code, 0, out[-1500:])
+        self.assertIn("DB_INIT_PASSWORD is shorter than 12 characters", out)
+        self.assertNotIn("qz7-Kp", out)
+        self.assertNotIn("DB_INIT_PASSWORD is", start(GOOD)[1])
+
+    def test_the_development_setup_switch_is_off_in_production(self):
+        show = "settings.HORILLA_DEV_COMPOSE"
+        switch = {"HORILLA_DEV_COMPOSE": "1"}
+        self.assertEqual(self.assertStarts({**LOCAL, **switch}, show), "True")
+        self.assertEqual(self.assertStarts(LOCAL, show), "False")
+        for env in (
+            {**GOOD, **switch},
+            {**GOOD, **switch, "DEBUG": "True", "HORILLA_ENV": "production"},
+        ):
+            self.assertEqual(self.assertStarts(env, show), "False")
 
     def test_a_known_key_with_debug_is_for_local_use_only(self):
         self.assertEqual(self.assertStarts(LOCAL), "False")
@@ -204,6 +222,20 @@ class ShippedExamples(SimpleTestCase):
         text = (ROOT / "docker-compose.yml").read_text()
         self.assertIn('"127.0.0.1:8000:8000"', text)
         self.assertNotIn('- "8000:8000"', text)
+
+    def test_only_the_development_stack_sets_the_setup_switch(self):
+        self.assertIn(
+            "- HORILLA_DEV_COMPOSE=1", (ROOT / "docker-compose.yml").read_text()
+        )
+        production = (ROOT / "docker-compose.prod.yml").read_text()
+        self.assertNotIn("HORILLA_DEV_COMPOSE", production)
+        # Both services replace the development environment instead of adding to it.
+        for service in ("web", "scheduler"):
+            block = re.search(
+                rf"^  {service}:\n((?:    .*\n|\s*\n|  +#.*\n)+)", production, re.M
+            ).group(1)
+            self.assertIn("    environment: !override\n", block)
+        self.assertNotIn("HORILLA_DEV_COMPOSE", (ROOT / ".env.dist").read_text())
 
 
 class GeneratedSecrets(SimpleTestCase):

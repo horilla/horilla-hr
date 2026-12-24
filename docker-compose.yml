@@ -25,6 +25,9 @@ services:
       - SECRET_KEY=dev-secret-key-change-in-production
       - ALLOWED_HOSTS=localhost,127.0.0.1,0.0.0.0
       - CSRF_TRUSTED_ORIGINS=http://localhost:8000
+      # Accept the public setup password below, although requests arrive from the
+      # Docker gateway. Safe only because the port above is bound to 127.0.0.1.
+      - HORILLA_DEV_COMPOSE=1
       - DATABASE_URL=postgres://horilla_user:horilla_pass@db:5432/horilla_db
       - DB_INIT_PASSWORD=dev-init-password-change-in-production
       - REDIS_URL=redis://:horilla_pass@redis:6379/0

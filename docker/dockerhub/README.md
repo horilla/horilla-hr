@@ -103,7 +103,7 @@ In production the container does not start without `ALLOWED_HOSTS`, and it refus
 | `DEBUG` | `0` in production. `1` exposes tracebacks and disables security checks. |
 | `ALLOWED_HOSTS` | Comma-separated hostnames. Keep `localhost` for the health check. Startup aborts if any entry contains `*`. |
 | `CSRF_TRUSTED_ORIGINS` | Comma-separated, **must include the scheme** (`https://hr.example.com`). |
-| `DB_INIT_PASSWORD` | Opens the first-run setup screen. Generated when not set. Your own value needs 12 or more characters. |
+| `DB_INIT_PASSWORD` | Opens the first-run setup screen. Generated when not set. With an own value of fewer than 12 characters Horilla starts with a warning, but the setup screen stays closed. |
 
 ### Database
 

@@ -92,7 +92,7 @@ docker compose up -d
 
 Then open <http://localhost:8000>. The first boot applies every migration before the web server starts, which takes a few minutes on an empty database.
 
-On a new database the sign-in page shows an **Initialize Database** button. It asks for `DB_INIT_PASSWORD` (in this development Compose file it is `dev-init-password-change-in-production`), then lets you create the first administrator. The development stack answers on this computer only. Full Docker guide, including production deployment: [docker/README.md](docker/README.md).
+On a new database the sign-in page shows an **Initialize Database** button. It asks for `DB_INIT_PASSWORD` (in this development Compose file it is `dev-init-password-change-in-production`), then lets you create the first administrator. The development stack and this password work on this computer only. Full Docker guide, including production deployment: [docker/README.md](docker/README.md).
 
 ### Run it in production with the official image
 

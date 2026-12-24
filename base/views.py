@@ -7,6 +7,7 @@ This module is used to map url pattens with django views or methods
 import calendar
 import csv
 import hmac
+import ipaddress
 import json
 import logging
 import mimetypes
@@ -324,6 +325,25 @@ SETUP_PASSWORD_ADDRESS_LIMIT = 5
 SETUP_PASSWORD_TOTAL_LIMIT = 50
 
 
+def _is_same_computer(request):
+    """
+    Whether the browser runs on the computer of this development server.
+
+    Judged by the connection. The Host header and X-Forwarded-For are written by
+    the caller, and behind a reverse proxy the browser can be anywhere.
+    """
+    from horilla.client_ip import is_trusted_proxy
+
+    try:
+        peer = ipaddress.ip_address(request.META.get("REMOTE_ADDR") or "")
+    except ValueError:
+        return False
+    peer = getattr(peer, "ipv4_mapped", None) or peer
+    if is_trusted_proxy(peer):
+        return False
+    return peer.is_loopback or settings.HORILLA_DEV_COMPOSE
+
+
 def _setup_password_error(request, password):
     """
     Check the DB_INIT_PASSWORD typed on the setup or the demo data form.
@@ -333,12 +353,16 @@ def _setup_password_error(request, password):
     from horilla.client_ip import client_ip
 
     expected = settings.DB_INIT_PASSWORD
-    # The example password of the development setup is good for local use only.
-    if setup_password_problem(expected) and not (expected and settings.IS_LOCAL_DEBUG):
-        logger.error("First-run setup refused: DB_INIT_PASSWORD is not a private value")
+    problem = setup_password_problem(expected)
+    # The example password of the development setup is public, so it is good only
+    # on the computer the development server runs on.
+    if problem and not (
+        expected and settings.IS_LOCAL_DEBUG and _is_same_computer(request)
+    ):
+        logger.error("First-run setup refused: DB_INIT_PASSWORD %s", problem)
         return _(
-            "Setup is closed until the server has a private DB_INIT_PASSWORD. "
-            "Set one and restart Horilla."
+            "Setup is closed until the server has a private DB_INIT_PASSWORD of 12 "
+            "or more characters. Set one and restart Horilla."
         )
     counters = (
         (

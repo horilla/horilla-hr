@@ -71,12 +71,78 @@ class FreshInstallation(SetupCase):
                 cache.clear()
                 self.assertFalse(self.verify(value or "", client=Client()))
 
-    def test_the_documented_password_works_in_local_development(self):
-        value = "dev-init-password-change-in-production"
-        with override_settings(
-            DB_INIT_PASSWORD=value, IS_PRODUCTION=False, IS_LOCAL_DEBUG=True
-        ):
-            self.assertTrue(self.verify(value))
+
+DOCUMENTED = "dev-init-password-change-in-production"
+NETWORK = "198.51.100.7"
+
+
+@override_settings(
+    DB_INIT_PASSWORD=DOCUMENTED,
+    IS_PRODUCTION=False,
+    IS_LOCAL_DEBUG=True,
+    HORILLA_DEV_COMPOSE=False,
+    HORILLA_TRUSTED_PROXIES=[],
+    ALLOWED_HOSTS=["localhost"],
+)
+class DocumentedPassword(SetupCase):
+    """The development setup password is public: it works on the same computer only."""
+
+    def opens(self, peer, **extra):
+        cache.clear()
+        return self.verify(
+            DOCUMENTED, Client(), REMOTE_ADDR=peer, HTTP_HOST="localhost", **extra
+        )
+
+    def test_accepted_from_the_same_computer(self):
+        for peer in ("127.0.0.1", "127.0.0.9", "::1", "::ffff:127.0.0.1"):
+            with self.subTest(peer=peer):
+                self.assertTrue(self.opens(peer))
+
+    def test_refused_from_the_network_whatever_the_headers_say(self):
+        for peer in (NETWORK, "192.168.1.20", "172.18.0.1", "0.0.0.0", "", "unknown"):
+            with self.subTest(peer=peer):
+                self.assertFalse(self.opens(peer))
+        with override_settings(HORILLA_TRUSTED_PROXIES=[NETWORK]):
+            self.assertFalse(self.opens(NETWORK, HTTP_X_FORWARDED_FOR="127.0.0.1"))
+
+    def test_refused_through_a_reverse_proxy(self):
+        # The peer is then the proxy, and the browser can be anywhere.
+        for peer, compose in (("127.0.0.1", False), ("172.18.0.5", True)):
+            with self.subTest(peer=peer), override_settings(
+                HORILLA_TRUSTED_PROXIES=[peer], HORILLA_DEV_COMPOSE=compose
+            ):
+                self.assertFalse(self.opens(peer, HTTP_X_FORWARDED_FOR=NETWORK))
+
+    def test_the_development_compose_file_accepts_the_docker_gateway(self):
+        with override_settings(HORILLA_DEV_COMPOSE=True):
+            self.assertTrue(self.opens("172.18.0.1"))
+            with override_settings(IS_LOCAL_DEBUG=False, IS_PRODUCTION=True):
+                self.assertFalse(self.opens("172.18.0.1"))
+                self.assertFalse(self.opens("127.0.0.1"))
+
+    def test_an_own_password_works_from_the_network(self):
+        with override_settings(DB_INIT_PASSWORD=SETUP_PASSWORD):
+            self.assertTrue(
+                self.verify(client=Client(), REMOTE_ADDR=NETWORK, HTTP_HOST="localhost")
+            )
+
+    def test_the_demo_form_follows_the_same_rule(self):
+        for peer, expected in ((NETWORK, False), ("127.0.0.1", True)):
+            with self.subTest(peer=peer), mock.patch(
+                "base.demo_data.fixtures.demo_fixture_files",
+                side_effect=RuntimeError("accepted"),
+            ):
+                try:
+                    Client().post(
+                        reverse("load-demo-database"),
+                        {"load_data_password": DOCUMENTED},
+                        REMOTE_ADDR=peer,
+                        HTTP_HOST="localhost",
+                    )
+                    accepted = False
+                except RuntimeError:
+                    accepted = True
+                self.assertEqual(accepted, expected)
 
 
 class WrongSetupPasswords(SetupCase):

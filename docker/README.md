@@ -178,7 +178,7 @@ make logs
 | `CSRF_TRUSTED_ORIGINS` | `http://localhost:8000` | Full URLs for CSRF validation. Must include protocol |
 | `DATABASE_URL` | `postgres://...@db:5432/...` | PostgreSQL connection string. `db` is the Docker service name |
 | `HORILLA_BASE_URL` | unset | The web address for links in mails, for example `https://hr.example.com`. When unset it is taken from the two settings above |
-| `DB_INIT_PASSWORD` | `dev-init-password...` | Opens the first-run setup. In production leave it empty and the container generates one, or set 12 or more characters of your own |
+| `DB_INIT_PASSWORD` | `dev-init-password...` | Opens the first-run setup. In production leave it empty and the container generates one, or set 12 or more characters of your own: with a shorter one Horilla starts with a warning, but the setup stays closed |
 | `REDIS_URL` | `redis://:...@redis:6379/0` | Redis connection string (includes password) |
 
 #### PostgreSQL Settings
