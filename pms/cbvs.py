@@ -1,6 +1,5 @@
 from typing import Any
 
-from django import template
 from django.contrib import messages
 from django.http import HttpResponse
 from django.shortcuts import render
@@ -8,11 +7,11 @@ from django.urls import reverse_lazy
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from base.mail_text import render_mail_subject
 from base.methods import (
     check_manager,
     filter_own_and_subordinate_recordes,
     is_reportingmanager,
-    sanitize_mail_template_body,
 )
 from employee.models import Employee
 from horilla import horilla_middlewares
@@ -449,10 +448,9 @@ class BulkFeedbackFormView(views.HorillaFormView):
                 manager_id = (
                     reporting_manager if cleaned_data["include_manager"] else None
                 )
-                title_template = cleaned_data["title"]
-                temp = template.Template(sanitize_mail_template_body(title_template))
-                title_context = template.Context({"employee": employee})
-                render_title = temp.render(title_context)
+                render_title = render_mail_subject(
+                    cleaned_data["title"], {"employee": employee}
+                )
                 data = {
                     "review_cycle": render_title,
                     "employee_id": employee,

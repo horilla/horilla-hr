@@ -19,16 +19,12 @@ from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
-from django.template import Context, Template
 from django.utils import timezone
 from django.utils.text import slugify
 from django.utils.translation import gettext as _
 
-from base.methods import (
-    build_safe_template_request,
-    generate_pdf,
-    sanitize_mail_template_body,
-)
+from base.mail_text import render_mail_text
+from base.methods import generate_pdf
 from horilla_firma.firma_api import (
     ALREADY_SENT,
     EMAIL_PATTERN,
@@ -177,19 +173,12 @@ def render_offer_letter_pdf(request, mail_template, candidate):
 
     Raises SendRefused when the PDF could not be made.
     """
-    body = Template(sanitize_mail_template_body(mail_template.body))
     try:
         employee = request.user.employee_get
     except Exception:
         employee = None
-    html = body.render(
-        Context(
-            {
-                "instance": candidate,
-                "self": employee,
-                "request": build_safe_template_request(request),
-            }
-        )
+    html = render_mail_text(
+        mail_template.body, {"instance": candidate, "self": employee}
     )
     response = generate_pdf(html, {}, path=False, title=mail_template.title)
     content = getattr(response, "content", b"") or b""

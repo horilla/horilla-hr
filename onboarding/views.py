@@ -20,7 +20,6 @@ import secrets
 from datetime import datetime
 from urllib.parse import parse_qs
 
-from django import template
 from django.contrib import messages
 from django.contrib.auth import login
 from django.contrib.staticfiles import finders
@@ -38,13 +37,13 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods, require_POST
 
 from base.backends import ConfiguredEmailBackend
+from base.mail_text import render_mail_text
 from base.methods import (
     closest_numbers,
     generate_pdf,
     get_key_instances,
     get_pagination,
     parse_id_list,
-    sanitize_mail_template_body,
     sortby,
 )
 from base.models import HorillaMailTemplate, JobPosition
@@ -601,7 +600,11 @@ def candidates_view(request):
     previous_data = request.GET.urlencode()
     page_number = request.GET.get("page")
     page_obj = paginator_qry(candidate_filter_obj.qs, page_number)
-    mail_templates = HorillaMailTemplate.objects.all()
+    mail_templates = (
+        HorillaMailTemplate.objects.all()
+        if request.user.has_perm("base.view_horillamailtemplate")
+        else HorillaMailTemplate.objects.none()
+    )
     data_dict = parse_qs(previous_data)
     get_key_instances(Candidate, data_dict)
     return render(
@@ -809,6 +812,10 @@ def email_send(request):
     template_attachment_ids = parse_id_list(
         request.POST.getlist("template_attachment_ids")
     )
+    if template_attachment_ids and not request.user.has_perm(
+        "base.view_horillamailtemplate"
+    ):
+        return handle_no_permission(request)
     joining_date = None
     probation_end = None
     try:
@@ -872,11 +879,9 @@ def email_send(request):
 
         # Generate PDFs
         for html in bodys:
-            template_bdy = template.Template(sanitize_mail_template_body(html))
-            context = template.Context(
-                {"instance": candidate, "self": request.user.employee_get}
+            render_bdy = render_mail_text(
+                html, {"instance": candidate, "self": request.user.employee_get}
             )
-            render_bdy = template_bdy.render(context)
 
             attachments.append(
                 (

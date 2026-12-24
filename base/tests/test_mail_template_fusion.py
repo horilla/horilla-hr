@@ -1,24 +1,18 @@
-"""Mail-template sanitizing: dropped pieces must not fuse into a working tag.
+"""Mail text: dropped pieces must not fuse into a working placeholder.
 
-The sanitizer removes forbidden constructs and joins what is left. The renderer
-then lexes the joined text afresh, so text on either side of a removed piece could
-fuse into a construct the check never saw: ``{`` + a removed comment +
-``% firstof instance.employee_user_id.password %}`` rendered the user's password
-hash. These tests use a real user with a real hash and the real renderer.
+``render_mail_text`` drops what is not a listed placeholder and reads the text
+only once, so what is left around a dropped piece is never looked at again. These
+tests use a real user with a real hash and the real renderer.
 """
 
 import itertools
 
-from django import template
 from django.contrib.auth.models import Permission
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from base.forms import MailTemplateForm
-from base.methods import (
-    sanitize_mail_template_body,
-    sanitize_mail_template_placeholders,
-)
+from base.mail_text import render_mail_text
 from horilla.testkit import make_company, make_employee, make_user
 
 HASH_PATH = "instance.employee_user_id.password"
@@ -37,14 +31,8 @@ class FusionBase(TestCase):
         cls.hash = cls.user.password
         assert cls.hash.startswith(("pbkdf2", "argon2", "bcrypt", "md5", "sha1"))
 
-    def render(self, body, *, preview=False):
-        words = set(MailTemplateForm().get_employee_template_language().values())
-        body = sanitize_mail_template_body(body)
-        if preview:
-            body = sanitize_mail_template_placeholders(body, words)
-        return template.Template(body).render(
-            template.Context({"instance": self.me, "self": self.me})
-        )
+    def render(self, body):
+        return render_mail_text(body, {"instance": self.me, "self": self.me})
 
     def assertNoHash(self, rendered, source):
         self.assertNotIn(self.hash, rendered, f"hash leaked via {source!r}")
@@ -61,20 +49,14 @@ class DocumentedPayloadTests(FusionBase):
 
     def test_the_hash_is_never_rendered(self):
         for payload in self.PAYLOADS:
-            for preview in (False, True):
-                with self.subTest(payload=payload, preview=preview):
-                    self.assertNoHash(self.render(payload, preview=preview), payload)
-
-    def test_the_sanitized_text_holds_no_live_construct_naming_a_secret(self):
-        # The word may survive as inert text; what must not survive is a variable
-        # or tag, as the renderer's own lexer sees it, that names it.
-        from django.template.base import Lexer, TokenType
-
-        for payload in self.PAYLOADS:
             with self.subTest(payload=payload):
-                for token in Lexer(sanitize_mail_template_body(payload)).tokenize():
-                    if token.token_type != TokenType.TEXT:
-                        self.assertNotIn("password", token.contents)
+                self.assertNoHash(self.render(payload), payload)
+
+    def test_a_value_that_looks_like_a_placeholder_stays_text(self):
+        # The text is read once: a value put into it is not read again.
+        self.me.employee_first_name = "{{ " + HASH_PATH + " }}"
+        rendered = self.render("Hi {{ instance.get_full_name }}")
+        self.assertIn("{{ " + HASH_PATH + " }}", rendered)
 
 
 class FuzzTests(FusionBase):
@@ -108,23 +90,10 @@ class FuzzTests(FusionBase):
 
     def test_no_sequence_renders_the_hash(self):
         rendered_count = 0
-        for index, body in enumerate(self.sequences()):
-            # the preview path (a second sanitizer) is slower: try it on a spread
-            for preview in (False,) if index % 7 else (False, True):
-                try:
-                    rendered = self.render(body, preview=preview)
-                except template.TemplateSyntaxError:
-                    continue  # a body that does not compile renders nothing
-                rendered_count += 1
-                self.assertNoHash(rendered, body)
+        for body in self.sequences():
+            self.assertNoHash(self.render(body), body)
+            rendered_count += 1
         self.assertGreater(rendered_count, 20000)
-
-    def test_the_sanitized_output_is_stable(self):
-        # Sanitizing twice must change nothing further: a second pass that keeps
-        # removing things means the first pass left something that should have gone.
-        for body in itertools.islice(self.sequences(), 0, 8000):
-            once = sanitize_mail_template_body(body)
-            self.assertEqual(sanitize_mail_template_body(once), once, body)
 
 
 class WiderWordsTests(FusionBase):
@@ -136,23 +105,37 @@ class WiderWordsTests(FusionBase):
             "instance.employee_user_id.password",
         ):
             with self.subTest(path=path):
-                self.assertEqual(sanitize_mail_template_body("{{ " + path + " }}"), "")
+                self.assertEqual(self.render("{{ " + path + " }}"), "")
 
-    def test_ordinary_templates_are_kept(self):
+    def test_ordinary_templates_are_filled(self):
         body = (
             "Hello {{ instance.get_full_name }}, from {{ self.get_full_name }}"
             "{% if instance %} welcome{% endif %}"
         )
-        self.assertEqual(sanitize_mail_template_body(body), body)
+        name = self.me.get_full_name()
+        self.assertEqual(self.render(body), f"Hello {name}, from {name} welcome")
 
     def test_text_that_merely_mentions_a_word_is_kept(self):
         body = "Please reset your password and check your bank details."
-        self.assertEqual(sanitize_mail_template_body(body), body)
+        self.assertEqual(self.render(body), body)
 
-    def test_allowed_placeholders_survive_the_preview_filter(self):
-        words = set(MailTemplateForm().get_employee_template_language().values())
-        body = "Hi {{ instance.get_full_name }}!"
-        self.assertEqual(sanitize_mail_template_placeholders(body, words), body)
+    def test_the_words_the_editor_offers_are_listed(self):
+        from base.mail_text import unsupported_placeholders
+
+        form = MailTemplateForm()
+        employee, candidate = {"employee.Employee"}, {"recruitment.Candidate"}
+        for words, models in (
+            (form.get_employee_template_language(), employee),
+            (form.get_template_language(), candidate),
+        ):
+            for word in words.values():
+                with self.subTest(word=word):
+                    self.assertEqual(
+                        unsupported_placeholders(
+                            "{{" + word + "}}", {"instance": models, "self": employee}
+                        ),
+                        set(),
+                    )
 
 
 class PreviewPermissionTests(TestCase):
@@ -194,5 +177,5 @@ class PreviewPermissionTests(TestCase):
 
 class SanityTests(SimpleTestCase):
     def test_empty_body_is_unchanged(self):
-        self.assertEqual(sanitize_mail_template_body(""), "")
-        self.assertIsNone(sanitize_mail_template_body(None))
+        self.assertEqual(render_mail_text("", {}), "")
+        self.assertEqual(render_mail_text(None, {}), "")

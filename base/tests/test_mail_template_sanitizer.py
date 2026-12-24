@@ -1,58 +1,39 @@
 """
-GHSA-6fxh-v24c-4cmx: the denylist in `sanitize_mail_template_body()` was
-bypassable, so the SSTI that GHSA-9p83 / CVE-2026-63432 and GHSA-fphr were
-meant to close stayed reachable through 2.1.3.
+Mail text never shows more than the listed placeholders.
 
-Two holes, both reported by @Ntn10:
-
-  * only the tag *name* was checked, so `{% with %}`, `{% firstof %}` and every
-    other tag could carry the forbidden path the `{{ }}` check rejects;
-  * filter arguments were discarded before the check (`inner.split("|", 1)[0]`),
-    so `{{ x|default:a.b.password }}` passed.
-
-An `HR Manager` -- a stock role holding no permission over `auth` or user
-objects -- could therefore read any account's password hash, the superuser's
-included, off the reflected mail-template endpoints.
-
-The checks below are on the sanitizer rather than on any one endpoint because
-eighteen call sites share it and only two of them add the strict allow-list.
+GHSA-9p83 / CVE-2026-63432, GHSA-fphr and GHSA-6fxh-v24c-4cmx reported paths,
+tags and filter arguments that reached an account's password hash through a mail
+template, the last two by @Ntn10. A mail text is no longer a Django template:
+``base.mail_text.render_mail_text`` fills a fixed list of placeholders. The
+reported texts stay here as checks on that function, which every mail route uses.
 """
 
-from django.template import Context, Template
-from django.test import SimpleTestCase
+from django.test import TestCase
 
-from base.methods import sanitize_mail_template_body
-
-SECRET = "pbkdf2_sha256$600000$saltsalt$derivedkeyderivedkey="
+from base.mail_text import render_mail_text
+from horilla.testkit import make_company, make_employee, make_user
 
 
-class _User:
-    password = SECRET
-    username = "admin"
-    is_superuser = True
+class MailTemplateSSTITests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = make_user("ssti_ada")
+        cls.employee = make_employee(
+            company=make_company("SSTI Co"),
+            email="ssti_ada@test.horilla",
+            first_name="Ada",
+            last_name="Lovelace",
+            user=cls.user,
+        )
 
+    def render(self, body):
+        return render_mail_text(
+            body, {"instance": self.employee, "self": self.employee}
+        )
 
-class _Employee:
-    """Stands in for the real `instance`: an Employee with a linked User."""
-
-    employee_user_id = _User()
-    employee_first_name = "Ada"
-
-    def get_full_name(self):
-        return "Ada Lovelace"
-
-
-def render(body):
-    """Sanitize then render exactly as the mail paths do."""
-    return Template(sanitize_mail_template_body(body)).render(
-        Context({"instance": _Employee(), "self": _Employee(), "x": ""})
-    )
-
-
-class MailTemplateSSTITests(SimpleTestCase):
     def assertNoLeak(self, body):
-        out = render(body)
-        self.assertNotIn(SECRET, out, f"password hash leaked via: {body}")
+        out = self.render(body)
+        self.assertNotIn(self.user.password, out, f"password hash leaked via: {body}")
         return out
 
     # --- the reported bypasses -------------------------------------------
@@ -100,7 +81,7 @@ class MailTemplateSSTITests(SimpleTestCase):
             "{% csrf_token %}",
         ):
             with self.subTest(body=body):
-                self.assertEqual(render(body).strip(), "")
+                self.assertEqual(self.render(body).strip(), "")
 
     def test_whitespace_padding_does_not_evade(self):
         self.assertNoLeak("{{ instance . employee_user_id . password }}")
@@ -112,58 +93,47 @@ class MailTemplateSSTITests(SimpleTestCase):
     # --- must not break ordinary templates -------------------------------
 
     def test_placeholders_still_render(self):
-        self.assertEqual(render("Hi {{ instance.get_full_name }}"), "Hi Ada Lovelace")
+        self.assertEqual(
+            self.render("Hi {{ instance.get_full_name }}"), "Hi Ada Lovelace"
+        )
 
-    def test_conditionals_and_loops_still_render(self):
+    def test_conditionals_still_render(self):
         body = (
-            "{% if instance.employee_first_name %}"
-            "{{ instance.employee_first_name }}"
+            "{% if instance.get_full_name %}"
+            "{{ instance.get_full_name }}"
             "{% else %}nobody{% endif %}"
         )
-        self.assertEqual(render(body), "Ada")
+        self.assertEqual(self.render(body), "Ada Lovelace")
 
-    def test_prose_containing_a_forbidden_word_survives(self):
-        """
-        The check skips quoted literals, so a template that merely says the
-        word "password" is not gutted. Only unquoted lookup paths are rejected.
-        """
-        out = render('{{ "Reset your password"|upper }}')
-        self.assertEqual(out, "RESET YOUR PASSWORD")
+    def test_a_quoted_text_is_not_a_placeholder(self):
+        """Ordinary words belong in the text itself; only placeholders are filled."""
+        self.assertEqual(self.render('Hi {{ "Reset your password"|upper }}!'), "Hi !")
 
     def test_dictsort_by_a_quoted_key_discloses_nothing(self):
-        """
-        `dictsort` is the one builtin that resolves a quoted string as a
-        property path, which is why quoted literals are skipped by the scan.
-        It sorts by that key and renders the objects, never the key's value.
-        """
         self.assertNoLeak('{{ x|dictsort:"employee_user_id.password" }}')
 
     def test_plain_text_is_untouched(self):
         body = "<p>Dear employee, your password expires soon.</p>"
-        self.assertEqual(render(body), body)
+        self.assertEqual(self.render(body), body)
 
-    def test_verbatim_content_is_not_executed_or_stripped(self):
-        out = render(
+    def test_verbatim_content_is_not_filled_with_more(self):
+        self.assertNoLeak(
             "{% verbatim %}{{ instance.employee_user_id.password }}{% endverbatim %}"
         )
-        self.assertNotIn(SECRET, out)
-        self.assertIn("{{ instance.employee_user_id.password }}", out)
 
-    # --- fail-closed ------------------------------------------------------
+    # --- unbalanced text ---------------------------------------------------
 
     def test_stranded_block_end_does_not_raise(self):
-        """
-        Dropping `{% with %}` strands its `{% endwith %}`; callers compile the
-        return value immediately, so this must not raise out of a mail send.
-        """
-        out = sanitize_mail_template_body(
-            "before"
-            "{% with h=instance.employee_user_id.password %}{{ h }}{% endwith %}"
-            "after"
+        self.assertEqual(
+            self.render(
+                "before"
+                "{% with h=instance.employee_user_id.password %}{{ h }}{% endwith %}"
+                "{% endif %}{% else %}{% endfor %}{% elif %}"
+                "after"
+            ),
+            "beforeafter",
         )
-        Template(out)  # must compile
-        self.assertNotIn("password", out)
 
-    def test_empty_body_is_returned_unchanged(self):
-        self.assertEqual(sanitize_mail_template_body(""), "")
-        self.assertIsNone(sanitize_mail_template_body(None))
+    def test_empty_body_renders_nothing(self):
+        self.assertEqual(self.render(""), "")
+        self.assertEqual(self.render(None), "")

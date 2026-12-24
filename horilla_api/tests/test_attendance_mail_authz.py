@@ -12,10 +12,10 @@ company:
 - ``OfflineEmployeeMailsend.post`` sent attacker-controlled HTML, from the
   company's own SMTP identity, to that employee's address.
 
-Both are now gated by ``manager_or_owner_permission_required(Employee, ...)``,
-the same instance-scoped decorator GHSA-39gq-9wwx-p8hx introduced for
-EmployeeBankDetails: the owner, someone holding the permission directly, or
-the reporting manager *of the specific employee named in the body*.
+Both now follow the rule of the web mail form: someone holding
+``employee.change_employee`` or the reporting manager *of the specific employee
+named in the body*, not that employee. Reading a stored template also needs
+``base.view_horillamailtemplate``.
 
 ``MailTemplateView.get`` (advisory item 2: any manager could enumerate every
 company mail template) now requires ``base.view_horillamailtemplate`` -- the
@@ -86,19 +86,26 @@ class ConvertedMailTemplateAuthorizationTests(TestCase):
 
     def test_a_manager_of_someone_else_cannot_read_an_unrelated_employees_data(self):
         """The reported attack: manages one person, targets another."""
+        self._allow_templates(self.attacker_user)
         self._auth(self.attacker_user)
         response = self._convert()
         self.assertEqual(response.status_code, 403)
 
+    def _allow_templates(self, user):
+        user.user_permissions.add(
+            Permission.objects.get(codename="view_horillamailtemplate")
+        )
+
     def test_the_employees_actual_manager_can_convert_the_template(self):
         self._auth(self.manager_user)
-        response = self._convert()
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._convert().status_code, 403)
+        self._allow_templates(self.manager_user)
+        self._auth(self.manager_user)
+        self.assertEqual(self._convert().status_code, 200)
 
-    def test_the_employee_themself_can_convert_their_own_template(self):
+    def test_the_employee_themself_cannot_convert_a_template(self):
         self._auth(self.target_user)
-        response = self._convert()
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(self._convert().status_code, 403)
 
 
 class OfflineEmployeeMailsendAuthorizationTests(TestCase):

@@ -299,16 +299,20 @@ class TemplateEngineTextTests(SecurityProofCase):
     )
 
     def test_base12_compound_secret_names_and_dump_methods_are_refused(self):
-        from base.methods import sanitize_mail_template_body
+        from base.mail_text import render_mail_text
 
+        records = {"instance": self.employee, "c": self.company_a}
         for body in self.SECRET_PATHS:
-            self.assertEqual(sanitize_mail_template_body(body), "", body)
+            self.assertEqual(render_mail_text(body, records), "", body)
 
     def test_base12_ordinary_placeholders_survive(self):
-        from base.methods import sanitize_mail_template_body
+        from base.mail_text import render_mail_text
 
         body = "Hi {{ instance.get_full_name }}, welcome to {{ instance.get_company }}"
-        self.assertEqual(sanitize_mail_template_body(body), body)
+        self.assertEqual(
+            render_mail_text(body, {"instance": self.employee}),
+            f"Hi {self.employee.get_full_name()}, welcome to {self.company_a}",
+        )
 
     def _automation(self, details):
         automation = MagicMock()

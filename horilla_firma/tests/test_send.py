@@ -5,7 +5,6 @@ from datetime import timedelta
 from unittest import mock
 
 from django.conf import settings
-from django.template import TemplateSyntaxError
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -348,11 +347,10 @@ class SendDocumentTests(FirmaTestCase):
         self.assertEqual(FirmaSignatureRequest.all_objects.get().status, STATUS_FAILED)
 
     def test_broken_mail_template_is_a_definite_non_send(self):
-        # A body the template engine cannot parse. Not written as a broken tag
-        # in the body itself: sanitize_mail_template_body drops those, so they
-        # never reach the engine.
+        # A body that cannot be filled. Not written as a broken tag in the body
+        # itself: render_mail_text drops those.
         with mock.patch.object(
-            services, "Template", side_effect=TemplateSyntaxError("bad tag")
+            services, "render_mail_text", side_effect=ValueError("bad text")
         ):
             result = services.send(self.request(), self.candidate, self.values())
         self.assertEqual(result.level, "error")

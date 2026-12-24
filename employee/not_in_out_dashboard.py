@@ -7,25 +7,23 @@ This module is used to write context processor methods
 import json
 from datetime import date
 
-from django import template
 from django.apps import apps
 from django.contrib import messages
 from django.core.mail import EmailMessage
 from django.core.paginator import Paginator
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 
 from base.backends import ConfiguredEmailBackend
 from base.forms import MailTemplateForm
+from base.mail_text import render_mail_text
 from base.methods import (
-    build_safe_template_request,
     employees_in_scope,
     export_data,
     filtersubordinatesemployeemodel,
     generate_pdf,
-    sanitize_mail_template_body,
-    sanitize_mail_template_placeholders,
 )
 from base.models import HorillaMailTemplate
 from employee.filters import EmployeeFilter
@@ -247,13 +245,6 @@ def get_mail_preview(request):
         messages.error(request, _("No body provided for mail preview."))
         return HorillaRedirect(request)
 
-    # Strip dangerous template constructs first.
-    body = sanitize_mail_template_body(body)
-    allowed_template_words = set(
-        MailTemplateForm().get_employee_template_language().values()
-    )
-    body = sanitize_mail_template_placeholders(body, allowed_template_words)
-
     emp_id = request.GET.get("emp_id")
     employee_ids = request.POST.getlist("employees")
 
@@ -269,22 +260,23 @@ def get_mail_preview(request):
         if not employee_obj:
             return HttpResponse("Employee not found", status=404)
 
-    # Keep `request` in context, but only as a sanitized proxy.
-    context = {
-        "instance": employee_obj,
-        "model_instance": employee_obj,
-        "self": getattr(request.user, "employee_get", None),
-        "request": build_safe_template_request(request),
-    }
-
-    # Render template
-    rendered_body = template.Template(body).render(template.Context(context)) or " "
+    rendered_body = (
+        render_mail_text(
+            body,
+            {
+                "instance": employee_obj,
+                "model_instance": employee_obj,
+                "self": getattr(request.user, "employee_get", None),
+            },
+        )
+        or " "
+    )
 
     # Add preview note if multiple employees
     if employee_ids and len(employee_ids) > 1 and employee_obj:
         rendered_body = (
             f"<p style='color:gray; font-size:13px;'>"
-            f"Preview shown for {employee_obj.get_full_name()}. "
+            f"Preview shown for {escape(employee_obj.get_full_name())}. "
             f"Mail will be personalized for {len(employee_ids)} employees."
             f"</p>{rendered_body}"
         )
@@ -333,6 +325,7 @@ def send_mail_to_employee(request):
     employees = (employees | employee_obj).distinct()
 
     for employee in employees:
+        records = {"instance": employee, "self": request.user.employee_get}
         bodys = list(
             HorillaMailTemplate.objects.filter(
                 id__in=template_attachment_ids
@@ -342,12 +335,7 @@ def send_mail_to_employee(request):
             (file.name, file.read(), file.content_type) for file in other_attachments
         ]
         for html in bodys:
-            # due to not having solid template we first need to pass the context
-            template_bdy = template.Template(sanitize_mail_template_body(html))
-            context = template.Context(
-                {"instance": employee, "self": request.user.employee_get}
-            )
-            render_bdy = template_bdy.render(context)
+            render_bdy = render_mail_text(html, records)
             attachments.append(
                 (
                     "Document",
@@ -356,11 +344,7 @@ def send_mail_to_employee(request):
                 )
             )
 
-        template_bdy = template.Template(sanitize_mail_template_body(bdy))
-        context = template.Context(
-            {"instance": employee, "self": request.user.employee_get}
-        )
-        render_bdy = template_bdy.render(context)
+        render_bdy = render_mail_text(bdy, records)
         send_to_mail = (
             employee.employee_work_info.email
             if employee.employee_work_info and employee.employee_work_info.email

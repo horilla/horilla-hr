@@ -1,7 +1,6 @@
 import logging
 from datetime import date, datetime, timedelta, timezone
 
-from django import template
 from django.conf import settings
 from django.core.mail import EmailMessage
 from django.db.models import Case, CharField, F, Value, When
@@ -32,10 +31,12 @@ from attendance.views.dashboard import (
 )
 from attendance.views.views import *
 from base.backends import ConfiguredEmailBackend
-from base.methods import generate_pdf, sanitize_mail_template_body
+from base.mail_text import render_mail_text
+from base.methods import employees_in_scope, generate_pdf
 from base.models import HorillaMailTemplate
 from base.views import is_reportingmanger
 from employee.filters import EmployeeFilter
+from employee.not_in_out_dashboard import parse_numeric_ids
 from horilla.decorators import can_act_on_employee
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 
@@ -1210,6 +1211,30 @@ class MailTemplateView(APIView):
         return Response(serializer.data, status=200)
 
 
+def mail_not_allowed(request, employee_id, reads_template):
+    """
+    A denial ``Response`` when the caller may not mail this employee, else None.
+
+    The rule of the web route: ``employee.change_employee`` or a manager of this
+    very employee, and ``base.view_horillamailtemplate`` when the text comes from
+    a stored template. Being the employee the mail is about is not enough.
+    """
+    ids = parse_numeric_ids([employee_id])
+    if ids is None:
+        return Response(
+            {"error": _("Invalid employee selection.")},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    if not employees_in_scope(request, ids, "employee.change_employee") or (
+        reads_template and not request.user.has_perm("base.view_horillamailtemplate")
+    ):
+        return Response(
+            {"error": _("You do not have permission to perform this action.")},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
 class ConvertedMailTemplateConvert(APIView):
     """
     Renders a recruitment mail template with data from a specified employee.
@@ -1220,27 +1245,28 @@ class ConvertedMailTemplateConvert(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    # manager_permission_required only asked whether the caller manages
-    # *anyone*, never whether they manage the employee_id in the body -- any
-    # manager of one person could render this template with any employee's
-    # data (name, personal email, phone, address, ...) and read the result.
-    @manager_or_owner_permission_required(Employee, "employee.change_employee")
     def put(self, request):
         template_id = request.data.get("template_id", None)
         employee_id = request.data.get("employee_id", None)
+        if denied := mail_not_allowed(request, employee_id, reads_template=True):
+            return denied
         employee = Employee.objects.filter(id=employee_id).first()
+        if employee is None:
+            return Response(
+                {"error": _("Employee not found.")},
+                status=status.HTTP_404_NOT_FOUND,
+            )
         bdy = HorillaMailTemplate.objects.filter(id=template_id).first()
         if bdy is None:
             return Response(
                 {"error": _("Mail template not found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        template_bdy = template.Template(sanitize_mail_template_body(bdy.body))
-        context = template.Context(
-            {"instance": employee, "self": request.user.employee_get}
+        return Response(
+            render_mail_text(
+                bdy.body, {"instance": employee, "self": request.user.employee_get}
+            )
         )
-        render_bdy = template_bdy.render(context)
-        return Response(render_bdy)
 
 
 class OfflineEmployeeMailsend(APIView):
@@ -1253,12 +1279,13 @@ class OfflineEmployeeMailsend(APIView):
 
     permission_classes = [IsAuthenticated]
 
-    # Same BOLA as ConvertedMailTemplateConvert above: any manager of one
-    # person could email arbitrary attacker-controlled HTML, from the
-    # company's own SMTP identity, to any employee in the company.
-    @manager_or_owner_permission_required(Employee, "employee.change_employee")
     def post(self, request):
         employee_id = request.POST.get("employee_id")
+        template_attachment_ids = request.POST.getlist("template_attachments")
+        if denied := mail_not_allowed(
+            request, employee_id, reads_template=bool(template_attachment_ids)
+        ):
+            return denied
         subject = request.POST.get("subject", "")
         bdy = request.POST.get("body", "")
         other_attachments = request.FILES.getlist("other_attachments")
@@ -1273,19 +1300,14 @@ class OfflineEmployeeMailsend(APIView):
                 {"error": _("Employee not found.")},
                 status=status.HTTP_404_NOT_FOUND,
             )
-        template_attachment_ids = request.POST.getlist("template_attachments")
+        records = {"instance": employee, "self": request.user.employee_get}
         bodys = list(
             HorillaMailTemplate.objects.filter(
                 id__in=template_attachment_ids
             ).values_list("body", flat=True)
         )
         for html in bodys:
-            # due to not having solid template we first need to pass the context
-            template_bdy = template.Template(sanitize_mail_template_body(html))
-            context = template.Context(
-                {"instance": employee, "self": request.user.employee_get}
-            )
-            render_bdy = template_bdy.render(context)
+            render_bdy = render_mail_text(html, records)
             attachments.append(
                 (
                     "Document",
@@ -1294,11 +1316,7 @@ class OfflineEmployeeMailsend(APIView):
                 )
             )
 
-        template_bdy = template.Template(sanitize_mail_template_body(bdy))
-        context = template.Context(
-            {"instance": employee, "self": request.user.employee_get}
-        )
-        render_bdy = template_bdy.render(context)
+        render_bdy = render_mail_text(bdy, records)
 
         email = EmailMessage(
             subject,

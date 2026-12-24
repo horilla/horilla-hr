@@ -6,24 +6,19 @@ This module is used to register methods to delete/archive/un-archive instances
 
 import json
 
-from django import template
 from django.contrib import messages
 from django.contrib.auth.models import Permission
 from django.db.models import ProtectedError, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.utils.html import escape
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 
-from base.forms import MailTemplateForm
-from base.methods import (
-    build_safe_template_request,
-    parse_id_list,
-    sanitize_mail_template_body,
-    sanitize_mail_template_placeholders,
-)
+from base.mail_text import render_mail_text
+from base.methods import parse_id_list
 from base.models import HorillaMailTemplate
 from employee.models import Employee
 from horilla.decorators import hx_request_required, login_required, permission_required
@@ -509,6 +504,8 @@ def get_template(request, obj_id=None):
     """
     This method is used to return the mail template
     """
+    if not request.user.has_perm("base.view_horillamailtemplate"):
+        return handle_no_permission(request)
     body = ""
     if obj_id:
         body = (
@@ -518,18 +515,6 @@ def get_template(request, obj_id=None):
         )
         if not body:
             return JsonResponse({"body": None})
-
-        template_bdy = template.Template(body)
-    if request.GET.get("word"):
-        word = request.GET.get("word")
-        template_bdy = template.Template("{{" + word + "}}")
-    candidate_id = request.GET.get("candidate_id")
-    if candidate_id:
-        candidate_obj = Candidate.objects.get(id=candidate_id)
-        context = template.Context(
-            {"instance": candidate_obj, "self": request.user.employee_get}
-        )
-        # body = template_bdy.render(context) or " "
     return JsonResponse({"body": body})
 
 
@@ -540,20 +525,15 @@ def get_template_hint(request, obj_id=None):
     This method is used to return the mail template
     """
     body = " "
-    template_bdy = None
-    allowed_template_words = set(MailTemplateForm().get_template_language().values())
+    text = None
     if obj_id:
-        body = HorillaMailTemplate.objects.get(id=obj_id).body
-        template_bdy = template.Template(sanitize_mail_template_body(body))
+        if not request.user.has_perm("base.view_horillamailtemplate"):
+            return handle_no_permission(request)
+        text = body = HorillaMailTemplate.objects.get(id=obj_id).body
     if request.GET.get("word"):
-        word = request.GET.get("word").strip()
-        # Allow only known template placeholders used by the editor hints.
-        # This prevents arbitrary attribute traversal through user input.
-        sanitized_word_template = sanitize_mail_template_body("{{" + word + "}}")
-        if word in allowed_template_words and sanitized_word_template.strip():
-            template_bdy = template.Template(sanitized_word_template)
+        text = "{{" + request.GET.get("word") + "}}"
     candidate_id = request.GET.get("candidate_id")
-    if candidate_id and template_bdy is not None:
+    if candidate_id and text is not None:
         candidate_qs = Candidate.objects.filter(id=candidate_id)
         if not request.user.has_perm("recruitment.view_candidate"):
             employee = request.user.employee_get
@@ -564,10 +544,12 @@ def get_template_hint(request, obj_id=None):
         candidate_obj = candidate_qs.first()
         if not candidate_obj:
             return JsonResponse({"body": " "}, status=404)
-        context = template.Context(
-            {"instance": candidate_obj, "self": request.user.employee_get}
+        body = (
+            render_mail_text(
+                text, {"instance": candidate_obj, "self": request.user.employee_get}
+            )
+            or " "
         )
-        body = template_bdy.render(context) or " "
     return JsonResponse({"body": body})
 
 
@@ -580,11 +562,6 @@ def get_mail_preview(request):
     body = request.POST.get("body")
     if not body:
         return HttpResponse("No body provided", status=400)
-
-    # Strip dangerous template constructs first.
-    body = sanitize_mail_template_body(body)
-    allowed_template_words = set(MailTemplateForm().get_template_language().values())
-    body = sanitize_mail_template_placeholders(body, allowed_template_words)
 
     candidate_id = request.GET.get("candidate_id")
     candidate_ids = request.POST.getlist("candidates")  # 875
@@ -603,22 +580,23 @@ def get_mail_preview(request):
         if not candidate_obj or candidates.count() != len(set(map(str, ids))):
             return handle_no_permission(request)
 
-    # Keep `request` in context, but only as a sanitized proxy.
-    context = {
-        "instance": candidate_obj,
-        "model_instance": candidate_obj,
-        "self": getattr(request.user, "employee_get", None),
-        "request": build_safe_template_request(request),
-    }
-
-    # Render template
-    rendered_body = template.Template(body).render(template.Context(context)) or " "
+    rendered_body = (
+        render_mail_text(
+            body,
+            {
+                "instance": candidate_obj,
+                "model_instance": candidate_obj,
+                "self": getattr(request.user, "employee_get", None),
+            },
+        )
+        or " "
+    )
 
     # Add preview note if multiple candidates
     if candidate_ids and len(candidate_ids) > 1 and candidate_obj:
         rendered_body = (
             f"<p style='color:gray; font-size:13px;'>"
-            f"Preview shown for {candidate_obj.name}. "
+            f"Preview shown for {escape(candidate_obj.name)}. "
             f"Mail will be personalized for {len(candidate_ids)} candidates."
             f"</p>{rendered_body}"
         )

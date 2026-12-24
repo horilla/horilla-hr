@@ -1,19 +1,15 @@
 import ast
 import calendar
 import contextlib
-import functools
 import json
 import logging
 import os
 import random
-import re
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
-from types import SimpleNamespace
 
 import pandas as pd
 import pdfkit
-from django import template
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import Group
@@ -25,7 +21,6 @@ from django.db.models import ForeignKey, ManyToManyField, OneToOneField, Q
 from django.db.models.functions import Lower
 from django.forms.models import ModelChoiceField
 from django.http import HttpResponse
-from django.template.base import Lexer, TokenType
 from django.template.loader import render_to_string
 from django.utils.encoding import force_str
 from django.utils.translation import gettext as _
@@ -49,13 +44,7 @@ from base.models import (
 from base.rotation import OFF, cycle_ids, owns_weekoffs, rotation_days
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.export_safety import export_column_allowed, safe_cell
-from horilla.field_paths import (
-    DENIED_MODELS,
-    PROTECTED_APPS,
-    SECRET_PART,
-    SENSITIVE_PARTS,
-    is_valid_field_path,
-)
+from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
 
 CHART_CONFIG = {
@@ -157,309 +146,6 @@ CHART_CONFIG = {
     "gender_chart": {"app": "employee"},
     "department_chart": {"app": "base"},
 }
-
-# Tokens that must never resolve in a user-supplied mail-template body —
-# they would leak password hashes, session metadata, or full request state.
-# Tokens that must never resolve in a user-supplied mail-template body --
-# they would leak password hashes, session metadata, or full request state.
-_FORBIDDEN_TEMPLATE_ATTRS = frozenset(
-    {
-        "password",
-        "username",
-        "META",
-        "COOKIES",
-        "session",
-        "_state",
-        "is_superuser",
-        "is_staff",
-        "user_permissions",
-        "groups",
-        "token",
-        "secret",
-        "api_key",
-        # Manager methods that dump every column of a related table.
-        "values",
-        "values_list",
-    }
-)
-
-# Tags a mail body may use. Everything else is dropped, including the ones that
-# read from disk or widen the context: `include`, `extends`, `load`, `debug`,
-# `csrf_token`, and any tag a loaded library would add.
-#
-# This is an allow-list on purpose. Denying only `debug` and `load` left every
-# other tag free to carry the very attribute paths the variable check rejects --
-# `{% with h=instance.employee_user_id.password %}{{ h }}{% endwith %}` and
-# `{% firstof ... %}` both reached the superuser's password hash through the
-# reflected mail-template endpoints (GHSA-6fxh-v24c-4cmx).
-_ALLOWED_TEMPLATE_TAGS = frozenset(
-    {
-        "autoescape",
-        "endautoescape",
-        "comment",
-        "endcomment",
-        "cycle",
-        "resetcycle",
-        "filter",
-        "endfilter",
-        "firstof",
-        "for",
-        "empty",
-        "endfor",
-        "if",
-        "elif",
-        "else",
-        "endif",
-        "ifchanged",
-        "endifchanged",
-        "lorem",
-        "now",
-        "regroup",
-        "spaceless",
-        "endspaceless",
-        "templatetag",
-        "url",
-        "verbatim",
-        "endverbatim",
-        "widthratio",
-        "with",
-        "endwith",
-    }
-)
-
-# Everything that cannot be part of a Python identifier, so that a whole
-# construct splits into the names it could possibly look up:
-# `x|default:a.b.password` and `h=a.b.password` both yield "password".
-_TEMPLATE_IDENTIFIER_RE = re.compile(r"[^\w]+")
-
-
-# A quoted literal is never resolved as an attribute path by any builtin that
-# renders its value, so it is removed before the scan. That keeps ordinary prose
-# like `{{ "Reset your password"|upper }}` intact. The two builtins that do
-# resolve a quoted string as a property path -- `dictsort`, `dictsortreversed` --
-# sort by it and output the objects, never the resolved value.
-_QUOTED_LITERAL_RE = re.compile(r"'[^']*'|\"[^\"]*\"")
-
-
-@functools.lru_cache(maxsize=1)
-def _sensitive_template_words():
-    """
-    Attribute names that lead to credentials, bank details or payroll data.
-
-    Built from the models themselves rather than typed by hand: every relation
-    that points at a protected model (see ``horilla.field_paths``) from outside its
-    own app, plus the known pay and bank field names. A hand-written list of a
-    dozen words missed ``employee_bank_details`` and every integration secret.
-    """
-    from django.apps import apps
-
-    words = set(SENSITIVE_PARTS)
-    for model in apps.get_models():
-        for field in model._meta.get_fields():
-            related = getattr(field, "related_model", None)
-            if related is None or isinstance(related, str):
-                continue
-            protected = related._meta.label_lower in DENIED_MODELS or (
-                related._meta.app_label in PROTECTED_APPS
-                and model._meta.app_label not in PROTECTED_APPS
-            )
-            if protected:
-                words.add(field.name)
-                accessor = getattr(field, "get_accessor_name", None)
-                if accessor:
-                    words.add(accessor())
-    return frozenset(words)
-
-
-def _is_forbidden_word(word):
-    return (
-        word in _FORBIDDEN_TEMPLATE_ATTRS
-        or bool(SECRET_PART.search(word))
-        or word in _sensitive_template_words()
-    )
-
-
-def _references_forbidden_attr(contents):
-    """
-    True if any unquoted part of a `{{ }}` / `{% %}` construct names a
-    forbidden attribute -- anywhere in it, not just before the first filter.
-
-    The whole construct is inspected because Django resolves variables in
-    filter arguments (`|default:a.b.password`), in tag arguments
-    (`{% firstof a.b.password %}`) and in tag assignments
-    (`{% with h=a.b.password %}`), not only in the leading lookup path.
-    """
-    unquoted = _QUOTED_LITERAL_RE.sub(" ", contents)
-    return any(
-        _is_forbidden_word(word) for word in _TEMPLATE_IDENTIFIER_RE.split(unquoted)
-    )
-
-
-def _only_kept_constructs(body):
-    """
-    True if every construct in ``body`` is one ``sanitize_mail_template_body``
-    would keep, judged by lexing ``body`` itself.
-
-    The sanitizer builds its result by dropping pieces and joining the rest, and
-    the renderer then lexes that result afresh. Text on either side of a dropped
-    piece can fuse into a construct neither was: ``{`` + a dropped comment +
-    ``% firstof x.password %}`` becomes a working tag the per-piece check never
-    saw. Judging the final string with the renderer's own lexer closes every such
-    case at once, whatever the fragments are.
-    """
-    for token in Lexer(body).tokenize():
-        if token.token_type == TokenType.TEXT:
-            continue
-        if token.token_type == TokenType.COMMENT:
-            return False  # comments are always dropped, so one here was fused
-        if _references_forbidden_attr(token.contents):
-            return False
-        if token.token_type == TokenType.BLOCK:
-            tag_name = token.contents.split(None, 1)[0] if token.contents else ""
-            if tag_name not in _ALLOWED_TEMPLATE_TAGS:
-                return False
-    return True
-
-
-def _strip_all_template_syntax(body):
-    """
-    Reduce a body to inert text: re-lex and keep only text until no construct
-    survives. Each pass is strictly shorter than the last, so this terminates.
-    """
-    while True:
-        tokens = Lexer(body).tokenize()
-        if all(token.token_type == TokenType.TEXT for token in tokens):
-            return body
-        body = "".join(
-            token.contents for token in tokens if token.token_type == TokenType.TEXT
-        )
-
-
-def sanitize_mail_template_body(body):
-    """
-    Strip dangerous Django-template constructs from a user-supplied mail body.
-
-    Mail bodies are rendered through the Django template engine with real model
-    instances in the context, and template attribute traversal reaches anything
-    hanging off them -- `instance.employee_user_id.password`, for one. This
-    removes any construct that could resolve a forbidden attribute, and any tag
-    outside `_ALLOWED_TEMPLATE_TAGS`.
-
-    Tokenizing with Django's own lexer rather than matching `{{ ... }}` with a
-    regex is deliberate: it is the same lexer that will parse the result, so
-    there is no construct the check and the renderer can disagree about.
-    """
-    if not body:
-        return body
-
-    kept = []
-    for token in Lexer(body).tokenize():
-        if token.token_type == TokenType.TEXT:
-            kept.append(token.contents)
-        elif token.token_type == TokenType.COMMENT:
-            continue  # `{# ... #}` is never rendered
-        elif token.token_type == TokenType.VAR:
-            if not _references_forbidden_attr(token.contents):
-                kept.append("{{ " + token.contents + " }}")
-        else:  # TokenType.BLOCK
-            tag_name = token.contents.split(None, 1)[0] if token.contents else ""
-            if tag_name in _ALLOWED_TEMPLATE_TAGS and not _references_forbidden_attr(
-                token.contents
-            ):
-                kept.append("{% " + token.contents + " %}")
-
-    sanitized = "".join(kept)
-
-    # Dropping one half of a block tag leaves source that will not compile --
-    # removing `{% with ... %}` strands its `{% endwith %}` -- and every caller
-    # compiles this return value immediately. Fall back to inert text rather
-    # than raising a TemplateSyntaxError out of a mail send.
-    try:
-        template.Template(sanitized)
-    except Exception:
-        sanitized = _strip_all_template_syntax(body)
-
-    # Dropping pieces can fuse the text around them into a new construct (see
-    # _only_kept_constructs). If the result is not exactly what was meant to be
-    # kept, refuse it: inert text is better than a guess.
-    if not _only_kept_constructs(sanitized):
-        sanitized = _strip_all_template_syntax(body)
-
-    return sanitized
-
-
-def sanitize_mail_template_placeholders(body, allowed_template_words):
-    """
-    Keep only known-safe ``{{ ... }}`` placeholders in user-provided mail bodies.
-
-    Args:
-        body (str): Raw user-provided HTML/template content.
-        allowed_template_words (set[str]): Allowed placeholder expressions like
-            ``instance.get_full_name`` or ``instance.get_interview|safe``.
-
-    Returns:
-        str: Body with unknown template variables and all template tags removed.
-    """
-    if not body:
-        return body
-
-    allowed_words = {
-        word.replace(" ", "") for word in (allowed_template_words or set())
-    }
-
-    def _keep_only_allowed_variable(match):
-        original = match.group(0)
-        # Normalize whitespace so bypasses like `{{ instance . get_full_name }}`
-        # compare against the canonical allowlist entries.
-        expression = re.sub(r"\s+", "", match.group(1))
-        return original if expression in allowed_words else ""
-
-    # Keep only allowlisted variables.
-    body = re.sub(
-        r"\{\{(.*?)\}\}",
-        _keep_only_allowed_variable,
-        body,
-        flags=re.DOTALL,
-    )
-    # Drop all `{% ... %}` blocks in previews (debug/if/for/load/etc.).
-    body = re.sub(r"\{%(.*?)%\}", "", body, flags=re.DOTALL)
-
-    # The two substitutions above can fuse the text around what they removed into
-    # a construct that was never checked. Keep the result only if it holds
-    # nothing but text and allowed placeholders, judged by the renderer's lexer.
-    for token in Lexer(body).tokenize():
-        if token.token_type == TokenType.TEXT:
-            continue
-        if token.token_type == TokenType.VAR and (
-            re.sub(r"\s+", "", token.contents) in allowed_words
-        ):
-            continue
-        return _strip_all_template_syntax(body)
-    return body
-
-
-def build_safe_template_request(request):
-    """
-    Build a sanitized request proxy for template rendering.
-
-    Keeps a `request` object available in context while preventing access to
-    sensitive request/user internals such as password hashes, META, session,
-    csrf token internals, etc.
-    """
-    user = getattr(request, "user", None)
-    safe_user = SimpleNamespace(
-        id=getattr(user, "id", None),
-        username=getattr(user, "username", ""),
-        is_authenticated=bool(getattr(user, "is_authenticated", False)),
-        is_staff=bool(getattr(user, "is_staff", False)),
-        is_superuser=bool(getattr(user, "is_superuser", False)),
-    )
-
-    return SimpleNamespace(
-        method=getattr(request, "method", ""),
-        path=getattr(request, "path", ""),
-        user=safe_user,
-    )
 
 
 def users_count(self):

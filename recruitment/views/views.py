@@ -27,7 +27,6 @@ import pycountry
 import pymupdf  # type: ignore
 import spacy
 from dateutil import parser as dateutil_parser
-from django import template
 from django.contrib import messages
 from django.core import serializers
 from django.core.cache import cache
@@ -51,13 +50,12 @@ from base.backends import ConfiguredEmailBackend
 from base.context_processors import check_candidate_self_tracking
 from base.countries import country_arr, s_a, states
 from base.forms import MailTemplateForm
+from base.mail_text import render_mail_text
 from base.methods import (
-    build_safe_template_request,
     eval_validate,
     export_data,
     generate_pdf,
     get_key_instances,
-    sanitize_mail_template_body,
     sortby,
 )
 from base.models import EmailLog, HorillaMailTemplate, JobPosition, clear_messages
@@ -2422,7 +2420,11 @@ def form_send_mail(request, cand_id=None):
             )
         },
     )
-    templates = HorillaMailTemplate.objects.all()
+    templates = (
+        HorillaMailTemplate.objects.all()
+        if request.user.has_perm("base.view_horillamailtemplate")
+        else HorillaMailTemplate.objects.none()
+    )
     return render(
         request,
         "pipeline/pipeline_components/send_mail.html",
@@ -2682,7 +2684,12 @@ def send_acknowledgement(request):
     candidates = (candidates | candidate_obj).distinct()
 
     template_attachment_ids = request.POST.getlist("template_attachments")
+    if template_attachment_ids and not request.user.has_perm(
+        "base.view_horillamailtemplate"
+    ):
+        return handle_no_permission(request)
     for candidate in candidates:
+        records = {"instance": candidate, "self": request.user.employee_get}
         attachments = [
             (file.name, file.read(), file.content_type) for file in other_attachments
         ]
@@ -2692,16 +2699,7 @@ def send_acknowledgement(request):
             ).values_list("body", flat=True)
         )
         for html in bodys:
-            # due to not having solid template we first need to pass the context
-            template_bdy = template.Template(sanitize_mail_template_body(html))
-            context = template.Context(
-                {
-                    "instance": candidate,
-                    "self": request.user.employee_get,
-                    "request": build_safe_template_request(request),
-                }
-            )
-            render_bdy = template_bdy.render(context)
+            render_bdy = render_mail_text(html, records)
             attachments.append(
                 (
                     "Document",
@@ -2710,15 +2708,7 @@ def send_acknowledgement(request):
                 )
             )
 
-        template_bdy = template.Template(sanitize_mail_template_body(bdy))
-        context = template.Context(
-            {
-                "instance": candidate,
-                "self": request.user.employee_get,
-                "request": build_safe_template_request(request),
-            }
-        )
-        render_bdy = template_bdy.render(context)
+        render_bdy = render_mail_text(bdy, records)
         to = candidate.email
         email = EmailMessage(
             subject=subject,

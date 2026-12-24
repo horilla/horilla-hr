@@ -10,17 +10,16 @@ import threading
 import types
 
 from bs4 import BeautifulSoup
-from django import template
 from django.core.mail import EmailMessage
 from django.db import models, transaction
 from django.db.models.query import QuerySet
 from django.db.models.signals import post_delete, post_save, pre_save
 from django.dispatch import receiver
 
-from base.methods import (
-    _strip_all_template_syntax,
-    build_safe_template_request,
-    sanitize_mail_template_body,
+from base.mail_text import (
+    drop_template_syntax,
+    render_mail_subject,
+    render_mail_text,
 )
 from base.templatetags.basefilters import sanitize_html
 from horilla.horilla_middlewares import _thread_locals
@@ -504,34 +503,18 @@ def send_mail(request, automation, instance):
             sender = request.user.employee_get
         except:
             sender = None
-        # Automation bodies/titles are admin-authored Django template source
-        # stored in the DB, rendered here with real employee/instance data and
-        # (for attachments) fed to wkhtmltopdf. sanitize_mail_template_body()
-        # strips forbidden attribute access (password, META, session, ...) and
-        # forbidden tags; build_safe_template_request() keeps `request` usable
-        # in templates without exposing its sensitive internals.
-        safe_request = build_safe_template_request(request)
+        records = {
+            "instance": context_instance,
+            "self": sender,
+            "model_instance": instance,
+        }
         if context_instance:
             if template_attachments := automation.template_attachments.all():
                 for template_attachment in template_attachments:
-                    template_bdy = template.Template(
-                        sanitize_mail_template_body(template_attachment.body)
-                    )
-                    context = template.Context(
-                        {
-                            "instance": context_instance,
-                            "self": sender,
-                            "model_instance": instance,
-                            "request": safe_request,
-                        }
-                    )
-                    render_bdy = template_bdy.render(context)
-                    # A blocklist over the raw template source can be bypassed
-                    # by splitting a dangerous tag across separate {{ }}
-                    # expressions that only combine into e.g. "<script>" once
-                    # rendered. Re-check the actual rendered HTML -- the thing
-                    # that's about to reach wkhtmltopdf (which runs with
-                    # local-file-access enabled) -- not just the source.
+                    render_bdy = render_mail_text(template_attachment.body, records)
+                    # The values come from records, so check the filled HTML --
+                    # the thing that's about to reach wkhtmltopdf (which runs
+                    # with local-file-access enabled) -- not just the source.
                     if has_xss(render_bdy):
                         logger.error(
                             "Automation '%s': rendered attachment body failed "
@@ -550,35 +533,15 @@ def send_mail(request, automation, instance):
                         )
                     )
 
-            template_bdy = template.Template(
-                sanitize_mail_template_body(mail_template.body)
-            )
+            render_bdy = render_mail_text(mail_template.body, records)
         else:
-            # A record field's own text is data, not template source: anyone
-            # who can write the field would otherwise control the template.
-            # Keep its HTML (cleaned to the rich-text allow-list) and drop any
-            # template syntax.
-            template_bdy = template.Template("{{ record_text }}")
-        context = template.Context(
-            {
-                "instance": context_instance,
-                "self": sender,
-                "model_instance": instance,
-                "request": safe_request,
-                "record_text": sanitize_html(
-                    _strip_all_template_syntax(str(pk_or_text))
-                ),
-            }
-        )
-        render_bdy = template_bdy.render(context)
+            # A record field's own text is data, not a mail template: keep its
+            # HTML (cleaned to the rich-text allow-list) and fill nothing in.
+            render_bdy = sanitize_html(drop_template_syntax(str(pk_or_text)))
 
-        title_template = template.Template(
-            sanitize_mail_template_body(automation.title)
+        render_title = render_mail_subject(
+            automation.title, {"instance": instance, "self": sender}
         )
-        title_context = template.Context(
-            {"instance": instance, "self": sender, "request": safe_request}
-        )
-        render_title = title_template.render(title_context)
         soup = BeautifulSoup(render_bdy, "html.parser")
         plain_text = soup.get_text(separator="\n")
 

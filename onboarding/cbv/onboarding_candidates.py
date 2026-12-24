@@ -48,7 +48,11 @@ class OnboardingCandidatesView(TemplateView):
             is_active=True,
             recruitment_id__closed=False,
         ).filter(Q(hired=True) | Q(stage_id__stage_type="shortlisted"))
-        mail_templates = HorillaMailTemplate.objects.all()
+        mail_templates = (
+            HorillaMailTemplate.objects.all()
+            if self.request.user.has_perm("base.view_horillamailtemplate")
+            else HorillaMailTemplate.objects.none()
+        )
         context["mail_templates"] = mail_templates
         context["hired_candidates"] = hired_candidates
         return context
