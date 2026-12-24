@@ -8,7 +8,7 @@ from django.apps import apps
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 
-from accessibility.methods import check_is_accessible
+from accessibility.methods import can_view_organisation_chart, check_is_accessible
 from base.templatetags.basefilters import is_reportingmanager
 from horilla.horilla_middlewares import _thread_locals
 
@@ -35,6 +35,7 @@ SUBMENUS = [
     {
         "menu": _("Organization Chart"),
         "redirect": reverse_lazy("organisation-chart"),
+        "accessibility": "employee.sidebar.organisation_chart_accessibility",
     },
     {
         "menu": _("Requests"),
@@ -128,6 +129,10 @@ def dashboard_accessibility(request, submenu, user_perms, *args, **kwargs):
     return request.user.has_perm("employee.view_employee") or is_reportingmanager(
         request.user
     )
+
+
+def organisation_chart_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return can_view_organisation_chart(request.user)
 
 
 def employee_accessibility(request, submenu, user_perms, *args, **kwargs):
