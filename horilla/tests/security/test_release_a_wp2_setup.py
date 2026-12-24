@@ -113,6 +113,22 @@ class DocumentedPassword(SetupCase):
             ):
                 self.assertFalse(self.opens(peer, HTTP_X_FORWARDED_FOR=NETWORK))
 
+    def test_refused_when_a_header_shows_an_unknown_proxy(self):
+        # A proxy or tunnel on the same computer that nobody configured.
+        for header in (
+            "HTTP_X_FORWARDED_FOR",
+            "HTTP_X_FORWARDED_HOST",
+            "HTTP_X_FORWARDED_PROTO",
+            "HTTP_X_REAL_IP",
+            "HTTP_FORWARDED",
+            "HTTP_VIA",
+        ):
+            for peer, compose in (("127.0.0.1", False), ("172.18.0.1", True)):
+                with self.subTest(header=header, peer=peer), override_settings(
+                    HORILLA_DEV_COMPOSE=compose
+                ):
+                    self.assertFalse(self.opens(peer, **{header: "127.0.0.1"}))
+
     def test_the_development_compose_file_accepts_the_docker_gateway(self):
         with override_settings(HORILLA_DEV_COMPOSE=True):
             self.assertTrue(self.opens("172.18.0.1"))

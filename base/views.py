@@ -325,15 +325,29 @@ SETUP_PASSWORD_ADDRESS_LIMIT = 5
 SETUP_PASSWORD_TOTAL_LIMIT = 50
 
 
+# Headers a reverse proxy or a tunnel adds. They can only refuse, so a caller gains
+# nothing by sending one.
+PROXY_HEADERS = (
+    "HTTP_X_FORWARDED_FOR",
+    "HTTP_X_FORWARDED_HOST",
+    "HTTP_X_FORWARDED_PROTO",
+    "HTTP_X_REAL_IP",
+    "HTTP_FORWARDED",
+    "HTTP_VIA",
+)
+
+
 def _is_same_computer(request):
     """
     Whether the browser runs on the computer of this development server.
 
-    Judged by the connection. The Host header and X-Forwarded-For are written by
-    the caller, and behind a reverse proxy the browser can be anywhere.
+    Judged by the connection. The Host header is written by the caller, and
+    behind a reverse proxy the browser can be anywhere.
     """
     from horilla.client_ip import is_trusted_proxy
 
+    if any(header in request.META for header in PROXY_HEADERS):
+        return False
     try:
         peer = ipaddress.ip_address(request.META.get("REMOTE_ADDR") or "")
     except ValueError:
