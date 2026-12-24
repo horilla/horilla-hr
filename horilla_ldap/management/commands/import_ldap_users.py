@@ -13,7 +13,7 @@ from ldap3 import ALL, Connection, Server
 from ldap3.core.exceptions import LDAPException
 
 from employee.models import Employee
-from horilla.login_address import SYSTEM, change_login_address
+from horilla.login_address import SYSTEM, change_login_address, find_directory_employee
 from horilla_ldap.models import LDAPSettings
 
 SEARCH_FILTER = "(objectClass=inetOrgPerson)"
@@ -130,24 +130,7 @@ class Command(BaseCommand):
             )
         )
 
-    @staticmethod
-    def find_employee(user_id, email):
-        """
-        Find the employee an LDAP entry belongs to.
-
-        The LDAP uid is the stable account ID, so it is tried first (via the
-        employee's Horilla username). The mail attribute can change, so email is
-        only the fallback.
-        """
-        if user_id:
-            employee = Employee.objects.filter(
-                employee_user_id__username=user_id
-            ).first()
-            if employee:
-                return employee
-        if email:
-            return Employee.objects.filter(email=email).first()
-        return None
+    find_employee = staticmethod(find_directory_employee)
 
     def create_or_update_employee(self, user_id, email, first_name, last_name, phone):
         """Create or update one employee. Returns 'created', 'updated' or 'no_user'."""

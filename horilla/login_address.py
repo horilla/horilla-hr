@@ -17,7 +17,7 @@ from threading import Thread
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.mail import EmailMessage
 from django.core.validators import validate_email
 from django.db import connections, transaction
@@ -43,6 +43,12 @@ def _stored_address(user):
     return accounts.values_list("email", flat=True).first()
 
 
+def _is_taken(user, address):
+    """Whether another account has this login address."""
+    accounts = get_user_model()._base_manager.exclude(pk=user.pk)
+    return accounts.filter(email__iexact=address).exists()
+
+
 def may_change_login_address(actor, user):
     """
     The owner of the account may, and so may an administrator who holds
@@ -65,13 +71,17 @@ def change_login_address(actor, user, new_address):
     Set the login address of ``user`` and tell the old address.
 
     Raises PermissionDenied when ``actor`` may not, ValidationError when the
-    address is not valid. Returns whether it changed.
+    address is not valid, or when people give their own account an address that
+    another account signs in with. An administrator may let accounts share one.
+    Returns whether it changed.
     """
     if not may_change_login_address(actor, user):
         raise PermissionDenied(_("You can't change the login address of this account."))
     new_address = (new_address or "").strip()
     if new_address:
         validate_email(new_address)
+        if actor is not SYSTEM and actor.pk == user.pk and _is_taken(user, new_address):
+            raise ValidationError(_("Another account already uses this address."))
     old_address = _stored_address(user)
     # Other copies of the account in this request may be saved later on
     for copy in (user, actor):
@@ -92,8 +102,12 @@ def follow_contact_address(actor, user, old_contact, new_contact):
     """
     An address on the employee record changed from ``old_contact`` to
     ``new_contact``: change the login address too when it was that address, or
-    when the account had none. An actor who may not leaves it as it is.
+    when the account had none. An actor who may not leaves it as it is, and so
+    does removing the contact address: without a login address the account could
+    get no sign-in code.
     """
+    if not (new_contact or "").strip():
+        return False
     login_address = _stored_address(user)
     if login_address and not same_address(login_address, old_contact):
         return False
@@ -101,7 +115,38 @@ def follow_contact_address(actor, user, old_contact, new_contact):
         return False
     if not may_change_login_address(actor, user):
         return False
-    return change_login_address(actor, user, new_contact)
+    try:
+        return change_login_address(actor, user, new_contact)
+    except ValidationError:
+        return False
+
+
+def find_directory_employee(username, address):
+    """
+    The employee an entry of a company directory belongs to: by username, else by
+    login address. None when it is nobody's.
+
+    Raises ValueError when only a contact address matches, or several accounts do.
+    A reporting manager may edit contact addresses, so they do not say whose
+    account it is.
+    """
+    from employee.models import Employee
+
+    if username:
+        employee = Employee.objects.filter(employee_user_id__username=username).first()
+        if employee:
+            return employee
+    if not address:
+        return None
+    matches = list(Employee.objects.filter(employee_user_id__email__iexact=address)[:2])
+    if len(matches) == 1:
+        return matches[0]
+    if matches or Employee.objects.filter(email__iexact=address).exists():
+        raise ValueError(
+            f"no single account signs in with '{address}'. Set the username or the "
+            "login email of the right employee first."
+        )
+    return None
 
 
 def _tell_old_address(address, username):

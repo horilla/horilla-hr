@@ -387,12 +387,31 @@ class ServiceTests(LoginAddressCase):
             self.edit_page("hr_manager", self.colleague)
         self.assertEqual(self.login_address(self.colleague), NEW)
 
-    def test_removing_the_address_leaves_the_login_without_one(self):
+    def test_removing_the_contact_address_keeps_the_login_address(self):
         self.web("hr_manager").post(
             reverse("employee-view-update", args=[self.colleague.pk]),
             self.values(self.colleague, email="", form="personal"),
         )
-        self.assertEqual(self.login_address(self.colleague), "")
+        self.assertFalse(self.contact(self.colleague))
+        self.assertEqual(self.login_address(self.colleague), "colleague@test.horilla")
+
+    def test_people_cannot_take_the_address_of_another_account(self):
+        from django.core.exceptions import ValidationError
+
+        with self.assertRaises(ValidationError):
+            self.service.change_login_address(
+                self.colleague_user, self.colleague_user, "HR_manager@test.horilla"
+            )
+        self.web("colleague").post(
+            reverse("edit-profile"),
+            self.values(self.colleague, email="report@test.horilla"),
+        )
+        self.assertEqual(self.login_address(self.colleague), "colleague@test.horilla")
+        # Several people without a mailbox of their own may share one
+        self.service.change_login_address(
+            self.hr_user, self.colleague_user, "report@test.horilla"
+        )
+        self.assertEqual(self.login_address(self.colleague), "report@test.horilla")
 
 
 class LoginAddressOnTheEditPageTests(LoginAddressCase):
@@ -481,7 +500,18 @@ class ExistingAccountsTests(LoginAddressCase):
         text = out.getvalue()
         for username in ("employee", "report", "colleague"):
             self.assertRegex(text, rf"(?m)^  {username}\b")
-        self.assertNotRegex(text, r"(?m)^  hr_manager\b")
+        self.assertNotRegex(text, r"(?m)^  hr_manager \(")
+        self.assertRegex(text, r"(?m)^  hr_manager: ")
+        self.assertNotRegex(text, r"(?m)^  colleague: ")
+
+    def test_the_upgrade_names_the_administrators_to_check(self):
+        for user in (self.super_user, self.colleague_user):
+            Employee._base_manager.filter(employee_user_id=user).update(
+                email=f"new-{user.pk}@test.horilla"
+            )
+        output = self.run_step()
+        self.assertIn(self.super_user.username, output)
+        self.assertNotIn("colleague", output)
 
     def test_a_new_account_gets_a_login_address(self):
         hired = make_employee(company=self.company_a, email="hired@test.horilla")
@@ -489,7 +519,7 @@ class ExistingAccountsTests(LoginAddressCase):
 
 
 class DirectoryImportTests(LoginAddressCase):
-    def test_the_directory_address_becomes_the_login_address(self):
+    def command(self):
         from importlib import import_module
 
         name = "horilla_ldap.management.commands.import_ldap_users"
@@ -500,5 +530,29 @@ class DirectoryImportTests(LoginAddressCase):
         with mock.patch.dict(sys.modules, stubs):
             command = import_module(name).Command(stdout=mock.Mock())
         sys.modules.pop(name, None)
-        command.create_or_update_employee("colleague", NEW, "Col", "League", "5550100")
+        return command
+
+    def test_the_directory_address_becomes_the_login_address(self):
+        self.command().create_or_update_employee(
+            "colleague", NEW, "Col", "League", "5550100"
+        )
         self.assertEqual(self.login_address(self.colleague), NEW)
+
+    def test_an_entry_without_a_known_uid_is_found_by_login_address(self):
+        self.command().create_or_update_employee(
+            "col2", "Colleague@test.horilla", "Col", "League", "5550100"
+        )
+        self.colleague_user.refresh_from_db()
+        self.assertEqual(self.colleague_user.username, "col2")
+
+    def test_a_contact_address_does_not_hand_over_an_account(self):
+        """A manager can give a report the address of a directory entry."""
+        self.edit_page("manager_of_one", self.report)
+        self.assertEqual(self.contact(self.report), NEW)
+        with self.assertRaises(ValueError):
+            self.command().create_or_update_employee(
+                "stranger", NEW, "Some", "Body", "5550100"
+            )
+        self.report_user.refresh_from_db()
+        self.assertEqual(self.report_user.username, "report")
+        self.assertEqual(self.report_user.email, "report@test.horilla")

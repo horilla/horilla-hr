@@ -1848,11 +1848,14 @@ def employee_view_update(request, obj_id, **kwargs):
             if request.POST.get("form") == "login" and may_change_login:
                 login_form = LoginAddressForm(request.POST)
                 if login_form.is_valid():
-                    change_login_address(
-                        request.user, account, login_form.cleaned_data["login_address"]
-                    )
-                    messages.success(request, _("Login email updated."))
-                    login_form = None
+                    address = login_form.cleaned_data["login_address"]
+                    try:
+                        change_login_address(request.user, account, address)
+                    except ValidationError as error:
+                        login_form.add_error("login_address", error)
+                    else:
+                        messages.success(request, _("Login email updated."))
+                        login_form = None
             elif request.POST.get("form") == "personal":
                 form = EmployeeForm(request.POST, instance=employee)
                 if form.is_valid():

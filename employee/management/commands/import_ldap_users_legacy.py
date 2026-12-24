@@ -4,7 +4,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from employee.models import Employee
-from horilla.login_address import SYSTEM, change_login_address
+from horilla.login_address import SYSTEM, change_login_address, find_directory_employee
 from horilla_ldap.models import LDAPSettings
 
 
@@ -80,21 +80,7 @@ class Command(BaseCommand):
         except ldap.LDAPError as e:
             self.stderr.write(self.style.ERROR(f"LDAP Error: {e}"))
 
-    @staticmethod
-    def find_employee(user_id, email):
-        """
-        The LDAP uid is the stable account ID, so match on it first (via the
-        employee's Horilla username). Email can change, so it is the fallback.
-        """
-        if user_id:
-            employee = Employee.objects.filter(
-                employee_user_id__username=user_id
-            ).first()
-            if employee:
-                return employee
-        if email:
-            return Employee.objects.filter(email=email).first()
-        return None
+    find_employee = staticmethod(find_directory_employee)
 
     def create_or_update_employee(
         self, user_id, email, first_name, last_name, phone, name
