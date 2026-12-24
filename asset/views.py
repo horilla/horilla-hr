@@ -12,6 +12,7 @@ import pandas as pd
 from django.contrib import messages
 from django.core.files.storage import FileSystemStorage
 from django.core.paginator import Paginator
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.http import HttpResponse, JsonResponse
@@ -80,6 +81,7 @@ from horilla.decorators import (
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
+from horilla.import_permissions import may_import, refused_record_message
 from horilla.methods import horilla_users_with_perms
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -1399,7 +1401,7 @@ ASSET_IMPORT_COLUMNS = [
 ]
 
 
-def spreadsheetml_asset_import(dataframe):
+def spreadsheetml_asset_import(dataframe, user):
     """
     Import assets row by row; returns (created_count, error_rows) where each
     error row is the original row data plus an "Error" column.
@@ -1409,7 +1411,7 @@ def spreadsheetml_asset_import(dataframe):
     for _index, row in dataframe.iterrows():
         try:
             with transaction.atomic():
-                _import_asset_row(row)
+                _import_asset_row(row, user)
             created_count += 1
         except Exception as exception:
             error_row = {
@@ -1434,7 +1436,13 @@ def _friendly_import_error(exception):
     return message
 
 
-def _import_asset_row(row):
+def _refuse_new_record(user, model, column, name):
+    """A sheet may name a new category or batch only for a user who may add one."""
+    if not may_import(user, model) and not model.objects.filter(**{column: name}):
+        raise PermissionDenied(refused_record_message(model, name))
+
+
+def _import_asset_row(row, user):
     asset_name = convert_nan(row["Asset name"])
     asset_description = convert_nan(row["Description"])
     asset_tracking_id = convert_nan(row["Serial No."])
@@ -1444,6 +1452,8 @@ def _import_asset_row(row):
     lot_number = convert_nan(row["Batch number"])
     status = convert_nan(row["Status"])
 
+    _refuse_new_record(user, AssetCategory, "asset_category_name", category_name)
+    _refuse_new_record(user, AssetLot, "lot_number", lot_number)
     asset_category, _created = AssetCategory.objects.get_or_create(
         asset_category_name=category_name
     )
@@ -1534,7 +1544,7 @@ def _asset_import_file(request, file, error_response):
             _("These required headers are missing in the uploaded file: ")
             + ", ".join(missing)
         )
-    created_count, error_rows = spreadsheetml_asset_import(dataframe)
+    created_count, error_rows = spreadsheetml_asset_import(dataframe, request.user)
     context = {
         "created_count": created_count,
         "error_count": len(error_rows),

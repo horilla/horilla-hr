@@ -139,6 +139,7 @@ from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
+from horilla.import_permissions import refused_columns_message
 from horilla.login_address import change_login_address, may_change_login_address
 from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_permission
 from horilla.posted_ids import parse_posted_id_list
@@ -3377,6 +3378,46 @@ def work_info_import_file(request):
     return response
 
 
+def _work_info_import_refusal(user, rows, company):
+    """Why ``user`` may not import these rows, or "" when they may.
+
+    The sheet also fills work information, pay and login, and creates the
+    departments, shifts and so on it names; each is held to its own permission.
+    """
+    from master_import.datasets import get_dataset
+
+    dataset = get_dataset("employees")
+    refused = [
+        field.label
+        for field in dataset.fields
+        # This import never reads the bank and additional info columns.
+        if field.group in ("Work", "Pay", "Login")
+        and not dataset.may_write(user, field, "create")
+        and any(
+            row.get(field.key)
+            # Every row has to name the selected company; that is no choice.
+            and not (
+                field.key == "Company"
+                and company
+                and str(row[field.key]).strip() == company.company
+            )
+            for row in rows
+        )
+    ]
+    return refused_columns_message(refused) if refused else ""
+
+
+def _work_info_new_record_refusal(user, rows):
+    """The same for the records that valid rows would create by naming them."""
+    from master_import.datasets import get_dataset
+    from master_import.datasets.base import Checked, Context
+
+    dataset = get_dataset("employees")
+    checked = Checked(valid=rows, will_create=dataset._will_create(rows, Context()))
+    checked = dataset.refuse_new_records(checked, user)
+    return " ".join(dict.fromkeys(m for e in checked.errors for m in e["messages"]))
+
+
 @login_required
 @hx_request_required
 @permission_required("employee.add_employee")
@@ -3420,9 +3461,27 @@ def work_info_import(request):
                     "employee/employee_import.html",
                     {"error_message": error_message},
                 )
+            error_message = _work_info_import_refusal(
+                request.user,
+                cleaned_data_frame.to_dict("records"),
+                get_session_company(request),
+            )
+            if error_message:
+                return render(
+                    request,
+                    "employee/employee_import.html",
+                    {"error_message": error_message},
+                )
             success_list, error_list, created_count = process_employee_records(
                 cleaned_data_frame, get_session_company(request)
             )
+            error_message = _work_info_new_record_refusal(request.user, success_list)
+            if error_message:
+                return render(
+                    request,
+                    "employee/employee_import.html",
+                    {"error_message": error_message},
+                )
             if success_list:
                 try:
                     users = bulk_create_user_import(success_list)

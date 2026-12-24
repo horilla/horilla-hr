@@ -208,6 +208,7 @@ from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
+from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
 from horilla.methods import (
     get_horilla_model_class,
@@ -4136,7 +4137,7 @@ def normalize_list(lst):
 
 @login_required
 @hx_request_required
-@manager_can_enter("base.add_rotatingworktypeassign")
+@manager_can_enter("base.add_rotatingshiftassign")
 def rotating_shift_assign_import(request):
     if request.method == "POST":
         rotating_shift_obj_list = []
@@ -4181,6 +4182,18 @@ def rotating_shift_assign_import(request):
             return handle_no_permission(
                 request,
                 message=_("The file names employees outside your team."),
+            )
+        # A row whose shifts match no rotating shift creates one. That takes its
+        # own permission, checked before the first row is processed.
+        if not may_import(request.user, RotatingShift) and any(
+            normalize_list(list(row.values())[3:]) not in existing_dicts.values()
+            for row in work_info_dicts
+        ):
+            from horilla.methods import handle_no_permission
+
+            return handle_no_permission(
+                request,
+                message=_("You don't have permission to add rotating shifts."),
             )
         try:
             keys_list = list(work_info_dicts[0].keys())
