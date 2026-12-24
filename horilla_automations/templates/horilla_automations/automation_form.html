@@ -1,4 +1,4 @@
-<div id="formContainer">
+{% load basefilters %}{% load generic_template_filters %}{% load automation_condition_filters %}<div id="formContainer">
     {% include "generic/horilla_form.html" %}
 
 </div>
@@ -74,9 +74,9 @@
         })
         .summernote("code", getHtml());
     {% if form.instance.pk %}
-        $("#id_mail_to").val({{ form.instance.mail_to | safe }}).change()
+        $("#id_mail_to").val({{ form.instance.mail_to|saved_list|js_literal }}).change()
         $("#dynamic_field_condition .note-editable").html($("<form id='multipleConditionForm'></form>"));
-        $("#dynamic_field_condition .note-editable #multipleConditionForm").html($(`{{form.instance.condition_html|safe}}`))
+        $("#dynamic_field_condition .note-editable #multipleConditionForm").html($(`{{ form.instance.condition_html|condition_table_html|escapejs_template }}`))
         $(".note-editable select").parent().find("span.select2").remove()
         $(".note-editable select").parent().find(".select2-hidden-accessible").removeClass("select2-hidden-accessible")
         $(".note-editable select").parent().find("select").select2();

@@ -46,7 +46,7 @@ function getToMail(element) {
       <tr class="dynamic-condition-row">
         <td class="sn">${totalRows}</td>
         <td id="conditionalField">
-        <div hidden>${JSON.stringify(response.serialized_form)}</div>
+        <div hidden>${escHtml(JSON.stringify(response.serialized_form))}</div>
         </td>
         <td>
         <select name="condition" onchange="addSelectedAttr(event)" class="w-100">
@@ -227,7 +227,7 @@ function createElement(field, serialized_form) {
                 element.maxLength = fieldItem.max_length;
             }
             element.onchange = function (event) {
-                $(this).html($(this).val());
+                $(this).text($(this).val());
             };
             break;
         case "TextInput":
