@@ -3413,7 +3413,9 @@ def _work_info_new_record_refusal(user, rows):
     from master_import.datasets.base import Checked, Context
 
     dataset = get_dataset("employees")
-    checked = Checked(valid=rows, will_create=dataset._will_create(rows, Context()))
+    checked = Checked(
+        valid=rows, will_create=dataset._will_create(rows, Context(user=user))
+    )
     checked = dataset.refuse_new_records(checked, user)
     return " ".join(dict.fromkeys(m for e in checked.errors for m in e["messages"]))
 
@@ -3422,6 +3424,8 @@ def _work_info_new_record_refusal(user, rows):
 @hx_request_required
 @permission_required("employee.add_employee")
 def work_info_import(request):
+    from master_import.datasets import get_dataset
+
     if request.method == "GET":
         return render(request, "employee/employee_import.html")
 
@@ -3461,6 +3465,11 @@ def work_info_import(request):
                     "employee/employee_import.html",
                     {"error_message": error_message},
                 )
+            # Only the columns of the employee sheet are read, whatever else it has.
+            known = {field.key for field in get_dataset("employees").fields}
+            cleaned_data_frame = cleaned_data_frame[
+                [column for column in cleaned_data_frame.columns if column in known]
+            ]
             error_message = _work_info_import_refusal(
                 request.user,
                 cleaned_data_frame.to_dict("records"),
@@ -3486,12 +3495,12 @@ def work_info_import(request):
                 try:
                     users = bulk_create_user_import(success_list)
                     employees = bulk_create_employee_import(success_list)
-                    bulk_create_department_import(success_list)
-                    bulk_create_job_position_import(success_list)
-                    bulk_create_job_role_import(success_list)
-                    bulk_create_work_types(success_list)
-                    bulk_create_shifts(success_list)
-                    bulk_create_employee_types(success_list)
+                    bulk_create_department_import(success_list, request.user)
+                    bulk_create_job_position_import(success_list, request.user)
+                    bulk_create_job_role_import(success_list, request.user)
+                    bulk_create_work_types(success_list, request.user)
+                    bulk_create_shifts(success_list, request.user)
+                    bulk_create_employee_types(success_list, request.user)
                     bulk_create_work_info_import(success_list)
                     thread = threading.Thread(
                         target=set_initial_password, args=(employees,)

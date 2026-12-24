@@ -19,6 +19,7 @@ from base.models import (
     WorkType,
 )
 from employee.methods.methods import (
+    ImportedNames,
     bulk_create_department_import,
     bulk_create_employee_import,
     bulk_create_employee_types,
@@ -32,6 +33,7 @@ from employee.methods.methods import (
     set_initial_password,
 )
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
+from horilla.import_permissions import may_import, require_import
 from horilla_auth.models import HorillaUser
 from payroll.models.models import SalaryStructure
 
@@ -649,102 +651,38 @@ class EmployeesDataset(Dataset):
             },
         }
 
-    @staticmethod
-    def _will_create(valid, ctx):
-        """What the import would add besides the people, matched on exact spelling."""
+    def _will_create(self, valid, ctx):
+        """What the import would add besides the people, matched on exact spelling.
 
-        def new(names, existing):
-            return sorted({n for n in names if n and n not in existing})
-
-        return {
-            "companies": new(
-                (r.get("Company") for r in valid) if ctx.company is None else [],
-                set(Company.objects.values_list("company", flat=True)),
-            ),
-            "departments": new(
-                (r.get("Department") for r in valid),
-                set(Department.objects.entire().values_list("department", flat=True)),
-            ),
-            "job_positions": new(
-                (r.get("Job Position") for r in valid),
-                set(
-                    JobPosition.objects.entire().values_list("job_position", flat=True)
-                ),
-            ),
-            "job_roles": new(
-                (r.get("Job Role") for r in valid),
-                set(JobRole.objects.entire().values_list("job_role", flat=True)),
-            ),
-            "work_types": new(
-                (r.get("Work Type") for r in valid),
-                set(WorkType.objects.entire().values_list("work_type", flat=True)),
-            ),
-            "shifts": new(
-                (r.get("Shift") for r in valid),
-                set(
-                    EmployeeShift.objects.entire().values_list(
-                        "employee_shift", flat=True
-                    )
-                ),
-            ),
-            "employee_types": new(
-                (r.get("Employee Type") for r in valid),
-                set(
-                    EmployeeType.objects.entire().values_list(
-                        "employee_type", flat=True
-                    )
-                ),
-            ),
-            "salary_structures": sorted(
-                {r["__structure_new"] for r in valid if r.get("__structure_new")}
-            ),
-        }
-
-    def rows_creating(self, key, checked):
-        """A job position belongs to a department and a job role to a position, so a
-        known name under another department or position is a new record too."""
-        rows = super().rows_creating(key, checked)
-        if key not in ("job_positions", "job_roles"):
-            return rows
-        column, parent, known = (
-            (
-                "Job Position",
-                "Department",
-                JobPosition.objects.entire().values_list(
-                    "department_id__department", "job_position"
-                ),
-            )
-            if key == "job_positions"
-            else (
-                "Job Role",
-                "Job Position",
-                JobRole.objects.entire().values_list(
-                    "job_position_id__job_position", "job_role"
-                ),
+        Each row also keeps its own part of the answer, under ``__creates``.
+        """
+        names = ImportedNames(
+            shared=(
+                self._records_to_share(valid, ctx) if ctx.company is not None else ()
             )
         )
-        known, found = set(known), {id(r) for r in rows}
-        # An update may leave the department or position to the person's own.
-        current = {
-            pk: {"Department": department, "Job Position": position}
-            for pk, department, position in EmployeeWorkInformation.objects.entire()
-            .filter(employee_id__in=[r["__pk"] for r in checked.valid if r.get("__pk")])
-            .values_list(
-                "employee_id",
-                "department_id__department",
-                "job_position_id__job_position",
-            )
-        }
-        for row in checked.valid:
-            if id(row) in found or not row.get(column):
-                continue
-            own = current.get(row.get("__pk"), {})
-            if row.get("__pk") and row[column] == own.get(column):
-                continue
-            above = row.get(parent) or own.get(parent)
-            if above and (above, row[column]) not in known:
-                rows.append(row)
-        return rows
+        companies = set(Company.objects.values_list("company", flat=True))
+        will_create = {key: set() for key in self.created_from}
+        for row in valid:
+            creates = row["__creates"] = names.new(row)
+            if (
+                ctx.company is None
+                and row.get("Company")
+                and row["Company"] not in companies
+            ):
+                creates["companies"] = row["Company"]
+            if row.get("__structure_new"):
+                creates["salary_structures"] = row["__structure_new"]
+            for key, name in creates.items():
+                will_create[key].add(name)
+        # A position or role is announced when its name is new altogether, not when
+        # a known one is added under another department or position.
+        for key in names.below:
+            will_create[key] -= {name for _above, name in names.below[key]}
+        return {key: sorted(found, key=str) for key, found in will_create.items()}
+
+    def rows_creating(self, key, checked):
+        return [r for r in checked.valid if key in r["__creates"]]
 
     # ------------------------------------------------------------- commit
     @staticmethod
@@ -790,27 +728,28 @@ class EmployeesDataset(Dataset):
                 for name in sorted(
                     {r["Company"] for r in rows if r.get("Company")} - existing
                 ):
+                    require_import(ctx.user, Company)
                     Company.objects.create(company=name)
                     companies_created += 1
 
             if ctx.company is not None:
-                self._share_with_company(rows, ctx.company)
+                self._share_with_company(rows, ctx)
             bulk_create_user_import(rows)
             step(80)
             employees = bulk_create_employee_import(rows)
-            bulk_create_department_import(rows)
-            bulk_create_job_position_import(rows)
-            bulk_create_job_role_import(rows)
-            bulk_create_work_types(rows)
-            bulk_create_shifts(rows)
-            bulk_create_employee_types(rows)
+            bulk_create_department_import(rows, ctx.user)
+            bulk_create_job_position_import(rows, ctx.user)
+            bulk_create_job_role_import(rows, ctx.user)
+            bulk_create_work_types(rows, ctx.user)
+            bulk_create_shifts(rows, ctx.user)
+            bulk_create_employee_types(rows, ctx.user)
             step(88)
             bulk_create_work_info_import(rows)
             self._own_company_records(rows, ctx)
             step(94)
             banks_created = self._create_banks(rows)
             additional_written = self._create_additional(rows)
-            structures_set = self._apply_structures(rows)
+            structures_set = self._apply_structures(rows, ctx.user)
             step(100)
 
         # A random password for everyone the sheet gave none, so nobody can
@@ -924,8 +863,13 @@ class EmployeesDataset(Dataset):
                     **changes
                 )
 
+    @classmethod
+    def _share_with_company(cls, rows, ctx):
+        for record in cls._records_to_share(rows, ctx):
+            record.company_id.add(ctx.company)
+
     @staticmethod
-    def _share_with_company(rows, company):
+    def _records_to_share(rows, ctx):
         """A master that already exists for another company is reused, not copied.
 
         The creation steps only look at what the selected company can see, so a
@@ -933,7 +877,10 @@ class EmployeesDataset(Dataset):
         Adding this company to one existing record makes the lookup find it. A
         name this company already has, or that belongs to no company at all, is
         left alone, so a company with its own "Sales" is never given another's.
+        Sharing changes the record, so it takes the permission to change it; for
+        anybody else the name is a new one.
         """
+        company, found = ctx.company, []
         for label, model, column in (
             ("Department", Department, "department"),
             ("Job Position", JobPosition, "job_position"),
@@ -943,7 +890,7 @@ class EmployeesDataset(Dataset):
                 field = model._meta.get_field("company_id")
             except Exception:
                 continue
-            if not field.many_to_many:
+            if not field.many_to_many or not may_import(ctx.user, model, "update"):
                 continue
             names = {r[label] for r in rows if r.get(label)}
             by_name = {}
@@ -960,10 +907,11 @@ class EmployeesDataset(Dataset):
                     for r in records
                 ):
                     continue
-                records[0].company_id.add(company)
+                found.append(records[0])
+        return found
 
     @staticmethod
-    def _apply_structures(rows):
+    def _apply_structures(rows, user):
         """Each new person's contract (made by the work-information step) gets its structure."""
         wanted = [r for r in rows if r.get("__structure") or r.get("__structure_new")]
         if not wanted:
@@ -992,7 +940,7 @@ class EmployeesDataset(Dataset):
                 structures[row["__structure"]]
                 if row.get("__structure")
                 else get_or_create_structure(
-                    row["__structure_new"], row.get("Company"), made
+                    row["__structure_new"], row.get("Company"), made, user
                 )
             )
             if put_on_contract(employee, structure):

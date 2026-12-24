@@ -7,6 +7,7 @@ permission of the model it is written to, the same as on the normal screens.
 """
 
 from django.apps import apps
+from django.core.exceptions import PermissionDenied
 from django.utils.translation import gettext as _
 
 # What an import may do to the records of a model, by the import's mode.
@@ -22,10 +23,19 @@ def may_import(user, model, mode="create"):
     if isinstance(model, str):
         model = apps.get_model(model)
     opts = model._meta
-    return all(
+    return user is not None and all(
         user.has_perm(f"{opts.app_label}.{action}_{opts.model_name}")
         for action in MODE_ACTIONS[mode]
     )
+
+
+def require_import(user, model, mode="create"):
+    """Asked again where an import writes, for rows that were not checked before."""
+    if not may_import(user, model, mode):
+        raise PermissionDenied(
+            _("You don't have permission to import %(records)s.")
+            % {"records": model._meta.verbose_name_plural}
+        )
 
 
 def refused_columns_message(columns):

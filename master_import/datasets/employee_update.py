@@ -24,6 +24,7 @@ from employee.methods.methods import (
     optimize_reporting_manager_lookup,
 )
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
+from horilla.import_permissions import require_import
 from horilla.privilege import can_modify_account
 from horilla_auth.models import HorillaUser
 from payroll.models.models import SalaryStructure
@@ -60,6 +61,20 @@ MASTERS = {
     "Shift": ("shift_id", EmployeeShift, "employee_shift"),
     "Employee Type": ("employee_type_id", EmployeeType, "employee_type"),
 }
+# The same, with the FK of the record each belongs to.
+BELOW = {
+    "Job Position": ("job_position_id", JobPosition, "job_position", "department_id"),
+    "Job Role": ("job_role_id", JobRole, "job_role", "job_position_id"),
+}
+# name column -> what the review calls it
+KINDS = {
+    "Department": "departments",
+    "Work Type": "work_types",
+    "Shift": "shifts",
+    "Employee Type": "employee_types",
+    "Job Position": "job_positions",
+    "Job Role": "job_roles",
+}
 BANK = {
     "Bank Name": "bank_name",
     "Account Number": "account_number",
@@ -84,6 +99,47 @@ def _norm(key, value):
 
 def _name(obj, column):
     return getattr(obj, column, "") if obj is not None else ""
+
+
+def resolve_masters(names, info, cache, create=None):
+    """({work field: record}, {kind: name that does not exist yet}).
+
+    The check asks without ``create`` and the commit with it, so what is announced,
+    what is held to a permission and what is created are the same.
+    """
+    company = getattr(info, "company_id", None)
+    work, missing = {}, {}
+
+    def resolve(label, fk, model, column, **extra):
+        name = names[label]
+        key = (
+            model,
+            name,
+            getattr(company, "pk", None),
+            *(getattr(v, "pk", None) for v in extra.values()),
+        )
+        if key not in cache:
+            # Nothing can exist yet below a record that is itself still missing.
+            record = (
+                pick(model, column, name, company, **extra)
+                if None not in extra.values()
+                else None
+            )
+            if record is None and create is not None:
+                record = create(model, {column: name, **extra})
+            cache[key] = record
+        work[fk] = cache[key]
+        if cache[key] is None:
+            missing[KINDS[label]] = name
+
+    for label, spec in MASTERS.items():
+        if label in names:
+            resolve(label, *spec)
+    for label, (fk, model, column, parent) in BELOW.items():
+        if label in names:
+            above = work[parent] if parent in work else getattr(info, parent, None)
+            resolve(label, fk, model, column, **{parent: above})
+    return work, missing
 
 
 class EmployeeUpdater:
@@ -151,6 +207,7 @@ class EmployeeUpdater:
             if e
         }
         seen_people, new_emails, new_badges = {}, set(), set()
+        known_masters = {}
         all_badges = {
             str(b)
             for b in Employee.objects.entire().values_list("badge_id", flat=True)
@@ -220,6 +277,13 @@ class EmployeeUpdater:
                 row["__pk"] = employee.pk
                 row["__changes"] = changes
                 row["__apply"] = apply
+                _found, row["__creates"] = resolve_masters(
+                    apply["masters"],
+                    getattr(employee, "employee_work_info", None),
+                    known_masters,
+                )
+                if apply.get("structure_new"):
+                    row["__creates"]["salary_structures"] = apply["structure_new"][0]
                 result.valid.append(row)
 
         result.errors.sort(key=lambda e: e["row"])
@@ -495,52 +559,11 @@ class EmployeeUpdater:
     @staticmethod
     def _will_create(valid):
         """New masters this update would add, by exact name."""
-        wanted = {
-            "departments": set(),
-            "job_positions": set(),
-            "job_roles": set(),
-            "work_types": set(),
-            "shifts": set(),
-            "employee_types": set(),
-            "salary_structures": set(),
-        }
-        keys = {
-            "Department": "departments",
-            "Job Position": "job_positions",
-            "Job Role": "job_roles",
-            "Work Type": "work_types",
-            "Shift": "shifts",
-            "Employee Type": "employee_types",
-        }
+        will_create = {}
         for row in valid:
-            for label, bucket in keys.items():
-                if label in row["__apply"]["masters"]:
-                    wanted[bucket].add(row["__apply"]["masters"][label])
-        for row in valid:
-            if row["__apply"].get("structure_new"):
-                wanted["salary_structures"].add(row["__apply"]["structure_new"][0])
-        existing = {
-            "salary_structures": set(),
-            "departments": set(
-                Department.objects.entire().values_list("department", flat=True)
-            ),
-            "job_positions": set(
-                JobPosition.objects.entire().values_list("job_position", flat=True)
-            ),
-            "job_roles": set(
-                JobRole.objects.entire().values_list("job_role", flat=True)
-            ),
-            "work_types": set(
-                WorkType.objects.entire().values_list("work_type", flat=True)
-            ),
-            "shifts": set(
-                EmployeeShift.objects.entire().values_list("employee_shift", flat=True)
-            ),
-            "employee_types": set(
-                EmployeeType.objects.entire().values_list("employee_type", flat=True)
-            ),
-        }
-        return {k: sorted(v - existing[k]) for k, v in wanted.items()}
+            for kind, name in row["__creates"].items():
+                will_create.setdefault(kind, set()).add(name)
+        return {kind: sorted(names) for kind, names in will_create.items()}
 
     # -------------------------------------------------------------- commit
     def commit(self, rows, ctx) -> dict:
@@ -551,20 +574,9 @@ class EmployeeUpdater:
         with transaction.atomic():
             caches = {}
 
-            def master(model, column, name, company=None, **extra):
-                key = (
-                    model,
-                    column,
-                    name,
-                    getattr(company, "pk", None),
-                    tuple(sorted((k, v.pk) for k, v in extra.items())),
-                )
-                if key not in caches:
-                    found = pick(model, column, name, company, **extra)
-                    caches[key] = found or model.objects.create(
-                        **{column: name}, **extra
-                    )
-                return caches[key]
+            def create(model, values):
+                require_import(ctx.user, model)
+                return model.objects.create(**values)
 
             for row in rows:
                 apply = row["__apply"]
@@ -580,7 +592,6 @@ class EmployeeUpdater:
                         "An import cannot change an account with more privileges than yours."
                     )
                 info = getattr(emp, "employee_work_info", None)
-                company = getattr(info, "company_id", None)
                 if apply["person"]:
                     Employee.objects.entire().filter(pk=emp.pk).update(
                         **apply["person"]
@@ -589,36 +600,10 @@ class EmployeeUpdater:
                     change_login_address(ctx.user, emp, apply["user"])
 
                 work = dict(apply["work"])
-                names = apply["masters"]
-                for label, (fk, model, column) in MASTERS.items():
-                    if label in names:
-                        work[fk] = master(model, column, names[label], company)
-                if (
-                    "Department" in names
-                    or "Job Position" in names
-                    or "Job Role" in names
-                ):
-                    dept = work.get("department_id") or getattr(
-                        info, "department_id", None
-                    )
-                    position = getattr(info, "job_position_id", None)
-                    if "Job Position" in names:
-                        position = master(
-                            JobPosition,
-                            "job_position",
-                            names["Job Position"],
-                            company,
-                            department_id=dept,
-                        )
-                        work["job_position_id"] = position
-                    if "Job Role" in names:
-                        work["job_role_id"] = master(
-                            JobRole,
-                            "job_role",
-                            names["Job Role"],
-                            company,
-                            job_position_id=position,
-                        )
+                found, _missing = resolve_masters(
+                    apply["masters"], info, caches, create
+                )
+                work.update(found)
                 if work and info is not None:
                     EmployeeWorkInformation.objects.entire().filter(pk=info.pk).update(
                         **work
@@ -632,7 +617,9 @@ class EmployeeUpdater:
                     title, company_name = apply["structure_new"]
                     put_on_contract(
                         emp,
-                        get_or_create_structure(title, company_name, made_structures),
+                        get_or_create_structure(
+                            title, company_name, made_structures, ctx.user
+                        ),
                     )
 
                 if apply["bank"]:

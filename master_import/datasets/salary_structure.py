@@ -1,5 +1,6 @@
 """Putting a salary structure on an employee's contract, found by its title."""
 
+from horilla.import_permissions import require_import
 from payroll.models.models import Contract, SalaryStructure
 
 
@@ -54,7 +55,7 @@ def put_on_contract(employee, structure):
     return True
 
 
-def get_or_create_structure(title, company_name, cache):
+def get_or_create_structure(title, company_name, cache, user):
     """The structure by that title for the company, made when there is none.
 
     Made empty, as Gross Up, owned by the company: its components are added
@@ -72,6 +73,7 @@ def get_or_create_structure(title, company_name, cache):
                 if company_name
                 else None
             )
+            require_import(user, SalaryStructure)
             found = SalaryStructure.objects.create(
                 title=title, structure_mode="gross_up", company_id=company
             )

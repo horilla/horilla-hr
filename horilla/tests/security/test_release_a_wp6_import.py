@@ -472,3 +472,317 @@ class OlderImportRouteTests(ImportCase):
         self.assertTrue(
             RotatingShiftAssign.objects.filter(employee_id=self.report).exists()
         )
+
+
+class NameLookupTests(ImportCase):
+    """What an import creates and what its check announces come from one lookup."""
+
+    BASE = (
+        "employee.add_employee",
+        "employee.add_employeeworkinformation",
+        "employee.change_employee",
+        "employee.change_employeeworkinformation",
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from base.models import (
+            Department,
+            EmployeeShift,
+            EmployeeType,
+            JobPosition,
+            JobRole,
+            WorkType,
+        )
+
+        cls.masters = {
+            "Department": (Department, "department", "base.add_department"),
+            "Work Type": (WorkType, "work_type", "base.add_worktype"),
+            "Shift": (EmployeeShift, "employee_shift", "base.add_employeeshift"),
+            "Employee Type": (
+                EmployeeType,
+                "employee_type",
+                "base.add_employeetype",
+            ),
+        }
+        for model, column, _perm in cls.masters.values():
+            model.objects.create(**{column: "Only In B"}).company_id.add(cls.company_b)
+        # Company A: two departments that both have a "Lead"; only Ops has the
+        # role "Senior". Company B: a "Sales" whose "Lead" has a role "Chief" and
+        # which has a "Buyer".
+        cls.places = {}
+        for company, department, positions in (
+            (cls.company_a, "Ops", {"Lead": "Senior", "Clerk": None}),
+            (cls.company_a, "Sales", {"Lead": None}),
+            (cls.company_b, "Sales", {"Lead": "Chief", "Buyer": None}),
+        ):
+            dept = Department.objects.create(department=department)
+            dept.company_id.add(company)
+            cls.places[(company.company, department)] = dept
+            for title, role in positions.items():
+                position = JobPosition.objects.create(
+                    job_position=title, department_id=dept
+                )
+                position.company_id.add(company)
+                if role:
+                    JobRole.objects.create(
+                        job_role=role, job_position_id=position
+                    ).company_id.add(company)
+
+    def person(self, **values):
+        return {
+            "Badge ID": "NEW-1",
+            "First Name": "Nora",
+            "Email": "nora@test.horilla",
+            "Phone": "9876543210",
+            "Company": "Company A",
+            **values,
+        }
+
+    def on(self, client, company):
+        session = client.session
+        session["selected_company"] = company
+        session.save()
+
+    def wizard(self, row, company=None, mode="create"):
+        client = self.client_as("report")
+        self.on(client, company or str(self.company_a.pk))
+        before = set(ImportJob.objects.values_list("pk", flat=True))
+        client.post(
+            reverse("master-import-upload"),
+            {"dataset": "employees", "mode": mode, "file": workbook([row])},
+        )
+        job = ImportJob.objects.exclude(pk__in=before).get()
+        answer = self.check(client, job)
+        self.run_job(client, job)
+        return answer
+
+    def modal(self, row, company=None):
+        client = self.client_as("report")
+        self.on(client, company or str(self.company_a.pk))
+        full = {key: None for key in OlderImportRouteTests.HEADERS}
+        full.update({"Gender": "female", **row})
+        return client.post(
+            reverse("work-info-import"), {"file": workbook([full])}, **self.HTMX
+        )
+
+    def info(self):
+        return EmployeeWorkInformation._base_manager.filter(
+            employee_id__badge_id="NEW-1"
+        ).first()
+
+    def named(self, label, value="Only In B"):
+        model, column, _perm = self.masters[label]
+        return model._base_manager.filter(**{column: value})
+
+    def test_a_name_of_another_company_is_not_created_without_permission(self):
+        self.give("report", *self.BASE)
+        for route in ("wizard", "modal"):
+            for company in (str(self.company_a.pk), "all"):
+                for label in self.masters:
+                    with self.subTest(route=route, company=company, label=label):
+                        getattr(self, route)(
+                            self.person(**{label: "Only In B"}), company
+                        )
+                        rows = self.named(label)
+                        self.assertEqual(rows.count(), 1)
+                        self.assertEqual(
+                            list(rows.get().company_id.all()), [self.company_b]
+                        )
+                        self.assertIsNone(self.info())
+
+    def test_control_the_add_permission_creates_the_name_for_the_new_person(self):
+        self.give("report", *self.BASE, *(m[2] for m in self.masters.values()))
+        for number, label in enumerate(self.masters):
+            for route in ("wizard", "modal"):
+                with self.subTest(route=route, label=label):
+                    Employee._base_manager.filter(badge_id="NEW-1").update(
+                        badge_id=f"OLD-{number}-{route}"
+                    )
+                    row = self.person(**{label: "Only In B"})
+                    row["Email"] = f"{route}{number}@test.horilla"
+                    answer = getattr(self, route)(row)
+                    if route == "wizard":
+                        self.assertEqual(answer["valid"], 1)
+                    self.assertIsNotNone(self.info())
+                    self.assertEqual(self.named(label).count(), 2)
+                    made = self.named(label).latest("pk")
+                    self.assertNotIn(self.company_b, made.company_id.all())
+
+    def test_a_role_or_position_is_looked_up_under_its_own_department(self):
+        from base.models import JobPosition, JobRole
+
+        self.give("report", *self.BASE)
+        for values in (
+            # "Senior" belongs to the Lead of Ops, "Chief" to company B's Lead
+            {"Department": "Sales", "Job Position": "Lead", "Job Role": "Senior"},
+            {"Department": "Sales", "Job Position": "Lead", "Job Role": "Chief"},
+            # "Clerk" belongs to Ops, "Buyer" to company B's Sales
+            {"Department": "Sales", "Job Position": "Clerk"},
+            {"Department": "Sales", "Job Position": "Buyer"},
+        ):
+            for route in ("wizard", "modal"):
+                with self.subTest(route=route, **values):
+                    before = (
+                        JobPosition._base_manager.count(),
+                        JobRole._base_manager.count(),
+                    )
+                    getattr(self, route)(self.person(**values))
+                    self.assertIsNone(self.info())
+                    self.assertEqual(
+                        (
+                            JobPosition._base_manager.count(),
+                            JobRole._base_manager.count(),
+                        ),
+                        before,
+                    )
+
+    def test_control_a_new_role_goes_under_the_persons_own_position(self):
+        from base.models import JobRole
+
+        self.give("report", *self.BASE, "base.add_jobrole")
+        self.wizard(
+            self.person(
+                **{"Department": "Sales", "Job Position": "Lead", "Job Role": "Senior"}
+            )
+        )
+        info = self.info()
+        self.assertEqual(info.department_id, self.places[("Company A", "Sales")])
+        self.assertEqual(info.job_position_id.department_id, info.department_id)
+        self.assertEqual(info.job_role_id.job_position_id, info.job_position_id)
+        self.assertEqual(JobRole._base_manager.filter(job_role="Senior").count(), 2)
+
+    def test_control_known_names_of_the_own_company_need_no_permission(self):
+        self.give("report", *self.BASE)
+        for number, route in enumerate(("wizard", "modal")):
+            with self.subTest(route=route):
+                Employee._base_manager.filter(badge_id="NEW-1").update(
+                    badge_id=f"OLD-{number}"
+                )
+                row = self.person(
+                    **{
+                        "Department": "Ops",
+                        "Job Position": "Lead",
+                        "Job Role": "Senior",
+                    }
+                )
+                row["Email"] = f"{route}@test.horilla"
+                getattr(self, route)(row)
+                self.assertEqual(self.info().job_role_id.job_role, "Senior")
+
+    def test_an_update_looks_a_role_up_under_the_persons_own_position(self):
+        from base.models import JobPosition, JobRole
+
+        sales = self.places[("Company A", "Sales")]
+        EmployeeWorkInformation._base_manager.filter(employee_id=self.colleague).update(
+            department_id=sales,
+            job_position_id=JobPosition._base_manager.get(
+                department_id=sales, job_position="Lead"
+            ),
+        )
+        self.give("report", *self.BASE)
+        row = {"Badge ID": "CL-1", "Job Role": "Senior"}
+        answer = self.wizard(row, mode="update")
+        self.assertEqual((answer["valid"], answer["error_count"]), (0, 1))
+        self.assertEqual(JobRole._base_manager.filter(job_role="Senior").count(), 1)
+        self.give("report", "base.add_jobrole")
+        self.wizard(row, mode="update")
+        info = EmployeeWorkInformation._base_manager.get(employee_id=self.colleague)
+        self.assertEqual(info.job_role_id.job_role, "Senior")
+        self.assertEqual(info.job_role_id.job_position_id, info.job_position_id)
+
+    def test_creation_itself_asks_for_the_permission(self):
+        """Rows that reach the commit unchecked create nothing either."""
+        from django.core.exceptions import PermissionDenied
+
+        from employee.methods import methods
+        from master_import.datasets.base import Context
+
+        self.give("report", *self.BASE)
+        user = self.users["report"]
+        row = {
+            "Department": "Invented",
+            "Job Position": "Invented",
+            "Job Role": "Invented",
+            "Work Type": "Invented",
+            "Shift": "Invented",
+            "Employee Type": "Invented",
+        }
+        for create in (
+            methods.bulk_create_department_import,
+            methods.bulk_create_work_types,
+            methods.bulk_create_shifts,
+            methods.bulk_create_employee_types,
+        ):
+            with self.subTest(create=create.__name__):
+                with self.assertRaises(PermissionDenied):
+                    create([row], user)
+        with self.assertRaises(PermissionDenied):
+            methods.bulk_create_job_position_import(
+                [{**row, "Department": "Ops"}], user
+            )
+        with self.assertRaises(PermissionDenied):
+            methods.bulk_create_job_role_import(
+                [{**row, "Department": "Ops", "Job Position": "Clerk"}], user
+            )
+        candidate = {"Recruitment": "Invented", "__recruitment_new": "invented"}
+        with self.assertRaises(PermissionDenied):
+            DATASETS["candidates"].commit(
+                [{**candidate, "__job_position": self.a_position().pk}],
+                Context(user=user),
+            )
+
+    def a_position(self):
+        from base.models import JobPosition
+
+        return JobPosition._base_manager.first()
+
+    def test_internal_names_in_a_sheet_are_ignored(self):
+        """Columns named like the notes an import keeps on a row are dropped."""
+        from base.models import JobPosition
+
+        clerk = JobPosition._base_manager.get(job_position="Clerk")
+        EmployeeWorkInformation._base_manager.filter(employee_id=self.colleague).update(
+            department_id=clerk.department_id, job_position_id=clerk
+        )
+        self.give("report", *self.BASE)
+        notes = {
+            "__pk": self.colleague.pk,
+            "__op": "update",
+            "__row": 99,
+            "__creates": "{}",
+            "__structure_new": "Invented",
+            "__changes": "x",
+            "Phone Error": "x",
+        }
+        row = self.person(**{"Department": "Sales", "Job Position": "Clerk"}, **notes)
+        for route in ("wizard", "modal"):
+            with self.subTest(route=route):
+                getattr(self, route)(row)
+                self.assertIsNone(self.info())
+                self.assertEqual(
+                    JobPosition._base_manager.filter(job_position="Clerk").count(), 1
+                )
+        # Without the refused name the same sheet is imported as usual.
+        self.modal(self.person(**{"Department": "Ops"}, **notes))
+        self.assertEqual(self.info().department_id.department, "Ops")
+
+    def test_internal_names_posted_from_the_review_are_ignored(self):
+        self.give("report", *self.BASE)
+        client, job = self.upload("report", [self.person()])
+        notes = {"__pk": self.colleague.pk, "__op": "update", "__creates": {}}
+        client.post(
+            reverse("master-import-edits", args=[job.pk]),
+            {"edits": {"2": {**notes, "Department": "Ops"}}},
+            content_type="application/json",
+        )
+        job.refresh_from_db()
+        self.assertEqual(job.edits, {"2": {"Department": "Ops"}})
+        # A stored job that holds them anyway, and a mapping that names them.
+        ImportJob.objects.filter(pk=job.pk).update(
+            edits={"2": {**notes, "Department": "Ops"}},
+            mapping={**job.mapping, "__pk": "Badge ID", "__op": "Email"},
+        )
+        self.run_job(client, job)
+        self.assertEqual(self.info().department_id.department, "Ops")

@@ -8,6 +8,7 @@ from simple_history.utils import bulk_create_with_history, bulk_update_with_hist
 
 from employee.methods.methods import clean_badge_id, import_valid_date
 from employee.models import Employee
+from horilla.import_permissions import require_import
 from leave.models import AvailableLeave, LeaveType
 
 from .base import Checked, Context, Dataset, Field
@@ -377,6 +378,7 @@ class AssignedLeaveDataset(Dataset):
                         for r in new
                         if r.get("__new_type") == key and r.get("Available Days")
                     ]
+                    require_import(ctx.user, LeaveType)
                     created_types[key] = LeaveType.objects.create(
                         name=row["Leave Type"].strip(),
                         total_days=(

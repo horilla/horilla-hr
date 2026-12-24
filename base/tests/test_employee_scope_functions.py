@@ -112,6 +112,8 @@ class RotatingShiftImportScopeTests(FunctionScopeBase):
         self.assertEqual(RotatingShift.objects.count(), before)
 
     def test_an_import_naming_only_reports_gets_past_the_check(self):
+        # The sheet's pattern is new, and adding one takes its own permission.
+        _grant(self.manager_user, "base.add_rotatingshift")
         self.assertAllowed(self._upload("B-REPORT"))
 
     def test_one_stranger_among_reports_refuses_the_whole_import(self):

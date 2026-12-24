@@ -72,6 +72,11 @@ class EmployeeCheckTests(TestCase):
     def check(self, rows, company=None):
         return EMPLOYEES.check(rows, Context(company=company))
 
+    def commit(self, rows):
+        # The import also creates the company, which takes somebody who may add it.
+        user = make_user("committer", is_superuser=True)
+        return EMPLOYEES.commit(rows, Context(user=user))
+
     def test_a_good_row_is_valid_and_a_full_name_is_split(self):
         result = self.check(rows_for())
         self.assertEqual(len(result.valid), 1)
@@ -160,7 +165,7 @@ class EmployeeCheckTests(TestCase):
     def test_a_row_without_a_phone_is_imported(self):
         rows = self.check(rows_for({"Mobile": None})).valid
         self.assertEqual(len(rows), 1)
-        EMPLOYEES.commit(rows, Context())
+        self.commit(rows)
         self.assertEqual(Employee.objects.entire().get(badge_id="E-1").phone, "")
 
     def test_rows_without_an_email_are_imported(self):
@@ -168,7 +173,7 @@ class EmployeeCheckTests(TestCase):
             rows_for({"Work Email": None}, {"Work Email": None, "Employee ID": "E-2"})
         ).valid
         self.assertEqual(len(rows), 2)
-        EMPLOYEES.commit(rows, Context())
+        self.commit(rows)
         for badge_id in ("E-1", "E-2"):
             employee = Employee.objects.entire().get(badge_id=badge_id)
             self.assertIsNone(employee.email)
@@ -182,7 +187,7 @@ class EmployeeCheckTests(TestCase):
         rows = EMPLOYEES.check(
             rows_for({"Login": "maya", "Password": "Str0ng-Pass#9421"}), Context()
         ).valid
-        EMPLOYEES.commit(rows, Context())
+        self.commit(rows)
         user = Employee.objects.entire().get(badge_id="E-1").employee_user_id
         self.assertEqual(user.username, "maya")
         self.assertTrue(user.check_password("Str0ng-Pass#9421"))

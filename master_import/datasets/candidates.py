@@ -6,6 +6,7 @@ from django.db import transaction
 
 from base.models import JobPosition
 from employee.methods.methods import import_valid_date
+from horilla.import_permissions import require_import
 from recruitment.models import Candidate, Recruitment, Stage
 
 from .base import Checked, Context, Dataset, Field
@@ -408,6 +409,7 @@ class CandidatesDataset(Dataset):
                 if not key or key in created_recruitments:
                     continue
                 position = positions[row["__job_position"]]
+                require_import(ctx.user, Recruitment)
                 recruitment = Recruitment.objects.create(
                     title=row["Recruitment"].strip(),
                     job_position_id=position,

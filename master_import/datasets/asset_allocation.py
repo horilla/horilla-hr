@@ -9,6 +9,7 @@ from django.utils import timezone
 from asset.models import Asset, AssetAssignment, AssetCategory, AssetItem, AssetLot
 from employee.methods.methods import clean_badge_id, import_valid_date
 from employee.models import Employee
+from horilla.import_permissions import require_import
 
 from .base import Checked, Context, Dataset, Field
 
@@ -817,6 +818,7 @@ class AssetAllocationDataset(Dataset):
         """Create an asset from a row, with its category and batch if they are new."""
         category = categories.get(row["Category"])
         if category is None:
+            require_import(ctx.user, AssetCategory)
             category = AssetCategory.objects.create(
                 asset_category_name=row["Category"],
                 asset_category_description=row.get("Category Description") or "",
@@ -829,6 +831,7 @@ class AssetAllocationDataset(Dataset):
         if row.get("Batch Number"):
             lot = lots.get(row["Batch Number"])
             if lot is None:
+                require_import(ctx.user, AssetLot)
                 lot = AssetLot.objects.create(
                     lot_number=row["Batch Number"],
                     lot_description=row.get("Batch Description"),
@@ -863,6 +866,7 @@ class AssetAllocationDataset(Dataset):
         if apply["category"]:
             category = categories.get(apply["category"])
             if category is None:
+                require_import(ctx.user, AssetCategory)
                 category = AssetCategory.objects.create(
                     asset_category_name=apply["category"],
                     asset_category_description=row.get("Category Description") or "",
@@ -875,6 +879,7 @@ class AssetAllocationDataset(Dataset):
         if apply["lot"]:
             lot = lots.get(apply["lot"])
             if lot is None:
+                require_import(ctx.user, AssetLot)
                 lot = AssetLot.objects.create(
                     lot_number=apply["lot"],
                     lot_description=row.get("Batch Description"),

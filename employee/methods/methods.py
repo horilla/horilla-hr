@@ -27,6 +27,7 @@ from base.models import (
     WorkType,
 )
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.import_permissions import require_import
 from horilla_auth.methods import generate_random_password
 from horilla_auth.models import HorillaUser
 
@@ -638,192 +639,173 @@ def optimize_reporting_manager_lookup():
     return employee_dict
 
 
-def bulk_create_department_import(success_lists):
+class ImportedNames:
+    """The departments, positions, roles and so on that an employee import names.
+
+    The check before an import, the creation of what is missing and the link on the
+    person all ask this class, so a name the check calls known is never created. It
+    finds what the person importing can see: a name that only another company has is
+    a new one here. ``shared`` are records the import is about to share with the
+    selected company.
+    """
+
+    # kind -> (column in the sheet, model, the model's name column)
+    NAMES = {
+        "departments": ("Department", Department, "department"),
+        "work_types": ("Work Type", WorkType, "work_type"),
+        "shifts": ("Shift", EmployeeShift, "employee_shift"),
+        "employee_types": ("Employee Type", EmployeeType, "employee_type"),
+    }
+    # The same for what belongs to a department or position, with its parent field.
+    BELOW = {
+        "job_positions": ("Job Position", JobPosition, "job_position", "department_id"),
+        "job_roles": ("Job Role", JobRole, "job_role", "job_position_id"),
+    }
+
+    def __init__(self, shared=()):
+        # {kind: {name: {pk: names of its companies}}}
+        self.names = {}
+        for kind, (_label, model, column) in self.NAMES.items():
+            table = self.names[kind] = {}
+            for pk, name, company in model.objects.values_list(
+                "pk", column, "company_id__company"
+            ):
+                table.setdefault(name, {}).setdefault(pk, set()).add(company)
+            for record in shared:
+                if isinstance(record, model):
+                    table.setdefault(getattr(record, column), {})[record.pk] = set()
+        # {kind: {(parent pk, name): pk}}
+        self.below = {}
+        for kind, (_label, model, column, parent) in self.BELOW.items():
+            table = self.below[kind] = {
+                (above, name): pk
+                for pk, above, name in model.objects.values_list("pk", parent, column)
+            }
+            for record in shared:
+                if isinstance(record, model):
+                    key = (getattr(record, f"{parent}_id"), getattr(record, column))
+                    table.setdefault(key, record.pk)
+
+    def find(self, row):
+        """{kind: pk} for each name in ``row``; the pk is None for a new record.
+
+        A name that several companies have is the one of the row's own company, then
+        the one that belongs to every company.
+        """
+        found = {}
+        for kind, (label, _model, _column) in self.NAMES.items():
+            if row.get(label):
+                records = self.names[kind].get(row[label], {})
+                company = row.get("Company")
+                own = [pk for pk, owners in records.items() if company in owners]
+                everyones = [pk for pk, owners in records.items() if None in owners]
+                found[kind] = next(
+                    (pks[-1] for pks in (own, everyones, list(records)) if pks), None
+                )
+        above = found.get("departments")
+        named = bool(row.get("Department"))
+        for kind, (label, *_rest) in self.BELOW.items():
+            named = named and bool(row.get(label))
+            if not named:
+                break
+            above = found[kind] = (
+                self.below[kind].get((above, row[label])) if above else None
+            )
+        return found
+
+    def new(self, row):
+        """{kind: name} of the records that importing ``row`` would create."""
+        labels = {k: v[0] for k, v in (*self.NAMES.items(), *self.BELOW.items())}
+        return {k: row[labels[k]] for k, pk in self.find(row).items() if pk is None}
+
+
+def _create_imported(model, records, user):
+    """Create the records an import found missing, for a user who may add them."""
+    if not records:
+        return
+    require_import(user, model)
+    with transaction.atomic():
+        model.objects.bulk_create(records, batch_size=None if is_postgres else 999)
+
+
+def _create_imported_names(success_lists, user, model, kind, column):
+    names = ImportedNames()
+    missing = {names.new(row).get(kind) for row in success_lists} - {None}
+    _create_imported(model, [model(**{column: name}) for name in missing], user)
+
+
+def bulk_create_department_import(success_lists, user):
     """
     Bulk creation of department instances based on the excel import of employees
     """
-    departments_to_import = {
-        dept for work_info in success_lists if (dept := work_info.get("Department"))
-    }
-
-    existing_departments = set(Department.objects.values_list("department", flat=True))
-
-    new_departments = [
-        Department(department=dept)
-        for dept in departments_to_import - existing_departments
-    ]
-
-    if new_departments:
-        with transaction.atomic():
-            Department.objects.bulk_create(
-                new_departments, batch_size=None if is_postgres else 999
-            )
+    _create_imported_names(success_lists, user, Department, "departments", "department")
 
 
-def bulk_create_job_position_import(success_lists):
+def bulk_create_job_position_import(success_lists, user):
     """
-    Optimized: Bulk creation of job position instances based on the Excel import of employees.
+    Bulk creation of job position instances, each under the department its row names.
     """
-
-    # Step 1: Extract unique (job_position, department_name) pairs
-    job_positions_to_import = {
-        (jp, dep)
-        for item in success_lists
-        if (jp := item.get("Job Position")) and (dep := item.get("Department"))
+    names = ImportedNames()
+    missing = {
+        (found["departments"], row["Job Position"])
+        for row in success_lists
+        if (found := names.find(row)).get("departments")
+        and found.get("job_positions", 0) is None
     }
-
-    if not job_positions_to_import:
-        return  # No valid data to import
-
-    # Step 2: Fetch all departments at once and build a name -> object map
-    department_objs = Department.objects.only("id", "department")
-    department_lookup = {dep.department: dep for dep in department_objs}
-
-    # Step 3: Filter out entries with unknown departments
-    valid_pairs = [
-        (jp, department_lookup[dept].id)
-        for jp, dept in job_positions_to_import
-        if dept in department_lookup
-    ]
-
-    if not valid_pairs:
-        return  # No valid (job_position, department_id) pairs to process
-
-    # Step 4: Fetch existing job positions
-    existing_pairs = set(
-        JobPosition.objects.filter(
-            department_id__in={dept_id for _, dept_id in valid_pairs}
-        ).values_list("job_position", "department_id")
+    _create_imported(
+        JobPosition,
+        [
+            JobPosition(job_position=name, department_id_id=department)
+            for department, name in missing
+        ],
+        user,
     )
 
-    # Step 5: Create list of new JobPosition instances
-    new_positions = [
-        JobPosition(job_position=jp, department_id_id=dept_id)
-        for jp, dept_id in valid_pairs
-        if (jp, dept_id) not in existing_pairs
-    ]
 
-    # Step 6: Bulk create in a transaction
-    if new_positions:
-        with transaction.atomic():
-            JobPosition.objects.bulk_create(
-                new_positions, batch_size=None if is_postgres else 999
-            )
-
-
-def bulk_create_job_role_import(success_lists):
+def bulk_create_job_role_import(success_lists, user):
     """
-    Bulk creation of job role instances based on the excel import of employees
+    Bulk creation of job role instances, each under the position its row names.
     """
-    # Extract unique (job_role, job_position) pairs, filtering out empty values
-    job_roles_to_import = {
-        (role, pos)
-        for work_info in success_lists
-        if (role := work_info.get("Job Role"))
-        and (pos := work_info.get("Job Position"))
+    names = ImportedNames()
+    missing = {
+        (found["job_positions"], row["Job Role"])
+        for row in success_lists
+        if (found := names.find(row)).get("job_positions")
+        and found.get("job_roles", 0) is None
     }
-
-    # Prefetch existing data efficiently
-    job_positions = JobPosition.objects.only("id", "job_position")
-    job_position_lookup = {jp.job_position: jp.id for jp in job_positions}
-
-    existing_job_roles = set(JobRole.objects.values_list("job_role", "job_position_id"))
-
-    # Create new job roles
-    new_job_roles = [
-        JobRole(job_role=role, job_position_id_id=job_position_lookup[pos])
-        for role, pos in job_roles_to_import
-        if pos in job_position_lookup
-        and (role, job_position_lookup[pos]) not in existing_job_roles
-    ]
-
-    # Bulk create if there are new roles
-    if new_job_roles:
-        with transaction.atomic():
-            JobRole.objects.bulk_create(
-                new_job_roles, batch_size=None if is_postgres else 999
-            )
+    _create_imported(
+        JobRole,
+        [
+            JobRole(job_role=name, job_position_id_id=position)
+            for position, name in missing
+        ],
+        user,
+    )
 
 
-def bulk_create_work_types(success_lists):
+def bulk_create_work_types(success_lists, user):
     """
     Bulk creation of work type instances based on the excel import of employees
     """
-    # Extract unique work types, filtering out None values
-    work_types_to_import = {
-        wt for work_info in success_lists if (wt := work_info.get("Work Type"))
-    }
-
-    # Get existing work types in one optimized query
-    existing_work_types = set(WorkType.objects.values_list("work_type", flat=True))
-
-    # Create new work type objects
-    new_work_types = [
-        WorkType(work_type=wt) for wt in work_types_to_import - existing_work_types
-    ]
-
-    # Bulk create if there are new work types
-    if new_work_types:
-        with transaction.atomic():
-            WorkType.objects.bulk_create(
-                new_work_types, batch_size=None if is_postgres else 999
-            )
+    _create_imported_names(success_lists, user, WorkType, "work_types", "work_type")
 
 
-def bulk_create_shifts(success_lists):
+def bulk_create_shifts(success_lists, user):
     """
     Bulk creation of shift instances based on the excel import of employees
     """
-    # Extract unique shifts, filtering out None values
-    shifts_to_import = {
-        shift for work_info in success_lists if (shift := work_info.get("Shift"))
-    }
-
-    # Get existing shifts in one optimized query
-    existing_shifts = set(
-        EmployeeShift.objects.values_list("employee_shift", flat=True)
+    _create_imported_names(
+        success_lists, user, EmployeeShift, "shifts", "employee_shift"
     )
 
-    # Create new shift objects
-    new_shifts = [
-        EmployeeShift(employee_shift=shift)
-        for shift in shifts_to_import - existing_shifts
-    ]
 
-    # Bulk create if there are new shifts
-    if new_shifts:
-        with transaction.atomic():
-            EmployeeShift.objects.bulk_create(
-                new_shifts, batch_size=None if is_postgres else 999
-            )
-
-
-def bulk_create_employee_types(success_lists):
+def bulk_create_employee_types(success_lists, user):
     """
     Bulk creation of EmployeeType instances based on imported employee data.
     """
-
-    employee_types_to_import = {
-        et for row in success_lists if (et := row.get("Employee Type"))
-    }
-
-    if not employee_types_to_import:
-        return
-
-    existing_employee_types = set(
-        EmployeeType.objects.values_list("employee_type", flat=True)
+    _create_imported_names(
+        success_lists, user, EmployeeType, "employee_types", "employee_type"
     )
-
-    new_employee_types = [
-        EmployeeType(employee_type=et)
-        for et in employee_types_to_import - existing_employee_types
-    ]
-
-    if new_employee_types:
-        with transaction.atomic():
-            EmployeeType.objects.bulk_create(
-                new_employee_types, batch_size=None if is_postgres else 999
-            )
 
 
 def _import_number(value):
@@ -922,12 +904,6 @@ def bulk_create_work_info_import(success_lists):
     update_work_info_list = []
 
     badge_ids = [row["Badge ID"] for row in success_lists]
-    departments = set(row.get("Department") for row in success_lists)
-    job_positions = set(row.get("Job Position") for row in success_lists)
-    job_roles = set(row.get("Job Role") for row in success_lists)
-    work_types = set(row.get("Work Type") for row in success_lists)
-    employee_types = set(row.get("Employee Type") for row in success_lists)
-    shifts = set(row.get("Shift") for row in success_lists)
     companies = set(row.get("Company") for row in success_lists)
 
     chunk_size = None if is_postgres else 999
@@ -958,40 +934,7 @@ def bulk_create_work_info_import(success_lists):
         )
     }
 
-    existing_departments = {
-        dep.department: dep
-        for dep in Department.objects.filter(department__in=departments).only(
-            "department"
-        )
-    }
-    existing_job_positions = {
-        (jp.department_id, jp.job_position): jp
-        for jp in JobPosition.objects.filter(job_position__in=job_positions)
-        .select_related("department_id")
-        .only("department_id", "job_position")
-    }
-    existing_job_roles = {
-        (jr.job_position_id, jr.job_role): jr
-        for jr in JobRole.objects.filter(job_role__in=job_roles)
-        .select_related("job_position_id")
-        .only("job_position_id", "job_role")
-    }
-    existing_work_types = {
-        wt.work_type: wt
-        for wt in WorkType.objects.filter(work_type__in=work_types).only("work_type")
-    }
-    existing_shifts = {
-        es.employee_shift: es
-        for es in EmployeeShift.objects.filter(employee_shift__in=shifts).only(
-            "employee_shift"
-        )
-    }
-    existing_employee_types = {
-        et.employee_type: et
-        for et in EmployeeType.objects.filter(employee_type__in=employee_types).only(
-            "employee_type"
-        )
-    }
+    names = ImportedNames()
     existing_companies = {
         comp.company: comp
         for comp in Company.objects.filter(company__in=companies).only("company")
@@ -1006,23 +949,7 @@ def bulk_create_work_info_import(success_lists):
 
         email = work_info.get("Email")
         employee_work_info = existing_employee_work_infos.get(employee_obj)
-        department_obj = existing_departments.get(work_info.get("Department"))
-
-        job_position_key = (
-            existing_departments.get(work_info.get("Department")),
-            work_info.get("Job Position"),
-        )
-        job_position_obj = existing_job_positions.get(job_position_key)
-
-        job_role_key = (
-            job_position_obj,
-            work_info.get("Job Role"),
-        )
-        job_role_obj = existing_job_roles.get(job_role_key)
-
-        work_type_obj = existing_work_types.get(work_info.get("Work Type"))
-        employee_type_obj = existing_employee_types.get(work_info.get("Employee Type"))
-        shift_obj = existing_shifts.get(work_info.get("Shift"))
+        found = names.find(work_info)
         reporting_manager = work_info.get("Reporting Manager")
         reporting_manager_obj = None
         if isinstance(reporting_manager, str) and " " in reporting_manager:
@@ -1049,12 +976,12 @@ def bulk_create_work_info_import(success_lists):
             employee_work_info = EmployeeWorkInformation(
                 employee_id=employee_obj,
                 email=email,
-                department_id=department_obj,
-                job_position_id=job_position_obj,
-                job_role_id=job_role_obj,
-                work_type_id=work_type_obj,
-                employee_type_id=employee_type_obj,
-                shift_id=shift_obj,
+                department_id_id=found.get("departments"),
+                job_position_id_id=found.get("job_positions"),
+                job_role_id_id=found.get("job_roles"),
+                work_type_id_id=found.get("work_types"),
+                employee_type_id_id=found.get("employee_types"),
+                shift_id_id=found.get("shifts"),
                 reporting_manager_id=reporting_manager_obj,
                 company_id=company_obj,
                 location=location,
@@ -1069,12 +996,12 @@ def bulk_create_work_info_import(success_lists):
         else:
             # Update the existing instance
             employee_work_info.email = email
-            employee_work_info.department_id = department_obj
-            employee_work_info.job_position_id = job_position_obj
-            employee_work_info.job_role_id = job_role_obj
-            employee_work_info.work_type_id = work_type_obj
-            employee_work_info.employee_type_id = employee_type_obj
-            employee_work_info.shift_id = shift_obj
+            employee_work_info.department_id_id = found.get("departments")
+            employee_work_info.job_position_id_id = found.get("job_positions")
+            employee_work_info.job_role_id_id = found.get("job_roles")
+            employee_work_info.work_type_id_id = found.get("work_types")
+            employee_work_info.employee_type_id_id = found.get("employee_types")
+            employee_work_info.shift_id_id = found.get("shifts")
             employee_work_info.reporting_manager_id = reporting_manager_obj
             employee_work_info.company_id = company_obj
             employee_work_info.location = location

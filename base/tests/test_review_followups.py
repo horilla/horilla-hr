@@ -262,6 +262,10 @@ class RotatingImportNestedTests(Base):
         grandchild = make_employee(company=self.company, email="fugrand@test.horilla")
         self._manage(self.report, grandchild)
         Employee.objects.filter(pk=grandchild.pk).update(badge_id="B-GRAND")
+        # The sheet's pattern is new, and adding one takes its own permission.
+        self.manager_user.user_permissions.add(
+            Permission.objects.get(codename="add_rotatingshift")
+        )
         csv = (
             "Badge Id,Name,Title,2030-01-01,Day,Night\nB-GRAND,G,Pattern,x,Day,Night\n"
         )

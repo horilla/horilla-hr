@@ -90,9 +90,15 @@ class Dataset:
         return model is not None and may_import(user, model, mode)
 
     def allowed_fields(self, user, *modes):
-        """The columns ``user`` may fill in at least one of ``modes``."""
+        """The columns ``user`` may fill in at least one of ``modes``.
+
+        Names that start with "__" are notes an import keeps on a row, never columns.
+        """
         return [
-            f for f in self.fields if any(self.may_write(user, f, m) for m in modes)
+            f
+            for f in self.fields
+            if not f.key.startswith("__")
+            and any(self.may_write(user, f, m) for m in modes)
         ]
 
     def rows_creating(self, key, checked):
