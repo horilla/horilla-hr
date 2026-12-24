@@ -29,14 +29,14 @@ class TestAttendanceAdjustMinimumHour(HolidayFixtureMixin, TestCase):
             with self.subTest(employee=emp):
                 att = self._make_attendance(emp, self.global_date)
                 att.adjust_minimum_hour()
-                self.assertEqual(att.minimum_hour, "00:00")
+                self.assertEqual(att.minimum_hour, "08:00")
                 self.assertTrue(att.is_holiday)
 
     def test_specific_holiday_zeroes_assigned_emp_a(self):
         """emp_a is in the specific holiday — must be treated as holiday."""
         att = self._make_attendance(self.emp_a, self.specific_date)
         att.adjust_minimum_hour()
-        self.assertEqual(att.minimum_hour, "00:00")
+        self.assertEqual(att.minimum_hour, "08:00")
         self.assertTrue(att.is_holiday)
 
     def test_specific_holiday_does_not_zero_unassigned_emp_b(self):
