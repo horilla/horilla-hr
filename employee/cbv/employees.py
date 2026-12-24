@@ -10,7 +10,11 @@ from django import forms
 from django.apps import apps
 from django.contrib.auth.hashers import identify_hasher, make_password
 from django.core.cache import cache as CACHE
-from django.core.exceptions import ImproperlyConfigured
+from django.core.exceptions import (
+    ImproperlyConfigured,
+    PermissionDenied,
+    ValidationError,
+)
 from django.db import transaction
 from django.dispatch import receiver
 from django.urls import reverse, reverse_lazy
@@ -20,9 +24,19 @@ from django.utils.translation import gettext_lazy as _
 from accessibility.cbv_decorators import enter_if_accessible
 from accessibility.models import DefaultAccessibility
 from base.context_processors import enable_profile_edit
-from base.methods import eval_validate, has_export_access, is_reportingmanager
+from base.methods import has_export_access, is_reportingmanager
+from employee.bulk_update import (
+    bulk_update_employees,
+    clean_values,
+    offered_fields,
+    report_bulk_exceptions,
+)
 from employee.filters import EmployeeFilter
-from employee.forms import BulkUpdateFieldForm, EmployeeExportExcelForm
+from employee.forms import (
+    BULK_UPDATE_FIELDS,
+    BulkUpdateFieldForm,
+    EmployeeExportExcelForm,
+)
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
 from employee.templatetags.employee_filter import edit_accessibility
 from employee.views import _check_reporting_manager
@@ -86,7 +100,7 @@ class EmployeesView(TemplateView):
 
     def get_context_data(self, **kwargs: Any):
         context = super().get_context_data(**kwargs)
-        update_fields = BulkUpdateFieldForm()
+        update_fields = BulkUpdateFieldForm(offered=offered_fields(self.request.user))
         context["update_fields_form"] = update_fields
         if not self.request.GET and self.request.session.session_key:
             cached = CACHE.get(
@@ -98,6 +112,36 @@ class EmployeesView(TemplateView):
 
 
 from base import models as base_models
+
+
+class EmployeeBulkUpdateForm(DynamicBulkUpdateForm):
+    """
+    The bulk update form of the employee list. It saves through
+    employee/bulk_update.py, the rules every bulk update of employees shares.
+    """
+
+    def _values(self):
+        """The filled-in fields; one left blank stays as it is."""
+        return {
+            name: self.data[name]
+            for name in self.bulk_update_fields
+            if self.data.get(name)
+        }
+
+    def is_valid(self):
+        try:
+            clean_values(self.request.user, self._values())
+        except PermissionDenied as error:
+            self.add_error(None, str(error))
+        except ValidationError as error:
+            self.add_error(None, error)
+        return not self.errors
+
+    def save(self, *args, **kwargs):
+        _updated, skipped, failed = bulk_update_employees(
+            self.request.user, self.ids, self._values()
+        )
+        report_bulk_exceptions(self.request, skipped, failed)
 
 
 @method_decorator(login_required, name="dispatch")
@@ -137,43 +181,8 @@ class EmployeesList(HorillaListView):
     # second, redundant way to do the same thing.
     quick_export = False
     bulk_template = "cbv/employees_view/bulk_update_page.html"
-    bulk_update_fields = [
-        "experience",
-        "gender",
-        "dob",
-        "country",
-        "state",
-        "city",
-        "address",
-        "zip",
-        "marital_status",
-        "children",
-        "emergency_contact",
-        "emergency_contact_name",
-        "emergency_contact_relation",
-        "employee_work_info__email",
-        "employee_work_info__mobile",
-        "employee_work_info__department_id",
-        "employee_work_info__job_position_id",
-        "employee_work_info__job_role_id",
-        "employee_work_info__shift_id",
-        "employee_work_info__work_type_id",
-        "employee_work_info__reporting_manager_id",
-        "employee_work_info__employee_type_id",
-        "employee_work_info__location",
-        "employee_work_info__date_joining",
-        "employee_work_info__basic_salary",
-        "employee_work_info__salary_hour",
-        "employee_work_info__contract_end_date",
-        "employee_work_info__company_id",
-        "employee_bank_details__bank_name",
-        "employee_bank_details__branch",
-        "employee_bank_details__any_other_code1",
-        "employee_bank_details__any_other_code2",
-        "employee_bank_details__country",
-        "employee_bank_details__state",
-        "employee_bank_details__city",
-    ]
+    bulk_update_fields = BULK_UPDATE_FIELDS
+    bulk_form_class = EmployeeBulkUpdateForm
 
     def import_accessibility(self) -> bool:
         # Employees are imported from Actions > Import (the work-information
@@ -299,64 +308,28 @@ class EmployeesList(HorillaListView):
         Bulk from generating method
         """
 
-        form = DynamicBulkUpdateForm(
-            root_model=Employee, bulk_update_fields=self.bulk_update_fields
-        )
+        self.bulk_update_fields = offered_fields(self.request.user)
+        form = super().get_bulk_form()
 
-        form.fields["country"] = forms.ChoiceField(
-            required=False,
-            widget=forms.Select(
-                attrs={
-                    "class": "oh-select oh-select-2",
-                    "style": "width: 100%; height:45px;",
-                }
-            ),
-        )
-
-        form.fields["state"] = forms.ChoiceField(
-            required=False,
-            widget=forms.Select(
-                attrs={
-                    "class": "oh-select oh-select-2",
-                    "style": "width: 100%; height:45px;",
-                }
-            ),
-        )
-
-        form.fields["employee_bank_details__country"] = forms.ChoiceField(
-            required=False,
-            widget=forms.Select(
-                attrs={
-                    "class": "oh-select oh-select-2",
-                    "style": "width: 100%; height:45px;",
-                }
-            ),
-        )
-
-        form.fields["employee_bank_details__state"] = forms.ChoiceField(
-            required=False,
-            widget=forms.Select(
-                attrs={
-                    "class": "oh-select oh-select-2",
-                    "style": "width: 100%; height:45px;",
-                }
-            ),
-        )
+        # The page fills in the countries and states
+        for name in (
+            "country",
+            "state",
+            "employee_bank_details__country",
+            "employee_bank_details__state",
+        ):
+            if name in form.fields:
+                form.fields[name] = forms.ChoiceField(
+                    required=False,
+                    widget=forms.Select(
+                        attrs={
+                            "class": "oh-select oh-select-2",
+                            "style": "width: 100%; height:45px;",
+                        }
+                    ),
+                )
 
         return form
-
-    def handle_bulk_submission(self, request):
-        """
-        Ensure work info / bank details rows exist for every selected employee
-        before the bulk update runs, mirroring the legacy bulk-update view, so
-        `employee_work_info__*` and `employee_bank_details__*` fields also get
-        applied to employees who don't have those related rows yet.
-        """
-        instance_ids = eval_validate(request.POST.get("instance_ids", "[]"))
-        for employee_id in instance_ids:
-            EmployeeWorkInformation.objects.get_or_create(employee_id_id=employee_id)
-            EmployeeBankDetails.objects.get_or_create(employee_id_id=employee_id)
-        return super().handle_bulk_submission(request)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

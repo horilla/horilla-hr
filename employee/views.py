@@ -27,7 +27,7 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import models, transaction
 from django.db.models import F, ProtectedError, Q
 from django.db.models.query import QuerySet
@@ -74,6 +74,11 @@ from base.models import (
     WorkTypeRequest,
 )
 from base.views import generate_error_report
+from employee.bulk_update import (
+    bulk_update_employees,
+    offered_fields,
+    report_bulk_exceptions,
+)
 from employee.cbv.document_request import htmx_refresh_document_request_container
 from employee.filters import DocumentRequestFilter, EmployeeFilter, EmployeeReGroup
 from employee.forms import (
@@ -1374,7 +1379,7 @@ def employee_view(request):
     if request.GET.get("is_active") != "False":
         filter_obj = filter_obj.filter(is_active=True)
 
-    update_fields = BulkUpdateFieldForm()
+    update_fields = BulkUpdateFieldForm(offered=offered_fields(request.user))
     data_dict = parse_qs(previous_data)
     get_key_instances(Employee, data_dict)
     emp = Employee.objects.filter()
@@ -1405,7 +1410,10 @@ def employee_view(request):
 @permission_required("employee.change_employee")
 def view_employee_bulk_update(request):
     if request.method == "POST":
-        update_fields = request.POST.getlist("update_fields")
+        offered = offered_fields(request.user)
+        update_fields = [
+            field for field in request.POST.getlist("update_fields") if field in offered
+        ]
         bulk_employee_ids = request.POST.get("bulk_employee_ids")
         bulk_employee_ids_str = (
             json.dumps(bulk_employee_ids) if bulk_employee_ids else ""
@@ -1634,7 +1642,6 @@ def save_employee_bulk_update(request):
             update_fields = json.loads(update_fields_str) if update_fields_str else []
         except ValueError:
             update_fields = []
-        dict_value = request.__dict__["_post"]
         requested_ids = parse_posted_id_list(request.POST.get("bulk_employee_ids", ""))
         # Only ids that exist; an unknown id is skipped, not a server error.
         existing_ids = set(
@@ -1644,40 +1651,37 @@ def save_employee_bulk_update(request):
         if not employee_list:
             messages.error(request, _("No employees selected."))
             return redirect("/employee/employee-view/?view=list")
-        for employee_instance in Employee.objects.filter(id__in=employee_list):
-            EmployeeWorkInformation.objects.get_or_create(employee_id=employee_instance)
-            EmployeeBankDetails.objects.get_or_create(employee_id=employee_instance)
-
-        for field in update_fields:
-            parts = str(field).split("__")
-            if parts[-1]:
-                if parts[0] == "employee_work_info":
-                    employee_queryset = EmployeeWorkInformation.objects.filter(
-                        employee_id__in=employee_list
-                    )
-                    value = dict_value.get(parts[-1])
-                    employee_queryset.update(**{parts[-1]: value})
-                elif parts[0] == "employee_bank_details":
-                    for id in employee_list:
-
-                        employee_queryset = EmployeeBankDetails.objects.filter(
-                            employee_id__in=employee_list
-                        )
-                        value = dict_value.get(parts[-1])
-                        employee_queryset.update(**{parts[-1]: value})
-                else:
-                    employee_queryset = Employee.objects.filter(id__in=employee_list)
-                    value = dict_value.get(field)
-                    employee_queryset.update(**{field: value})
-        if len(employee_list) > 0:
+        # The form posts the work and bank fields without their prefix
+        values = {
+            str(field): request.POST.get(str(field).rpartition("__")[2])
+            for field in update_fields
+        }
+        # Every field of the form is required, except these two
+        blank = [
+            field
+            for field, value in values.items()
+            if not value and not field.endswith(("__job_position_id", "__job_role_id"))
+        ]
+        if blank or not values:
+            messages.error(request, _("Enter a value for every selected field."))
+            return redirect("/employee/employee-view/?view=list")
+        try:
+            updated, skipped, failed = bulk_update_employees(
+                request.user, employee_list, values
+            )
+        except PermissionDenied as error:
+            messages.error(request, str(error))
+            return redirect("/employee/employee-view/?view=list")
+        except ValidationError as error:
+            for text in error.messages:
+                messages.error(request, text)
+            return redirect("/employee/employee-view/?view=list")
+        if updated:
             messages.success(
                 request,
-                _(
-                    "{} employees information updated successfully".format(
-                        len(employee_list)
-                    )
-                ),
+                _("{} employees information updated successfully").format(len(updated)),
             )
+        report_bulk_exceptions(request, skipped, failed)
     return redirect("/employee/employee-view/?view=list")
 
 

@@ -1,3 +1,5 @@
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
+from django.core.exceptions import ValidationError
 from django.db.models import ProtectedError, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -12,11 +14,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accessibility.methods import can_edit_own_profile, check_is_accessible
+from employee.bulk_update import bulk_update_employees
 from employee.filters import (
     DisciplinaryActionFilter,
     DocumentRequestFilter,
     EmployeeFilter,
 )
+from employee.forms import fields_to_remove
 from employee.models import (
     Actiontype,
     DisciplinaryAction,
@@ -559,39 +563,45 @@ class EmployeeBulkUpdateView(APIView):
 
     Methods:
         put(request):
-            - Updates multiple employees and their work information.
+            - Updates multiple employees and their work information. Accepts
+              the fields of the bulk update form; work information also needs
+              the "change_employeeworkinformation" permission.
     """
 
     permission_classes = [IsAuthenticated]
 
     @method_decorator(permission_required("employee.change_employee"), name="dispatch")
     def put(self, request):
-        employee_ids = request.data.get("ids", [])
-        employees = Employee.objects.filter(id__in=employee_ids)
-        employee_work_info = EmployeeWorkInformation.objects.filter(
-            employee_id__in=employees
-        )
-        employee_data = request.data.get("employee_data", {})
-        work_info_data = request.data.get("employee_work_info", {})
-        fields_to_remove = [
-            "badge_id",
-            "employee_first_name",
-            "employee_last_name",
-            "is_active",
-            "email",
-            "phone",
-            "employee_bank_details__account_number",
-        ]
+        employee_data = request.data.get("employee_data") or {}
+        work_info_data = request.data.get("employee_work_info") or {}
+        # Clients send these with the rest of a record; they have always been
+        # left out here. Any other field the bulk form does not offer is refused.
         for field in fields_to_remove:
             employee_data.pop(field, None)
-            work_info_data.pop(field, None)
-
+        work_info_data = {
+            f"employee_work_info__{name}": value
+            for name, value in work_info_data.items()
+        }
         try:
-            employees.update(**employee_data)
-            employee_work_info.update(**work_info_data)
-        except Exception as e:
-            return Response({"error": str(e)}, status=400)
-        return Response({"status": "success"}, status=200)
+            updated, skipped, failed = bulk_update_employees(
+                request.user,
+                request.data.get("ids", []),
+                {**employee_data, **work_info_data},
+            )
+        except DjangoPermissionDenied as e:
+            return Response({"error": str(e)}, status=403)
+        except (ValidationError, TypeError, ValueError) as e:
+            error = " ".join(getattr(e, "messages", None) or [str(e)])
+            return Response({"error": error}, status=400)
+        return Response(
+            {
+                "status": "success",
+                "updated": updated,
+                "skipped": skipped,
+                "failed": failed,
+            },
+            status=200,
+        )
 
 
 class ActiontypeView(APIView):

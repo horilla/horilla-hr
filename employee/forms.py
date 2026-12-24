@@ -392,6 +392,20 @@ class EmployeeForm(ModelForm):
         return badge_id
 
 
+class LoginAddressForm(forms.Form):
+    """
+    The address the employee's password reset links and sign-in codes go to.
+    Shown only to those who may change it (horilla/login_address.py).
+    """
+
+    login_address = forms.EmailField(
+        required=False,
+        max_length=254,
+        label=_("Login Email"),
+        help_text=_("Password reset links and sign-in codes are sent here."),
+    )
+
+
 class EmployeeWorkInformationForm(ModelForm):
     """
     Form for EmployeeWorkInformation model
@@ -666,6 +680,11 @@ fields_to_remove = [
     "phone",
     "employee_bank_details__account_number",
 ]
+# The fields that can be changed for several employees at once; everything that
+# updates in bulk goes by this list (employee/bulk_update.py).
+BULK_UPDATE_FIELDS = [
+    name for name, _label in excel_columns if name not in fields_to_remove
+]
 
 
 class EmployeeExportExcelForm(forms.Form):
@@ -717,12 +736,12 @@ class BulkUpdateFieldForm(forms.Form):
     )
     bulk_employee_ids = forms.CharField(widget=forms.HiddenInput())
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, offered=BULK_UPDATE_FIELDS, **kwargs):
         super().__init__(*args, **kwargs)
         updated_choices = [
             (value, label)
             for value, label in self.fields["update_fields"].choices
-            if value not in fields_to_remove
+            if value in offered
         ]
         self.fields["update_fields"].choices = updated_choices
         for visible in self.visible_fields():

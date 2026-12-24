@@ -331,6 +331,7 @@ class HorillaListView(ListView):
     bulk_update: bool = True
     bulk_update_fields: list = []
     bulk_update_required_fields: list = []
+    bulk_form_class = DynamicBulkUpdateForm
     bulk_template: str = "generic/bulk_form.html"
 
     # --- Import ---
@@ -919,7 +920,7 @@ class HorillaListView(ListView):
         instance_ids = request.POST.get("instance_ids", "[]")
         instance_ids = self.bulk_scoped_ids(eval_validate(instance_ids))
         reload_state = self.bulk_reload_state(instance_ids)
-        form = DynamicBulkUpdateForm(
+        form = self.bulk_form_class(
             request.POST,
             request.FILES,
             root_model=self.model,
@@ -1010,7 +1011,7 @@ class HorillaListView(ListView):
         Bulk from generating method
         """
         # Bulk update feature
-        return DynamicBulkUpdateForm(
+        return self.bulk_form_class(
             root_model=self.model,
             bulk_update_fields=self.bulk_update_fields,
             required_fields=self.bulk_update_required_fields,

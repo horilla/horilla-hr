@@ -68,12 +68,12 @@ class SaveEmployeeBulkUpdateTests(TestCase):
                     self.url,
                     {
                         "bulk_employee_ids": raw,
-                        "update_fields": '["employee_first_name"]',
+                        "update_fields": '["city"]',
                     },
                 )
                 self.assertEqual(response.status_code, 302)
         self.first.refresh_from_db()
-        self.assertEqual(self.first.employee_first_name, "One")
+        self.assertIsNone(self.first.city)
 
     def test_double_encoded_ids_still_update_the_selected_employees(self):
         ids = json.dumps(json.dumps([self.first.pk, self.second.pk]))
@@ -81,15 +81,15 @@ class SaveEmployeeBulkUpdateTests(TestCase):
             self.url,
             {
                 "bulk_employee_ids": ids,
-                "update_fields": '["employee_first_name"]',
-                "employee_first_name": "Renamed",
+                "update_fields": '["city"]',
+                "city": "Kochi",
             },
         )
         self.assertEqual(response.status_code, 302)
-        names = Employee.objects.filter(
+        cities = Employee.objects.filter(
             pk__in=[self.first.pk, self.second.pk]
-        ).values_list("employee_first_name", flat=True)
-        self.assertEqual(set(names), {"Renamed"})
+        ).values_list("city", flat=True)
+        self.assertEqual(set(cities), {"Kochi"})
 
     def test_an_unknown_id_is_skipped_not_a_server_error(self):
         ids = json.dumps(json.dumps([self.first.pk, 999999]))
@@ -97,10 +97,10 @@ class SaveEmployeeBulkUpdateTests(TestCase):
             self.url,
             {
                 "bulk_employee_ids": ids,
-                "update_fields": '["employee_first_name"]',
-                "employee_first_name": "Renamed",
+                "update_fields": '["city"]',
+                "city": "Kochi",
             },
         )
         self.assertEqual(response.status_code, 302)
         self.first.refresh_from_db()
-        self.assertEqual(self.first.employee_first_name, "Renamed")
+        self.assertEqual(self.first.city, "Kochi")
