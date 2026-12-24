@@ -1950,12 +1950,28 @@ def find_employee_badge_id(request):
     Retrieves the badge ID of an employee based on their employee ID.
     """
     employee_id = request.GET.get("employee")
-    user_id = Employee.objects.get(id=employee_id).badge_id if employee_id else ""
-    input_field = f"""
-    <input type="text" name="user_id" maxlength="50" class="oh-input w-100"
-           placeholder="User ID" required="" id="id_user_id" value="{user_id}">
-    """
-    return HttpResponse(input_field)
+    badge_id = ""
+    if employee_id:
+        employee = (
+            Employee.objects.filter(id=employee_id).first()
+            if employee_id.isdecimal()
+            else None
+        )
+        # The form this fills in needs the permission; anybody may see their own badge ID.
+        if employee is None or not (
+            request.user.has_perm("biometric.add_biometricemployees")
+            or employee.employee_user_id == request.user
+        ):
+            return HttpResponse(status=404)
+        badge_id = employee.badge_id or ""
+    return HttpResponse(
+        format_html(
+            '<input type="text" name="user_id" maxlength="50" class="oh-input w-100"'
+            ' placeholder="{}" required="" id="id_user_id" value="{}">',
+            _("User ID"),
+            badge_id,
+        )
+    )
 
 
 def _device_mappings(request, device_id):
