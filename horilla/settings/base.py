@@ -204,6 +204,8 @@ MIDDLEWARE = [
     # ones from middleware below -- carries the correlation id.
     "horilla.observability.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
+    # Outside everything that can answer a request, so every HTML page gets them.
+    "horilla.horilla_middlewares.PageHeadersMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.middleware.gzip.GZipMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -321,6 +323,55 @@ AUTH_PASSWORD_VALIDATORS = [
 AUTH_USER_MODEL = "horilla_auth.HorillaUser"
 
 X_FRAME_OPTIONS = "SAMEORIGIN"
+
+# What the pages load, sent as Content-Security-Policy-Report-Only: the browser lists anything
+# else in its console and blocks nothing. The host of S3 uploads is added by itself. Empty the
+# setting to leave the header out.
+CONTENT_SECURITY_POLICY_REPORT_ONLY = {
+    "default-src": ["'self'"],
+    # The pages use inline scripts and handlers; htmx, Alpine and hyperscript build functions
+    # from text.
+    "script-src": [
+        "'self'",
+        "'unsafe-inline'",
+        "'unsafe-eval'",
+        "https://cdn.jsdelivr.net",
+        "https://cdnjs.cloudflare.com",
+        "https://code.jquery.com",
+        "https://unpkg.com",
+    ],
+    "style-src": [
+        "'self'",
+        "'unsafe-inline'",
+        "https://cdnjs.cloudflare.com",
+        "https://fonts.googleapis.com",
+    ],
+    "font-src": [
+        "'self'",
+        "data:",
+        "https://cdnjs.cloudflare.com",
+        "https://fonts.gstatic.com",
+    ],
+    "img-src": ["'self'", "data:", "blob:", "https://ui-avatars.com"],
+    "media-src": ["'self'", "blob:"],
+    "frame-src": ["'self'", "blob:"],
+    "connect-src": [
+        "'self'",
+        "https://cdn.jsdelivr.net",
+        "https://lottie.host",
+        "https://unpkg.com",
+    ],
+    "worker-src": ["'self'", "blob:"],
+    "object-src": ["'none'"],
+    "base-uri": ["'self'"],
+    "form-action": ["'self'"],
+    "frame-ancestors": ["'self'"],
+}
+# Face check-in needs the camera and located punches need the position, on this site only.
+PERMISSIONS_POLICY = (
+    "camera=(self), geolocation=(self), microphone=(), payment=(), usb=(), "
+    "serial=(), bluetooth=(), midi=(), display-capture=()"
+)
 
 # ========================================
 # TEMPLATES

@@ -38,6 +38,14 @@ if (typeof htmx !== "undefined" && !htmx.config.timeout) {
     htmx.config.timeout = 15000;
 }
 
+// Pages are not kept for the Back button (see the htmx-config meta tag); drop what an
+// earlier version stored.
+try {
+    localStorage.removeItem("htmx-history-cache");
+} catch (error) {
+    // storage is switched off: nothing was stored either
+}
+
 var confirmModal = {
     ar: "تأكيد",
     de: "Bestätigen",

@@ -12,6 +12,8 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    {# Going back asks the server again: no copy of a page is kept in the browser. #}
+    <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
     <meta http-equiv="X-UA-Compatible" content="IE=edge">
     <script src="{% static 'base/esc_html.js' %}"></script>
     <script>

@@ -15,15 +15,17 @@ import secrets
 import threading
 import zipfile
 from contextvars import ContextVar
-from urllib.parse import unquote
+from urllib.parse import unquote, urlsplit
 
 from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.exceptions import ObjectDoesNotExist
+from django.core.files.storage import default_storage
 from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
+from django.utils.cache import patch_cache_control
 from django.utils.datastructures import MultiValueDictKeyError
 from django.utils.http import content_disposition_header
 from django.utils.translation import gettext_lazy as _
@@ -127,6 +129,65 @@ class SVGSecurityMiddleware:
             response["X-Content-Type-Options"] = "nosniff"
 
         return response
+
+
+class PageHeadersMiddleware:
+    """
+    Headers for HTML pages: what a page may load and use (CONTENT_SECURITY_POLICY_REPORT_ONLY and
+    PERMISSIONS_POLICY in the settings), and no copy of a signed-in page left in the browser.
+
+    Static files, downloads and JSON answers are left as they are.
+    """
+
+    # Uploaded files are shown by these; they may live on another host (S3).
+    MEDIA_DIRECTIVES = ("img-src", "media-src", "frame-src")
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+        self._policy = None
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        if response.get("Content-Type", "").partition(";")[0].strip() != "text/html":
+            return response
+        if self._signed_in(request):
+            patch_cache_control(response, private=True, no_store=True)
+        policy = self._content_security_policy()
+        if policy and not response.has_header("Content-Security-Policy"):
+            response.setdefault("Content-Security-Policy-Report-Only", policy)
+        if settings.PERMISSIONS_POLICY:
+            response.setdefault("Permissions-Policy", settings.PERMISSIONS_POLICY)
+        return response
+
+    @staticmethod
+    def _signed_in(request):
+        if settings.SESSION_COOKIE_NAME not in request.COOKIES:
+            return False
+        user = getattr(request, "user", None)
+        return user is not None and user.is_authenticated
+
+    def _content_security_policy(self):
+        if self._policy is None:
+            directives = settings.CONTENT_SECURITY_POLICY_REPORT_ONLY or {}
+            media = self._media_origin()
+            self._policy = "; ".join(
+                " ".join(
+                    [name, *sources]
+                    + ([media] if media and name in self.MEDIA_DIRECTIVES else [])
+                )
+                for name, sources in directives.items()
+            )
+        return self._policy
+
+    @staticmethod
+    def _media_origin():
+        """The host uploads are served from, or "" when that is this site."""
+        try:
+            url = urlsplit(default_storage.url("file"))
+        except Exception:
+            logger.exception("Could not work out where uploads are served from")
+            return ""
+        return f"{url.scheme}://{url.netloc}" if url.netloc else ""
 
 
 class MissingParameterMiddleware:

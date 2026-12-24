@@ -7,6 +7,7 @@
         <meta charset="UTF-8">
         {% include "public_theme/bootstrap.html" %}
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
         <link href="{% static 'horilla_theme/assets/css/tailwind.css' %}" rel="stylesheet">
         <title>
             {% blocktrans with company_name=tracking_company.company|default:white_label_company_name %}Application Tracking - {{ company_name }}{% endblocktrans %}

@@ -10,6 +10,7 @@
     <meta charset="UTF-8">
     <meta name="color-scheme" content="{% if request.session.theme == 'dark' %}dark{% else %}light{% endif %}">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="htmx-config" content='{"historyCacheSize": 0, "refreshOnHistoryMiss": true}'>
     <meta name="robots" content="noindex">
     <title>{% block title %}{% trans "Survey" %}{% endblock %}</title>
     <link rel="icon" type="image/png" sizes="32x32" href="{% static 'favicons/favicon-32x32.png' %}">
