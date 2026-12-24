@@ -3,28 +3,23 @@
 from django.core.exceptions import PermissionDenied
 
 from employee.models import Employee, EmployeeWorkInformation
-from horilla.privilege import can_modify_account
+from horilla.login_address import change_login_address
 from horilla_auth.models import HorillaUser
 
 
-def change_login_address(actor, employee, address):
+def change_person_address(actor, employee, address):
     """Give ``employee`` a new e-mail address, which is also the sign-in name.
 
-    A superuser may do this, or a holder of ``employee.change_employee`` for an
-    account that has no more privileges than their own.
+    Takes ``employee.change_employee``. Whether the login address may follow is
+    decided by horilla/login_address.py, which also tells the old address.
     """
-    account = employee.employee_user_id
-    if not (
-        actor is not None
-        and actor.has_perm("employee.change_employee")
-        and can_modify_account(actor, account)
-    ):
+    if actor is None or not actor.has_perm("employee.change_employee"):
         raise PermissionDenied("You may not change the sign-in address of this person.")
-    Employee.objects.entire().filter(pk=employee.pk).update(email=address)
+    account = employee.employee_user_id
     if account is not None:
-        HorillaUser.objects.filter(pk=account.pk).update(
-            username=address, email=address
-        )
+        change_login_address(actor, account, address)
+        HorillaUser.objects.filter(pk=account.pk).update(username=address)
+    Employee.objects.entire().filter(pk=employee.pk).update(email=address)
     EmployeeWorkInformation.objects.entire().filter(employee_id=employee).update(
         email=address
     )

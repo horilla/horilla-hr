@@ -1,6 +1,7 @@
 """Each group of columns in an import needs the permission of the record it writes."""
 
 import io
+from unittest import mock
 
 import pandas as pd
 from django.contrib.auth.models import Permission
@@ -245,9 +246,15 @@ class EmailChangeTests(ImportCase):
         self.assertEqual(self.super_user.username, "superuser")
 
     def test_control_hr_changes_the_address_of_an_ordinary_employee(self):
-        self.change("hr_manager", "CL-1", "colleague.new@test.horilla")
+        with mock.patch("horilla.login_address._tell_old_address") as tell:
+            with self.captureOnCommitCallbacks(execute=True):
+                self.change("hr_manager", "CL-1", "colleague.new@test.horilla")
         self.colleague_user.refresh_from_db()
         self.assertEqual(self.colleague_user.username, "colleague.new@test.horilla")
+        self.assertEqual(self.colleague_user.email, "colleague.new@test.horilla")
+        self.colleague.refresh_from_db()
+        self.assertEqual(self.colleague.email, "colleague.new@test.horilla")
+        self.assertEqual(tell.call_args.args[0], "colleague@test.horilla")
 
 
 class CreatedRecordTests(ImportCase):

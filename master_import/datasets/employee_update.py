@@ -31,7 +31,7 @@ from payroll.models.models import SalaryStructure
 
 from . import additional
 from .base import Checked
-from .login_address import change_login_address
+from .login_address import change_person_address
 from .salary_structure import (
     contract_of,
     get_or_create_structure,
@@ -597,7 +597,7 @@ class EmployeeUpdater:
                         **apply["person"]
                     )
                 if apply["user"]:
-                    change_login_address(ctx.user, emp, apply["user"])
+                    change_person_address(ctx.user, emp, apply["user"])
 
                 work = dict(apply["work"])
                 found, _missing = resolve_masters(
