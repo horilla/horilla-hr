@@ -213,7 +213,21 @@ def segments(tokens, code):
     for index, tok in enumerate(tokens):
         cut = is_op(
             tok,
-            *(",", ";", "=", "+=", "=>", ":", "||=", "??=", "&&=", "?", "||", "&&", "??"),
+            *(
+                ",",
+                ";",
+                "=",
+                "+=",
+                "=>",
+                ":",
+                "||=",
+                "??=",
+                "&&=",
+                "?",
+                "||",
+                "&&",
+                "??",
+            ),
         ) or (tok.kind == "word" and tok.text in STATEMENT_WORDS)
         if cut:
             yield current
@@ -557,7 +571,11 @@ class File:
 
     def _scan_sinks(self, tokens, out):
         for index, tok in enumerate(tokens):
-            if tok.kind != "word" or index == 0 or not is_op(tokens[index - 1], ".", "?."):
+            if (
+                tok.kind != "word"
+                or index == 0
+                or not is_op(tokens[index - 1], ".", "?.")
+            ):
                 continue
             if index + 1 >= len(tokens):
                 continue

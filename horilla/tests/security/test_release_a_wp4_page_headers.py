@@ -31,7 +31,8 @@ class NoCopyOfASignedInPageTests(SecurityProofCase):
 
     def test_the_login_page_and_other_answers_are_left_alone(self):
         self.assertNotIn(
-            "no-store", self.client_as(None).get(reverse("login")).get("Cache-Control", "")
+            "no-store",
+            self.client_as(None).get(reverse("login")).get("Cache-Control", ""),
         )
 
         def answer(response):
@@ -93,7 +94,9 @@ class PolicyHeaderTests(SecurityProofCase):
                     RequestFactory().get("/")
                 )
 
-        policy = self.policy(page("https://bucket.s3.eu-west-1.amazonaws.com/a/file?X=1"))
+        policy = self.policy(
+            page("https://bucket.s3.eu-west-1.amazonaws.com/a/file?X=1")
+        )
         for name in ("img-src", "media-src", "frame-src"):
             self.assertIn("https://bucket.s3.eu-west-1.amazonaws.com", policy[name])
             self.assertNotIn("X=1", policy[name])

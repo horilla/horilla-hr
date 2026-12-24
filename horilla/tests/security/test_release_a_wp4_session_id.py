@@ -19,7 +19,6 @@ HX = {"HTTP_HX_REQUEST": "true"}
 CREATE_LINK = re.compile(r'hx-get="(/dynamic-create/[^"]+)"')
 
 
-
 def paths_without_arguments(patterns, prefix="/"):
     for entry in patterns:
         route = getattr(entry.pattern, "_route", None)
@@ -87,9 +86,7 @@ class SessionIdTests(SecurityProofCase):
             self.assertNotIn(key, body)
             linked += "get-bulk-update-" in body
         self.assertGreater(linked, 0)
-        self.assertFalse(
-            [r for r in horilla_urls.urlpatterns if key in str(r.pattern)]
-        )
+        self.assertFalse([r for r in horilla_urls.urlpatterns if key in str(r.pattern)])
 
 
 class CreateFromAFormTests(SecurityProofCase):
@@ -135,7 +132,9 @@ class CreateFromAFormTests(SecurityProofCase):
             [sys.executable, "-c", code],
             capture_output=True, text=True, cwd=settings.BASE_DIR, timeout=100,
         )  # fmt: skip
-        self.assertIn("FOUND DynamicCreateAssetCategory", result.stdout, result.stderr[-800:])
+        self.assertIn(
+            "FOUND DynamicCreateAssetCategory", result.stdout, result.stderr[-800:]
+        )
 
     def test_the_link_is_no_use_to_somebody_else(self):
         link = self.link()
@@ -151,9 +150,7 @@ class CreateFromAFormTests(SecurityProofCase):
         link = self.link()
         path, query = link.split("?")
         broken = path.rstrip("/")[:-3] + "abc/?" + query
-        self.assertEqual(
-            404, self.client_as("superuser").get(broken, **HX).status_code
-        )
+        self.assertEqual(404, self.client_as("superuser").get(broken, **HX).status_code)
 
     def test_the_form_behind_the_link_keeps_its_own_permission_check(self):
         """HR with the permission can use it; once it is taken away the link stops working."""

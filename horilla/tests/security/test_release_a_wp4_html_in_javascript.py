@@ -286,7 +286,7 @@ class ReaderTests(unittest.TestCase):
         cases = {
             "el.innerHTML = `<b>${row.name}</b>`;": ["row.name"],
             "el.innerHTML = '<b>' + row.name + '</b>';": ["row.name"],
-            "const h = rows.map(r => `<li title=\"${r.title}\">${escHtml(r.name)}</li>`);": [
+            'const h = rows.map(r => `<li title="${r.title}">${escHtml(r.name)}</li>`);': [
                 "r.title"
             ],
             "let t = row.name; box.append(`<i>${t}</i>`);": ["t"],
@@ -300,7 +300,7 @@ class ReaderTests(unittest.TestCase):
         for script in (
             "el.innerHTML = `<b>${escHtml(row.name)}</b>`;",
             "el.innerHTML = '<b>' + escHtml(row.name) + '</b>';",
-            "const w = a / b * 100; el.innerHTML = `<i style=\"width:${w}%\"></i>`;",
+            'const w = a / b * 100; el.innerHTML = `<i style="width:${w}%"></i>`;',
             "const cls = on ? 'x' : 'y'; el.innerHTML = `<i class=\"${cls}\"></i>`;",
             "el.innerHTML = rows.map(r => `<li>${escHtml(r.name)}</li>`).join('');",
             "const url = `/employee/${id}/`;",
@@ -312,5 +312,6 @@ class ReaderTests(unittest.TestCase):
     def test_reads_event_attributes(self):
         page = """<a onclick="$(this).html('<b>' + this.title + '</b>')">x</a>"""
         self.assertEqual(
-            ["this.title"], [code for _, kind, code in problems_in(page) if kind == "sum"]
+            ["this.title"],
+            [code for _, kind, code in problems_in(page) if kind == "sum"],
         )

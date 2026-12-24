@@ -88,7 +88,10 @@ class NamesInHtmlTests(SecurityProofCase):
         self.assertShownAsText(client.post(url, data, **HX))
 
     def test_the_employee_named_in_the_mail_preview(self):
-        data = {"body": "<p>Hello</p>", "employees": [self.report.pk, self.colleague.pk]}
+        data = {
+            "body": "<p>Hello</p>",
+            "employees": [self.report.pk, self.colleague.pk],
+        }
         client = self.client_as("superuser")
         url = reverse("get-employee-mail-preview")
         self.assertContains(client.post(url, data, **HX), "Preview shown for ")
@@ -120,7 +123,9 @@ class SavedConditionTableTests(SecurityProofCase):
             '<select name="condition" onchange="addSelectedAttr(event)">'
             '<option value="a" selected="">A</option></select></td></tr>'
         )
-        result = self.render("condition_table_html", f"<table><tbody>{table}</tbody></table>")
+        result = self.render(
+            "condition_table_html", f"<table><tbody>{table}</tbody></table>"
+        )
         for part in (
             'class="dynamic-condition-row"', 'name="condition"', 'value="a"', "selected",
             'onchange="addSelectedAttr(event)"',
