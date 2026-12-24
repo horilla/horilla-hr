@@ -133,6 +133,95 @@ class BaseAddressRules(SimpleTestCase):
             "https://hr.example.test",
         )
 
+    def test_a_configured_origin_decides_the_scheme_and_the_port(self):
+        for hosts in (["hr.example.test"], [".example.test"], ["*"]):
+            for host in ("hr.example.test:1337", "hr.example.test:80"):
+                for secure in (False, True):
+                    with self.subTest(hosts=hosts, host=host, secure=secure):
+                        self.assertEqual(
+                            self.address(
+                                host,
+                                secure,
+                                ALLOWED_HOSTS=hosts,
+                                CSRF_TRUSTED_ORIGINS=[
+                                    "https://first.example.test",
+                                    "https://hr.example.test:8443",
+                                ],
+                            ),
+                            "https://hr.example.test:8443",
+                        )
+
+    def test_the_request_does_not_turn_an_http_origin_into_https(self):
+        self.assertEqual(
+            self.address(
+                "hr.example.test",
+                True,
+                ALLOWED_HOSTS=["hr.example.test"],
+                CSRF_TRUSTED_ORIGINS=["http://hr.example.test"],
+            ),
+            "http://hr.example.test",
+        )
+
+    def test_two_origins_with_the_same_name(self):
+        origins = ["https://hr.example.test:8443", "https://hr.example.test:9443"]
+        for host, expected in (
+            ("hr.example.test:8443", origins[0]),
+            ("hr.example.test:9443", origins[1]),
+            ("hr.example.test:1337", origins[0]),
+            ("hr.example.test", origins[0]),
+        ):
+            with self.subTest(host=host):
+                self.assertEqual(
+                    self.address(
+                        host,
+                        ALLOWED_HOSTS=["hr.example.test"],
+                        CSRF_TRUSTED_ORIGINS=origins,
+                    ),
+                    expected,
+                )
+
+    def test_https_wins_when_both_schemes_are_configured(self):
+        for secure in (False, True):
+            self.assertEqual(
+                self.address(
+                    "hr.example.test",
+                    secure,
+                    ALLOWED_HOSTS=["hr.example.test"],
+                    CSRF_TRUSTED_ORIGINS=["http://hr.example.test", *ORIGINS],
+                ),
+                "https://hr.example.test",
+            )
+
+    def test_an_ipv6_address(self):
+        hosts = ["[2001:db8::5]"]
+        for host in ("[2001:db8::5]:1337", "[2001:db8::5]", "[2001:db8::5]:8443"):
+            with self.subTest(host=host):
+                self.assertEqual(
+                    self.address(
+                        host,
+                        ALLOWED_HOSTS=hosts,
+                        CSRF_TRUSTED_ORIGINS=["https://[2001:db8::5]:8443"],
+                    ),
+                    "https://[2001:db8::5]:8443",
+                )
+        self.assertEqual(
+            self.address("[2001:db8::5]:8000", ALLOWED_HOSTS=hosts),
+            "http://[2001:db8::5]:8000",
+        )
+
+    def test_a_name_that_is_only_in_allowed_hosts_keeps_the_port(self):
+        # A plain installation without a proxy, opened as http://10.0.0.5:8000.
+        for origins in (["http://localhost:8000"], ORIGINS):
+            with self.subTest(origins=origins):
+                self.assertEqual(
+                    self.address(
+                        "10.0.0.5:8000",
+                        ALLOWED_HOSTS=["10.0.0.5", "hr.example.test"],
+                        CSRF_TRUSTED_ORIGINS=origins,
+                    ),
+                    "http://10.0.0.5:8000",
+                )
+
     def test_a_subdomain_pattern_comes_after_an_exact_origin(self):
         self.assertEqual(
             self.address(

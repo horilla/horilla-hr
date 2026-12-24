@@ -39,8 +39,13 @@ def _parse(url):
     return BaseAddress(parts.scheme, parts.netloc.lower())
 
 
+def _name(address):
+    """The host name without the port."""
+    return split_domain_port(address.host)[0]
+
+
 def _is_local(address):
-    return is_local_host(split_domain_port(address.host)[0])
+    return is_local_host(_name(address))
 
 
 def _requested(request):
@@ -59,36 +64,48 @@ def mail_base_address(request=None):
     The address to put in front of a path in a mail. In this order:
 
     1. HORILLA_BASE_URL.
-    2. The requested host, when it is written in full in ALLOWED_HOSTS or in
-       CSRF_TRUSTED_ORIGINS. A local name counts only while DEBUG is on, or
-       when nothing better follows.
-    3. The first CSRF_TRUSTED_ORIGINS entry that is not a local name.
-    4. The requested host, when a pattern such as ".example.com" covers it.
-    5. The first local address that is configured.
+    2. The CSRF_TRUSTED_ORIGINS entry with the requested host name, in full: its
+       scheme, name and port, not those of the request. Of several entries with
+       that name the one with the requested port is used, and https before http.
+    3. The requested host, when its name is written in full in ALLOWED_HOSTS and
+       no CSRF_TRUSTED_ORIGINS entry has that name.
+    4. The first CSRF_TRUSTED_ORIGINS entry that is not a local name.
+    5. The requested host, when a pattern such as ".example.com" covers it, or
+       a local name that is listed.
+    6. The first local address that is configured.
+
+    In 3 and 5 the scheme and the port are those of the request, because nothing
+    else says on which port Horilla listens (http://10.0.0.5:8000 without a proxy
+    in front). Set HORILLA_BASE_URL, or add the address to CSRF_TRUSTED_ORIGINS,
+    so that the request has no say in it.
+
+    Local names (localhost) skip 2, and count in 3 only while DEBUG is on.
     """
     if settings.HORILLA_BASE_URL:
         return _parse(settings.HORILLA_BASE_URL)
 
     origins = [_parse(url) for url in settings.CSRF_TRUSTED_ORIGINS if "*" not in url]
+    public_origins = [origin for origin in origins if not _is_local(origin)]
     names = [host for host in settings.ALLOWED_HOSTS if "*" not in host]
     exact_names = [host for host in names if not host.startswith(".")]
 
     asked = _requested(request)
-    listed = False
     if asked:
-        protocols = {origin.protocol for origin in origins if origin.host == asked.host}
-        domain = split_domain_port(asked.host)[0]
-        listed = bool(protocols) or validate_host(domain, exact_names)
-        if protocols and asked.protocol not in protocols:
-            asked = BaseAddress(protocols.pop(), asked.host)
-        if listed and (settings.DEBUG or not _is_local(asked)):
+        domain = _name(asked)
+        same_name = [origin for origin in public_origins if _name(origin) == domain]
+        if same_name:
+            same_port = [origin for origin in same_name if origin.host == asked.host]
+            # min() keeps the configured order among equals.
+            return min(same_port or same_name, key=lambda origin: not origin.is_secure)
+        if validate_host(domain, exact_names) and (
+            settings.DEBUG or not _is_local(asked)
+        ):
             return asked
 
-    for origin in origins:
-        if not _is_local(origin):
-            return origin
+    if public_origins:
+        return public_origins[0]
 
-    if asked and (listed or validate_host(domain, names)):
+    if asked and (asked in origins or validate_host(domain, names)):
         return asked
 
     logger.warning(
