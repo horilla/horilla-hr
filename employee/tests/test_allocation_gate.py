@@ -435,3 +435,17 @@ class AllocationActionTests(AllocationBase):
         for answer in answers:
             self.assertDenied(answer)
         self.assertEqual(state, self.NOTHING)
+
+    def test_a_sign_in_through_the_api_counts_as_signed_in(self):
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        self._new_hire()
+        RefreshToken.for_user(self.stranger_user)
+        self.stranger_user.refresh_from_db()
+        self.assertIsNone(self.stranger_user.last_login)
+        self.stranger_user.is_active = False
+        self.stranger_user.save()
+        answers, state = self._give(self.stranger)
+        for answer in answers:
+            self.assertDenied(answer)
+        self.assertEqual(state, self.NOTHING)

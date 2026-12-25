@@ -107,6 +107,18 @@ def _may_switch_login(request, employee):
     return allocation_edit_accessibility(request, employee, allow_manager=True)
 
 
+def _has_signed_in(account):
+    """Whether this login was ever used, on the web or through the API (a
+    token sign-in leaves ``last_login`` empty and a token row behind)."""
+    if account.last_login is not None:
+        return True
+    if not apps.is_installed("rest_framework_simplejwt.token_blacklist"):
+        return False
+    from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+
+    return OutstandingToken.objects.filter(user=account).exists()
+
+
 def _may_allocate(request, permission):
     """Whether the user may give pay components, leave or assets to every
     employee named by ``instance_id``.
@@ -143,7 +155,7 @@ def _may_allocate(request, permission):
         # A new hire: an active employee whose login was never given and never
         # used. A login that somebody switched off later does not count.
         new_hire = employee.is_active and (
-            account is None or (not account.is_active and account.last_login is None)
+            account is None or (not account.is_active and not _has_signed_in(account))
         )
         candidate = (
             employee.candidate_get.first() if app_installed("recruitment") else None
