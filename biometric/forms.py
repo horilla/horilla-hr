@@ -59,6 +59,10 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
             "last_fetch_date",
             "last_fetch_time",
             "is_active",
+            # set by the device connection, never typed
+            "api_token",
+            "api_expires",
+            "is_live",
         ]
         widgets = {
             "machine_type": forms.Select(

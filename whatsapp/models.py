@@ -5,6 +5,7 @@ from django.utils.translation import gettext_lazy as _
 from base.horilla_company_manager import HorillaCompanyManager
 from base.models import Company
 from horilla.models import HorillaModel
+from horilla.secret_fields import SECRET_PLACEHOLDER
 from horilla_views.cbv_methods import render_template
 
 
@@ -40,31 +41,8 @@ class WhatsappCredientials(HorillaModel):
         return f"WhatsApp Business {self.meta_business_id} ({self.meta_phone_number})"
 
     def token_render(self):
-
-        alert = """
-                    Swal.fire({
-                    text: "Token copied",
-                    icon: "success",
-                    showConfirmButton: false,
-                    timer: 2000,
-                    timerProgressBar: true,
-                    });
-                """
-
-        html = f"""
-        <span onclick="copyToken()" title={self.meta_token}>{self.meta_token[:20]}...</span>
-        <script>
-            function copyToken() {{
-                var token = "{self.meta_token}";
-                navigator.clipboard.writeText(token).then(function() {{
-                    {alert}
-                }}, function(err) {{
-                    console.error('Could not copy text: ', err);
-                }});
-            }}
-        </script>
-        """
-        return html
+        """The list shows that a token is saved, never the token."""
+        return SECRET_PLACEHOLDER if self.meta_token else ""
 
     def get_update_url(self):
         url = reverse("whatsapp-credential-update", kwargs={"pk": self.pk})
@@ -99,22 +77,8 @@ class WhatsappCredientials(HorillaModel):
         return url
 
     def get_webhook_token(self):
-        placeholder = "•" * len(self.meta_webhook_token)
-        html = f"""
-            <style>
-                .editable-span {{
-                    cursor: pointer;
-                }}
-                .editable-span::after {{
-                    content: '{placeholder}';
-                }}
-                .editable-span:hover::after {{
-                    content: '{self.meta_webhook_token}';
-                }}
-            </style>
-            <span class="editable-span"></span>
-            """
-        return html
+        """The list shows that a webhook token is saved, never the token."""
+        return SECRET_PLACEHOLDER if self.meta_webhook_token else ""
 
 
 class WhatsappFlowDetails(models.Model):
