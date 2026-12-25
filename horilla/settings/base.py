@@ -130,9 +130,10 @@ REST_FRAMEWORK = {
     ],
     "PAGE_SIZE": 20,
     "DEFAULT_THROTTLE_CLASSES": [
-        "rest_framework.throttling.AnonRateThrottle",
-        "rest_framework.throttling.UserRateThrottle",
-        "rest_framework.throttling.ScopedRateThrottle",
+        # The stock classes, with the caller's address from horilla.client_ip.
+        "horilla_api.throttling.AnonRateThrottle",
+        "horilla_api.throttling.UserRateThrottle",
+        "horilla_api.throttling.ScopedRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
         # django-axes already locks an account after AXES_FAILURE_LIMIT bad
@@ -748,7 +749,11 @@ AXES_ENABLE_ADMIN = True
 # that header too. horilla/client_ip.py believes it only for a connection from
 # one of these reverse proxies (IPs, CIDR ranges or hostnames; the Docker setup
 # uses "nginx"), reading the entry the proxy itself appended. Empty: no proxy,
-# the header is ignored. Also used for the attendance office-IP restriction.
+# the header is ignored, and behind a proxy that is not listed every visitor
+# has the proxy's address: one person's wrong passwords then lock that account
+# for everybody, and the rate limits count all visitors together. The log says
+# so when it sees it. Also used for the API rate limits and the attendance
+# office-IP restriction.
 HORILLA_TRUSTED_PROXIES = env.list("HORILLA_TRUSTED_PROXIES", default=[])
 AXES_CLIENT_IP_CALLABLE = "horilla.client_ip.client_ip"
 

@@ -27,9 +27,9 @@ class ThrottleConfigurationTests(TestCase):
         from django.conf import settings
 
         classes = settings.REST_FRAMEWORK["DEFAULT_THROTTLE_CLASSES"]
-        self.assertIn("rest_framework.throttling.AnonRateThrottle", classes)
-        self.assertIn("rest_framework.throttling.UserRateThrottle", classes)
-        self.assertIn("rest_framework.throttling.ScopedRateThrottle", classes)
+        self.assertIn("horilla_api.throttling.AnonRateThrottle", classes)
+        self.assertIn("horilla_api.throttling.UserRateThrottle", classes)
+        self.assertIn("horilla_api.throttling.ScopedRateThrottle", classes)
 
     def test_a_rate_exists_for_every_scope_in_use(self):
         """Each scope must be declared, even though the values are blanked

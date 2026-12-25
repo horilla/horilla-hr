@@ -179,7 +179,8 @@ make logs
 | `DATABASE_URL` | `postgres://...@db:5432/...` | PostgreSQL connection string. `db` is the Docker service name |
 | `HORILLA_BASE_URL` | unset | The web address for links in mails, for example `https://hr.example.com`. When unset it is taken from the two settings above |
 | `DB_INIT_PASSWORD` | `dev-init-password...` | Opens the first-run setup. In production leave it empty and the container generates one, or set 12 or more characters of your own: with a shorter one Horilla starts with a warning, but the setup stays closed |
-| `REDIS_URL` | `redis://:...@redis:6379/0` | Redis connection string (includes password) |
+| `REDIS_URL` | `redis://:...@redis:6379/0` | Redis connection string (includes password). The limits on wrong sign-in codes, candidate sign-in and survey links are counted in this cache. Without it each worker process counts on its own, and Horilla says so in the log at start |
+| `HORILLA_TRUSTED_PROXIES` | `nginx` (production overlay) | The reverse proxies in front of Horilla: comma-separated IP addresses, ranges or host names. Only from these is the `X-Forwarded-For` header believed. See "Reverse proxy and client addresses" below |
 
 #### PostgreSQL Settings
 
@@ -196,6 +197,16 @@ make logs
 | `GUNICORN_WORKERS` | Auto (2–8) | Override worker count |
 | `GUNICORN_LOG_LEVEL` | `info` | Logging verbosity: debug, info, warning, error |
 | `GUNICORN_RELOAD` | `false` | Set to `true` for auto-reload during development |
+
+### Reverse proxy and client addresses
+
+The login lockout (five wrong passwords lock one account for one address), the API rate limits and the attendance office-IP rule all need the address of the visitor. Behind a reverse proxy that address is in the `X-Forwarded-For` header, which anybody can write, so Horilla believes it only on a connection from a proxy listed in `HORILLA_TRUSTED_PROXIES`.
+
+- The compose files list the `nginx` service. Nothing to do there.
+- A source installation behind nginx, Apache, Caddy or a load balancer must list it: `HORILLA_TRUSTED_PROXIES=127.0.0.1` for a proxy on the same host, or the address or range of the load balancer. With two proxies in a row, list both.
+- With nothing in front of Horilla, leave it unset.
+
+When a proxy is in front but not listed, every visitor has the proxy's address. One person who types wrong passwords for a user name then locks that account for everybody, and the API rate limits count all visitors together. Horilla writes a warning to the log the first time a forwarding header arrives from an address that is not listed; the warning names the address to add.
 
 ### Using a .env File (Optional)
 

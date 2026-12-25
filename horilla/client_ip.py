@@ -11,19 +11,33 @@ over to the entry before it, and the first address that is not a trusted
 proxy is the client. Anything a client put in the header itself sits further
 left and is never reached. With no trusted proxies configured (the default)
 the header is ignored and REMOTE_ADDR is used, as for a direct connection.
+
+A reverse proxy that is not listed is therefore the "client" of every request
+it passes on: lockouts and rate limits then count all visitors as one. The
+first time the header arrives from an address that is not listed, the log says
+so, because nothing else shows it.
 """
 
 import ipaddress
+import logging
 import socket
 import time
 
 from django.conf import settings
+
+logger = logging.getLogger(__name__)
 
 # Hostnames are re-resolved at most this often, so a restarted proxy container
 # with a new address is picked up without a restart of the app.
 RESOLVE_SECONDS = 60
 
 _resolved = {}  # hostname -> (time resolved, {addresses})
+
+# Each unlisted sender of a forwarding header is reported once per process, and
+# no more than this many of them: a visitor can send the header too.
+WARN_ADDRESSES = 5
+
+_warned = set()
 
 
 def _address(value):
@@ -68,13 +82,34 @@ def is_trusted_proxy(address):
     return False
 
 
+def _report_unlisted_sender(address):
+    if address in _warned or len(_warned) >= WARN_ADDRESSES:
+        return
+    _warned.add(address)
+    logger.warning(
+        "A request from %s carries an X-Forwarded-For header, but %s is not in "
+        "HORILLA_TRUSTED_PROXIES, so the header is not believed. If %s is your "
+        "reverse proxy, add it to HORILLA_TRUSTED_PROXIES: until then every "
+        "visitor has this one address, wrong passwords of one person lock "
+        "that account for everybody, and the rate limits count all visitors "
+        "together. If it is not a proxy of yours, nothing needs to change.",
+        address,
+        address,
+        address,
+    )
+
+
 def client_ip(request):
     """The client's address (a string), or REMOTE_ADDR as given if unparseable."""
     remote = request.META.get("REMOTE_ADDR")
     address = _address(remote or "")
     if address is None:
         return remote
-    hops = request.META.get("HTTP_X_FORWARDED_FOR", "").split(",")
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    if forwarded and not is_trusted_proxy(address):
+        _report_unlisted_sender(address)
+        return str(address)
+    hops = forwarded.split(",")
     while is_trusted_proxy(address) and hops:
         previous = _address(hops.pop())
         if previous is None:
