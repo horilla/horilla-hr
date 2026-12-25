@@ -208,6 +208,10 @@ class OwnRuleTests(SecurityProofCase):
         address = reverse("add-asset-report", args=[mine.pk])
         self.assertEqual(self._report(address, other), 0)
         self.assertEqual(self._report(reverse("add-asset-report"), other), 0)
+        refused = self.client_as("employee").get(
+            reverse("add-asset-report"), **self.HTMX
+        )
+        self.assertDenied(refused)
         listed = reverse("add-asset-report", args=[other.pk]) + "?asset_list=1"
         self.assertEqual(self._report(listed, other), 0)
         self.assertEqual(self._report(address, mine), 1)
