@@ -67,8 +67,8 @@
                                                         hx-target="#genericModalBody" class="oh-dropdown__link" style="cursor:pointer;">{% trans "Edit" %}</a>
                                                     </li>
                                                     <li class="oh-dropdown__item">
-                                                        <a  href="{% url 'stage-delete' stage.grouper.id %}"
-                                                            onclick="return confirm('{% trans "Do you want to delete this stage?"|escapejs %}')"
+                                                        <a  href="#" hx-post="{% url 'stage-delete' stage.grouper.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                            hx-confirm="{% trans "Do you want to delete this stage?" %}"
                                                             class="oh-dropdown__link oh-dropdown__link--danger">{% trans "Delete" %}</a>
                                                     </li>
                                                 </ul>

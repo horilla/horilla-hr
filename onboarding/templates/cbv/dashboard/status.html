@@ -26,7 +26,7 @@
         name="status"
         id="task_status{{ instance.id }}"
         style="width: 150px;"
-        hx-get="{% url 'change-task-status' %}?task_id={{ instance.id }}"
+        hx-post="{% url 'change-task-status' %}?task_id={{ instance.id }}"
         hx-swap="afterend"
         onchange="this.parentElement.className = 'oh-recuritment_tag ' + this.value + '-task'"
     >
