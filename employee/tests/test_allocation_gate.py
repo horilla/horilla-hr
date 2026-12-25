@@ -92,16 +92,26 @@ class AllocationGateTests(AllocationBase):
                 response = self._post(name, self.stranger.pk, self.report.pk)
                 self.assertDenied(response)
 
-    def test_a_manager_gets_through_for_their_own_report_in_both_places(self):
+    def _read(self, name, employee):
+        return self.client.get(reverse(name), {"instance_id": employee.pk}, **HX)
+
+    def test_a_manager_reads_the_lists_of_their_own_report(self):
         for name in LISTS:
             with self.subTest(view=name):
-                self.assertAllowed(self._post(name, self.report.pk, self.report.pk))
+                self.assertAllowed(self._read(name, self.report))
 
-    def test_a_recruitment_manager_keeps_access_to_any_employee(self):
+    def test_a_recruitment_manager_reads_the_lists_of_any_employee(self):
         _grant(self.manager_user, "recruitment.view_recruitment")
         for name in LISTS:
             with self.subTest(view=name):
-                self.assertAllowed(self._post(name, self.report.pk, self.stranger.pk))
+                self.assertAllowed(self._read(name, self.stranger))
+
+    def test_reading_the_lists_is_not_giving(self):
+        """The actions behind the lists are in AllocationActionTests."""
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        for name in LISTS:
+            with self.subTest(view=name):
+                self.assertDenied(self._post(name, self.report.pk, self.report.pk))
 
     def test_a_malformed_instance_id_is_refused_not_a_server_error(self):
         for name in LISTS:
@@ -247,3 +257,159 @@ class ToggleLoginAccessTests(AllocationBase):
         _grant(self.manager_user, "employee.delete_employee")
         self._toggle(self.report)
         self.assertTrue(self._active(self.report_user))
+
+
+class AllocationActionTests(AllocationBase):
+    """Pay components, leave and assets are given by those who hold the
+    permission of the thing they give. Seeing the page is not enough."""
+
+    def setUp(self):
+        super().setUp()
+        from leave.models import LeaveType
+        from payroll.models.models import Allowance, Deduction
+
+        self.allowance = Allowance.objects.create(
+            title="Allocation bonus",
+            is_fixed=True,
+            amount=500,
+            include_active_employees=False,
+            company_id=self.company,
+        )
+        self.deduction = Deduction.objects.create(
+            title="Allocation recovery",
+            is_fixed=True,
+            amount=100,
+            include_active_employees=False,
+            company_id=self.company,
+        )
+        self.deduction.specific_employees.add(self.report, self.manager, self.stranger)
+        self.leave_type = LeaveType.objects.create(
+            name="Allocation leave", total_days=12, company_id=self.company
+        )
+
+    def _give(self, employee):
+        from leave.models import AvailableLeave
+
+        target = f"?instance_id={employee.pk}"
+        body = {"instance_id": employee.pk}
+        answers = [
+            self.client.post(
+                reverse("allocation-allowance-list") + target,
+                {**body, "ids": f"[{self.allowance.pk}]"},
+                **HX,
+            ),
+            self.client.post(
+                reverse("allocation-deduction-list") + target + "&exclude=true",
+                {**body, "deduction_id": self.deduction.pk},
+                **HX,
+            ),
+            self.client.post(
+                reverse("allocation-leave-type-list") + target,
+                {**body, "ids": f"[{self.leave_type.pk}]"},
+                **HX,
+            ),
+        ]
+        return answers, {
+            "allowance": self.allowance.specific_employees.filter(
+                pk=employee.pk
+            ).exists(),
+            "deduction lifted": self.deduction.exclude_employees.filter(
+                pk=employee.pk
+            ).exists(),
+            "leave": AvailableLeave.objects.filter(
+                employee_id=employee, leave_type_id=self.leave_type
+            ).exists(),
+        }
+
+    NOTHING = {"allowance": False, "deduction lifted": False, "leave": False}
+    EVERYTHING = {"allowance": True, "deduction lifted": True, "leave": True}
+
+    def test_seeing_recruitments_gives_nothing_to_anybody(self):
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        for employee in (self.stranger, self.manager, self.boss):
+            with self.subTest(employee=employee.email):
+                answers, state = self._give(employee)
+                for answer in answers:
+                    self.assertDenied(answer)
+                self.assertEqual(state, self.NOTHING)
+
+    def test_a_reporting_manager_gives_nothing_to_a_report(self):
+        answers, state = self._give(self.report)
+        for answer in answers:
+            self.assertDenied(answer)
+        self.assertEqual(state, self.NOTHING)
+
+    def test_each_action_takes_its_own_permission(self):
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        _grant(self.manager_user, "payroll.change_allowance")
+        _, state = self._give(self.stranger)
+        self.assertEqual(state, {**self.NOTHING, "allowance": True})
+        _grant(self.manager_user, "payroll.change_deduction")
+        _grant(self.manager_user, "leave.add_availableleave")
+        _, state = self._give(self.stranger)
+        self.assertEqual(state, self.EVERYTHING)
+
+    def test_nobody_gives_to_the_own_record(self):
+        for name in (
+            "recruitment.view_recruitment",
+            "payroll.change_allowance",
+            "payroll.change_deduction",
+            "leave.add_availableleave",
+        ):
+            _grant(self.manager_user, name)
+        answers, state = self._give(self.manager)
+        for answer in answers:
+            self.assertDenied(answer)
+        self.assertEqual(state, self.NOTHING)
+
+    def test_a_superuser_gives_everything(self):
+        self.manager_user.is_superuser = True
+        self.manager_user.save()
+        _, state = self._give(self.stranger)
+        self.assertEqual(state, self.EVERYTHING)
+
+    def test_a_permitted_id_beside_another_one_does_not_help(self):
+        _grant(self.manager_user, "recruitment.view_recruitment")
+        _grant(self.manager_user, "payroll.change_allowance")
+        answer = self.client.post(
+            reverse("allocation-allowance-list") + f"?instance_id={self.stranger.pk}",
+            {"instance_id": self.manager.pk, "ids": f"[{self.allowance.pk}]"},
+            **HX,
+        )
+        self.assertDenied(answer)
+        self.assertFalse(self.allowance.specific_employees.exists())
+
+    def _new_hire(self):
+        from base.models import Department, JobPosition
+        from recruitment.models import Candidate, Recruitment
+
+        position = JobPosition.objects.create(
+            job_position="Allocation clerk",
+            department_id=Department.objects.create(department="Allocation office"),
+        )
+        recruitment = Recruitment.objects.create(
+            title="Allocation actions hiring", company_id=self.company
+        )
+        recruitment.open_positions.add(position)
+        recruitment.recruitment_managers.set([self.manager])
+        Candidate.objects.create(
+            name="New Hire",
+            email="alstranger@test.horilla",
+            recruitment_id=recruitment,
+            job_position_id=position,
+            converted_employee_id=self.stranger,
+        )
+
+    def test_recruitment_staff_prepare_their_new_hire_until_the_login_is_given(self):
+        self._new_hire()
+        self.stranger_user.is_active = False
+        self.stranger_user.save()
+        _, state = self._give(self.stranger)
+        self.assertEqual(state, self.EVERYTHING)
+
+    def test_recruitment_staff_give_nothing_once_the_person_has_the_login(self):
+        self._new_hire()
+        answers, state = self._give(self.stranger)
+        for answer in answers:
+            self.assertDenied(answer)
+        self.assertEqual(state, self.NOTHING)

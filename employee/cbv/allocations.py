@@ -107,6 +107,48 @@ def _may_switch_login(request, employee):
     return allocation_edit_accessibility(request, employee, allow_manager=True)
 
 
+def _may_allocate(request, permission):
+    """Whether the user may give pay components, leave or assets to every
+    employee named by ``instance_id``.
+
+    Seeing the allocation page is not enough. It takes the permission of the
+    thing that is given, held in the company of the person. Recruitment and
+    onboarding staff keep these actions for their own new hire until that
+    person gets the login. Nobody gives to the own record, and an account with
+    more privileges than the caller's is left alone.
+    """
+    from employee.cbv.accessibility import _is_candidate_staff
+    from horilla.privilege import can_modify_account
+
+    supplied = [
+        value
+        for value in request.GET.getlist("instance_id")
+        + request.POST.getlist("instance_id")
+        if value
+    ]
+    if not supplied:
+        return False
+    actor = getattr(request.user, "employee_get", None)
+    for value in supplied:
+        employee = (
+            Employee.objects.filter(pk=value).first() if value.isdigit() else None
+        )
+        if employee is None:
+            return False
+        account = employee.employee_user_id
+        if account == request.user or not can_modify_account(request.user, account):
+            return False
+        if holds_permission_over(request.user, permission, employee):
+            continue
+        new_hire = account is None or not account.is_active
+        candidate = (
+            employee.candidate_get.first() if app_installed("recruitment") else None
+        )
+        if not (new_hire and actor and _is_candidate_staff(actor, candidate)):
+            return False
+    return True
+
+
 class _KeepInstanceIdMixin:
     """
     The allocation lists are always scoped by ``?instance_id=<employee>``, and
@@ -664,6 +706,8 @@ if app_installed("leave"):
             """
             post
             """
+            if not _may_allocate(self.request, "leave.add_availableleave"):
+                return handle_no_permission(self.request)
             AvailableLeave = apps.get_model("leave", "AvailableLeave")
             LeaveType = apps.get_model("leave", "LeaveType")
 
@@ -835,6 +879,8 @@ if app_installed("asset"):
             return context
 
         def post(self, *args, **kwargs):
+            if not _may_allocate(self.request, "asset.add_assetassignment"):
+                return handle_no_permission(self.request)
             _response = super().post(*args, **kwargs)
             ids = ast.literal_eval(self.request.POST["ids"])
             employee_id = self.request.POST["instance_id"]
@@ -970,6 +1016,8 @@ if app_installed("asset"):
             return context
 
         def post(self, *args, **kwargs):
+            if not _may_allocate(self.request, "asset.add_assetrequest"):
+                return handle_no_permission(self.request)
             _response = super().post(*args, **kwargs)
             ids = ast.literal_eval(self.request.POST["ids"])
             employee_id = self.request.POST["instance_id"]
@@ -1222,6 +1270,8 @@ if app_installed("payroll"):
         columns = [(_("Allowance"), "title", "get_avatar")]
 
         def post(self, *args, **kwargs):
+            if not _may_allocate(self.request, "payroll.change_allowance"):
+                return handle_no_permission(self.request)
             employee_id = self.request.POST["instance_id"]
             self.instance = Employee.objects.get(pk=employee_id)
             if self.request.GET.get("exclude"):
@@ -1341,6 +1391,8 @@ if app_installed("payroll"):
         columns = [(_("Deduction"), "title", "get_avatar")]
 
         def post(self, *args, **kwargs):
+            if not _may_allocate(self.request, "payroll.change_deduction"):
+                return handle_no_permission(self.request)
             employee_id = self.request.POST["instance_id"]
             self.instance = Employee.objects.get(pk=employee_id)
             if self.request.GET.get("exclude"):
