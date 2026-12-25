@@ -133,15 +133,21 @@
                                                             role="img"
                                                         ></ion-icon></a>
 
-                                                    <a
-                                                        type="submit"
-                                                        class="oh-btn oh-btn--danger-outline oh-btn--light-bkg w-100"
-                                                        title="{% trans 'Re-validate Request' %}"
-                                                        onclick="return confirm('{% trans "Are you sure want to cancel the request?"|escapejs %}')"
-                                                        href="{% url 'cancel-validate-attendance-request' attendance.id %}"
+                                                    <form
+                                                        method="post"
+                                                        action="{% url 'cancel-validate-attendance-request' attendance.id %}"
+                                                        style="display: contents"
+                                                        onsubmit="return confirm('{% trans "Are you sure want to cancel the request?"|escapejs %}')"
                                                     >
-                                                        <ion-icon name="close-circle-outline"></ion-icon>
-                                                    </a>
+                                                        {% csrf_token %}
+                                                        <button
+                                                            type="submit"
+                                                            class="oh-btn oh-btn--danger-outline oh-btn--light-bkg w-100"
+                                                            title="{% trans 'Re-validate Request' %}"
+                                                        >
+                                                            <ion-icon name="close-circle-outline"></ion-icon>
+                                                        </button>
+                                                    </form>
                                                 </div>
                                             </div>
                                         {% endif %}

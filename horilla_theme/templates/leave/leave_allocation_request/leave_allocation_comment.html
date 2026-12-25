@@ -147,7 +147,7 @@
                                     <img
                                         src="{% static 'images/ui/minus-icon.png' %}"
                                         style="display: block; width: 50%; height: 50%"
-                                        hx-get="{% url 'delete-allocation-comment-file' %}?ids={{ file.id }}&leave_id={{ request_id }}&comment_id={{comment.id}}"
+                                        hx-post="{% url 'delete-allocation-comment-file' %}?ids={{ file.id }}&leave_id={{ request_id }}&comment_id={{comment.id}}"
                                         hx-target="#leaveAlloCommentFile{{file.id}}"
                                         hx-swap="delete"
                                         onclick="event.stopPropagation();event.preventDefault()"
