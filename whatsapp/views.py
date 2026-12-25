@@ -34,6 +34,7 @@ from whatsapp.flows import (
 )
 from whatsapp.models import WhatsappCredientials
 from whatsapp.utils import (
+    employee_for_number,
     asset_request_create,
     attendance_request_create,
     bonus_point_create,
@@ -542,7 +543,11 @@ def flow_conversion(number, flow_response_json):
         Response: The response from sending a message.
     """
 
-    employee = Employee.objects.filter(phone=number).first()
+    employee = employee_for_number(number)
+    if employee is None:
+        return send_text_message(
+            number, "This number does not belong to an active employee."
+        )
     flow_response = json.loads(flow_response_json)
     message = "Something went wrong ......"
     type = flow_response["type"]

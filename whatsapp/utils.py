@@ -53,6 +53,17 @@ def get_meta_url(id, service):
     return f"https://graph.facebook.com/v24.0/{id}/{service}"
 
 
+def employee_for_number(number):
+    """
+    The employee who may act through WhatsApp from `number`: an active
+    employee whose login is active. Nobody else: somebody who can no longer
+    sign in on the web must not file requests from a phone either.
+    """
+    return Employee.objects.filter(
+        phone=number, is_active=True, employee_user_id__is_active=True
+    ).first()
+
+
 def get_meta_details_from_number(number):
     employee = Employee.objects.filter(phone=number).first()
     emp_company = employee.get_company() if employee else None
@@ -543,6 +554,10 @@ def create_request(
     Returns:
         Success or error message from form validation and view execution.
     """
+
+    user = employee.employee_user_id if employee else None
+    if not (employee and employee.is_active and user and user.is_active):
+        return "This number does not belong to an active employee."
 
     factory = CustomRequestFactory()
     request = factory.post("/")
