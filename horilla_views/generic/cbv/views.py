@@ -227,7 +227,8 @@ def list_view_route(request, handler: str, token: str):
         raise Http404
     if view_class is None:
         raise Http404
-    view = view_class()
+    # as_view() also gives the arguments of the address to the view
+    view = view_class(**(state.get("kwargs") or {}))
     view.request = request
     view.args = ()
     view.kwargs = state.get("kwargs") or {}
