@@ -6,7 +6,11 @@ from drf_yasg import openapi
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import AuthenticationFailed, InvalidToken
+from rest_framework_simplejwt.exceptions import (
+    AuthenticationFailed,
+    InvalidToken,
+    TokenError,
+)
 from rest_framework_simplejwt.serializers import (
     TokenBlacklistSerializer,
     TokenRefreshSerializer,
@@ -19,7 +23,12 @@ from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 from base.middleware import two_factor_is_enforced
 from horilla_api.docs import document_api
 
-from horilla_api.sessions import end_session, session_ended, start_session
+from horilla_api.sessions import (
+    SignedRefreshToken,
+    end_session,
+    session_ended,
+    start_session,
+)
 
 from ...api_methods.base.capabilities import build_capabilities
 from ...api_serializers.auth.serializers import (
@@ -297,9 +306,15 @@ class TokenRefreshAPIView(TokenRefreshView):
 
 class SessionEndingBlacklistSerializer(TokenBlacklistSerializer):
     def validate(self, attrs):
-        # Raises for a token that is forged, expired or already spent, so only
-        # the holder of the session's current refresh token ends the session.
-        refresh = self.token_class(attrs["refresh"])
+        # Any correctly signed refresh token that has not expired ends its
+        # session, also one that was exchanged already: when a copy of the
+        # token was exchanged by somebody else, the owner still holds the
+        # older one, and signing out with it must end what the copy started.
+        # A forged or expired token raises here and ends nothing.
+        try:
+            refresh = SignedRefreshToken(attrs["refresh"])
+        except TokenError as error:
+            raise InvalidToken(error.args[0]) from error
         user = (
             get_user_model()
             .objects.filter(
@@ -312,7 +327,7 @@ class SessionEndingBlacklistSerializer(TokenBlacklistSerializer):
             .first()
         )
         end_session(refresh, user)
-        return super().validate(attrs)
+        return {}
 
 
 class LogoutAPIView(TokenBlacklistView):

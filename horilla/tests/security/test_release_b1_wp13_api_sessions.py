@@ -113,6 +113,54 @@ class SignOut(ApiCase):
             self.assertEqual(self.probe(access).status_code, 401)
         self.assertEqual(self.refresh(third["refresh"]).status_code, 401)
 
+    def test_an_older_refresh_token_of_the_session_ends_it_too(self):
+        tablet = self.login().json()
+        first = self.login().json()
+        # Somebody exchanged the refresh token first; the owner holds the old one.
+        second = self.refresh(first["refresh"]).json()
+        third = self.refresh(second["refresh"]).json()
+        self.assertEqual(self.refresh(first["refresh"]).status_code, 401)
+
+        self.assertEqual(self.logout(first["refresh"]).status_code, 200)
+        for access in (first["access"], second["access"], third["access"]):
+            self.assertEqual(self.probe(access).status_code, 401)
+        # The newest refresh token of that session gives nothing any more.
+        answer = self.refresh(third["refresh"])
+        self.assertEqual(answer.status_code, 401)
+        self.assertNotIn("access", answer.json())
+        # Another sign-in of the same person goes on.
+        self.assertEqual(self.probe(tablet["access"]).status_code, 200)
+        self.assertEqual(self.refresh(tablet["refresh"]).status_code, 200)
+
+    def test_signing_out_twice_gives_the_same_answer(self):
+        tokens = self.login().json()
+        once = self.logout(tokens["refresh"])
+        twice = self.logout(tokens["refresh"])
+        self.assertEqual(once.status_code, 200)
+        self.assertEqual(twice.status_code, once.status_code)
+        self.assertEqual(twice.json(), once.json())
+
+    def test_a_forged_or_wrong_token_ends_nothing(self):
+        tokens = self.login().json()
+        head, body, signature = tokens["refresh"].split(".")
+        forged = ".".join((head, body, signature[::-1]))
+        for bad in (forged, tokens["access"], "not-a-token"):
+            with self.subTest(token=bad[:12]):
+                self.assertEqual(self.logout(bad).status_code, 401)
+        self.assertEqual(self.probe(tokens["access"]).status_code, 200)
+        self.assertEqual(self.refresh(tokens["refresh"]).status_code, 200)
+
+    def test_an_expired_refresh_token_ends_nothing(self):
+        from datetime import timedelta
+
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        tokens = self.login().json()
+        old = RefreshToken(tokens["refresh"])
+        old.set_exp(lifetime=-timedelta(minutes=1))
+        self.assertEqual(self.logout(str(old)).status_code, 401)
+        self.assertEqual(self.probe(tokens["access"]).status_code, 200)
+
     def test_another_session_of_the_same_person_goes_on(self):
         phone = self.login().json()
         tablet = self.login().json()

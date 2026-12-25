@@ -18,6 +18,8 @@ from rest_framework_simplejwt.token_blacklist.models import (
     BlacklistedToken,
     OutstandingToken,
 )
+from rest_framework_simplejwt.settings import api_settings
+from rest_framework_simplejwt.tokens import Token
 from rest_framework_simplejwt.utils import datetime_from_epoch
 
 SESSION_CLAIM = "sid"
@@ -32,22 +34,36 @@ def start_session(refresh):
     refresh[SESSION_CLAIM] = uuid.uuid4().hex
 
 
-def end_session(refresh, user=None):
-    """End the session `refresh` belongs to. Kept until that token would have
-    run out, which is later than any access token of the session."""
-    session_id = refresh.payload.get(SESSION_CLAIM)
-    if not session_id:
-        return
+class SignedRefreshToken(Token):
+    """A refresh token read for sign-out: the signature, the expiry and the
+    type are checked, not whether it was exchanged already. The holder of an
+    older refresh token of a session may still end that session."""
+
+    token_type = "refresh"
+    lifetime = api_settings.REFRESH_TOKEN_LIFETIME
+
+
+def _blacklist(name, token, user):
     record, _created = OutstandingToken.objects.get_or_create(
-        jti=_record_name(session_id),
+        jti=name,
         defaults={
             "user": user,
             "token": "",
             "created_at": timezone.now(),
-            "expires_at": datetime_from_epoch(refresh["exp"]),
+            "expires_at": datetime_from_epoch(token["exp"]),
         },
     )
     BlacklistedToken.objects.get_or_create(token=record)
+
+
+def end_session(refresh, user=None):
+    """End the session `refresh` belongs to, and `refresh` itself. Kept until
+    that token would have run out, which is later than any access token of
+    the session. Ending a session twice changes nothing."""
+    _blacklist(refresh[api_settings.JTI_CLAIM], refresh, user)
+    session_id = refresh.payload.get(SESSION_CLAIM)
+    if session_id:
+        _blacklist(_record_name(session_id), refresh, user)
 
 
 def session_ended(token):
