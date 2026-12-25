@@ -104,7 +104,7 @@
                             class="oh-sticky-table__td">{{candidate.recruitment_id}}</a>
                         <a data-cell-index="6" style="color: inherit; text-decoration: none" class="oh-sticky-table__td"
                             onload="event.stopPropagation()">
-                            <select hx-get="{% url 'update-offer-letter-status' %}?candidate_id={{candidate.id}}"
+                            <select hx-post="{% url 'update-offer-letter-status' %}?candidate_id={{candidate.id}}"
                                 hx-swap="none" name="status" id="id_offeletter_status_{{candidate.id}}" class="w-100"
                                 style="height: 40px;border:solid 1px rgba(128, 128, 128, 0.32);">
                                 {% for status in candidate.offer_letter_statuses %}
@@ -150,8 +150,8 @@
                                         disabled><ion-icon name="link-outline"></ion-icon></a>
                                 {% endif %}
                                 <a class="oh-btn oh-btn--danger w-100"
-                                    onclick="return confirm('{% trans " Do you want to delete this record"|escapejs %}?')"
-                                    id="delete-link" href="{% url 'candidate-delete' candidate.id %}"
+                                    hx-confirm="{% trans " Do you want to delete this record" %}?"
+                                    id="delete-link" href="#" hx-post="{% url 'candidate-delete' candidate.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                                     title="{% trans 'Delete' %}">
                                     <ion-icon name="trash-outline"></ion-icon>
                                 </a>

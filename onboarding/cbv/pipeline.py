@@ -1119,7 +1119,11 @@ class AssignTask(View):
     AssignTask
     """
 
+    http_method_names = ["post"]
+
     def dispatch(self, request, *args, **kwargs):
+        if request.method.lower() not in self.http_method_names:
+            return self.http_method_not_allowed(request, *args, **kwargs)
         task = onboarding_models.OnboardingTask.objects.filter(
             pk=kwargs.get("task_id")
         ).first()
@@ -1154,9 +1158,9 @@ class AssignTask(View):
                 request, message=_("Requested object does not exist")
             )
 
-    def get(self, *args, **kwargs):
+    def assign(self, *args, **kwargs):
         """
-        get
+        Give the task to the candidate.
         """
         task = onboarding_models.OnboardingTask.objects.get(pk=kwargs["task_id"])
         candidate = onboarding_models.CandidateStage.objects.get(
@@ -1182,6 +1186,8 @@ class AssignTask(View):
         """
         post
         """
+        if not kwargs.get("cand_task_id"):
+            return self.assign(*args, **kwargs)
         candidate = onboarding_models.CandidateStage.objects.get(
             candidate_id__id=kwargs["cand_id"]
         )

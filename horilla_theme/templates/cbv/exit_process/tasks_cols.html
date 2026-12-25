@@ -6,7 +6,7 @@
     >
         {% if task %}
             <select
-                hx-get="{% url 'update-task-status' %}?stage_id={{instance.stage_id.pk}}&employee_ids={{instance.id}}&task_id={{task_id}}"
+                hx-post="{% url 'update-task-status' %}?stage_id={{instance.stage_id.pk}}&employee_ids={{instance.id}}&task_id={{task_id}}"
                 name="task_status"
                 id="task_status{{task.id}}"
                 hx-swap="none"
@@ -27,7 +27,7 @@
             <button
                 style="background-color: var(--primary-100, hsl(0, 75%, 97%)); color: var(--primary-600, hsl(1, 100%, 61%)); border: 0; padding: 0.375rem 0.75rem; border-radius: 0.375rem; font-size: 0.75rem; font-weight: 500; line-height: 1rem; cursor: pointer; display: inline-flex; align-items: center; gap: 0.25rem"
                 data-toggle="oh-modal-toggle"
-                hx-get="{% url 'offboarding-assign-task' %}?employee_ids={{instance.id}}&task_id={{task_id}}"
+                hx-post="{% url 'offboarding-assign-task' %}?employee_ids={{instance.id}}&task_id={{task_id}}"
                 hx-swap="none"
                 hx-on-htmx-after-request="$(`#offboardingStageContainer{{instance.stage_id.pk}}`).find('.reload-record').click();"
             >

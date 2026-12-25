@@ -94,7 +94,7 @@
 								<img
 									src="{% static 'images/ui/minus-icon.png' %}"
 									style="display: block; width: 50%; height: 50%"
-									hx-get="{% url 'delete-resignation-comment-file' %}?ids={{ file.id }}"
+									hx-post="{% url 'delete-resignation-comment-file' %}?ids={{ file.id }}"
 									hx-target="#commentFileItem{{file.id}}"
 									hx-swap="delete"
 									onclick="event.stopPropagation();event.preventDefault()"

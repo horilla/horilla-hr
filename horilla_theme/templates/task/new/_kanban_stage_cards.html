@@ -181,7 +181,7 @@
                                                 <select
                                                     class="text-xs font-medium rounded border-0"
                                                     style="background: #eef0f4; color: #565e6c; padding: 2px 6px;"
-                                                    hx-get="{% url 'update-project-task-status' task.id %}?view=card"
+                                                    hx-post="{% url 'update-project-task-status' task.id %}?view=card"
                                                     hx-trigger="change"
                                                     hx-swap="afterend"
                                                     name="status"

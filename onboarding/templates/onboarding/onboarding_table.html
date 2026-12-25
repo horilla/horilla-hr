@@ -156,8 +156,8 @@
                                  {% if request.user|stage_manages:stage or perms.onboarding.delete_onboardingtask %}
                                  <li class="oh-dropdown__item">
                                     <a class="oh-dropdown__link oh-dropdown__link--danger"
-                                       href="{% url 'task-delete' task.id  %}"
-                                       onclick="return confirm('{% trans "Do you want to delete this task?"|escapejs %}')">{% trans "Delete" %}</a>
+                                       href="#" hx-post="{% url 'task-delete' task.id  %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                       hx-confirm="{% trans "Do you want to delete this task?" %}">{% trans "Delete" %}</a>
                                  </li>
                                  {% endif %}
                               </ul>

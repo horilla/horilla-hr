@@ -23,8 +23,8 @@
 {% endif %}
 
 {% if request.user|task_crud_perm:instance or perms.project.view_task %}
-    <a href="{% url 'delete-task' instance.id %}?view={{request.GET.view }}" class="oh-btn oh-btn-group oh-btn--danger flex-fill"
-        onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this task?'|escapejs %}`)">
+    <a href="#" hx-post="{% url 'delete-task' instance.id %}?view={{request.GET.view }}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}" class="oh-btn oh-btn-group oh-btn--danger flex-fill"
+        hx-confirm="{% trans 'Do you want to delete this task?' %}">
         <ion-icon name="trash-outline" role="img" class="md hydrated" aria-label="{% trans 'create outline' %}"></ion-icon>
         {% trans "Delete" %}
     </a>

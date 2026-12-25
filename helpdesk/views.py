@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_POST, require_http_methods
 
 from base.forms import TagsForm
 from base.methods import (
@@ -71,6 +71,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.http.values import request_values
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission
@@ -176,6 +177,7 @@ def faq_category_update(request, id):
     return render(request, "helpdesk/faq/faq_category_create.html", context)
 
 
+@require_POST
 @login_required
 @permission_required("helpdesk.delete_faqcategory")
 def faq_category_delete(request, id):
@@ -403,6 +405,7 @@ def faq_suggestion(request):
     return JsonResponse(response)
 
 
+@require_POST
 @login_required
 @permission_required("helpdesk.delete_faq")
 def faq_delete(request, id):
@@ -584,6 +587,7 @@ def ticket_update(request, ticket_id):
         return handle_no_permission(request)
 
 
+@require_POST
 @login_required
 def ticket_archive(request, ticket_id):
     """
@@ -624,6 +628,7 @@ def ticket_archive(request, ticket_id):
     return handle_no_permission(request)
 
 
+@require_POST
 @login_required
 @ticket_owner_can_enter(perm="helpdesk.change_ticket", model=Ticket)
 def ticket_status_change(request, ticket_id):
@@ -662,6 +667,7 @@ def ticket_status_change(request, ticket_id):
     return HttpResponse("success")
 
 
+@require_POST
 @login_required
 @hx_request_required
 # @ticket_owner_can_enter(perm="helpdesk.change_ticket", model=Ticket)
@@ -743,6 +749,7 @@ def change_ticket_status(request, ticket_id):
     return JsonResponse(response)
 
 
+@require_POST
 @login_required
 @ticket_owner_can_enter(perm="helpdesk.delete_ticket", model=Ticket)
 def ticket_delete(request, ticket_id):
@@ -1069,12 +1076,13 @@ def view_ticket_claim_request(request, ticket_id):
         return handle_no_permission(request)
 
 
+@require_POST
 @login_required
 def ticket_update_tag(request):
     """
     method to update the tags of ticket
     """
-    data = request.GET
+    data = request_values(request)
     ticket = Ticket.find(data.get("ticketId"))
     if not ticket:
         return HorillaRedirect(
@@ -1201,6 +1209,7 @@ def create_tag(request):
         return JsonResponse({"errors": errors})
 
 
+@require_POST
 @login_required
 @hx_request_required
 def remove_tag(request):
@@ -1208,7 +1217,7 @@ def remove_tag(request):
     This is an ajax method to  remove tag from a ticket.
     """
 
-    data = request.GET
+    data = request_values(request)
     ticket_id = data.get("ticket_id")
     tag_id = data.get("tag_id")
     try:
@@ -1292,6 +1301,7 @@ def view_ticket_document(request, doc_id):
     return render(request, "helpdesk/ticket/ticket_document.html", context)
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_ticket_document(request, doc_id):
@@ -1382,11 +1392,12 @@ def comment_create(request, ticket_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @ticket_owner_can_enter(perm="helpdesk.change_comment", model=Comment)
 def comment_edit(request):
-    comment_id = request.GET.get("comment_id")
+    comment_id = request_values(request).get("comment_id")
     new_comment = request.POST.get("new_comment")
 
     if new_comment and len(new_comment) > 1:
@@ -1419,6 +1430,7 @@ def comment_edit(request):
     )
 
 
+@require_POST
 @login_required
 @ticket_owner_can_enter(perm="helpdesk.delete_comment", model=Comment)
 def comment_delete(request, comment_id):
@@ -1530,6 +1542,7 @@ def claim_ticket(request, id):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @ticket_owner_can_enter(perm="helpdesk.change_ticket", model=ClaimRequest)
 def approve_claim_request(request, req_id):
@@ -1551,7 +1564,7 @@ def approve_claim_request(request, req_id):
         return handle_no_permission(request)
 
     approve = strtobool(
-        request.GET.get("approve", "False")
+        request_values(request).get("approve", "False")
     )  # Safely convert to boolean
 
     refresh = False
@@ -1680,6 +1693,7 @@ def tickets_select_filter(request):
     return JsonResponse(context)
 
 
+@require_POST
 @login_required
 @permission_required("helpdesk.change_ticket")
 def tickets_bulk_archive(request):
@@ -1688,7 +1702,7 @@ def tickets_bulk_archive(request):
     """
     ids = parse_id_list(request.POST.get("ids"))
     is_active = False
-    if request.GET.get("is_active") == "True":
+    if request_values(request).get("is_active") == "True":
         is_active = True
     done = failed = 0
     for ticket_id in ids:
@@ -1703,6 +1717,7 @@ def tickets_bulk_archive(request):
     return with_bulk_result(JsonResponse({"message": "Success"}), done, failed)
 
 
+@require_POST
 @login_required
 # @ticket_owner_can_enter("perms.helpdesk.helpdesk_change_ticket", Ticket)
 @permission_required("helpdesk.delete_ticket")
@@ -1797,6 +1812,7 @@ def update_department_manager(request, dep_id):
     return render(request, "department_managers/department_managers_form.html", context)
 
 
+@require_POST
 @login_required
 @permission_required("helpdesk.delete_departmentmanager")
 def delete_department_manager(request, dep_id):
@@ -1817,6 +1833,7 @@ def delete_department_manager(request, dep_id):
     return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
 
+@require_POST
 @login_required
 @ticket_owner_can_enter(perm="helpdesk.change_ticket", model=Ticket)
 def update_priority(request, ticket_id):
@@ -1848,6 +1865,7 @@ def update_priority(request, ticket_id):
     return handle_no_permission(request)
 
 
+@require_POST
 @login_required
 @ticket_owner_can_enter(perm="helpdesk.change_ticket", model=Ticket)
 def update_deadline(request, ticket_id):

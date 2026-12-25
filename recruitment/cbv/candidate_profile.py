@@ -103,8 +103,10 @@ class CandidateProfileView(RecordAccessMixin, HorillaProfileView):
             "title": _("Convert to Employee"),
             "accessibility": "recruitment.cbv.accessibility.profile_convert_emp",
             "attrs": """
-                onclick="return confirm('Are you sure you want to convert this candidate into an employee?')"
-                href="{get_convert_to_emp}"
+                href="#"
+                hx-post="{get_convert_to_emp}"
+                hx-confirm="Are you sure you want to convert this candidate into an employee?"
+                hx-swap="none"
                 class="oh-dropdown__link"
             """,
         },

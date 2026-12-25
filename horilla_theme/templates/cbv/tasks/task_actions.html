@@ -4,7 +4,7 @@
     {% if request.user|task_crud_perm:instance or perms.project.view_task %}
         <div class="flex items-center justify-center gap-1">
             {% if instance.is_active %}
-                <a hx-get="{% url 'task-all-archive' instance.id %}"
+                <a hx-post="{% url 'task-all-archive' instance.id %}"
                     hx-target="#listContainer"
                     hx-swap="innerHTML"
                     hx-confirm="{% trans 'Do you want to archive this task?' %}"
@@ -13,7 +13,7 @@
                     <ion-icon name="archive"></ion-icon>
                 </a>
             {% else %}
-                <a hx-get="{% url 'task-all-archive' instance.id %}"
+                <a hx-post="{% url 'task-all-archive' instance.id %}"
                     hx-target="#listContainer"
                     hx-swap="innerHTML"
                     hx-confirm="{% trans 'Do you want to un archive this task?' %}"

@@ -29,7 +29,7 @@
     {% if perms.recruitment.delete_recruitment %}
         {% if instance.is_active %}
             <a
-                hx-get="{% url 'recruitment-archive' instance.id %}?context=modal"
+                hx-post="{% url 'recruitment-archive' instance.id %}?context=modal"
                 hx-swap="none"
                 hx-confirm="{% trans 'Are you sure you want to archive this recruitment?' %}"
                 hx-on-htmx-after-request="$('#reloadMessagesButton').click();htmx.ajax('GET', '{% url 'recruitment-detail-view' instance.id %}', {target: '#genericModalBody'});"
@@ -41,7 +41,7 @@
             </a>
         {% else %}
             <a
-                hx-get="{% url 'recruitment-archive' instance.id %}?context=modal"
+                hx-post="{% url 'recruitment-archive' instance.id %}?context=modal"
                 hx-swap="none"
                 hx-confirm="{% trans 'Are you sure you want to unarchive this recruitment?' %}"
                 hx-on-htmx-after-request="$('#reloadMessagesButton').click();htmx.ajax('GET', '{% url 'recruitment-detail-view' instance.id %}', {target: '#genericModalBody'});"

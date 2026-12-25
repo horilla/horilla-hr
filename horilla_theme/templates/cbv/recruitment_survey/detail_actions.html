@@ -19,8 +19,8 @@
         <a
             class="w-24 px-4 py-2 bg-danger text-white rounded-md text-xs flex items-center justify-center gap-2 hover:bg-danger-dark transition duration-300"
             title="{% trans 'Delete' %}"
-            href="{% url 'recruitment-survey-question-template-delete' instance.id %}"
-            onclick="return confirm('{% trans 'Are you sure you want to delete this survey question template?'|escapejs %}')"
+            href="#" hx-post="{% url 'recruitment-survey-question-template-delete' instance.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+            hx-confirm="{% trans 'Are you sure you want to delete this survey question template?' %}"
         >
             <img
                 src="{% static 'horilla_theme/assets/img/icons/trash.svg' %}"

@@ -10,6 +10,7 @@ from django.utils.encoding import iri_to_uri
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.generic import ListView
+from django.views.decorators.http import require_POST
 from swapper import load_model
 
 from horilla.decorators import login_required
@@ -94,6 +95,7 @@ def mark_as_unread(request, slug=None):
     return redirect("notifications:unread")
 
 
+@require_POST
 @login_required
 def delete(request, slug=None):
     notification_id = slug2id(slug)

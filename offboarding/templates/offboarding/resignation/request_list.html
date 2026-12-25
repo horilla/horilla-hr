@@ -154,11 +154,11 @@
                                         ></ion-icon></a>
                                     {% if perms.offboarding.delete_resignationletter %}
                                         <a
-                                            href="{% url 'delete-resignation-request' %}?letter_ids={{letter.id}}"
+                                            href="#" hx-post="{% url 'delete-resignation-request' %}?letter_ids={{letter.id}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                                             class="oh-btn oh-btn--light"
                                             title='{%trans "Delete" %}'
                                             style="flex: 1 0 auto; width: 40px; height: 40.68px; padding: 0"
-                                            onclick="return confirm('{% trans 'Do you want to delete this record'|escapejs %}?')"
+                                            hx-confirm="{% trans 'Do you want to delete this record' %}?"
                                         ><ion-icon
                                                 class="text-danger md hydrated"
                                                 name="trash-outline"
@@ -170,7 +170,7 @@
                                 </div>
                             </div>
                             <div class="oh-sticky-table__td oh-sticky-table__right" onclick="event.stopPropagation()">
-                                <form action="{% url 'update-letter-status' %}">
+                                <form action="{% url 'update-letter-status' %}" method="post">{% csrf_token %}
                                     {% if perms.offboarding.change_resignationletter %}
                                         <div class="oh-btn-group">
                                             {% if letter.status == "requested" %}

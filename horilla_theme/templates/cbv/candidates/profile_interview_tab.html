@@ -224,7 +224,7 @@
                         <span
                             class="oh-btn oh-btn--danger oh-btn--sq-sm cursor-pointer"
                             title="{% trans 'Delete' %}"
-                            hx-get="{% url 'delete-interview' interview.id %}?view=false"
+                            hx-post="{% url 'delete-interview' interview.id %}?view=false"
                             data-target="#activitySidebar"
                             hx-swap="innerHTML"
                             hx-confirm="{% trans 'Are you sure you want to delete this interview?' %}"

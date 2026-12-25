@@ -194,6 +194,7 @@ def delete_google_meet(request, id):
 if apps.is_installed("recruitment"):
     from recruitment.models import InterviewSchedule
 
+    @require_POST
     @login_required
     @check_integration_enabled(app_name="horilla_meet")
     def create_inteview_google_meeting(request):
@@ -203,13 +204,13 @@ if apps.is_installed("recruitment"):
         do so.
 
         Parameters:
-            request (HttpRequest): GET request carrying the interview ``id``.
+            request (HttpRequest): POST request carrying the interview ``id``.
 
         Returns:
             JsonResponse: success payload, or an error payload with a 400, 403,
             404 or 500 status.
         """
-        id = request.GET.get("id")
+        id = request.POST.get("id")
         if not id or not str(id).isdigit():
             return JsonResponse({"error": _("Invalid interview id.")}, status=400)
 
@@ -282,6 +283,7 @@ if apps.is_installed("recruitment"):
 if apps.is_installed("pms"):
     from pms.models import Meetings
 
+    @require_POST
     @login_required
     @check_integration_enabled(app_name="horilla_meet")
     def create_pms_google_meeting(request):
@@ -291,13 +293,13 @@ if apps.is_installed("pms"):
         do so.
 
         Parameters:
-            request (HttpRequest): GET request carrying the PMS meeting ``id``.
+            request (HttpRequest): POST request carrying the PMS meeting ``id``.
 
         Returns:
             JsonResponse: success payload, or an error payload with a 400, 403,
             404 or 500 status.
         """
-        id = request.GET.get("id")
+        id = request.POST.get("id")
         if not id or not str(id).isdigit():
             return JsonResponse({"error": _("Invalid meeting id.")}, status=400)
 

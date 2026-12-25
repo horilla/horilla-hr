@@ -43,7 +43,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_POST, require_http_methods
 from rapidfuzz import fuzz
 
 from base.backends import ConfiguredEmailBackend
@@ -627,13 +627,14 @@ def stage_component(request, view: str = "list"):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
 def update_candidate_stage_and_sequence(request):
     """Update candidate sequence"""
 
-    order_list = request.GET.getlist("order")
-    stage_id = request.GET.get("stage_id")
+    order_list = request.POST.getlist("order")
+    stage_id = request.POST.get("stage_id")
 
     pipeline_cache = CACHE.get(request.session.session_key + "pipeline")
     if not pipeline_cache:
@@ -662,13 +663,14 @@ def update_candidate_stage_and_sequence(request):
     return JsonResponse(context)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
 def update_candidate_sequence(request):
     """Update candidate sequence"""
 
-    order_list = request.GET.getlist("order")
-    stage_id = request.GET.get("stage_id")
+    order_list = request.POST.getlist("order")
+    stage_id = request.POST.get("stage_id")
 
     pipeline_cache = CACHE.get(request.session.session_key + "pipeline")
     if not pipeline_cache:
@@ -740,6 +742,7 @@ def candidate_component(request):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter("recruitment.change_candidate")
 def change_candidate_stage(request):
@@ -829,6 +832,7 @@ def recruitment_pipeline_card(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required(perm="recruitment.delete_recruitment")
 def recruitment_archive(request, rec_id):
@@ -930,6 +934,21 @@ def recruitment_update_pipeline(request, rec_id):
     return render(request, "pipeline/form/recruitment_update.html", {"form": form})
 
 
+def _pipeline_tab_strip(request):
+    """
+    Render the pipeline tab strip after a posted action, with the filter
+    values the page sent along.
+    """
+    from recruitment.cbv.pipeline import RecruitmentTabView
+
+    query = request.GET.copy()
+    query.update(request.POST)
+    request.GET = query
+    request.method = "GET"
+    return RecruitmentTabView.as_view()(request)
+
+
+@require_POST
 @login_required
 @recruitment_manager_can_enter(perm="recruitment.change_recruitment")
 def recruitment_close_pipeline(request, rec_id):
@@ -947,12 +966,11 @@ def recruitment_close_pipeline(request, rec_id):
         messages.error(request, _("Recruitment Does not exists.."))
     # The pipeline page re-renders its tab strip; other callers are redirected.
     if request.headers.get("HX-Target") == "pipelineTabStrip":
-        from recruitment.cbv.pipeline import RecruitmentTabView
-
-        return RecruitmentTabView.as_view()(request)
+        return _pipeline_tab_strip(request)
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @recruitment_manager_can_enter(perm="recruitment.change_recruitment")
 def recruitment_reopen_pipeline(request, rec_id):
@@ -963,9 +981,7 @@ def recruitment_reopen_pipeline(request, rec_id):
     if not recruitment_obj:
         if request.headers.get("HX-Target") == "pipelineTabStrip":
             messages.error(request, _("No Recruitment found matching the query."))
-            from recruitment.cbv.pipeline import RecruitmentTabView
-
-            return RecruitmentTabView.as_view()(request)
+            return _pipeline_tab_strip(request)
         return HorillaRedirect(
             request, message=_("No Recruitment found matching the query.")
         )
@@ -976,12 +992,11 @@ def recruitment_reopen_pipeline(request, rec_id):
     recruitment_obj.save()
     messages.success(request, _("Recruitment reopend successfully"))
     if request.headers.get("HX-Target") == "pipelineTabStrip":
-        from recruitment.cbv.pipeline import RecruitmentTabView
-
-        return RecruitmentTabView.as_view()(request)
+        return _pipeline_tab_strip(request)
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
 def candidate_stage_update(request, cand_id):
@@ -1242,6 +1257,7 @@ def add_more_individual_files(request, id):
     return redirect(f"/recruitment/add-note/{note.candidate_id.id}/")
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_stage_note_file(request, id):
@@ -1261,6 +1277,7 @@ def delete_stage_note_file(request, id):
     return HttpResponse("")
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_individual_note_file(request, id):
@@ -1279,6 +1296,7 @@ def delete_individual_note_file(request, id):
     return HttpResponse(script)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter(perm="recruitment.add_stagenote")
@@ -1294,6 +1312,7 @@ def candidate_can_view_note(request, id):
     return redirect("view-note", cand_id=note_obj.candidate_id.id)
 
 
+@require_POST
 @login_required
 @permission_required(perm="recruitment.change_candidate")
 def candidate_schedule_date_update(request):
@@ -1739,6 +1758,7 @@ def interview_view(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter(perm="recruitment.change_interviewschedule")
@@ -2204,6 +2224,7 @@ def candidate_update(request, cand_id, **kwargs):
     return HorillaRedirect(request)
 
 
+@require_POST
 @transaction.atomic
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
@@ -2301,6 +2322,7 @@ def candidate_conversion(request, cand_id, **kwargs):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
 def delete_profile_image(request, obj_id):
@@ -2526,6 +2548,7 @@ def create_interview_schedule(request):
     return render(request, template, {"form": form})
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter(perm="recruitment.delete_interviewschedule")
@@ -2664,6 +2687,7 @@ def get_managers(request):
     return JsonResponse({"employees": employees_dict})
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
 def send_acknowledgement(request):
@@ -2729,6 +2753,7 @@ def send_acknowledgement(request):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_candidate")
 def candidate_sequence_update(request):
@@ -2746,6 +2771,7 @@ def candidate_sequence_update(request):
     return JsonResponse({"message": "Sequence updated", "type": "info"})
 
 
+@require_POST
 @login_required
 @recruitment_manager_can_enter(perm="recruitment.change_stage")
 def stage_sequence_update(request):
@@ -2816,6 +2842,7 @@ def candidate_select_filter(request):
     return JsonResponse(context)
 
 
+@require_POST
 @login_required
 def create_candidate_rating(request, cand_id):
     """
@@ -2938,6 +2965,7 @@ def skill_zone_update(request, sz_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter(perm="recruitment.delete_skillzone")
@@ -2966,6 +2994,7 @@ def skill_zone_delete(request, sz_id):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.change_skillzone")
 def skill_zone_archive(request, sz_id):
@@ -3177,6 +3206,7 @@ def skill_zone_cand_filter(request):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.delete_skillzonecandidate")
 def skill_zone_cand_archive(request, sz_cand_id):
@@ -3207,6 +3237,7 @@ def skill_zone_cand_archive(request, sz_cand_id):
     return redirect(skill_zone_view)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.delete_skillzonecandidate")
 def skill_zone_cand_delete(request, sz_cand_id):
@@ -3277,6 +3308,7 @@ def to_skill_zone(request, cand_id):
     return render(request, template, {"form": form, "cand_id": cand_id})
 
 
+@require_POST
 @login_required
 def update_candidate_rating(request, cand_id):
     """
@@ -3379,6 +3411,7 @@ def get_mail_log(request, pk):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("recruitment.add_recruitmentgeneralsetting")
@@ -3393,7 +3426,7 @@ def candidate_self_tracking(request):
     settings, created = RecruitmentGeneralSetting.objects.get_or_create(
         company_id_id=company_id
     )
-    if request.GET.get("candidate_self_tracking") == "true":
+    if request.POST.get("candidate_self_tracking") == "true":
         settings.candidate_self_tracking = True
         message = _("Application Tracking is enabled ")
     else:
@@ -3404,6 +3437,7 @@ def candidate_self_tracking(request):
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("recruitment.add_recruitmentgeneralsetting")
@@ -3418,7 +3452,7 @@ def candidate_self_tracking_rating_option(request):
     settings, created = RecruitmentGeneralSetting.objects.get_or_create(
         company_id_id=company_id
     )
-    if request.GET.get("candidate_self_tracking") == "true":
+    if request.POST.get("candidate_self_tracking") == "true":
         settings.show_overall_rating = True
         message = _("Rating visibility is enabled ")
     else:
@@ -3429,6 +3463,7 @@ def candidate_self_tracking_rating_option(request):
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("recruitment.add_recruitmentgeneralsetting")
@@ -3446,7 +3481,7 @@ def default_probation_period(request):
     )
     try:
         settings.default_probation_period = max(
-            0, int(request.GET.get("default_probation_period"))
+            0, int(request.POST.get("default_probation_period"))
         )
         settings.save()
 
@@ -3973,6 +4008,7 @@ def self_tracking_feature(request):
     return render(request, "recruitment/settings/settings.html")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("recruitment.delete_rejectreason")
@@ -4406,6 +4442,7 @@ def create_skills(request):
     return render(request, "settings/skills/skills_form.html", context=context)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("recruitment.delete_rejectreason")
@@ -4541,6 +4578,7 @@ def add_bulk_resumes(request):
         return redirect(f"{url}{query_params}")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter("recruitment.add_candidate")
@@ -4888,6 +4926,7 @@ def update_document_title(request, id):
         )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def document_delete(request, id):
@@ -5076,6 +5115,7 @@ def view_file(request, id):
     return render(request, "candidate/view_file.html", context)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter("recruitment.change_candidatedocument")
@@ -5219,6 +5259,7 @@ def employee_profile_interview_tab(request):
     return render(request, "tabs/scheduled_interview.html", {"interviews": interviews})
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("recruitment.delete_rejectedcandidate")

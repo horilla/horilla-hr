@@ -125,7 +125,7 @@
               <div class="d-flex justify-content-center">
                 <a
                   class="oh-btn oh-btn--light-danger mr-1"
-                  href="{% url 'delete-profile-image' form.instance.id %}"
+                  href="#" hx-post="{% url 'delete-profile-image' form.instance.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                 >
                   <ion-icon class="me-1" name="trash-outline"></ion-icon>{% trans "Delete Image" %}
                 </a>

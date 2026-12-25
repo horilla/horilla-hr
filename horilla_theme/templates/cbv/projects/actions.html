@@ -15,8 +15,8 @@
         {% if instance.is_active %}
             <a
                 class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
-                href="{{instance.get_archive_url}}"
-                onclick="return confirm('Do you want to {{instance.archive_status|escapejs}} this project?')"
+                href="#" hx-post="{{instance.get_archive_url}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                hx-confirm="Do you want to {{instance.archive_status}} this project?"
                 title="{% trans 'Archive' %}"
             >
                 <ion-icon name="archive"></ion-icon>
@@ -24,8 +24,8 @@
         {% else %}
             <a
                 class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
-                href="{{instance.get_archive_url}}"
-                onclick="return confirm('Do you want to {{instance.archive_status|escapejs}} this project?')"
+                href="#" hx-post="{{instance.get_archive_url}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                hx-confirm="Do you want to {{instance.archive_status}} this project?"
                 title="{% trans 'Un-Archive' %}"
             >
                 <ion-icon name="archive"></ion-icon>
@@ -64,8 +64,8 @@
     {% if perms.project.delete_project %}
         <a
             class="oh-btn oh-btn--danger oh-btn--sq-sm"
-            href="{% url 'delete-project' instance.id %}?view=list"
-            onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this project?'|escapejs %}`)"
+            href="#" hx-post="{% url 'delete-project' instance.id %}?view=list" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+            hx-confirm="{% trans 'Do you want to delete this project?' %}"
         >
             <ion-icon
                 name="trash-outline"

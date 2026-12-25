@@ -235,7 +235,7 @@ class ResignationCancellationTests(TestCase):
         )
         self.client.force_login(self.manager_user)
         approve = self._letter("requested")
-        self.client.get(
+        self.client.post(
             reverse("update-letter-status"),
             {
                 "letter_ids": [approve.pk],
@@ -249,7 +249,7 @@ class ResignationCancellationTests(TestCase):
 
         ResignationLetter.objects.all().delete()
         reject = self._letter("requested")
-        self.client.get(
+        self.client.post(
             reverse("update-letter-status"),
             {"letter_ids": [reject.pk], "status": "rejected", "reject_reason": "No"},
             HTTP_HX_REQUEST="true",
@@ -261,7 +261,7 @@ class ResignationCancellationTests(TestCase):
     def test_update_status_refuses_pending_cancellation(self):
         letter = self._letter("cancellation_requested")
         self.client.force_login(self.manager_user)
-        self.client.get(
+        self.client.post(
             reverse("update-letter-status"),
             {"letter_ids": [letter.pk], "status": "rejected", "reject_reason": "No"},
             HTTP_HX_REQUEST="true",

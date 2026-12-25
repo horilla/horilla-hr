@@ -34,7 +34,7 @@
                     </div>
                     <div class="" id="task{{task.id}}{{instance.id}}">
                         <select
-                            hx-get="{% url 'update-task-status' %}?stage_id={{instance.stage_id.id}}&employee_ids={{instance.id}}&task_id={{task.task_id.id}}"
+                            hx-post="{% url 'update-task-status' %}?stage_id={{instance.stage_id.id}}&employee_ids={{instance.id}}&task_id={{task.task_id.id}}"
                             hx-swap="none"
                             hx-on-htmx-after-request="$(`#offboardingStageContainer{{instance.stage_id.pk}}`).find('.reload-record').click()"
                             name="task_status"

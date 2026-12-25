@@ -32,8 +32,8 @@
 							></a>
 							{% endif %}
 							{% if perms.base.delete_department %}
-                            <a onclick="return confirm('{% trans "Are you sure want to delete this skill?"|escapejs %}')"
-                                href="{% url 'delete-skills' %}?ids={{skill.id}}"
+                            <a hx-confirm="{% trans "Are you sure want to delete this skill?" %}"
+                                href="#" hx-post="{% url 'delete-skills' %}?ids={{skill.id}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                                 class="oh-btn oh-btn--danger w-50"
                                 title="{% trans 'Delete' %}"
                             >

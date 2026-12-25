@@ -437,7 +437,7 @@ class OffboardingScopeTests(SecurityProofCase):
         self.assertTrue(self._exists(self.colleague))
 
     def _move(self, persona, oe, stage):
-        return self.client_as(persona).get(
+        return self.client_as(persona).post(
             "/offboarding/offboarding-change-stage/",
             {"employee_ids": oe.pk, "stage_id": stage.pk},
             **self.HTMX,

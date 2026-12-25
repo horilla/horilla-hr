@@ -144,7 +144,7 @@
                                                 onload="event.stopPropagation()"
                                             >
                                                 <select
-                                                    hx-get="{% url 'update-offer-letter-status' %}?candidate_id={{candidate.id}}"
+                                                    hx-post="{% url 'update-offer-letter-status' %}?candidate_id={{candidate.id}}"
                                                     hx-swap="none"
                                                     name="status"
                                                     id="id_offeletter_status_{{candidate.id}}"
@@ -236,9 +236,9 @@
                                                     {% endif %}
                                                     <a
                                                         class="oh-btn oh-btn--danger-outline oh-btn--light-bkg w-100"
-                                                        onclick="return confirm('{% trans "Do you want to delete this record"|escapejs %}?')"
+                                                        hx-confirm="{% trans "Do you want to delete this record" %}?"
                                                         id="delete-link"
-                                                        href="{% url 'candidate-delete' candidate.id %}"
+                                                        href="#" hx-post="{% url 'candidate-delete' candidate.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                                                         title="{% trans 'Delete' %}"
                                                     ><ion-icon name="trash-outline"></ion-icon></a>
                                                 </div>

@@ -32,8 +32,8 @@
 							></a>
 							{% endif %}
 							{% if perms.base.delete_department %}
-                            <a onclick="return confirm('{% trans "Are you sure want to delete this reason?"|escapejs %}')"
-                                href="{% url 'delete-reject-reasons' %}?ids={{reason.id}}"
+                            <a hx-confirm="{% trans "Are you sure want to delete this reason?" %}"
+                                href="#" hx-post="{% url 'delete-reject-reasons' %}?ids={{reason.id}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                                 class="oh-btn oh-btn--danger w-50"
                                 title="{% trans 'Delete' %}"
                             >

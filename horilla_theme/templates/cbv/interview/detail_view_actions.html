@@ -115,9 +115,9 @@
                     if (credential) {
                         var url = "{% url 'create-interview-google-meeting' %}";
                         $.ajax({
-                            type: "GET",
+                            type: "POST",
                             url: url,
-                            data: { id: interviewID },
+                            data: { id: interviewID, csrfmiddlewaretoken: "{{ csrf_token }}" },
                             success: function(response) {
                                 window.location.reload();
                             },

@@ -15,7 +15,7 @@ from django.utils.html import escape
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_POST, require_http_methods
 
 from base.mail_text import render_mail_text
 from base.methods import parse_id_list
@@ -137,6 +137,7 @@ def recruitment_delete_pipeline(request, rec_id):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="recruitment.delete_stagenote")
 def note_delete(request, note_id):
@@ -159,6 +160,7 @@ def note_delete(request, note_id):
     return HttpResponse(script)
 
 
+@require_POST
 @candidate_login_required
 @hx_request_required
 # @manager_can_enter(perm="recruitment.delete_stagenote")
@@ -344,6 +346,7 @@ def candidate_bulk_delete(request):
     return JsonResponse({"message": "Success"})
 
 
+@require_POST
 @login_required
 @permission_required(perm="recruitment.delete_candidate")
 def candidate_archive(request, cand_id):

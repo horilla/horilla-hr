@@ -283,8 +283,11 @@
         }).then((result) => {
             if (result.isConfirmed) {
                 $.ajax({
-                    type: "GET",
+                    type: "POST",
                     url: url,
+                    data: {
+                        csrfmiddlewaretoken: getCookie("csrftoken"),
+                    },
                     success: function () {
                         $("#applyFilter").click();
                         $("#reloadMessagesButton").click();

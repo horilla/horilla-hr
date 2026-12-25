@@ -428,7 +428,8 @@
               })
         }else {
             $.ajax({
-                type: "GET",
+                type: "POST",
+                headers: { "X-CSRFToken": "{{ csrf_token }}" },
                 url: "{% url 'offer-letter-bulk-status-update' %}",
                 data: {
                     ids: JSON.stringify(ids),
@@ -467,7 +468,8 @@
             }).then(function (result) {
                 if (result.isConfirmed) {
                     $.ajax({
-                        type: "GET",
+                        type: "POST",
+                        headers: { "X-CSRFToken": "{{ csrf_token }}" },
                         url: "{% url 'onboarding-candidate-bulk-delete' %}",
                         data: {
                             ids: JSON.stringify(ids),

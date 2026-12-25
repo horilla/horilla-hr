@@ -19,7 +19,7 @@
         {% if request.task_id %}
             <a
                 class="oh-btn oh-btn--danger oh-btn--sq-sm"
-                hx-delete="{% url 'delete-time-sheet' instance.id %}?view=list&task_id={{ request.task_id }}&employee_id=request.user.employee_get.id"
+                hx-post="{% url 'delete-time-sheet' instance.id %}?view=list&task_id={{ request.task_id }}&employee_id=request.user.employee_get.id"
                 hx-confirm="{% trans 'Do you want to delete this timesheet?' %}"
                 hx-target="#TaskTimesheetTarget"
             >
@@ -33,8 +33,8 @@
         {% else %}
             <a
                 class="oh-btn oh-btn--danger oh-btn--sq-sm"
-                href="{% url 'delete-time-sheet' instance.id %}?view=list"
-                onclick="confirm(`{% trans 'Do you want to delete this timesheet?'|escapejs %}`)"
+                href="#" hx-post="{% url 'delete-time-sheet' instance.id %}?view=list" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                hx-confirm="{% trans 'Do you want to delete this timesheet?' %}"
             >
                 <ion-icon
                     name="trash-outline"

@@ -122,16 +122,16 @@
                                 <li class="oh-dropdown__item">
                                     {% if task.is_active %}
                                         <a
-                                            href="{% url 'task-all-archive' task.id %}"
-                                            onclick="return confirm('{% trans 'Do you want to archive this task?'|escapejs %}')"
+                                            href="#" hx-post="{% url 'task-all-archive' task.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                            hx-confirm="{% trans 'Do you want to archive this task?' %}"
                                             class="oh-dropdown__link"
                                         >
                                             {% trans "Archive" %}
                                         </a>
                                     {% else %}
                                         <a
-                                            href="{% url 'task-all-archive' task.id %}"
-                                            onclick="return confirm('{% trans 'Do you want to un archive this task?'|escapejs %}')"
+                                            href="#" hx-post="{% url 'task-all-archive' task.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                            hx-confirm="{% trans 'Do you want to un archive this task?' %}"
                                             class="oh-dropdown__link"
                                         >
                                             {% trans "Un-Archive" %}

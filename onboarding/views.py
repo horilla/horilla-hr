@@ -263,6 +263,7 @@ def update_stage_order(request, pk):
     )
 
 
+@require_POST
 @login_required
 @permission_required("onboarding.delete_onboardingstage")
 @recruitment_manager_can_enter("onboarding.delete_onboardingstage")
@@ -400,6 +401,7 @@ def task_update(
     )
 
 
+@require_POST
 @login_required
 @permission_required("onboarding.delete_onboardingtask")
 @stage_manager_can_enter("onboarding.delete_onboardingtask")
@@ -482,6 +484,7 @@ def candidate_update(request, obj_id):
     return render(request, "onboarding/candidate_update.html", {"form": form})
 
 
+@require_POST
 @login_required
 @permission_required("onboarding.delete_onboardingcandidate")
 def candidate_delete(request, obj_id):
@@ -808,6 +811,7 @@ from django.core.mail import EmailMultiAlternatives
 logger = logging.getLogger(__name__)
 
 
+@require_POST
 @login_required
 @all_manager_can_enter("recruitment.view_recruitment")
 def email_send(request):
@@ -1629,6 +1633,7 @@ def get_status(request, task_id):
     )
 
 
+@require_POST
 @login_required
 @all_manager_can_enter("onboarding.change_candidatetask")
 def assign_task(request, task_id):
@@ -1966,6 +1971,7 @@ def dashboard_stage_chart(request):
     return JsonResponse(response)
 
 
+@require_POST
 @login_required
 @stage_manager_can_enter("recruitment.change_candidate")
 def candidate_sequence_update(request):
@@ -1997,6 +2003,7 @@ def candidate_sequence_update(request):
     return JsonResponse({"type": "fail"})
 
 
+@require_POST
 @login_required
 @stage_manager_can_enter("recruitment.change_stage")
 def stage_sequence_update(request):
@@ -2206,6 +2213,7 @@ def is_own_onboarding_task(request, candidate_task):
     return bool(employee and employee.employee_user_id == request.user)
 
 
+@require_POST
 @login_required
 def change_task_status(request):
     """
@@ -2231,7 +2239,7 @@ def apply_task_status(request):
     This method is to update the candidate task
     """
     task_id = request.GET.get("task_id")
-    status = request.GET.get("status")
+    status = request.POST.get("status") or request.GET.get("status")
     if not task_id or not status:
         return HorillaRedirect(request, message=_("Task ID or status is missing"))
     candidate_task = CandidateTask.find(task_id)
@@ -2253,6 +2261,7 @@ def apply_task_status(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.change_recruitment")
 def update_offer_letter_status(request):
@@ -2260,7 +2269,7 @@ def update_offer_letter_status(request):
     This method is used to update the offer letter status
     """
     candidate_id = request.GET.get("candidate_id")
-    status = request.GET.get("status")
+    status = request.POST.get("status") or request.GET.get("status")
     candidate = None
     if not candidate_id or not status:
         messages.error(request, _("candidate or status is missing"))
@@ -2398,20 +2407,21 @@ def candidate_select_filter(request):
         )
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.change_candidate")
 def offer_letter_bulk_status_update(request):
     """
     This function is used to bulk update the offerletter status
     """
-    letter_ids = request.GET.get("ids")
+    letter_ids = request.POST.get("ids")
 
     if not letter_ids:
         messages.error(request, _("No offer letters selected for status update."))
         return JsonResponse("Missing required parameter: ids", safe=False, status=400)
 
     ids = json.loads(letter_ids)
-    status = request.GET.get("status")
+    status = request.POST.get("status")
     for id in ids:
         try:
             candidate = Candidate.objects.filter(id=int(id)).first()
@@ -2427,6 +2437,7 @@ def offer_letter_bulk_status_update(request):
     return JsonResponse("success", safe=False)
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.delete_candidate")
 def onboarding_candidate_bulk_delete(request):
@@ -2434,7 +2445,7 @@ def onboarding_candidate_bulk_delete(request):
     This function is used to bulk delete onboarding candidates
     """
 
-    cand_ids = request.GET.get("ids")
+    cand_ids = request.POST.get("ids")
     if not cand_ids:
         messages.error(request, _("No candidates selected for deletion."))
         return JsonResponse("Missing required parameter: ids", safe=False, status=400)

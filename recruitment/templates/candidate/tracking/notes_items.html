@@ -6,7 +6,8 @@
                 type="button"
                 class="absolute top-[12px] right-[12px] flex items-center justify-center w-[28px] h-[28px] rounded-full hover:bg-white text-danger opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-visible:opacity-100 focus-visible:pointer-events-auto [transition:.2s]"
                 aria-label="{% trans 'Close note' %}"
-                hx-get="{% url 'note-delete-individual' note.id %}"
+                hx-post="{% url 'note-delete-individual' note.id %}"
+                hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
                 title="{% trans 'Delete' %}"
                 hx-swap="delete"
                 hx-target="closest .note-card"

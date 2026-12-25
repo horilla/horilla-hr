@@ -8,6 +8,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext as _
+from django.views.decorators.http import require_POST
 
 from horilla.decorators import (
     any_permission_required,
@@ -72,6 +73,7 @@ def get_to_field(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("horilla_automations.delete_mailautomation")
 def delete_automation(request, pk):

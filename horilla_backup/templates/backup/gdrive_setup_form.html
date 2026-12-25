@@ -19,16 +19,28 @@
  </form>
 
  <script>
+    function postBackupAction(url) {
+        const form = document.createElement("form");
+        form.method = "post";
+        form.action = url;
+        const token = document.createElement("input");
+        token.type = "hidden";
+        token.name = "csrfmiddlewaretoken";
+        token.value = "{{ csrf_token }}";
+        form.appendChild(token);
+        document.body.appendChild(form);
+        form.submit();
+    }
     $(document).ready(function() {
 
         $('.oh-payslip__header').append(`<div class="flex items-center gap-1">
             {% if show %}
             {% if active %}
-            <a class="oh-btn oh-btn--danger" href="{% url 'gdrive_start_stop' %}" title="Stop">Stop</a>
+            <a class="oh-btn oh-btn--danger" href="#" onclick="event.preventDefault(); postBackupAction('{% url 'gdrive_start_stop' %}');" title="Stop">Stop</a>
             {% else %}
-            <a class="oh-btn oh-btn--success" href="{% url 'gdrive_start_stop' %}" title="Start">Start</a>
+            <a class="oh-btn oh-btn--success" href="#" onclick="event.preventDefault(); postBackupAction('{% url 'gdrive_start_stop' %}');" title="Start">Start</a>
             {% endif %}
-            <a class="oh-btn oh-btn--danger oh-btn--sq-sm" href="{% url 'gdrive_delete' %}" title="Remove">
+            <a class="oh-btn oh-btn--danger oh-btn--sq-sm" href="#" onclick="event.preventDefault(); postBackupAction('{% url 'gdrive_delete' %}');" title="Remove">
                 <ion-icon name="trash-outline" role="img" class="md hydrated" aria-label="{% trans 'trash outline'|escapejs %}"></ion-icon>
             </a>
             {% endif %}

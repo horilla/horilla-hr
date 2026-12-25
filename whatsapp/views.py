@@ -16,6 +16,7 @@ from django.http.response import HttpResponse
 from django.shortcuts import render
 from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
 
 from base.models import Announcement, IntegrationApps
 from employee.models import Employee
@@ -296,6 +297,7 @@ def whatsapp(request):
     return HttpResponse("error", status=200)
 
 
+@require_POST
 @login_required
 @check_integration_enabled(app_name="whatsapp")
 def create_generic_templates(request, id):

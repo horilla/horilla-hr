@@ -18,6 +18,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.http import require_POST
 
 from base.methods import closest_numbers
 from horilla.decorators import (
@@ -510,6 +511,7 @@ def survey_question_tab_list(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required(perm="recruitment.delete_recruitmentsurvey")
 def delete_survey_question(request, survey_id):
@@ -655,6 +657,7 @@ def create_template(request):
     return render(request, "survey/main_form.html", {"form": form})
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.delete_surveytemplate")
 def delete_template(request):
@@ -675,6 +678,7 @@ def delete_template(request):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.delete_surveytemplate")
 def delete_survey_template(request, pk):

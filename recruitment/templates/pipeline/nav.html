@@ -438,7 +438,8 @@
                         }
 
                         $.ajax({
-                            type: "get",
+                            type: "post",
+                            headers: { "X-CSRFToken": "{{ csrf_token }}" },
                             url: "{% url 'update-candidate-sequence' %}",
                             traditional: true,
                             data: {
@@ -464,7 +465,8 @@
                         values.push($(array[index]).val());
                     }
                     $.ajax({
-                        type: "get",
+                        type: "post",
+                        headers: { "X-CSRFToken": "{{ csrf_token }}" },
                         url: "{% url 'update-candidate-stage-and-sequence' %}",
                         data: {
                             stage_id: stageId,
@@ -498,7 +500,8 @@
         isDrag = $(event.target).attr("data-drag-htmx");
         if (isDrag == "true") {
             $.ajax({
-                type: "get",
+                type: "post",
+                headers: { "X-CSRFToken": "{{ csrf_token }}" },
                 url: "{% url 'update-candidate-sequence' %}",
                 traditional: true,
                 data: {

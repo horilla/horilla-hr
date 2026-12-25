@@ -410,7 +410,7 @@ class OffboardingArchiveProof(SecurityProofCase):
         oe = OffboardingEmployee.objects.create(
             employee_id=self.superuser, stage_id=self.notice
         )
-        resp = self.client_as("employee").get(
+        resp = self.client_as("employee").post(
             "/offboarding/offboarding-change-stage/",
             {"employee_ids": oe.pk, "stage_id": self.archived.pk},
             **self.HTMX,
