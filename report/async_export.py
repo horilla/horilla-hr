@@ -50,43 +50,52 @@ def queue_export_email(
         try:
             import report.metrics  # noqa: F401
             from base.backends import ConfiguredEmailBackend
-            from horilla.horilla_middlewares import set_selected_company
+            from django.contrib.auth import get_user_model
+
+            from report.background import owner_report_scope
             from report.engine import filters_from_dict
             from report.export import export_csv, export_pdf, export_xlsx
             from report.registry import get_report, run_report
-
-            # Restore tenant scope inside this thread before running any
-            # query. Company-scoped managers no-op when this is unset, and
-            # filters_from_dict only reaches metrics that call
-            # apply_org_filters -- so both halves are needed.
-            if company_id is not None:
-                set_selected_company(company_id)
 
             definition = get_report(slug)
             if not definition:
                 logger.warning("Async export: unknown report %s", slug)
                 return
 
-            filters = filters_from_dict(filters_dict, default_company_id=company_id)
-            filters.extra["row_limit"] = 5000
-            payload = run_report(slug, filters)
-            safe = slug.replace("/", "-")
-            fmt_local = (fmt or "xlsx").lower()
-            if fmt_local == "csv":
-                filename_local = filename or f"{safe}.csv"
-                response = export_csv(payload, filename=filename_local, meta=meta)
-                content_type = "text/csv"
-            elif fmt_local == "pdf":
-                filename_local = filename or f"{safe}.pdf"
-                response = export_pdf(payload, filename=filename_local, meta=meta)
-                content_type = "application/pdf"
-            else:
-                fmt_local = "xlsx"
-                filename_local = filename or f"{safe}.xlsx"
-                response = export_xlsx(payload, filename=filename_local, meta=meta)
-                content_type = (
-                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                )
+            # The worker has no request. The scope selects the company of the
+            # job, or for "all my companies" the companies in which the user
+            # holds the permissions of this report, before any query runs.
+            owner = get_user_model().objects.filter(pk=user_id).first()
+            with owner_report_scope(owner, company_id, definition) as scope:
+                if not scope.allowed:
+                    logger.warning(
+                        "Async export skipped (%s): user_id=%s slug=%s company=%s",
+                        scope.reason,
+                        user_id,
+                        slug,
+                        company_id or "all",
+                    )
+                    _notify_failure(to_email, slug)
+                    return
+                filters = filters_from_dict(filters_dict, default_company_id=company_id)
+                filters.company_id = scope.company_filter(filters.company_id)
+                filters.extra["row_limit"] = 5000
+                payload = run_report(slug, filters)
+                safe = slug.replace("/", "-")
+                fmt_local = (fmt or "xlsx").lower()
+                if fmt_local == "csv":
+                    filename_local = filename or f"{safe}.csv"
+                    response = export_csv(payload, filename=filename_local, meta=meta)
+                    content_type = "text/csv"
+                elif fmt_local == "pdf":
+                    filename_local = filename or f"{safe}.pdf"
+                    response = export_pdf(payload, filename=filename_local, meta=meta)
+                    content_type = "application/pdf"
+                else:
+                    fmt_local = "xlsx"
+                    filename_local = filename or f"{safe}.xlsx"
+                    response = export_xlsx(payload, filename=filename_local, meta=meta)
+                    content_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
             backend = ConfiguredEmailBackend()
             from_email = (

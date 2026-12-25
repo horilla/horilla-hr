@@ -11,7 +11,11 @@ from django.db.models import Q
 from django.db.models.fields.reverse_related import ForeignObjectRel
 from django.db.models.query import QuerySet
 
-from horilla.horilla_middlewares import _thread_locals, get_selected_company
+from horilla.horilla_middlewares import (
+    _thread_locals,
+    current_company_ids,
+    get_selected_company,
+)
 from horilla.signals import (
     post_bulk_update,
     post_model_clean,
@@ -232,8 +236,9 @@ class HorillaCompanyManager(models.Manager):
         # companies (all_my_company_ids), falling back to allowed ids.
         if company == "all":
             request = getattr(_thread_locals, "request", None)
-            filter_ids = None
-            if request:
+            # An explicit list (set for a background job) comes first.
+            filter_ids = current_company_ids.get()
+            if filter_ids is None and request:
                 filter_ids = getattr(request, "all_my_company_ids", None)
                 if filter_ids is None:
                     filter_ids = getattr(request, "allowed_company_ids", None)

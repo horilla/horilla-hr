@@ -6,19 +6,17 @@ from __future__ import annotations
 
 import calendar
 import logging
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
 
 from dateutil.relativedelta import relativedelta
 from django.core.mail import EmailMessage
-from django.test import RequestFactory
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from base.backends import ConfiguredEmailBackend
-from horilla.horilla_middlewares import current_company_id
+from report.background import DENIED_EXPORT, owner_report_scope
 from report.company_context import company_letterhead
 from report.engine import filters_from_dict
 from report.export import export_pdf, export_xlsx
@@ -67,74 +65,6 @@ def compute_schedule_anchor(frequency, now, weekday=None, day_of_month=None):
     return datetime.combine(seed_date, now.time(), tzinfo=now.tzinfo)
 
 
-def _owner_request(subscription: ReportSubscription):
-    """Minimal request for permission / export checks (no real HTTP session)."""
-    factory = RequestFactory()
-    request = factory.get("/")
-    user = subscription.owner
-    if user is None:
-        return None
-    request.user = user
-    company_key = (
-        str(subscription.company_id_id) if subscription.company_id_id else "all"
-    )
-    request.session = {"selected_company": company_key}
-    return request
-
-
-@contextmanager
-def _owner_company_scope(subscription: ReportSubscription):
-    """
-    Check the owner's permissions in the company of the schedule.
-
-    Outside a request no company is selected, and a role would be looked up
-    in the owner's home company. A schedule without a company was made with
-    all the owner's companies selected.
-    """
-    owner = subscription.owner
-    token = current_company_id.set(subscription.company_id_id or "all")
-    _forget_permissions(owner)
-    try:
-        yield
-    finally:
-        current_company_id.reset(token)
-        _forget_permissions(owner)
-
-
-def _forget_permissions(user) -> None:
-    """Drop the permissions cached on the user object for another company."""
-    for name in ("_perm_cache", "_user_perm_cache", "_group_perm_cache"):
-        if hasattr(user, name):
-            delattr(user, name)
-
-
-def _can_view_report(subscription: ReportSubscription, definition) -> bool:
-    from report.access import user_can_view_report
-
-    owner = subscription.owner
-    if owner is None or not owner.is_active:
-        return False
-    with _owner_company_scope(subscription):
-        return user_can_view_report(
-            owner, definition, company_id=subscription.company_id_id
-        )
-
-
-def _can_export_report(subscription: ReportSubscription, definition) -> bool:
-    from report.access import user_can_export_report
-
-    request = _owner_request(subscription)
-    if request is None or not subscription.owner.is_active:
-        return False
-    with _owner_company_scope(subscription):
-        return user_can_export_report(
-            subscription.owner,
-            definition,
-            request=request,
-            company_id=subscription.company_id_id,
-        )
-
-
 def deliver_subscription(
     subscription: ReportSubscription,
     *,
@@ -155,9 +85,6 @@ def deliver_subscription(
     if not force and not subscription_is_due(subscription, now):
         return DeliveryResult(False, "skipped", "Not due yet")
 
-    claimed_from = subscription.last_run_at
-    claimed = False
-
     definition = get_report(subscription.report_slug)
     if not definition:
         logger.warning(
@@ -167,32 +94,45 @@ def deliver_subscription(
         )
         return DeliveryResult(False, "missing_report", "Report definition unavailable")
 
-    if not _can_view_report(subscription, definition):
-        logger.warning(
-            "Skipped report subscription %s: the owner is inactive or no longer "
-            "holds the permission for report %s in company %s",
-            subscription.id,
-            subscription.report_slug,
-            subscription.company_id_id or "all",
-        )
-        return DeliveryResult(False, "denied_view", "Owner lacks view permission")
-
-    if not _can_export_report(subscription, definition):
-        logger.warning(
-            "Skipped report subscription %s: the owner no longer has export "
-            "access for report %s in company %s",
-            subscription.id,
-            subscription.report_slug,
-            subscription.company_id_id or "all",
-        )
-        return DeliveryResult(False, "denied_export", "Owner lacks export access")
-
+    # Read before the company scope is set: a recipient may work in another
+    # company than the one the report is about.
     recipients = subscription.recipient_list()
-    if not recipients:
-        logger.warning(
-            "Skipped report subscription %s: no active recipient", subscription.id
+
+    with owner_report_scope(
+        subscription.owner, subscription.company_id_id, definition
+    ) as scope:
+        if not scope.allowed:
+            logger.warning(
+                "Skipped report subscription %s (%s): the owner is inactive or no "
+                "longer holds the permission for report %s in company %s",
+                subscription.id,
+                scope.reason,
+                subscription.report_slug,
+                subscription.company_id_id or "all",
+            )
+            detail = (
+                "Owner lacks export access"
+                if scope.reason == DENIED_EXPORT
+                else "Owner lacks view permission"
+            )
+            return DeliveryResult(False, scope.reason, detail)
+        if not recipients:
+            logger.warning(
+                "Skipped report subscription %s: no active recipient",
+                subscription.id,
+            )
+            return DeliveryResult(False, "no_recipients", "No active recipients")
+        return _send_subscription(
+            subscription, definition, recipients, now, force, update_last_run, scope
         )
-        return DeliveryResult(False, "no_recipients", "No active recipients")
+
+
+def _send_subscription(
+    subscription, definition, recipients, now, force, update_last_run, scope
+) -> DeliveryResult:
+    """Build the file and mail it. Runs inside the company scope of the owner."""
+    claimed_from = subscription.last_run_at
+    claimed = False
 
     backend = ConfiguredEmailBackend()
     from_email = getattr(backend, "dynamic_from_email_with_display_name", None) or ""
@@ -238,11 +178,10 @@ def deliver_subscription(
             subscription.filters or {},
             default_company_id=subscription.company_id_id,
         )
+        filters.company_id = scope.company_filter(filters.company_id)
         filters.extra["row_limit"] = 5000
         payload = run_report(subscription.report_slug, filters)
-        company = company_letterhead(
-            company_id=filters.company_id or subscription.company_id_id
-        )
+        company = company_letterhead(company_id=filters.company_id)
         filters_pairs = filters.summary_pairs()
         meta = {
             "product_name": "Horilla HR · Standard Reports",

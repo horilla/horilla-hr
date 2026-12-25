@@ -38,6 +38,9 @@ from horilla.http.response import HorillaRedirect
 
 _request_var = ContextVar("request", default=None)
 current_company_id = ContextVar("current_company_id", default=None)
+# Companies that "all" stands for where no request can tell, as in a
+# background job. None (the default) leaves the request to decide.
+current_company_ids = ContextVar("current_company_ids", default=None)
 _thread_local_state = ContextVar("thread_local_state", default={})
 
 

@@ -586,6 +586,10 @@ class AsyncExportScopingTests(TestCase):
         from report import async_export
 
         company = make_company("Async Scope Co")
+        # The worker checks the user again, so the job needs a real one.
+        from horilla.testkit import make_user
+
+        owner = make_user("async_scope_owner", password="x", is_superuser=True)
         self.addCleanup(clear_selected_company)
         clear_selected_company()
         seen = {}
@@ -615,7 +619,7 @@ class AsyncExportScopingTests(TestCase):
             patch("base.backends.ConfiguredEmailBackend", return_value=no_mail_server),
         ):
             async_export.queue_export_email(
-                user_id=1,
+                user_id=owner.id,
                 to_email="x@test.horilla",
                 slug="workforce-composition",
                 fmt="xlsx",
