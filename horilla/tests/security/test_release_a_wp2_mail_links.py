@@ -3,6 +3,7 @@
 from unittest import mock
 
 from django.core import mail
+from django.core.cache import cache
 from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import NoReverseMatch, reverse
 
@@ -20,6 +21,7 @@ ORIGINS = ["https://hr.example.test"]
 class ResetMail(SecurityProofCase):
     def _mail(self, **extra):
         mail.outbox.clear()
+        cache.clear()  # the page limits requests per address and per account
         self.client.post(
             reverse("forgot-password"), {"email": self.colleague_user.username}, **extra
         )

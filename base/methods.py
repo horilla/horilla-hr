@@ -5,6 +5,7 @@ import json
 import logging
 import os
 import random
+import secrets
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 
@@ -1826,7 +1827,9 @@ def generate_otp():
     Returns:
         str: A 6-digit random OTP as a string.
     """
-    return str(random.randint(100000, 999999))
+    # From the operating system's random source: a sign-in code must not be
+    # predictable from earlier ones.
+    return str(secrets.randbelow(900000) + 100000)
 
 
 class FriendlyTagText(str):

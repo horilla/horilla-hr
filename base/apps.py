@@ -20,6 +20,9 @@ class BaseConfig(AppConfig):
         super().ready()
         check_for_no_permissions_models()
         _start_installation_intelligence()
+        from horilla.rate_limit import warn_about_per_process_cache
+
+        warn_about_per_process_cache()
 
 
 def check_for_no_permissions_models():

@@ -8,6 +8,7 @@ import sys
 from unittest import mock
 
 from django.core import mail
+from django.core.cache import cache
 from django.forms.models import model_to_dict
 from django.test import Client, override_settings
 from django.urls import reverse
@@ -42,6 +43,7 @@ class LoginAddressCase(SecurityProofCase):
 
     def reset_recipients(self, identifier):
         mail.outbox.clear()
+        cache.clear()  # the page limits requests per address and per account
         Client(raise_request_exception=False).post(
             "/forgot-password/", {"email": identifier}
         )

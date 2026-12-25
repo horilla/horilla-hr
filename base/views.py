@@ -47,7 +47,7 @@ from django.utils.decorators import method_decorator
 from django.utils.html import format_html, strip_tags
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext_lazy, gettext_noop
 from django.views import View
 from django.views.decorators.http import require_http_methods
 from django.views.generic import RedirectView, TemplateView
@@ -210,6 +210,8 @@ from horilla.horilla_middlewares import set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
+from horilla.client_ip import client_ip
+from horilla.rate_limit import within_limit
 from horilla.methods import (
     get_horilla_model_class,
     handle_no_permission,
@@ -1280,16 +1282,18 @@ def include_employee_instance(request, form):
     return form
 
 
-def mask_email(email):
-    """j***@acme.com: the first character of the name and the whole domain."""
-    name, _sep, domain = email.partition("@")
-    if not domain:
-        return email
-    return f"{name[:1]}***@{domain}"
-
-
 def reset_send_success(request):
     return render(request, "reset_send.html")
+
+
+RESET_ANSWER = gettext_lazy(
+    "If an account matches what you entered, a password reset link has been "
+    "sent to its email address."
+)
+# Requests per client address, and mails per account, within the window.
+RESET_ADDRESS_LIMIT = 10
+RESET_ACCOUNT_LIMIT = 3
+RESET_WINDOW = 600
 
 
 class HorillaPasswordResetView(PasswordResetView):
@@ -1315,40 +1319,39 @@ class HorillaPasswordResetView(PasswordResetView):
             messages.error(self.request, _("Primary mail server is not configured"))
             return redirect("forgot-password")
 
+        # One answer for every name, so the page does not tell which accounts
+        # exist or where their mail goes, and a limit on asking.
+        address = client_ip(self.request) or "unknown"
+        if not within_limit(
+            f"password-reset:address:{address}", RESET_ADDRESS_LIMIT, RESET_WINDOW
+        ):
+            messages.error(
+                self.request,
+                _("Too many requests. Try again in a few minutes."),
+            )
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+
         user = find_reset_user(form.cleaned_data["email"])
-        if not user:
-            messages.error(
-                self.request,
-                _(
-                    "No account found with this username or email. "
-                    "Check it and try again."
-                ),
-            )
-            return redirect("forgot-password")
-        opts = {
-            "use_https": self.request.is_secure(),
-            "token_generator": self.token_generator,
-            "from_email": email_backend.dynamic_from_email_with_display_name,
-            "email_template_name": self.email_template_name,
-            "subject_template_name": self.subject_template_name,
-            "request": self.request,
-            "html_email_template_name": self.html_email_template_name,
-            "extra_email_context": self.extra_email_context,
-        }
-        form.save(**opts)
-        if not form.sent_to_email:
-            messages.error(
-                self.request,
-                _("This account has no email address to send the reset link to."),
-            )
-            return redirect("forgot-password")
-        # Masked (j***@acme.com): this page is reached without logging in, so
-        # the full address of whoever owns the username is not shown.
-        messages.success(
-            self.request,
-            _("Password reset link sent to %(email)s")
-            % {"email": mask_email(form.sent_to_email)},
-        )
+        # A mailbox is not filled either: past the limit for one account the
+        # answer stays the same and no further mail goes out.
+        if user and within_limit(
+            f"password-reset:account:{user.pk}", RESET_ACCOUNT_LIMIT, RESET_WINDOW
+        ):
+            opts = {
+                "use_https": self.request.is_secure(),
+                "token_generator": self.token_generator,
+                "from_email": email_backend.dynamic_from_email_with_display_name,
+                "email_template_name": self.email_template_name,
+                "subject_template_name": self.subject_template_name,
+                "request": self.request,
+                "html_email_template_name": self.html_email_template_name,
+                "extra_email_context": self.extra_email_context,
+            }
+            try:
+                form.save(**opts)
+            except Exception:
+                logger.exception("password reset mail could not be sent")
+        messages.success(self.request, RESET_ANSWER)
         if self.request.user.is_authenticated:
             return HorillaRedirect(self.request)
 
@@ -1498,6 +1501,8 @@ def change_username(request):
 
 OTP_MAX_MISSES = 5
 OTP_LOCK_SECONDS = 600
+# Codes mailed to one person within OTP_LOCK_SECONDS.
+OTP_SEND_LIMIT = 5
 
 
 def _otp_key(user):
@@ -1521,6 +1526,14 @@ def _otp_locked(user):
 
 def _otp_reset(user):
     cache.delete(_otp_key(user))
+
+
+def _otp_send_key(user):
+    return f"otp-sends:{getattr(user, 'pk', None)}"
+
+
+def _otp_sends_used_up(user):
+    return (cache.get(_otp_send_key(user)) or 0) >= OTP_SEND_LIMIT
 
 
 def two_factor_auth(request):
@@ -1583,7 +1596,7 @@ def two_factor_auth(request):
     if not settings.TWO_FACTORS_AUTHENTICATION:
         return redirect("/")
 
-    if otp is None:
+    if otp is None and not _otp_sends_used_up(request.user):
         send_otp(request)
     return render(request, "base/auth/two_factor_auth.html")
 
@@ -1599,6 +1612,11 @@ def send_otp(request):
 
     email = user.email
     if not email:
+        return redirect("two-factor")
+    if not within_limit(_otp_send_key(user), OTP_SEND_LIMIT, OTP_LOCK_SECONDS):
+        messages.error(
+            request, _("Too many codes requested. Try again in a few minutes.")
+        )
         return redirect("two-factor")
     email_backend = ConfiguredEmailBackend()
     display_email_name = email_backend.dynamic_from_email_with_display_name

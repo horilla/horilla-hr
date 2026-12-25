@@ -19,6 +19,7 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
 from django.contrib.auth.forms import SetPasswordForm, _unicode_ci_compare
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.tokens import default_token_generator
@@ -2529,7 +2530,8 @@ class ChangePasswordForm(forms.Form):
             raise forms.ValidationError(
                 _("New password must be different from the old password.")
             )
-
+        # The same rules as on the reset form and in the API.
+        validate_password(new_password, self.user)
         return new_password
 
     def clean(self):
