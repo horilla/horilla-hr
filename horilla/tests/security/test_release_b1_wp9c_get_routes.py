@@ -162,10 +162,20 @@ HELPDESK_ROUTES = (
     "update-priority",
 )
 
+OTHER_ROUTES = (
+    "delete-automation",
+    "gdrive_start_stop",
+    "gdrive_delete",
+    "create-interview-google-meeting",
+    "create-pms-google-meeting",
+    "generic-template-creation",
+)
+
 # Routes whose name is shared with a page that only reads: the address is given.
 POST_ONLY_ADDRESSES = (
     "/onboarding/stage-sequence-update/",
     "/onboarding/assign-task-pipeline/1/1/",
+    "/inbox/notifications/delete/1/",
 )
 
 POST_ONLY_ROUTES = (
@@ -175,6 +185,7 @@ POST_ONLY_ROUTES = (
     + PMS_ROUTES
     + PROJECT_ROUTES
     + HELPDESK_ROUTES
+    + OTHER_ROUTES
 )
 
 
@@ -387,4 +398,50 @@ class OtherAppWriteTests(RecruitmentCase):
         self.refused_then_done(
             reverse("faq-category-delete", args=[category.pk]),
             lambda: FAQCategory.objects.entire().filter(pk=category.pk).exists(),
+        )
+
+    def test_automation_delete(self):
+        from horilla_automations.models import MailAutomation
+
+        MailAutomation.objects.bulk_create(
+            [
+                MailAutomation(
+                    title="On hire",
+                    model="employee.models.Employee",
+                    mail_to="[]",
+                    mail_details="instance",
+                    trigger="on_create",
+                    condition="[]",
+                )
+            ]
+        )
+        automation = MailAutomation.objects.get(title="On hire")
+        self.refused_then_done(
+            reverse("delete-automation", args=[automation.pk]),
+            lambda: MailAutomation.objects.filter(pk=automation.pk).exists(),
+        )
+
+    def test_backup_setup_delete(self):
+        from horilla_backup.models import GoogleDriveBackup
+
+        GoogleDriveBackup.objects.bulk_create(
+            [GoogleDriveBackup(gdrive_folder_id="folder")]
+        )
+        self.refused_then_done(
+            reverse("gdrive_delete"), lambda: GoogleDriveBackup.objects.exists()
+        )
+
+    def test_notification_delete(self):
+        from notifications.models import Notification
+        from notifications.signals import notify
+
+        notify.send(
+            self.employee, recipient=self.super_user, verb="Hello", redirect="/"
+        )
+        notification = Notification.objects.get(recipient=self.super_user)
+        self.refused_then_done(
+            reverse("notifications:delete", args=[notification.slug]),
+            lambda: Notification.objects.filter(
+                pk=notification.pk, deleted=False
+            ).exists(),
         )

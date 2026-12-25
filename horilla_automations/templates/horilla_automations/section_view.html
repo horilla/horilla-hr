@@ -10,7 +10,16 @@
       confirmButtonText: i18nMessages.confirm,
     }).then((result) => {
       if (result.isConfirmed) {
-        window.location.href = url;
+        const form = document.createElement("form");
+        form.method = "post";
+        form.action = url;
+        const token = document.createElement("input");
+        token.type = "hidden";
+        token.name = "csrfmiddlewaretoken";
+        token.value = "{{ csrf_token }}";
+        form.appendChild(token);
+        document.body.appendChild(form);
+        form.submit();
       }
     });
   }
