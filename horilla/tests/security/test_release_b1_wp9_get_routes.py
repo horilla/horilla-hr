@@ -332,6 +332,15 @@ class SeededRoutesCase(SecurityProofCase):
     """Synthetic rows, a superuser session and a watch on what a request writes."""
 
     @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        # The sample rows hold an audit setting. Saving it changes which models
+        # this process tracks, and that is not undone with the database.
+        from horilla_audit.registry import apply_audit_configuration
+
+        apply_audit_configuration()
+
+    @classmethod
     def setUpTestData(cls):
         super().setUpTestData()
         seed_rows(cls)
