@@ -422,6 +422,8 @@ class PersonalFormView(HorillaFormView):
     PersonalFormView
     """
 
+    # post() asks who may edit this employee.
+    write_rule = "allocation page: who may edit the employee"
     form_class = PersonalForm
     model = Employee
     template_name = "cbv/allocations/employee/form_structure.html"

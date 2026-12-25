@@ -27,6 +27,7 @@ from horilla.decorators import hx_request_required, login_required, permission_r
 from horilla.http.response import HorillaRedirect
 from horilla_auth.models import HorillaUser
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 
 @login_required
@@ -314,6 +315,7 @@ def remove_announcement_file(request, obj_id, attachment_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on an announcement the caller may read")
 def create_announcement_comment(request, anoun_id):
     """
     This method renders form and template to create Announcement comments

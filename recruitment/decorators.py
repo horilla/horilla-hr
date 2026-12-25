@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 from employee.models import Employee
 from horilla.config import logger
 from horilla.methods import handle_no_permission
+from horilla.write_rules import rule_passed
 from recruitment.models import Candidate, Recruitment, Stage
 
 
@@ -56,7 +57,9 @@ def decorator_with_arguments(decorator):
                 function: The decorated function.
 
             """
-            return decorator(func, *args, **kwargs)
+            return decorator(
+                rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+            )
 
         return inner_wrapper
 

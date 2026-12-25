@@ -5,11 +5,13 @@ from django.forms import ValidationError
 from django.template.loader import render_to_string
 
 from base.forms import ModelForm
+from horilla.secret_fields import KeepSavedSecretsMixin
 from whatsapp.models import WhatsappCredientials
 
 
-class WhatsappForm(ModelForm):
+class WhatsappForm(KeepSavedSecretsMixin, ModelForm):
     cols = {"meta_token": 12}
+    secret_fields = ("meta_token", "meta_webhook_token", "meta_app_secret")
 
     class Meta:
         model = WhatsappCredientials

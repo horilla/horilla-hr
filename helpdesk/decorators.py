@@ -6,10 +6,11 @@ from base.methods import check_manager
 from helpdesk.models import Ticket
 from horilla.http.response import HorillaRedirect
 from horilla.http.values import request_values
+from horilla.write_rules import rule_passed
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

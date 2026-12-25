@@ -6,6 +6,7 @@ Custom decorators for permission and manager checks in the application.
 
 from employee.models import Employee
 from horilla.methods import handle_no_permission
+from horilla.write_rules import rule_passed
 from onboarding.models import OnboardingStage, OnboardingTask
 from recruitment.models import Recruitment
 
@@ -46,7 +47,9 @@ def decorator_with_arguments(decorator):
                 function: The decorated function.
 
             """
-            return decorator(func, *args, **kwargs)
+            return decorator(
+                rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+            )
 
         return inner_wrapper
 

@@ -2323,6 +2323,17 @@ class PayAdjustmentForm(ModelForm):
 
     def clean(self):
         cleaned = super().clean()
+        current = self.instance.status if self.instance.pk else "draft"
+        if (cleaned.get("status") or current) != current:
+            # Confirming an entry, or sending it back to draft, is a change of
+            # the entry: the dedicated status route asks for the same.
+            request = getattr(horilla_middlewares._thread_locals, "request", None)
+            user = getattr(request, "user", None)
+            if user is not None and not user.has_perm("payroll.change_payadjustment"):
+                self.add_error(
+                    "status",
+                    _("You don't have permission to change the status of an entry."),
+                )
         if (
             self.instance.pk
             and self.instance.status == "approved"

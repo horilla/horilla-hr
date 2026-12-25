@@ -22,6 +22,8 @@ from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
+from horilla.secret_fields import KeepSavedSecretsMixin
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 from recruitment import widgets
@@ -49,7 +51,7 @@ from recruitment.models import (
 logger = logging.getLogger(__name__)
 
 
-class ModelForm(forms.ModelForm):
+class ModelForm(WriteRuleFormMixin, forms.ModelForm):
     """
     Override of Django ModelForm to add initial styling and defaults.
     """
@@ -1597,10 +1599,12 @@ class StageChangeForm(forms.ModelForm):
         ]
 
 
-class LinkedInAccountForm(BaseModelForm):
+class LinkedInAccountForm(KeepSavedSecretsMixin, BaseModelForm):
     """
     LinkedInAccount form
     """
+
+    secret_fields = ("api_token",)
 
     class Meta:
         model = LinkedInAccount

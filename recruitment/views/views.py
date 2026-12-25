@@ -148,6 +148,7 @@ from recruitment.models import (
 )
 from recruitment.views.linkedin import delete_post, post_recruitment_in_linkedin
 from recruitment.views.paginator_qry import paginator_qry
+from horilla.write_rules import own_write_rule
 
 
 def is_stagemanager(request, stage_id=False):
@@ -3267,6 +3268,7 @@ def skill_zone_cand_delete(request, sz_cand_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("the candidate or the talent pool permission")
 def to_skill_zone(request, cand_id):
     """
     This method is used to Add candidate into talent pool
@@ -4813,6 +4815,7 @@ def hired_candidate_chart(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("the permission or a manager of the candidates")
 def candidate_document_request(request):
     """
     This function is used to request documents from candidates: any of them for a
@@ -4859,6 +4862,7 @@ def candidate_document_request(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("the permission or a manager of the candidate")
 def document_create(request, id):
     """
     This function is used to create documents from employee individual & profile view.

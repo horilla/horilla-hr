@@ -768,6 +768,7 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
 
         from horilla import horilla_middlewares
         from horilla.testkit.factories import make_attendance
+        from horilla.write_rules import declare_write_rule
         from leave.forms import CompensatoryLeaveForm
 
         attendance = make_attendance(
@@ -776,6 +777,9 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
         request = RequestFactory().post("/")
         request.user = self.employee_user
         request.session = {}
+        # the form is sent through the request view, which lets an employee
+        # ask for themselves
+        declare_write_rule(request, "EmployeeScopeMixin")
         horilla_middlewares._thread_locals.request = request
         form = CompensatoryLeaveForm(
             {

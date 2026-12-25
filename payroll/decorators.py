@@ -5,11 +5,12 @@ decorator functions for payroll
 from django.utils.translation import gettext_lazy as _
 
 from horilla.methods import handle_no_permission
+from horilla.write_rules import rule_passed
 from payroll.models.models import EncashmentGeneralSettings
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

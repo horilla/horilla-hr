@@ -328,6 +328,8 @@ class MyLeaveRequestForm(HorillaFormView):
     form view
     """
 
+    # The employee's own screen; dispatch keeps an edit to the owner.
+    write_rule = "own leave request"
     form_class = UserLeaveRequestCreationForm
     model = LeaveRequest
     template_name = "cbv/my_leave_request/form/inherit.html"
@@ -521,6 +523,8 @@ class MyLeaveRequestSingleForm(HorillaFormView):
     single leave request form
     """
 
+    # The employee asks leave for themselves.
+    write_rule = "own leave request"
     model = LeaveRequest
     form_class = UserLeaveRequestCreationForm
     new_display_title = _("Leave Request")

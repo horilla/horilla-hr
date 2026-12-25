@@ -7,6 +7,7 @@ from django.utils.translation import gettext as _
 
 from employee.models import EmployeeWorkInformation
 from horilla.horilla_middlewares import _thread_locals
+from horilla.write_rules import rule_passed
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 
@@ -14,7 +15,7 @@ from .models import MultipleApprovalManagers, ShiftRequest, WorkTypeRequest
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

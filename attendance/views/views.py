@@ -138,6 +138,7 @@ from horilla.decorators import (
     scoped_manager_can_enter,
 )
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 
 def attendance_validate(attendance):
@@ -2528,6 +2529,7 @@ def _may_see_attendance_request(request, attendance):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a request the caller may open")
 def create_attendancerequest_comment(request, attendance_id):
     """
     This method renders form and template to create Attendance request comments

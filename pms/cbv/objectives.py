@@ -462,6 +462,8 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
     form view for create employee objective
     """
 
+    # dispatch: the permission, a manager of the objective or of the employee.
+    write_rule = "manager of the objective"
     form_class = EmployeeObjectiveCreateForm
     model = EmployeeObjective
     new_display_title = _("Create Employee Objective")
@@ -549,6 +551,8 @@ class CreateObjectiveFormView(HorillaFormView):
     form view for create objectives
     """
 
+    # dispatch: the permission, or a manager of the objective on an edit.
+    write_rule = "manager of the objective"
     form_class = ObjectiveForm
     model = Objective
     new_display_title = _("Create Employee Objective")
@@ -711,6 +715,8 @@ class AddAssigneesFormView(HorillaFormView):
     form view for add assignees
     """
 
+    # dispatch: the permission or a manager of the objective.
+    write_rule = "manager of the objective"
     form_class = AddAssigneesForm
     model = Objective
     new_display_title = _("Add assignees")
@@ -794,6 +800,8 @@ class CreateEmployeeKeyResultFormView(HorillaFormView):
     form view for create employee key result form
     """
 
+    # dispatch: the permission, the owner or a manager of the objective.
+    write_rule = "owner or manager of the objective"
     form_class = EmployeeKeyResultForm
     model = EmployeeKeyResult
     new_display_title = _("Create Key result")

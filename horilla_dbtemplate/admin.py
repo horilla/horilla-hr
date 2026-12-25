@@ -18,6 +18,7 @@ import difflib
 
 from django import forms
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.core.serializers import serialize
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect
@@ -396,26 +397,44 @@ class TemplateAdmin(admin.ModelAdmin):
         custom = [
             path(
                 "<int:template_id>/restore/<int:version>/",
-                self.admin_site.admin_view(self.restore_version_view),
+                self._guarded(self.restore_version_view, self.has_change_permission),
                 name="horilla_dbtemplate_template_restore_version",
             ),
             path(
                 "<int:template_id>/diff/",
-                self.admin_site.admin_view(self.diff_view),
+                self._guarded(self.diff_view, self.has_view_permission),
                 name="horilla_dbtemplate_template_diff",
             ),
             path(
                 "<int:pk>/preview/",
-                self.admin_site.admin_view(self.preview_view),
+                self._guarded(self.preview_view, self._is_superuser),
                 name="horilla_dbtemplate_template_preview",
             ),
             path(
                 "<int:pk>/unlock/",
-                self.admin_site.admin_view(self.unlock_view),
+                self._guarded(self.unlock_view, self.has_change_permission),
                 name="horilla_dbtemplate_template_unlock",
             ),
         ]
         return custom + urls
+
+    @staticmethod
+    def _is_superuser(request, obj=None):
+        return bool(request.user.is_active and request.user.is_superuser)
+
+    def _guarded(self, view, allowed):
+        """
+        An admin page of its own asks what the built-in pages ask: the staff
+        login and then the permission on templates. The preview runs template
+        text, so it is for superusers.
+        """
+
+        def wrapped(request, *args, **kwargs):
+            if not allowed(request):
+                raise PermissionDenied
+            return view(request, *args, **kwargs)
+
+        return self.admin_site.admin_view(wrapped)
 
     # ------------------------------------------------------------------
     # Custom views
@@ -542,9 +561,9 @@ class TemplateAdmin(admin.ModelAdmin):
             else tmpl.content
         )
 
+        # No live request and no signed-in user: template text can follow
+        # either to data the page is not meant to show.
         dummy_context = {
-            "request": request,
-            "user": request.user,
             "preview_mode": True,
             "now": now(),
         }

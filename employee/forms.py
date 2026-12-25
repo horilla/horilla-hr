@@ -50,6 +50,7 @@ from employee.models import (
     PolicyMultipleFile,
 )
 from horilla import horilla_middlewares
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_auth.models import HorillaUser
 from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
@@ -71,7 +72,7 @@ BLOCKED_UPLOAD_EXTENSIONS = {
 }
 
 
-class ModelForm(forms.ModelForm):
+class ModelForm(WriteRuleFormMixin, forms.ModelForm):
     """
     Override of Django ModelForm to add initial styling and defaults.
     """

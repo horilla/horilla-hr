@@ -48,6 +48,7 @@ from recruitment.models import (
 )
 from recruitment.pipeline_grouper import group_by_queryset
 from recruitment.views.paginator_qry import paginator_qry
+from horilla.write_rules import own_write_rule
 
 # candidate_survey() writes uploads under MEDIA_ROOT with the extension the
 # uploader chose, on a public, unauthenticated endpoint. MEDIA_ROOT sits
@@ -543,6 +544,7 @@ def delete_survey_question(request, survey_id):
     return redirect("recruitment-survey-question-template-view")
 
 
+@own_write_rule("public application form")
 def application_form(request):
     """
     This method renders candidate form to create candidate
@@ -631,6 +633,7 @@ def single_survey(request, survey_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("the add or the change permission of survey templates")
 def create_template(request):
     """
     Create question template views

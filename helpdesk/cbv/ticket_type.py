@@ -193,6 +193,8 @@ class TicketsCreateFormView(HorillaFormView):
     form view for create and update tickets
     """
 
+    # Every employee may raise a ticket; dispatch keeps an edit to the owner.
+    write_rule = "own ticket"
     model = Ticket
     form_class = TicketForm
     new_display_title = _("Create Ticket")

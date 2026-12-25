@@ -93,6 +93,7 @@ from leave.services import (
 )
 from leave.threading import LeaveMailSendThread
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 
 def generate_error_report(error_list, error_data, file_name):
@@ -1662,6 +1663,7 @@ def leave_request_cancel(request, id, emp_id=None):
 
 @login_required
 @hx_request_required
+@own_write_rule("own leave request")
 def user_leave_cancel(request, id):
     """
     function used by an employee to request cancellation of an approved leave.
@@ -3164,6 +3166,7 @@ def restrict_day_select_filter(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own leave request")
 def user_leave_request(request, id):
     """
     function used to create user leave request.
@@ -3282,6 +3285,7 @@ def user_leave_request(request, id):
 
 @login_required
 @hx_request_required
+@own_write_rule("own leave request")
 def user_request_update(request, id):
     """
     function used to update user leave request.
@@ -4201,6 +4205,7 @@ def leave_over_period(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own leave request")
 def leave_request_create(request):
     """
     function used to create leave request from calendar.
@@ -4441,6 +4446,7 @@ def leave_allocation_request_single_view(request, req_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("allocation request for oneself or one's reports")
 def leave_allocation_request_create(request):
     """
     function used to create leave allocation request.
@@ -5484,6 +5490,7 @@ def cut_available_leave(request, instance_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a request the caller may open")
 def create_leaverequest_comment(request, leave_id):
     """
     This method renders form and template to create Leave request comments
@@ -5654,6 +5661,7 @@ def view_leaverequest_comment(request, leave_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a request the caller may open")
 def create_allocationrequest_comment(request, leave_id):
     """
     This method renders form and template to create Allocation request comments

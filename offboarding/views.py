@@ -85,6 +85,7 @@ from offboarding.scope import (
     can_update_employee_task,
     scope_stage_move,
 )
+from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -746,6 +747,7 @@ def view_notes(request, employee_id=None):
 
 
 @login_required
+@own_write_rule("the permission or a manager of the offboarding")
 def add_note(request):
     """
     This method is used to create note for the offboarding employee
@@ -1239,6 +1241,7 @@ def delete_resignation_request(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own resignation letter")
 def create_resignation_request(request):
     """
     This method is used to render form to create resignation requests
@@ -1423,6 +1426,7 @@ def _resignation_cancel_denied(request, letter):
 @hx_request_required
 @check_feature_enabled("resignation_request")
 @require_http_methods(["GET", "POST"])
+@own_write_rule("own resignation letter")
 def cancel_resignation_request(request, id):
     """
     Employee-initiated cancellation of their own resignation.
@@ -1880,6 +1884,7 @@ def view_resignation_comment(request, letter_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a letter the caller may open")
 def create_resignation_comment(request, letter_id):
     """
     Add a comment to a resignation letter and notify the other party

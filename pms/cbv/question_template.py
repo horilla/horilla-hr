@@ -227,6 +227,8 @@ class QuestionFormView(HorillaFormView):
     Create and edit form of a question
     """
 
+    # dispatch: the permission or a reporting manager.
+    write_rule = "reporting manager"
     model = Question
     form_class = QuestionModalForm
     new_display_title = _("Add Question")

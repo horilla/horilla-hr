@@ -3,13 +3,16 @@ outlook_auth/forms.py
 """
 
 from base.forms import ModelForm
+from horilla.secret_fields import KeepSavedSecretsMixin
 from outlook_auth import models
 
 
-class OutlookServerForm(ModelForm):
+class OutlookServerForm(KeepSavedSecretsMixin, ModelForm):
     """
     OutlookServerForm
     """
+
+    secret_fields = ("outlook_client_secret",)
 
     class Meta:
         """

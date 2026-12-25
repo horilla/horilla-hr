@@ -76,6 +76,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 BLOCKED_EXTENSIONS = {
     ".html",
@@ -490,6 +491,7 @@ def ticket_view(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own ticket")
 def ticket_create(request):
     """
     This function is responsible for creating the Ticket.
@@ -547,6 +549,7 @@ def ticket_create(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("owner, assignee or department manager of the ticket")
 def ticket_update(request, ticket_id):
     """
     This function is responsible for updating the Ticket.
@@ -1110,12 +1113,13 @@ def ticket_update_tag(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("owner of the ticket, or the permission")
 def ticket_change_raised_on(request, ticket_id):
     ticket = Ticket.objects.filter(id=ticket_id).first()
     if not ticket:
         return HttpResponse()
     if (
-        request.user.has_perm("helpdesk.view_ticket")
+        request.user.has_perm("helpdesk.change_ticket")
         or request.user.employee_get == ticket.employee_id
     ):
         form = TicketRaisedOnForm(instance=ticket)
@@ -1136,6 +1140,7 @@ def ticket_change_raised_on(request, ticket_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("department manager of the ticket, or the permission")
 def ticket_change_assignees(request, ticket_id):
     ticket = Ticket.objects.filter(id=ticket_id).first()
     if not ticket:
@@ -2030,6 +2035,7 @@ def get_department_employees(request):
 
 @login_required
 @hx_request_required
+@permission_required("helpdesk.add_faq")
 def load_faqs(request):
     base_dir = settings.BASE_DIR
     faq_file = os.path.join(base_dir, "load_data", "faq.json")

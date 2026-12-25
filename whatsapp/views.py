@@ -21,7 +21,11 @@ from django.views.decorators.http import require_POST
 from base.models import Announcement, IntegrationApps
 from employee.models import Employee
 from horilla.base_address import mail_base_address
-from horilla.decorators import check_integration_enabled, login_required
+from horilla.decorators import (
+    check_integration_enabled,
+    login_required,
+    permission_required,
+)
 from horilla.horilla_middlewares import _thread_locals
 from notifications.signals import notify
 from whatsapp.flows import (
@@ -299,6 +303,7 @@ def whatsapp(request):
 
 @require_POST
 @login_required
+@permission_required("whatsapp.change_whatsappcredientials")
 @check_integration_enabled(app_name="whatsapp")
 def create_generic_templates(request, id):
     """
@@ -312,29 +317,36 @@ def create_generic_templates(request, id):
     """
 
     flag = True
+    if not WhatsappCredientials.objects.filter(id=id).exists():
+        messages.error(request, _("Credential not found."))
+        return HttpResponse("<script>window.location.reload();</script>")
     try:
         create_template_buttons(id)
     except Exception as e:
         flag = False
-        messages.error(request, e)
+        logger.exception(e)
 
     try:
         create_welcome_message(id)
     except Exception as e:
         flag = False
-        messages.error(request, e)
+        logger.exception(e)
 
     try:
         create_help_message(id)
     except Exception as e:
         flag = False
-        messages.error(request, e)
+        logger.exception(e)
 
     try:
         create_flows(id)
     except Exception as e:
         flag = False
-        messages.error(request, e)
+        logger.exception(e)
+
+    if not flag:
+        # the cause is in the log; the page gets no text from the provider
+        messages.error(request, _("The templates could not be created."))
 
     if flag:
         credential = WhatsappCredientials.objects.get(id=id)

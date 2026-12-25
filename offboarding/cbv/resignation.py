@@ -256,6 +256,8 @@ class ResignationLettersFormView(HorillaFormView):
     Create and edit form for resignations
     """
 
+    # dispatch: the permission, or the employee's own letter.
+    write_rule = "own resignation letter"
     model = ResignationLetter
     form_class = ResignationLetterForm
     new_display_title = _("Create Resignation Letter")
