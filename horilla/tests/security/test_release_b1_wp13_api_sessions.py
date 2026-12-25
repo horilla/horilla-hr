@@ -132,6 +132,35 @@ class SignOut(ApiCase):
         self.assertEqual(self.probe(tablet["access"]).status_code, 200)
         self.assertEqual(self.refresh(tablet["refresh"]).status_code, 200)
 
+    def test_the_end_of_a_session_outlasts_every_token_of_it(self):
+        """The record that a session ended must not be cleaned up while a
+        newer token of that session could still run."""
+        from datetime import timedelta
+
+        from django.core.management import call_command
+        from django.utils import timezone
+        from rest_framework_simplejwt.settings import api_settings
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        from horilla_api.sessions import session_ended
+
+        first = self.login().json()
+        old = RefreshToken(first["refresh"])
+        newest = self.refresh(first["refresh"]).json()["refresh"]
+        # signed out with a token that is about to run out
+        old.set_exp(lifetime=timedelta(minutes=1))
+        self.assertEqual(self.logout(str(old)).status_code, 200)
+
+        almost = timezone.now() + api_settings.REFRESH_TOKEN_LIFETIME
+        with mock.patch(
+            "rest_framework_simplejwt.token_blacklist.management.commands."
+            "flushexpiredtokens.aware_utcnow",
+            return_value=almost,
+        ):
+            call_command("flushexpiredtokens")
+        self.assertTrue(session_ended(RefreshToken(newest)))
+        self.assertEqual(self.refresh(newest).status_code, 401)
+
     def test_signing_out_twice_gives_the_same_answer(self):
         tokens = self.login().json()
         once = self.logout(tokens["refresh"])

@@ -43,27 +43,38 @@ class SignedRefreshToken(Token):
     lifetime = api_settings.REFRESH_TOKEN_LIFETIME
 
 
-def _blacklist(name, token, user):
+def _blacklist(name, user, expires_at):
     record, _created = OutstandingToken.objects.get_or_create(
         jti=name,
         defaults={
             "user": user,
             "token": "",
             "created_at": timezone.now(),
-            "expires_at": datetime_from_epoch(token["exp"]),
+            "expires_at": expires_at,
         },
     )
     BlacklistedToken.objects.get_or_create(token=record)
 
 
 def end_session(refresh, user=None):
-    """End the session `refresh` belongs to, and `refresh` itself. Kept until
-    that token would have run out, which is later than any access token of
-    the session. Ending a session twice changes nothing."""
-    _blacklist(refresh[api_settings.JTI_CLAIM], refresh, user)
+    """End the session `refresh` belongs to, and `refresh` itself. Ending a
+    session twice changes nothing.
+
+    The record of the end is kept until no token of the session can run any
+    more, counted from now: `refresh` may be an older token than the newest
+    one, and `flushexpiredtokens` removes records that are past their date."""
+    _blacklist(
+        refresh[api_settings.JTI_CLAIM], user, datetime_from_epoch(refresh["exp"])
+    )
     session_id = refresh.payload.get(SESSION_CLAIM)
     if session_id:
-        _blacklist(_record_name(session_id), refresh, user)
+        _blacklist(
+            _record_name(session_id),
+            user,
+            timezone.now()
+            + api_settings.REFRESH_TOKEN_LIFETIME
+            + api_settings.ACCESS_TOKEN_LIFETIME,
+        )
 
 
 def session_ended(token):
