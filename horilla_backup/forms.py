@@ -10,6 +10,7 @@ from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
 from base.forms import ModelForm
+from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_backup.gdrive import authenticate
 
 from .models import GoogleDriveBackup, LocalBackup
@@ -77,7 +78,8 @@ class LocalBackupSetupForm(ModelForm):
         return cleaned_data
 
 
-class GdriveBackupSetupForm(ModelForm):
+class GdriveBackupSetupForm(KeepSavedSecretsMixin, ModelForm):
+    secret_fields = ("access_token", "refresh_token")
     verbose_name = _("Google Drive Backup")
     backup_db = forms.BooleanField(
         required=False,

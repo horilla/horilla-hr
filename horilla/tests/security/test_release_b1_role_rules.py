@@ -340,6 +340,49 @@ class AdminPageTests(RoleRuleCase):
         self.assertEqual(uncovered, [])
 
 
+class DriveBackupTests(RoleRuleCase):
+    """The set-up page exists on PostgreSQL only."""
+
+    def setUp(self):
+        super().setUp()
+        from django.db import connection
+
+        from horilla_backup.models import GoogleDriveBackup
+
+        if connection.vendor != "postgresql":
+            self.skipTest("the page is not served on this database")
+        self.row = GoogleDriveBackup.objects.create(
+            gdrive_folder_id="before",
+            refresh_token="stored-token-value",
+            backup_db=True,
+            backup_media=False,
+            interval=True,
+            fixed=False,
+            seconds=60,
+        )
+
+    def folder_after(self, client):
+        client.post(
+            reverse("gdrive"),
+            {
+                "gdrive_folder_id": "after",
+                "backup_db": "on",
+                "interval": "on",
+                "seconds": "60",
+            },
+        )
+        self.row.refresh_from_db()
+        return self.row.gdrive_folder_id
+
+    def test_only_the_change_permission_moves_the_backup(self):
+        client = self.give("employee", "horilla_backup.add_localbackup")
+        self.assertNotContains(client.get(reverse("gdrive")), "stored-token-value")
+        self.assertEqual(self.folder_after(client), "before")
+        client = self.give("employee", "horilla_backup.change_localbackup")
+        self.assertEqual(self.folder_after(client), "after")
+        self.assertEqual(self.row.refresh_token, "stored-token-value")
+
+
 class AddPermissionNeverEditsTest(SeededRoutesCase):
     """
     The walk of test_release_b1_wp8a_form_write_guard on existing rows, as a

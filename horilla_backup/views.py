@@ -11,6 +11,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.methods import handle_no_permission
 
 from .forms import *
 from .gdrive import *
@@ -121,6 +122,10 @@ def gdrive_setup(request):
         show = True
         active = GoogleDriveBackup.objects.first().active
         if request.method == "POST":
+            # The add permission sets the backup up; it does not send an
+            # existing backup somewhere else.
+            if not request.user.has_perm("horilla_backup.change_localbackup"):
+                return handle_no_permission(request)
             form = GdriveBackupSetupForm(request.POST, request.FILES, instance=instance)
             if form.is_valid():
                 google_drive = form.save()
