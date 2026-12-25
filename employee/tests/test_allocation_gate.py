@@ -413,3 +413,25 @@ class AllocationActionTests(AllocationBase):
         for answer in answers:
             self.assertDenied(answer)
         self.assertEqual(state, self.NOTHING)
+
+    def test_a_login_switched_off_later_does_not_make_a_new_hire(self):
+        from django.utils import timezone
+
+        self._new_hire()
+        self.stranger_user.last_login = timezone.now()
+        self.stranger_user.is_active = False
+        self.stranger_user.save()
+        answers, state = self._give(self.stranger)
+        for answer in answers:
+            self.assertDenied(answer)
+        self.assertEqual(state, self.NOTHING)
+
+    def test_an_archived_former_hire_is_not_a_new_hire(self):
+        self._new_hire()
+        Employee.objects.filter(pk=self.stranger.pk).update(is_active=False)
+        self.stranger_user.is_active = False
+        self.stranger_user.save()
+        answers, state = self._give(self.stranger)
+        for answer in answers:
+            self.assertDenied(answer)
+        self.assertEqual(state, self.NOTHING)

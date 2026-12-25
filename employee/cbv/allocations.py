@@ -113,8 +113,8 @@ def _may_allocate(request, permission):
 
     Seeing the allocation page is not enough. It takes the permission of the
     thing that is given, held in the company of the person. Recruitment and
-    onboarding staff keep these actions for their own new hire until that
-    person gets the login. Nobody gives to the own record, and an account with
+    onboarding staff keep these actions for their own new hire, as long as that
+    person has never signed in and the login is still off. Nobody gives to the own record, and an account with
     more privileges than the caller's is left alone.
     """
     from employee.cbv.accessibility import _is_candidate_staff
@@ -140,7 +140,11 @@ def _may_allocate(request, permission):
             return False
         if holds_permission_over(request.user, permission, employee):
             continue
-        new_hire = account is None or not account.is_active
+        # A new hire: an active employee whose login was never given and never
+        # used. A login that somebody switched off later does not count.
+        new_hire = employee.is_active and (
+            account is None or (not account.is_active and account.last_login is None)
+        )
         candidate = (
             employee.candidate_get.first() if app_installed("recruitment") else None
         )
