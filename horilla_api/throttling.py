@@ -9,12 +9,12 @@ only on a connection from a reverse proxy listed in HORILLA_TRUSTED_PROXIES.
 
 from rest_framework import throttling
 
-from horilla.client_ip import client_ip
+import horilla.client_ip as client_address
 
 
 class ClientAddressMixin:
     def get_ident(self, request):
-        return client_ip(request) or ""
+        return client_address.client_ip(request) or ""
 
 
 class AnonRateThrottle(ClientAddressMixin, throttling.AnonRateThrottle):

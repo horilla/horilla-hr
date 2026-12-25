@@ -16,6 +16,11 @@ A reverse proxy that is not listed is therefore the "client" of every request
 it passes on: lockouts and rate limits then count all visitors as one. The
 first time the header arrives from an address that is not listed, the log says
 so, because nothing else shows it.
+
+A hosting platform may replace the function `client_ip` of this module at
+start, when its proxy names the visitor in another way. Callers therefore look
+it up on the module at the time of the call (`import horilla.client_ip as
+client_address`, or an import inside the function), not once at import.
 """
 
 import ipaddress

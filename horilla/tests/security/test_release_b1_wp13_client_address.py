@@ -8,6 +8,7 @@ header from anybody else is not believed, and the log says so once.
 
 import re
 from pathlib import Path
+from unittest import mock
 
 from django.conf import settings
 from django.core.cache import cache
@@ -187,3 +188,50 @@ class ShippedConfiguration(SimpleTestCase):
                 text = (self.ROOT / name).read_text(encoding="utf-8")
                 self.assertIn("HORILLA_TRUSTED_PROXIES", text)
                 self.assertIn("lock", text.lower())
+
+
+class ReplacedAddressRule(TestCase):
+    """A hosting platform may replace horilla.client_ip.client_ip at start.
+    Every limit then has to use the replacement."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        patcher = mock.patch(
+            "horilla.client_ip.client_ip",
+            side_effect=lambda request: request.META.get("HTTP_X_REAL_IP"),
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_api_limits_use_it(self):
+        from horilla_api import throttling
+
+        request = RequestFactory().get("/", HTTP_X_REAL_IP="203.0.113.7")
+        for throttle in (
+            throttling.AnonRateThrottle,
+            throttling.UserRateThrottle,
+            throttling.ScopedRateThrottle,
+        ):
+            self.assertEqual(throttle().get_ident(request), "203.0.113.7")
+
+    def test_the_survey_link_limit_uses_it(self):
+        from surveys import public
+
+        request = RequestFactory().get("/", HTTP_X_REAL_IP="203.0.113.7")
+        with mock.patch.object(public, "cache") as used:
+            used.get.return_value = 0
+            public.find_invitation(request, "unknown-token")
+        self.assertIn("203.0.113.7", str(used.mock_calls))
+
+    def test_the_forgot_password_limit_uses_it(self):
+        with mock.patch("base.views.within_limit", return_value=False) as limit:
+            self.client.post(
+                "/forgot-password/",
+                {"email": "nobody"},
+                HTTP_X_REAL_IP="203.0.113.7",
+            )
+        if limit.called:  # the page asks for a mail server first
+            self.assertIn("203.0.113.7", limit.call_args.args[0])
+        else:
+            self.fail("the limit was not asked")

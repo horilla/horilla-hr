@@ -61,6 +61,7 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import AuthenticationFailed, TokenError
 from rest_framework_simplejwt.tokens import UntypedToken
 
+import horilla.client_ip as client_address
 from accessibility.accessibility import ACCESSBILITY_FEATURE
 from accessibility.models import DefaultAccessibility
 from base.backends import ConfiguredEmailBackend
@@ -196,6 +197,7 @@ from employee.models import (
     EmployeeWorkInformation,
     ProfileEditFeature,
 )
+from horilla.base_address import mail_base_address
 from horilla.decorators import (
     any_permission_required,
     can_act_on_employee,
@@ -212,18 +214,16 @@ from horilla.decorators import (
 )
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
-from horilla.base_address import mail_base_address
 from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
-from horilla.client_ip import client_ip
-from horilla.rate_limit import within_limit
 from horilla.methods import (
     get_horilla_model_class,
     handle_no_permission,
     remove_dynamic_url,
 )
+from horilla.rate_limit import within_limit
 from horilla.startup_secrets import setup_password_problem
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
@@ -1329,7 +1329,7 @@ class HorillaPasswordResetView(PasswordResetView):
 
         # One answer for every name, so the page does not tell which accounts
         # exist or where their mail goes, and a limit on asking.
-        address = client_ip(self.request) or "unknown"
+        address = client_address.client_ip(self.request) or "unknown"
         if not within_limit(
             f"password-reset:address:{address}", RESET_ADDRESS_LIMIT, RESET_WINDOW
         ):

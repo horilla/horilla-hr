@@ -22,7 +22,6 @@ from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 
 from base.middleware import two_factor_is_enforced
 from horilla_api.docs import document_api
-
 from horilla_api.sessions import (
     SignedRefreshToken,
     end_session,

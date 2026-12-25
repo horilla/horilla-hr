@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
-from horilla.client_ip import client_ip
+import horilla.client_ip as client_address
 from surveys import answers as answer_rules
 from surveys.models import SurveyAnswer, SurveyInvitation, SurveyResponse
 
@@ -30,7 +30,7 @@ TOKEN_PROBE_WINDOW = 600
 
 def find_invitation(request, token):
     """The invitation for `token`, or None after counting a miss against the client."""
-    key = f"surveys:probe:{client_ip(request)}"
+    key = f"surveys:probe:{client_address.client_ip(request)}"
     if cache.get(key, 0) >= TOKEN_PROBE_LIMIT:
         return None, True
     # Constant-time compare on the candidate row, so a near-miss costs the same

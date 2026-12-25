@@ -35,7 +35,6 @@ from whatsapp.flows import (
 from whatsapp.models import WhatsappCredientials
 from whatsapp.utils import (
     NOT_AN_ACTIVE_EMPLOYEE,
-    employee_for_number,
     asset_request_create,
     attendance_request_create,
     bonus_point_create,
@@ -43,6 +42,7 @@ from whatsapp.utils import (
     create_help_message,
     create_template_buttons,
     create_welcome_message,
+    employee_for_number,
     leave_request_create,
     publish_flow,
     reimbursement_create,
