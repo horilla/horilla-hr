@@ -409,9 +409,9 @@
         var instanceId = $element.attr("data-instance-id");
         var status = $element.val();
         $.ajax({
-          type: "get",
+          type: "post",
           url: `/payroll/payslip-status-update/${instanceId}/`,
-          data: { status: status },
+          data: { status: status, csrfmiddlewaretoken: getCookie("csrftoken") },
           success: function (response) {
             var color = "gray";
             if (status == "review_ongoing") {
@@ -457,9 +457,9 @@
         var ids = JSON.parse(idsJson);
         if (ids.length > 0) {
           $.ajax({
-            type: "get",
+            type: "post",
             url: `/payroll/send-slip`,
-            data: { id: ids },
+            data: { id: ids, csrfmiddlewaretoken: getCookie("csrftoken") },
             traditional: true,
             success: function (response) {
                 var mailProcessingMessage = "Mail processing.";

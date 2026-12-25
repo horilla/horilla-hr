@@ -132,7 +132,7 @@ class UndeletableTests(TestCase):
         self.client.force_login(user)
 
         template = Allowance.objects.entire().get(system_key="reimbursement")
-        response = self.client.get(
+        response = self.client.post(
             reverse("delete-allowance", kwargs={"allowance_id": template.pk}),
             HTTP_HX_REQUEST="true",
             follow=True,

@@ -64,7 +64,7 @@
         <div class="grid grid-cols-12 gap-4 myform">
             <div class="col-span-12">
                 <form
-                    hx-get="{% url 'initial-notice-period' %}"
+                    hx-post="{% url 'initial-notice-period' %}"
                     hx-swap="none"
                     hx-on-htmx-after-request="setTimeout(() => { reloadMessage(); }, 100);"
                 >

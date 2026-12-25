@@ -408,3 +408,164 @@ class LeaveRoutes(GetChangesNothingCase):
             "delete-allocation-comment-file",
         ):
             self.assertGetRefused("superuser", reverse(name), lambda: None)
+
+
+class PayrollRoutes(GetChangesNothingCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        from payroll.models.models import Allowance, Deduction, Reimbursement
+        from payroll.models.tax_models import FilingStatus, TaxBracket
+
+        cls.payslip = F.make_payslip(
+            employee=cls.colleague,
+            start_date=datetime.date(2026, 11, 1),
+            end_date=datetime.date(2026, 11, 30),
+            status="draft",
+        )
+        cls.payslip_to_delete = F.make_payslip(
+            employee=cls.report,
+            start_date=datetime.date(2026, 11, 1),
+            end_date=datetime.date(2026, 11, 30),
+            status="draft",
+        )
+        cls.contract = F.make_contract(
+            employee=cls.colleague, start_date=datetime.date(2026, 1, 1)
+        )
+        cls.allowance = Allowance.objects.create(
+            title="Allowance B1", is_fixed=True, amount=1
+        )
+        cls.deduction = Deduction.objects.create(
+            title="Deduction B1", is_fixed=True, amount=1
+        )
+
+        def claim(title):
+            return Reimbursement.objects.create(
+                title=title,
+                type="reimbursement",
+                employee_id=cls.colleague,
+                allowance_on=datetime.date(2026, 12, 1),
+                amount=10,
+                attachment=SimpleUploadedFile(f"{title}.txt", b"bill"),
+            )
+
+        cls.claim_to_approve = claim("approve")
+        cls.claim_to_reject = claim("reject")
+        cls.claim_to_delete = claim("delete")
+        cls.filing = FilingStatus.objects.create(filing_status="Status B1")
+        cls.bracket = TaxBracket.objects.create(
+            filing_status_id=cls.filing, min_income=0, max_income=100, tax_rate=1
+        )
+
+    def exists(self, row):
+        return lambda: type(row).objects.filter(pk=row.pk).exists()
+
+    def field(self, row, name):
+        return lambda: getattr(type(row).objects.get(pk=row.pk), name)
+
+    def test_payslip_status(self):
+        url = reverse("payslip-status-update", args=[self.payslip.pk])
+        state = self.field(self.payslip, "status")
+        self.assertGetRefused("payroll_manager", url, state)
+        self.assertGetRefused("payroll_manager", url + "?status=paid", state)
+        self.post("payroll_manager", url, {"status": "confirmed", "view": "table"})
+        self.assertEqual(state(), "confirmed")
+
+    def test_payslip_delete(self):
+        url = reverse("delete-payslip", args=[self.payslip_to_delete.pk])
+        state = self.exists(self.payslip_to_delete)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url, htmx=False)
+        self.assertFalse(state())
+
+    def test_contract_delete(self):
+        url = reverse("delete-contract", args=[self.contract.pk])
+        state = self.exists(self.contract)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url)
+        self.assertFalse(state())
+
+    def test_allowance_delete(self):
+        url = reverse("delete-allowance", args=[self.allowance.pk])
+        state = self.exists(self.allowance)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url)
+        self.assertFalse(state())
+
+    def test_deduction_delete(self):
+        url = reverse("delete-deduction", args=[self.deduction.pk])
+        state = self.exists(self.deduction)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url)
+        self.assertFalse(state())
+
+    def test_claim_approve(self):
+        url = reverse("approve-reimbursements")
+        query = f"?ids={self.claim_to_approve.pk}&status=approved"
+        state = self.field(self.claim_to_approve, "status")
+        self.assertGetRefused("payroll_manager", url + query, state)
+        self.post("payroll_manager", url + query)
+        self.assertEqual(state(), "approved")
+
+    def test_claim_reject_from_a_form(self):
+        url = reverse("approve-reimbursements")
+        state = self.field(self.claim_to_reject, "status")
+        self.post(
+            "payroll_manager",
+            url,
+            {"ids": self.claim_to_reject.pk, "status": "canceled"},
+            htmx=False,
+        )
+        self.assertEqual(state(), "rejected")
+
+    def test_claim_delete(self):
+        url = reverse("delete-reimbursement") + f"?ids={self.claim_to_delete.pk}"
+        state = self.exists(self.claim_to_delete)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url)
+        self.assertFalse(state())
+
+    def test_tax_bracket_and_filing_status_delete(self):
+        url = reverse("tax-bracket-delete", args=[self.bracket.pk])
+        state = self.exists(self.bracket)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url)
+        self.assertFalse(state())
+        url = reverse("filing-status-delete", args=[self.filing.pk])
+        state = self.exists(self.filing)
+        self.assertGetRefused("payroll_manager", url, state)
+        self.post("payroll_manager", url)
+        self.assertFalse(state())
+
+    def test_notice_period(self):
+        from payroll.models.models import PayrollGeneralSetting
+
+        url = reverse("initial-notice-period")
+        state = lambda: list(
+            PayrollGeneralSetting.objects.values_list("notice_period", flat=True)
+        )
+        self.assertGetRefused("payroll_manager", url + "?notice_period=45", state)
+        self.post("payroll_manager", url, {"notice_period": "45"})
+        self.assertEqual(state(), [45])
+
+    def test_other_routes_refuse_get(self):
+        for name, args in (
+            ("send-slip", []),
+            ("delete-loan", []),
+            ("delete-reimbursement-comment-file", []),
+            ("edit-installment-amount", []),
+            ("update-batch-group-name", []),
+            ("payslip-bulk-delete", []),
+            ("contract-bulk-delete", []),
+            ("bulk-update-contract-status", []),
+            ("delete-attachments", [self.claim_to_approve.pk]),
+            ("delete-auto-payslip", [1]),
+            ("payroll-request-delete-comment", [1]),
+            ("payroll-batch-generate", [1]),
+            ("payroll-batch-set-status", [1]),
+            ("remove-structure-allowance", [1, self.allowance.pk]),
+            ("remove-structure-deduction", [1, self.deduction.pk]),
+        ):
+            self.assertGetRefused("superuser", reverse(name, args=args), lambda: None)

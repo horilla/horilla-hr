@@ -28,7 +28,7 @@
     {% if perms.payroll.delete_reimbursement %}
         <button
             type="button"
-            hx-get="{% url 'delete-reimbursement' %}?ids={{instance.id}}"
+            hx-post="{% url 'delete-reimbursement' %}?ids={{instance.id}}"
             hx-confirm="{% trans 'Do you want to delete this record?' %}"
             hx-swap="none"
             class="oh-btn oh-btn--danger flex-1 px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
@@ -43,7 +43,7 @@
             <button
                 type="button"
                 title="{% trans 'Approve' %}"
-                hx-get="{% url 'approve-reimbursements' %}?ids={{instance.id}}&status=approved"
+                hx-post="{% url 'approve-reimbursements' %}?ids={{instance.id}}&status=approved"
                 hx-swap="none"
                 hx-confirm="{% trans 'Do You really want to approve the request?' %}"
                 class="oh-btn oh-btn--success flex-1 px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
@@ -67,7 +67,7 @@
             <button
                 type="button"
                 title="{% trans 'Reject' %}"
-                hx-get="{% url 'approve-reimbursements' %}?ids={{instance.id}}&status=canceled"
+                hx-post="{% url 'approve-reimbursements' %}?ids={{instance.id}}&status=canceled"
                 hx-swap="none"
                 hx-confirm="{% trans 'Do You really want to reject the request?' %}"
                 class="oh-btn oh-btn--danger flex-1 px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
