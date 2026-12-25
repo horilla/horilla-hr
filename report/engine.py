@@ -58,7 +58,14 @@ class ReportFilters:
     period_preset: str = "this_month"
     compare_preset: str = "none"
     request: Optional[HttpRequest] = None
+    # Who the report is for, where there is no request (a background run).
+    owner: Optional[Any] = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def viewer(self):
+        """The user who reads the report, or None when nobody is known."""
+        return getattr(self.request, "user", None) or self.owner
 
     @property
     def period_label(self) -> str:

@@ -82,11 +82,13 @@ REPORT_PERMISSIONS: dict[str, tuple[str, ...]] = {
         "pms.view_employeekeyresult",
     ),
     # --- Compliance ---
-    "audit-activity": ("auditlog.view_logentry",),
+    # Counts of changes per kind of record: no names and no values.
+    "audit-activity": ("horilla_audit.view_audittag",),
     "document-expiry-aging": ("horilla_documents.view_document",),
+    # The rows of the pay contracts are added for a viewer who also holds
+    # payroll.view_contract (report/metrics/compliance.py).
     "visa-contract-expiry": (
         "employee.view_employee",
-        "payroll.view_contract",
         "horilla_documents.view_document",
     ),
     "asset-register": ("asset.view_asset", "asset.view_assetassignment"),
@@ -183,6 +185,18 @@ def allowed_explorer_models(user, explorer: str) -> list[str]:
         for model_type in explorer_models(explorer)
         if user_can_use_explorer(user, explorer, model_type)
     ]
+
+
+def opens_any_report(user) -> bool:
+    """Whether at least one report or explorer dataset opens for this user."""
+    if getattr(user, "is_superuser", False):
+        return True
+    return any(
+        permissions and holds_all(user, permissions)
+        for permissions in map(report_permissions, REPORT_PERMISSIONS)
+    ) or any(
+        allowed_explorer_models(user, explorer) for explorer in EXPLORER_PERMISSIONS
+    )
 
 
 def explorer_data_required(explorer: str):

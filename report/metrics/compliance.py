@@ -8,6 +8,8 @@ from django.apps import apps
 from django.db.models import Count, Q
 from django.utils.translation import gettext as _
 
+from horilla.horilla_middlewares import current_company_ids
+from report.data_permissions import holds_all
 from report.engine import ReportFilters, apply_org_filters, empty_report
 
 logger = logging.getLogger(__name__)
@@ -26,10 +28,22 @@ def _session_company_id(filters: ReportFilters):
         return None
 
 
-def _viewer_is_superuser(filters: ReportFilters) -> bool:
-    request = getattr(filters, "request", None)
-    user = getattr(request, "user", None) if request is not None else None
-    return bool(getattr(user, "is_superuser", False))
+def _viewer_company_ids(filters: ReportFilters):
+    """
+    The companies the viewer reads, for records that no company manager
+    limits. None means every company.
+    """
+    company_id = filters.company_id or _session_company_id(filters)
+    if company_id:
+        return [company_id]
+    if getattr(filters.viewer, "is_superuser", False):
+        return None
+    ids = current_company_ids.get()  # a background run
+    if ids is None and filters.request is not None:
+        ids = getattr(filters.request, "all_my_company_ids", None)
+        if ids is None:
+            ids = getattr(filters.request, "allowed_company_ids", None)
+    return ids
 
 
 def audit_activity(filters: ReportFilters) -> dict:
@@ -57,11 +71,11 @@ def audit_activity(filters: ReportFilters) -> dict:
     # deleted users, anonymous) are only shown to superusers: attributing
     # them to whichever tenant happens to be selected would be worse than
     # omitting them.
-    company_id = filters.company_id or _session_company_id(filters)
-    if company_id:
+    company_ids = _viewer_company_ids(filters)
+    if company_ids is not None:
         actor_company = "actor__employee_get__employee_work_info__company_id"
-        scope = Q(**{actor_company: company_id})
-        if _viewer_is_superuser(filters):
+        scope = Q(**{f"{actor_company}__in": list(company_ids)})
+        if getattr(filters.viewer, "is_superuser", False):
             scope |= Q(**{f"{actor_company}__isnull": True})
         qs = qs.filter(scope).distinct()
 
@@ -140,6 +154,7 @@ def visa_contract_expiry(filters: ReportFilters) -> dict:
     horizon_end = max(filters.to_date, today + timedelta(days=90))
     rows = []
     contracts_ending = 0
+    contracts_shown = holds_all(filters.viewer, ("payroll.view_contract",))
     visa_like = 0
     other_docs = 0
 
@@ -158,6 +173,9 @@ def visa_contract_expiry(filters: ReportFilters) -> dict:
             employee_prefix="employee_id",
             apply_employment_status=False,
         )
+        # The names of pay contracts are for those who may see contracts.
+        if not contracts_shown:
+            qs = qs.none()
         contracts_ending = qs.count()
         for c in qs.order_by("contract_end_date")[:100]:
             emp = c.employee_id
@@ -266,7 +284,7 @@ def visa_contract_expiry(filters: ReportFilters) -> dict:
         "kpis": [
             {
                 "label": _("Contracts ending"),
-                "value": contracts_ending,
+                "value": contracts_ending if contracts_shown else "–",
                 "hint": _("Payroll Contract rows in window"),
             },
             {

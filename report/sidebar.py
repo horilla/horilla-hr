@@ -1,6 +1,8 @@
 from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 
+from report.data_permissions import opens_any_report
+
 MENU = _("Reports")
 IMG_SRC = "images/ui/report.svg"
 ACCESSIBILITY = "report.sidebar.menu_accessibility"
@@ -21,16 +23,7 @@ SUBMENUS = [
 
 
 def menu_accessibility(request, submenu, user_perms, *args, **kwargs):
-    return (
-        request.user.is_superuser
-        or request.user.has_perm("recruitment.view_recruitment")
-        or request.user.has_perm("employee.view_employee")
-        or request.user.has_perm("pms.view_objective")
-        or request.user.has_perm("attendance.view_attendance")
-        or request.user.has_perm("leave.view_leaverequest")
-        or request.user.has_perm("payroll.view_payslip")
-        or request.user.has_perm("asset.view_asset")
-    )
+    return opens_any_report(request.user)
 
 
 def standard_accessibility(request, submenu, user_perms, *args, **kwargs):

@@ -178,6 +178,7 @@ def _send_subscription(
             subscription.filters or {},
             default_company_id=subscription.company_id_id,
         )
+        filters.owner = subscription.owner
         filters.company_id = scope.company_filter(filters.company_id)
         filters.extra["row_limit"] = 5000
         payload = run_report(subscription.report_slug, filters)

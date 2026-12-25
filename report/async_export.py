@@ -48,10 +48,10 @@ def queue_export_email(
 
     def _run():
         try:
-            import report.metrics  # noqa: F401
-            from base.backends import ConfiguredEmailBackend
             from django.contrib.auth import get_user_model
 
+            import report.metrics  # noqa: F401
+            from base.backends import ConfiguredEmailBackend
             from report.background import owner_report_scope
             from report.engine import filters_from_dict
             from report.export import export_csv, export_pdf, export_xlsx
@@ -78,6 +78,7 @@ def queue_export_email(
                     _notify_failure(to_email, slug)
                     return
                 filters = filters_from_dict(filters_dict, default_company_id=company_id)
+                filters.owner = owner
                 filters.company_id = scope.company_filter(filters.company_id)
                 filters.extra["row_limit"] = 5000
                 payload = run_report(slug, filters)

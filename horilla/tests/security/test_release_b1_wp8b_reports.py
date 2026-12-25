@@ -287,18 +287,48 @@ class ReportPermissionTests(ReportDataCase):
         self.assertEqual(holder.get(reverse("asset-report")).status_code, 200)
 
     def test_contracts_need_the_contract_permission(self):
+        """HR follows visas and documents without the pay contracts: the rows
+        of the contracts are left out for a viewer who may not see them."""
         grant(self.employee_user, "employee.view_employee")
+        self._all_routes_refuse(self.client_as("employee"), "visa-contract-expiry")
+        self._all_routes_refuse(self.client_as("employee"), "document-expiry-aging")
+        grant(self.employee_user, "horilla_documents.view_document")
+        without = self.client_as("employee").get(data_url("visa-contract-expiry"))
+        self.assertEqual(without.status_code, 200)
+        self.assertNotIn(CONTRACT, text(without))
         grant(
             self.report_user,
             "employee.view_employee",
             "payroll.view_contract",
             "horilla_documents.view_document",
         )
-        self._all_routes_refuse(self.client_as("employee"), "visa-contract-expiry")
-        self._all_routes_refuse(self.client_as("employee"), "document-expiry-aging")
         control = self.client_as("report").get(data_url("visa-contract-expiry"))
         self.assertEqual(control.status_code, 200)
         self.assertIn(CONTRACT, text(control))
+
+    def test_audit_counts_need_the_audit_permission(self):
+        grant(self.employee_user, "employee.view_employee")
+        self._all_routes_refuse(self.client_as("employee"), "audit-activity")
+        grant(self.report_user, "horilla_audit.view_audittag")
+        control = self.client_as("report").get(data_url("audit-activity"))
+        self.assertEqual(control.status_code, 200)
+
+    def test_the_menu_follows_the_reports_a_user_can_open(self):
+        from django.test import RequestFactory
+
+        from report.sidebar import menu_accessibility
+
+        request = RequestFactory().get("/")
+        request.user = self.employee_user
+        self.assertFalse(menu_accessibility(request, None, None))
+        for permission in ("payroll.view_loanaccount", "leave.view_availableleave"):
+            with self.subTest(permission=permission):
+                grant(self.report_user, permission)
+                request.user = type(self.report_user).objects.get(
+                    pk=self.report_user.pk
+                )
+                self.assertTrue(menu_accessibility(request, None, None))
+                self.report_user.user_permissions.clear()
 
     def test_candidate_lists_need_the_candidate_permission(self):
         grant(self.employee_user, "recruitment.view_recruitment")
@@ -523,3 +553,56 @@ class EmployeeViewOnlyWalk(ReportDataCase):
         pivot = client.get(reverse("employee-pivot"))
         self.assertEqual(pivot.status_code, 200)
         self.assertIn("Colleague Proof", text(pivot))
+
+
+class AuditCompanyTests(SecurityProofCase):
+    """Audit entries have no company of their own: they follow the company of
+    the person who made the change."""
+
+    def setUp(self):
+        from auditlog.models import LogEntry
+        from django.contrib.contenttypes.models import ContentType
+
+        LogEntry.objects.all().delete()
+        kind = ContentType.objects.get_for_model(type(self.company_a))
+        for user in (self.colleague_user, self.other_user, self.other_user):
+            LogEntry.objects.create(
+                content_type=kind,
+                object_pk="1",
+                object_id=1,
+                object_repr="x",
+                action=1,
+                actor=user,
+            )
+
+    def _count(self, **attributes):
+        from report.engine import ReportFilters
+        from report.metrics.compliance import audit_activity
+
+        filters = ReportFilters(from_date=TODAY, to_date=TODAY, **attributes)
+        return audit_activity(filters)["kpis"][0]["value"]
+
+    def _request(self, user, companies):
+        from django.test import RequestFactory
+
+        request = RequestFactory().get("/")
+        request.user = user
+        request.session = {"selected_company": "all"}
+        request.all_my_company_ids = companies
+        return request
+
+    def test_all_my_companies_means_the_companies_of_the_viewer(self):
+        request = self._request(self.employee_user, {self.company_a.pk})
+        self.assertEqual(self._count(request=request), 1)
+
+    def test_a_superuser_sees_every_company(self):
+        self.assertEqual(self._count(request=self._request(self.super_user, None)), 3)
+
+    def test_a_background_run_stays_in_its_companies(self):
+        from horilla.horilla_middlewares import current_company_ids
+
+        token = current_company_ids.set([self.company_a.pk])
+        try:
+            self.assertEqual(self._count(), 1)
+        finally:
+            current_company_ids.reset(token)
