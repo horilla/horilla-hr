@@ -77,7 +77,7 @@ from base.models import (
     WorkTypeRequest,
     WorkTypeRequestComment,
 )
-from base.widgets import CustomModelChoiceWidget
+from base.widgets import CustomModelChoiceWidget, RichTextEditor
 from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeTag
 from horilla import horilla_middlewares
@@ -2921,9 +2921,7 @@ class MailTemplateForm(ModelForm):
         model = HorillaMailTemplate
         fields = "__all__"
         widgets = {
-            "body": forms.Textarea(
-                attrs={"data-summernote": "", "style": "display:none;"}
-            ),
+            "body": RichTextEditor(attrs={"style": "display:none;"}),
             "is_active": forms.HiddenInput(),
         }
 
@@ -3129,7 +3127,7 @@ class AnnouncementForm(ModelForm):
         fields = "__all__"
         exclude = ["is_active"]
         widgets = {
-            "description": forms.Textarea(attrs={"data-summernote": ""}),
+            "description": RichTextEditor(),
             "expire_date": DateInput(attrs={"type": "date"}),
         }
 

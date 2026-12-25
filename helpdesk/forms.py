@@ -32,6 +32,7 @@ from django.utils.translation import gettext_lazy as _
 from base.forms import ModelForm
 from base.methods import filtersubordinatesemployeemodel, is_reportingmanager
 from base.models import Department, JobPosition
+from base.widgets import RichTextEditor
 from employee.forms import MultipleFileField
 from employee.models import Employee
 from helpdesk.models import (
@@ -148,12 +149,7 @@ class TicketForm(ModelForm):
             "raised_on": forms.Select(
                 attrs={"class": "oh-select oh-select-2", "required": "true"}
             ),
-            "description": forms.Textarea(
-                attrs={
-                    "data-summernote": True,
-                    "hidden": True,
-                }
-            ),
+            "description": RichTextEditor(attrs={"hidden": True}),
         }
 
     def as_p(self, *args, **kwargs):

@@ -34,6 +34,7 @@ from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
 from base.methods import eval_validate, reload_queryset
+from base.widgets import RichTextEditor
 from employee.filters import EmployeeFilter
 from employee.models import (
     Actiontype,
@@ -863,9 +864,7 @@ class PolicyForm(ModelForm):
         fields = "__all__"
         exclude = ["attachments", "is_active", "filtered_employees"]
         widgets = {
-            "body": forms.Textarea(
-                attrs={"data-summernote": "", "style": "display:none;"}
-            ),
+            "body": RichTextEditor(attrs={"style": "display:none;"}),
         }
 
     def __init__(self, *args, **kwargs):

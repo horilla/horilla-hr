@@ -1,9 +1,11 @@
 import json
 import re
+from urllib.parse import unquote, urlsplit
 
 import bleach
 from bleach.css_sanitizer import CSSSanitizer
 from django import template
+from django.conf import settings
 from django.core.paginator import Page, Paginator
 from django.utils.html import escapejs
 from django.utils.safestring import mark_safe
@@ -12,6 +14,7 @@ from base.methods import get_pagination
 from base.models import MultipleApprovalManagers
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.menu.settings_menu import get_settings_menu
+from horilla.settings.security import is_local_host
 
 register = template.Library()
 
@@ -22,7 +25,7 @@ _ALLOWED_HTML_TAGS = {
     # "img" is here because these fields are written in a rich-text editor and
     # people paste screenshots into them -- a helpdesk ticket whose screenshot
     # silently vanished on upgrade is a support problem, not a security win.
-    # The src protocol allow-list below is what keeps it safe.
+    # _allow_image_attribute below says which sources an image may have.
     "a",
     "b",
     "blockquote",
@@ -79,10 +82,83 @@ def _allow_font_attribute(tag, name, value):
     return name == "color" and bool(_SAFE_FONT_COLOR.match(value))
 
 
+def _own_host(host):
+    """
+    Whether ``host`` is a name of this installation, as far as it is configured:
+    HORILLA_BASE_URL, CSRF_TRUSTED_ORIGINS, ALLOWED_HOSTS and the local names.
+    """
+    host = host.lower()
+    if is_local_host(host):
+        return True
+    names = [name.lower() for name in settings.ALLOWED_HOSTS]
+    for url in (settings.HORILLA_BASE_URL, *settings.CSRF_TRUSTED_ORIGINS):
+        name = urlsplit(url).hostname if url else None
+        if name:
+            names.append(name.lower())
+    for name in names:
+        if name.startswith("*."):
+            name = name[1:]
+        if name.startswith("."):
+            if host == name[1:] or host.endswith(name):
+                return True
+        elif host == name:
+            return True
+    return False
+
+
+def _under_media(path):
+    """Whether ``path`` is a file below the media address (a path on this site)."""
+    media = settings.MEDIA_URL
+    if not media.startswith("/") or media.startswith("//"):
+        return False
+    plain = unquote(path)
+    return (
+        path.startswith(media)
+        and len(path) > len(media)
+        and ".." not in plain.split("/")
+        and "\\" not in plain
+    )
+
+
+def image_source_allowed(value):
+    """
+    An image in rich text is loaded by the browser of everybody who reads the
+    text, with their session when it comes from this site. So its source is a
+    file under the media address of this installation, or an https address on
+    another host; never another address of the application itself.
+    """
+    value = str(value).strip()
+    if not value or re.search(r"[\x00-\x1f\\]", value):
+        return False
+    try:
+        parts = urlsplit(value)
+        host = parts.hostname
+    except ValueError:
+        return False
+    if not parts.scheme and not parts.netloc:
+        return _under_media(parts.path)
+    if parts.scheme.lower() != "https" or not host:
+        return False
+    media = settings.MEDIA_URL
+    if media.lower().startswith("https://") and value.startswith(media):
+        # media kept on a file store of its own
+        return ".." not in unquote(parts.path).split("/")
+    if _own_host(host):
+        return _under_media(parts.path)
+    return True
+
+
+def _allow_image_attribute(tag, name, value):
+    """The attributes of an image, and its source only where it may come from."""
+    if name == "src":
+        return image_source_allowed(value)
+    return name in ("alt", "title", "width", "height")
+
+
 _ALLOWED_HTML_ATTRS = {
     "font": _allow_font_attribute,
     "a": ["href", "title", "target", "rel"],
-    "img": ["src", "alt", "title", "width", "height"],
+    "img": _allow_image_attribute,
     "td": ["colspan", "rowspan"],
     "th": ["colspan", "rowspan"],
     # "style" so that colour and emphasis applied in the editor survive.
@@ -149,6 +225,26 @@ class _StrictCSSSanitizer(CSSSanitizer):
 _CSS_SANITIZER = _StrictCSSSanitizer(allowed_css_properties=_ALLOWED_CSS_PROPERTIES)
 
 
+def clean_rich_text(value):
+    """
+    The allow-listed HTML of ``value`` as plain text, for a place that escapes
+    it again, such as the text area a rich-text editor starts from.
+    """
+    if not value:
+        return ""
+    return bleach.clean(
+        str(value),
+        tags=_ALLOWED_HTML_TAGS,
+        attributes=_ALLOWED_HTML_ATTRS,
+        # No "data": a data: URI on an <img> can carry text/html, which is
+        # a script delivery vector. Pasted screenshots that were inlined as
+        # base64 are dropped; hosted ones survive.
+        protocols=["http", "https", "mailto"],
+        css_sanitizer=_CSS_SANITIZER,
+        strip=True,
+    )
+
+
 @register.filter(name="sanitize_html")
 def sanitize_html(value):
     """
@@ -162,21 +258,7 @@ def sanitize_html(value):
     in every viewer's session. This strips to an allow-list instead, so a
     gap in that regex is no longer exploitable.
     """
-    if not value:
-        return ""
-    return mark_safe(
-        bleach.clean(
-            str(value),
-            tags=_ALLOWED_HTML_TAGS,
-            attributes=_ALLOWED_HTML_ATTRS,
-            # No "data": a data: URI on an <img> can carry text/html, which is
-            # a script delivery vector. Pasted screenshots that were inlined as
-            # base64 are dropped; hosted ones survive.
-            protocols=["http", "https", "mailto"],
-            css_sanitizer=_CSS_SANITIZER,
-            strip=True,
-        )
-    )
+    return mark_safe(clean_rich_text(value))
 
 
 @register.filter

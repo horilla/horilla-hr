@@ -94,3 +94,21 @@ class CustomTextInputWidget(forms.TextInput):
         </div>
         """
         return mark_safe(custom_html)
+
+
+class RichTextEditor(forms.Textarea):
+    """
+    The text area that the rich-text editor (summernote) starts from.
+
+    The editor turns its starting text into live HTML, so the stored text is
+    cleaned first, with the allow-list of the pages that show it.
+    """
+
+    def __init__(self, attrs=None):
+        super().__init__({"data-summernote": "", **(attrs or {})})
+
+    def format_value(self, value):
+        from base.templatetags.basefilters import clean_rich_text
+
+        value = super().format_value(value)
+        return clean_rich_text(value) if value else value

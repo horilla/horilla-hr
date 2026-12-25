@@ -17,7 +17,7 @@ from django.utils.translation import gettext_lazy as _
 from base.forms import Form
 from base.forms import ModelForm as BaseModelForm
 from base.methods import export_field_label, reload_queryset
-from base.widgets import CustomTextInputWidget
+from base.widgets import CustomTextInputWidget, RichTextEditor
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla import horilla_middlewares
@@ -280,7 +280,7 @@ class RecruitmentCreationForm(BaseModelForm):
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
-            "description": forms.Textarea(attrs={"data-summernote": ""}),
+            "description": RichTextEditor(),
         }
 
     def as_p(self, *args, **kwargs):
@@ -701,7 +701,7 @@ class RecruitmentDropDownForm(DropDownForm):
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
-            "description": forms.Textarea(attrs={"data-summernote": ""}),
+            "description": RichTextEditor(),
         }
         labels = {"description": _("Description"), "vacancy": _("Vacancy")}
 
