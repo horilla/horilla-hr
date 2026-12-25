@@ -83,6 +83,14 @@ BOOKKEEPING_ROUTES = {
         ("attendance_attendancesummaryhours",),
         "computed hours are kept for the next view",
     ),
+    "telemetry-settings": (
+        ("base_horillatelemetrysettings",),
+        "the settings page creates its one row",
+    ),
+    "registration-page": (
+        ("base_installregistration",),
+        "the page creates the one row of this installation",
+    ),
     "send-mail": (
         ("base_horillamailtemplate",),
         "the default mail template for the candidate login is created once",
@@ -167,6 +175,29 @@ def table_rows(table):
         cursor.execute(f"SELECT * FROM {connection.ops.quote_name(table)} LIMIT 3000")
         columns = [column[0] for column in cursor.description]
         return columns, {row[0]: row for row in cursor.fetchall()}
+
+
+def number_new_rows_from_one():
+    """The routes are asked for the rows 1 and 2. SQLite numbers the rows of an
+    empty table from 1; PostgreSQL goes on where the last test stopped. (Undone
+    with the transaction of the test class.)"""
+    if connection.vendor != "postgresql":
+        return
+    with connection.cursor() as cursor:
+        for model in apps.get_models(include_auto_created=True):
+            table = model._meta.db_table
+            column = model._meta.pk.column
+            quoted = connection.ops.quote_name(table)
+            cursor.execute("SELECT to_regclass(%s)", [quoted])
+            if cursor.fetchone()[0] is None:
+                continue
+            cursor.execute("SELECT pg_get_serial_sequence(%s, %s)", [quoted, column])
+            sequence = cursor.fetchone()[0]
+            if sequence is None:
+                continue
+            cursor.execute(f"SELECT 1 FROM {quoted} LIMIT 1")
+            if cursor.fetchone() is None:
+                cursor.execute(f"ALTER SEQUENCE {sequence} RESTART WITH 1")
 
 
 def seed_rows(case):
@@ -342,6 +373,7 @@ class SeededRoutesCase(SecurityProofCase):
 
     @classmethod
     def setUpTestData(cls):
+        number_new_rows_from_one()
         super().setUpTestData()
         seed_rows(cls)
         cls.routes = {}

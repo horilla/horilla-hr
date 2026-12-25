@@ -69,9 +69,7 @@ class WriteRuleTest(Base):
         self.assertFalse(self.exists())
 
     def test_control_add_permission_creates(self):
-        client = self.grant(
-            "employee", "base.view_jobposition", "base.add_jobposition"
-        )
+        client = self.grant("employee", "base.view_jobposition", "base.add_jobposition")
         client.post(reverse("job-position-create-form"), self.data, **HX)
         self.assertTrue(self.exists())
 
@@ -84,9 +82,7 @@ class WriteRuleTest(Base):
 
     def test_add_permission_does_not_edit(self):
         position = self.position()
-        client = self.grant(
-            "employee", "base.view_jobposition", "base.add_jobposition"
-        )
+        client = self.grant("employee", "base.view_jobposition", "base.add_jobposition")
         response = client.post(
             reverse("job-position-update-form", args=[position.pk]),
             {**self.data, "job_position": "New Name"},
@@ -374,11 +370,14 @@ class SingleRoutesTest(Base):
         self.edit_installment(client, loan)
         self.assertNotEqual(self.installments(loan), before)
 
-    def faq_ids(self):
+    def faq_rows(self):
         import json
 
         with open("load_data/faq.json") as handle:
-            return [row["pk"] for row in json.load(handle)][:3]
+            return json.load(handle)[:3]
+
+    def faq_ids(self):
+        return [row["pk"] for row in self.faq_rows()]
 
     def test_employee_does_not_load_the_sample_faqs(self):
         from helpdesk.models import FAQ
@@ -400,8 +399,33 @@ class SingleRoutesTest(Base):
             "helpdesk.add_faqcategory",
             "helpdesk.view_faq",
         )
-        client.post(reverse("load-faqs"), {str(pk): "on" for pk in self.faq_ids()}, **HX)
+        client.post(
+            reverse("load-faqs"), {str(pk): "on" for pk in self.faq_ids()}, **HX
+        )
         self.assertGreater(FAQ.objects.entire().count(), before)
+
+    def test_the_sample_faqs_load_when_their_author_does_not_exist(self):
+        """The sample files name an author by number; the loader is the author."""
+        import json
+
+        from helpdesk.models import FAQ
+
+        read = json.load
+
+        def by_an_unknown_author(handle):
+            rows = read(handle)
+            for row in rows:
+                row["fields"].update(created_by=987654321, modified_by=987654321)
+            return rows
+
+        first = self.faq_rows()[0]
+        with mock.patch("json.load", by_an_unknown_author):
+            self.client_as("superuser").post(
+                reverse("load-faqs"), {str(first["pk"]): "on"}, **HX
+            )
+        faq = FAQ.objects.entire().get(question=first["fields"]["question"])
+        self.assertEqual(faq.created_by, self.users["superuser"])
+        self.assertEqual(faq.modified_by, self.users["superuser"])
 
     def switch(self, client, label):
         from base.models import IntegrationApps
@@ -580,7 +604,9 @@ class PayrollFormsTest(Base):
             **HX,
         )
         bracket.refresh_from_db()
-        self.assertEqual((bracket.tax_rate, bracket.filing_status_id_id), (5, theirs.pk))
+        self.assertEqual(
+            (bracket.tax_rate, bracket.filing_status_id_id), (5, theirs.pk)
+        )
         # control: a bracket of the own company
         client.post(
             f"/payroll/tax-bracket-update/{own.pk}/",

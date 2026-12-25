@@ -82,9 +82,7 @@ class Observation:
 
     def __str__(self):
         action = "change" if self.editing else "add"
-        rules = ", ".join(
-            f"{name}({' '.join(perms)})" for name, perms in self.rules
-        )
+        rules = ", ".join(f"{name}({' '.join(perms)})" for name, perms in self.rules)
         return (
             f"{self.name or '-'}\t/{self.path}\t{self.model}\t{action}\t"
             f"{'allowed' if self.allowed else 'refused'}\t{rules or 'no rule'}"
@@ -118,9 +116,7 @@ def walk_forms(client, numbers=(1,)):
 
     def is_valid(form):
         if not isinstance(form, write_rules.WriteRuleFormMixin):
-            unseen.append(
-                (current["name"], current["path"], type(form).__qualname__)
-            )
+            unseen.append((current["name"], current["path"], type(form).__qualname__))
         return real_is_valid(form)
 
     routes = sorted(set(web_routes()))

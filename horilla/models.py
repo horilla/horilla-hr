@@ -264,8 +264,11 @@ class HorillaModel(models.Model, metaclass=HorillaModelBase):
         if request:
             user = request.user
 
+            # Asked of the class: on the instance it would load the user, and a
+            # row prepared elsewhere (the sample data files) can name one that
+            # does not exist here.
             if (
-                hasattr(self, "created_by")
+                hasattr(type(self), "created_by")
                 and hasattr(self._meta.get_field("created_by"), "related_model")
                 and self._meta.get_field("created_by").related_model == HorillaUser
             ):

@@ -148,7 +148,9 @@ class OtherSavedSecretsTest(SecurityProofCase):
         changer = self.client_as("colleague").get(url, **HX)
         self.assertEqual(changer.status_code, 200)
         self.assertNotLeaked(changer, "LINKEDIN-TOKEN-1")
-        self.assertNotIn("LINKEDIN-TOKEN-1", LinkedInAccountForm(instance=account).as_p())
+        self.assertNotIn(
+            "LINKEDIN-TOKEN-1", LinkedInAccountForm(instance=account).as_p()
+        )
 
     def test_outlook_client_secret(self):
         from django.apps import apps
