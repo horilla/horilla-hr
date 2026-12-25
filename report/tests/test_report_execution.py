@@ -973,7 +973,7 @@ class AuditActivityScopingTests(TestCase):
                 to_date=to_date,
                 period_preset="all_time",
                 company_id=self.company_a.id,
-                owner=self.user_a,
+                owner=type(self.user_a).objects.get(pk=self.user_a.pk),
             )
         )
         kpis = {str(k["label"]): k["value"] for k in scoped["kpis"]}

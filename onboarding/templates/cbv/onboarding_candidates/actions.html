@@ -120,7 +120,6 @@
 			onclick="$('select[name=ids]').val('{{instance.id}}');"
 			data-target="#addAttachments"
 			data-toggle="oh-modal-toggle"
-			href="{% url 'email-send' %}?ids={{instance.id}}"
 			><ion-icon name="link-outline"></ion-icon
 		></a>
 	{% else %}
@@ -131,7 +130,6 @@
 			onclick="$('select[name=ids]').val('{{instance.id}}');"
 			data-target="#addAttachments"
 			data-toggle="oh-modal-toggle"
-			href="{% url 'email-send' %}?ids={{instance.id}}"
 			><ion-icon name="link-outline"></ion-icon
 		></a>
 	{% endif %}
