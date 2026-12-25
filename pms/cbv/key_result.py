@@ -27,6 +27,7 @@ from horilla_views.generic.cbv.views import (
     HorillaNavView,
     TemplateView,
 )
+from horilla_audit.revert import can_revert
 from pms.filters import ActualKeyResultFilter
 from pms.forms import KRForm
 from pms.models import EmployeeKeyResult, KeyResult
@@ -363,9 +364,13 @@ class EKRHistory(HorillaHistoryView):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        self.has_perm_to_revert = self.request.user.has_perm(
-            "pms.change_employeekeyresult"
-        )
+        # The button follows the rule of the revert itself, record by record.
+        self.has_perm_to_revert = False
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context["has_perm_to_revert"] = can_revert(self.request.user, context["object"])
+        return context
 
     def history_owner(self, instance):
         # A key result belongs to the employee who owns its objective.

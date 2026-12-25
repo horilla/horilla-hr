@@ -25,7 +25,7 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from notifications.signals import notify
-from pms.access import can_view, visible_queryset
+from pms.access import can_edit_employee_key_result, can_view, visible_queryset
 from pms.cbv.key_result import KeyResultFormView
 from pms.filters import ActualObjectiveFilter, KeyResultFilter
 from pms.forms import (
@@ -829,18 +829,7 @@ class CreateEmployeeKeyResultFormView(HorillaFormView):
         objective's managers can create/update an employee key result.
         """
 
-        if (
-            self.request.user.has_perm("pms.change_objective")
-            or self.request.user.has_perm("pms.change_employeeobjective")
-            or self.request.user.has_perm("pms.change_employeekeyresult")
-        ):
-            return True
-        if not self.emp_objective:
-            return False
-        return (
-            self.request.user.employee_get
-            in self.emp_objective.objective_id.managers.all()
-        )
+        return can_edit_employee_key_result(self.request.user, self.emp_objective)
 
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
