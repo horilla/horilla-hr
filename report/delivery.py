@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import calendar
 import logging
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Optional
@@ -17,6 +18,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from base.backends import ConfiguredEmailBackend
+from horilla.horilla_middlewares import current_company_id
 from report.company_context import company_letterhead
 from report.engine import filters_from_dict
 from report.export import export_pdf, export_xlsx
@@ -80,29 +82,57 @@ def _owner_request(subscription: ReportSubscription):
     return request
 
 
+@contextmanager
+def _owner_company_scope(subscription: ReportSubscription):
+    """
+    Check the owner's permissions in the company of the schedule.
+
+    Outside a request no company is selected, and a role would be looked up
+    in the owner's home company. A schedule without a company was made with
+    all the owner's companies selected.
+    """
+    owner = subscription.owner
+    token = current_company_id.set(subscription.company_id_id or "all")
+    _forget_permissions(owner)
+    try:
+        yield
+    finally:
+        current_company_id.reset(token)
+        _forget_permissions(owner)
+
+
+def _forget_permissions(user) -> None:
+    """Drop the permissions cached on the user object for another company."""
+    for name in ("_perm_cache", "_user_perm_cache", "_group_perm_cache"):
+        if hasattr(user, name):
+            delattr(user, name)
+
+
 def _can_view_report(subscription: ReportSubscription, definition) -> bool:
     from report.access import user_can_view_report
 
     owner = subscription.owner
-    if owner is None:
+    if owner is None or not owner.is_active:
         return False
-    return user_can_view_report(
-        owner, definition, company_id=subscription.company_id_id
-    )
+    with _owner_company_scope(subscription):
+        return user_can_view_report(
+            owner, definition, company_id=subscription.company_id_id
+        )
 
 
 def _can_export_report(subscription: ReportSubscription, definition) -> bool:
     from report.access import user_can_export_report
 
     request = _owner_request(subscription)
-    if request is None:
+    if request is None or not subscription.owner.is_active:
         return False
-    return user_can_export_report(
-        subscription.owner,
-        definition,
-        request=request,
-        company_id=subscription.company_id_id,
-    )
+    with _owner_company_scope(subscription):
+        return user_can_export_report(
+            subscription.owner,
+            definition,
+            request=request,
+            company_id=subscription.company_id_id,
+        )
 
 
 def deliver_subscription(
@@ -138,22 +168,31 @@ def deliver_subscription(
         return DeliveryResult(False, "missing_report", "Report definition unavailable")
 
     if not _can_view_report(subscription, definition):
-        logger.info(
-            "Skipping subscription %s — owner lacks view permission",
+        logger.warning(
+            "Skipped report subscription %s: the owner is inactive or no longer "
+            "holds the permission for report %s in company %s",
             subscription.id,
+            subscription.report_slug,
+            subscription.company_id_id or "all",
         )
         return DeliveryResult(False, "denied_view", "Owner lacks view permission")
 
     if not _can_export_report(subscription, definition):
-        logger.info(
-            "Skipping subscription %s — owner lacks export access",
+        logger.warning(
+            "Skipped report subscription %s: the owner no longer has export "
+            "access for report %s in company %s",
             subscription.id,
+            subscription.report_slug,
+            subscription.company_id_id or "all",
         )
         return DeliveryResult(False, "denied_export", "Owner lacks export access")
 
     recipients = subscription.recipient_list()
     if not recipients:
-        return DeliveryResult(False, "no_recipients", "No recipients configured")
+        logger.warning(
+            "Skipped report subscription %s: no active recipient", subscription.id
+        )
+        return DeliveryResult(False, "no_recipients", "No active recipients")
 
     backend = ConfiguredEmailBackend()
     from_email = getattr(backend, "dynamic_from_email_with_display_name", None) or ""

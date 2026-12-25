@@ -853,7 +853,9 @@ def standard_report_bulk_subscribe(request):
     if frequency not in dict(ReportSubscription.FREQUENCY_CHOICES):
         return JsonResponse({"error": _("Invalid frequency.")}, status=400)
 
-    recipients = Employee.objects.filter(id__in=recipient_ids)
+    recipients = ReportSubscription.eligible_recipients(
+        Employee.objects.filter(id__in=recipient_ids)
+    )
     if not recipients.exists():
         return JsonResponse({"error": _("Select at least one recipient.")}, status=400)
 

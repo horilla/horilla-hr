@@ -120,13 +120,15 @@ class ReportSubscription(HorillaModel):
     def __str__(self):
         return f"{self.name} ({self.report_slug})"
 
+    @staticmethod
+    def eligible_recipients(employees):
+        """Keep the employees who may receive a report: active, with an active login."""
+        return employees.filter(is_active=True, employee_user_id__is_active=True)
+
     def recipient_list(self) -> list[str]:
+        employees = self.eligible_recipients(self.recipients_employees.all())
         return [
-            email
-            for email in (
-                employee.get_mail() for employee in self.recipients_employees.all()
-            )
-            if email
+            email for email in (employee.get_mail() for employee in employees) if email
         ]
 
     @property
