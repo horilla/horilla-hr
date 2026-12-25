@@ -106,6 +106,13 @@ class TaxBracketCreateForm(HorillaFormView):
     form_class = TaxBracketForm
     new_display_title = _("Create Tax Bracket")
 
+    def get_queryset(self):
+        """A bracket is found through a filing status of the caller's company."""
+        return TaxBracket.objects.filter(
+            pk=self.kwargs.get("pk"),
+            filing_status_id__in=FilingStatus.objects.all(),
+        ).first()
+
     def dispatch(self, request, *args, **kwargs):
         filing_status_id = kwargs.get("filing_status_id")
         if (

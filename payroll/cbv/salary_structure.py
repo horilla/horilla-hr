@@ -326,6 +326,9 @@ class SalaryStructureDetailView(HorillaDetailedView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(permission_required(perm="payroll.add_allowance"), name="dispatch")
+@method_decorator(
+    permission_required(perm="payroll.change_salarystructure"), name="dispatch"
+)
 class AllowanceDuplicateInStructureView(HorillaFormView):
     """
     Duplicate a single allowance from within a salary structure's detail
@@ -374,6 +377,9 @@ class AllowanceDuplicateInStructureView(HorillaFormView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(permission_required(perm="payroll.add_deduction"), name="dispatch")
+@method_decorator(
+    permission_required(perm="payroll.change_salarystructure"), name="dispatch"
+)
 class DeductionDuplicateInStructureView(HorillaFormView):
     """
     Duplicate a single deduction from within a salary structure's detail

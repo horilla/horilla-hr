@@ -447,7 +447,7 @@ def regularisation_import(request):
     visible = filtersubordinatesemployeemodel(
         request,
         Employee.objects.filter(badge_id__in=badges),
-        "attendance.view_attendance",
+        "attendance.change_attendance",
     )
     by_badge = {employee.badge_id: employee for employee in visible}
 
@@ -562,7 +562,7 @@ def regularisation_confirm(request):
     employees = filtersubordinatesemployeemodel(
         request,
         Employee.objects.filter(pk__in=by_pk),
-        "attendance.view_attendance",
+        "attendance.change_attendance",
     )
     rows, _working, _totals = build_monthly_summary(period_from, period_to, employees)
     applied = [

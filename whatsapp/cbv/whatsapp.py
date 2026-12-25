@@ -181,7 +181,7 @@ def _delete_credentials(request):
 
 
 @func_login_required
-@permission_required("whatsapp.view_whatsappcredientials")
+@permission_required("whatsapp.change_whatsappcredientials")
 @check_integration_enabled(app_name="whatsapp")
 def send_test_message(request):
     """

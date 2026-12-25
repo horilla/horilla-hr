@@ -87,6 +87,7 @@ from payroll.models.models import (
     SalaryStructure,
 )
 from payroll.threadings.mail import MailSendThread
+from horilla.write_rules import own_write_rule
 
 # from asset.models import Asset
 
@@ -1655,7 +1656,7 @@ def delete_loan(request):
 
 
 @login_required
-@permission_required("payroll.view_loanaccount")
+@permission_required("payroll.change_loanaccount")
 def edit_installment_amount(request):
     loan_id = request.GET.get("loan_id")
     ded_id = request.GET.get("ded_id")
@@ -1850,6 +1851,7 @@ def view_reimbursement(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own reimbursement claim")
 def create_reimbursement(request):
     """
     Create or update a reimbursement entry.
