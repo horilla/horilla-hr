@@ -15,13 +15,14 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_POST, require_http_methods
 
 from base.context_processors import intial_notice_period
 from base.methods import closest_numbers, eval_validate, paginator_qry, sortby
 from base.models import Department, JobPosition
 from base.views import general_settings
 from employee.models import Employee
+from horilla.http.values import request_values
 from horilla import horilla_middlewares
 from horilla.decorators import (
     hx_request_required,
@@ -282,6 +283,7 @@ def create_offboarding(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("offboarding.delete_offboarding")
 def delete_offboarding(request, id):
@@ -415,13 +417,14 @@ def add_employee(request):
     return render(request, "offboarding/employee/form.html", {"form": form})
 
 
+@require_POST
 @login_required
 @permission_required("offboarding.delete_offboardingemployee")
 def delete_employee(request):
     """
     This method is used to delete the offboarding employee
     """
-    employee_ids = request.GET.getlist("employee_ids")
+    employee_ids = request_values(request).getlist("employee_ids")
     instances = OffboardingEmployee.objects.filter(id__in=employee_ids)
     if instances:
         instances.delete()
@@ -440,13 +443,14 @@ def delete_employee(request):
     return redirect(filter_pipeline)
 
 
+@require_POST
 @login_required
 @permission_required("offboarding.delete_offboardingstage")
 def delete_stage(request):
     """
     This method  is used to delete the offboarding stage
     """
-    ids = request.GET.getlist("ids")
+    ids = request_values(request).getlist("ids")
     try:
         instances = OffboardingStage.objects.filter(id__in=ids)
         if instances:
@@ -530,6 +534,7 @@ def _movable_to_stage(request, employees, stage):
     return employees.filter(pk__in=allowed)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @any_manager_can_enter("offboarding.change_offboarding")
@@ -537,8 +542,8 @@ def change_stage(request):
     """
     This method is used to update the stages of the employee
     """
-    employee_ids = request.GET.getlist("employee_ids")
-    stage_id = request.GET.get("stage_id")
+    employee_ids = request_values(request).getlist("employee_ids")
+    stage_id = request_values(request).get("stage_id")
     if not stage_id:
         return HttpResponse()
     employees = OffboardingEmployee.objects.filter(id__in=employee_ids)
@@ -630,6 +635,7 @@ def change_stage(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @any_manager_can_enter("offboarding.change_offboarding")
@@ -637,8 +643,8 @@ def change_offboarding_stage(request):
     """
     This method is used to update the stages of the employee
     """
-    employee_ids = request.GET.getlist("employee_ids")
-    stage_id = request.GET.get("stage_id")
+    employee_ids = request_values(request).getlist("employee_ids")
+    stage_id = request_values(request).get("stage_id")
     if not stage_id:
         return HttpResponse()
     employees = OffboardingEmployee.objects.filter(id__in=employee_ids)
@@ -772,6 +778,7 @@ def add_note(request):
     )
 
 
+@require_POST
 @login_required
 def offboarding_note_delete(request, note_id):
     """
@@ -791,6 +798,7 @@ def offboarding_note_delete(request, note_id):
     return HttpResponse(script)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("offboarding.delete_offboardingnote")
@@ -799,7 +807,7 @@ def delete_attachment(request):
     Used to delete attachment
     """
     script = ""
-    ids = request.GET.getlist("ids")
+    ids = request_values(request).getlist("ids")
     OffboardingStageMultipleFile.objects.filter(id__in=ids).delete()
     messages.success(request, _("File deleted successfully"))
     return HttpResponse(script)
@@ -844,6 +852,7 @@ def add_task(request):
     )
 
 
+@require_POST
 @login_required
 @any_manager_can_enter(
     "offboarding.change_employeetask", offboarding_employee_can_enter=True
@@ -852,10 +861,10 @@ def update_task_status(request, *args, **kwargs):
     """
     This method is used to update the assigned tasks status
     """
-    stage_id = request.GET.get("stage_id")
-    employee_ids = request.GET.getlist("employee_ids")
-    task_id = request.GET.get("task_id")
-    status = request.GET.get("task_status")
+    stage_id = request_values(request).get("stage_id")
+    employee_ids = request_values(request).getlist("employee_ids")
+    task_id = request_values(request).get("task_id")
+    status = request_values(request).get("task_status")
     if not task_id or not status or not stage_id or not employee_ids:
         return HorillaRedirect(request, message=_("Missing required parameters."))
     if status not in dict(EmployeeTask.statuses):
@@ -908,14 +917,15 @@ def update_task_status(request, *args, **kwargs):
     )
 
 
+@require_POST
 @login_required
 @any_manager_can_enter("offboarding.add_employeetask")
 def task_assign(request):
     """
     This method is used to assign task to employees
     """
-    employee_ids = request.GET.getlist("employee_ids")
-    task_id = request.GET.get("task_id")
+    employee_ids = request_values(request).getlist("employee_ids")
+    task_id = request_values(request).get("task_id")
     employees = OffboardingEmployee.objects.filter(id__in=employee_ids)
     task = OffboardingTask.find(task_id)
     if not task:
@@ -960,13 +970,14 @@ def task_assign(request):
     )
 
 
+@require_POST
 @login_required
 @offboarding_or_stage_manager_can_enter("offboarding.delete_offboardingtask")
 def delete_task(request):
     """
     This method is used to delete the task
     """
-    task_ids = request.GET.getlist("task_ids")
+    task_ids = request_values(request).getlist("task_ids")
     tasks = OffboardingTask.objects.filter(id__in=task_ids)
     if tasks:
         tasks.delete()
@@ -1202,13 +1213,14 @@ def resignation_reload_script_response():
     return HttpResponse(script)
 
 
+@require_POST
 @login_required
 @check_feature_enabled("resignation_request")
 def delete_resignation_request(request):
     """
     This method is used to delete resignation letter instance
     """
-    ids = request.GET.getlist("letter_ids")
+    ids = request_values(request).getlist("letter_ids")
     if request.user.has_perm("offboarding.delete_resignationletter"):
         ResignationLetter.objects.filter(id__in=ids).delete()
     else:
@@ -1282,6 +1294,7 @@ def create_resignation_request(request):
     return render(request, "offboarding/resignation/form.html", {"form": form})
 
 
+@require_POST
 @login_required
 @check_feature_enabled("resignation_request")
 @permission_required("offboarding.change_resignationletter")
@@ -1289,10 +1302,10 @@ def update_status(request):
     """
     This method is used to update the status of resignation letter
     """
-    ids = request.GET.getlist("letter_ids")
-    status = request.GET.get("status")
-    employee_id = request.GET.get("employee_id")
-    offboarding_id = request.GET.get("offboarding_id")
+    ids = request_values(request).getlist("letter_ids")
+    status = request_values(request).get("status")
+    employee_id = request_values(request).get("employee_id")
+    offboarding_id = request_values(request).get("offboarding_id")
     contract_notice_end_date = (
         get_horilla_model_class(app_label="payroll", model="contract")
         .objects.filter(employee_id=employee_id, contract_status="active")
@@ -1303,8 +1316,8 @@ def update_status(request):
 
     if offboarding_id:
         offboarding = Offboarding.objects.get(id=offboarding_id)
-        notice_period_starts = request.GET.get("notice_period_starts")
-        notice_period_ends = request.GET.get("notice_period_ends", None)
+        notice_period_starts = request_values(request).get("notice_period_starts")
+        notice_period_ends = request_values(request).get("notice_period_ends", None)
         if notice_period_starts:
             notice_period_starts = datetime.strptime(
                 notice_period_starts, "%Y-%m-%d"
@@ -1325,7 +1338,7 @@ def update_status(request):
         if not notice_period_starts:
             notice_period_starts = today
 
-    reject_reason = (request.GET.get("reject_reason") or "").strip()
+    reject_reason = (request_values(request).get("reject_reason") or "").strip()
     if status == "rejected" and not reject_reason:
         messages.error(request, _("Please provide a reason for rejecting the request"))
         if request.headers.get("HX-Request"):
@@ -1526,6 +1539,7 @@ def decide_resignation_cancellation_request(request, id, action):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("offboarding.add_offboardinggeneralsetting")
@@ -1549,7 +1563,7 @@ def enable_resignation_request(request):
             resignation_request_feature = OffboardingGeneralSetting()
 
     resignation_request_feature.resignation_request = (
-        "resignation_request" in request.GET.keys()
+        "resignation_request" in request_values(request).keys()
     )
     resignation_request_feature.save()
     message_text = (
@@ -1934,6 +1948,7 @@ def create_resignation_comment(request, letter_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_resignation_comment(request, comment_id):
@@ -1965,6 +1980,7 @@ def delete_resignation_comment(request, comment_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_resignation_comment_file(request):
@@ -1973,7 +1989,7 @@ def delete_resignation_comment_file(request):
     the caller can drop just that attachment (hx-swap="delete") and the comments
     sidebar stays open.
     """
-    ids = request.GET.getlist("ids")
+    ids = request_values(request).getlist("ids")
     files = ResignationFile.objects.filter(id__in=ids)
     if not request.user.has_perm("offboarding.change_resignationletter"):
         files = files.filter(resignationcomment__employee_id=request.user.employee_get)

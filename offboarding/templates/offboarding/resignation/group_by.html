@@ -119,8 +119,7 @@ style="cursor: pointer; display: none"
                                         <div class="oh-sticky-table__td oh-sticky-table__right">
                                             <form
                                                 action="{% url 'update-letter-status' %}"
-                                                onclick="event.stopPropagation()"
-                                            >
+                                                onclick="event.stopPropagation()" method="post">{% csrf_token %}
                                                 {% if perms.offboarding.change_resignationletter %}
                                                     <div class="oh-btn-group">
                                                         {% if letter.status != "approved" %}

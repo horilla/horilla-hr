@@ -104,7 +104,7 @@
                         {% if perms.offboarding.change_offboardingstage or request.user.employee_get|any_manager %}
                             <form
                                 id="stage_change"
-                                hx-get='{% url "offboarding-change-stage" %}?employee_ids={{employee.id}}'
+                                hx-post='{% url "offboarding-change-stage" %}?employee_ids={{employee.id}}'
                                 hx-target="#offboardingBody{{employee.stage_id.offboarding_id.id}}"
                             >
                                 {{ stage_forms|individual_view_stages:employee.stage_id }}

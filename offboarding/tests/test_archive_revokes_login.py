@@ -60,7 +60,7 @@ class ArchivedStageRevokesLoginTests(TestCase):
         self.client.force_login(self.admin_user)
 
     def _move_to(self, stage):
-        return self.client.get(
+        return self.client.post(
             reverse("offboarding-change-stage"),
             {"employee_ids": [self.record.pk], "stage_id": stage.pk},
             HTTP_HX_REQUEST="true",

@@ -57,7 +57,7 @@
                     {% if request.user.employee_get|is_any_stage_manager or perms.offboarding.change_offboarding or perms.offboarding.change_offboardingemployee %}
                         <span
                             class="float-end"
-                            hx-get="{% url 'offboarding-note-delete' note.id %}"
+                            hx-post="{% url 'offboarding-note-delete' note.id %}"
                             hx-target="#offboardingNoteItem{{note.id}}"
                             hx-on:click="setTimeout(() => {reloadMessage(this);},100);"
                             hx-swap="outerHTML swap:.5s"
@@ -90,7 +90,7 @@
                                     <img
                                         src="{% static 'images/ui/minus-icon.png' %}"
                                         style="display: block; width: 50%; height: 50%"
-                                        hx-get="{% url 'delete-note-attachment' %}?ids={{ file.id }}&employee_id={{ employee.id }}"
+                                        hx-post="{% url 'delete-note-attachment' %}?ids={{ file.id }}&employee_id={{ employee.id }}"
                                         hx-target="#noteFileItem{{file.id}}"
                                         hx-swap="outerHTML"
                                         hx-on:click="setTimeout(() => {reloadMessage(this);},100);"
