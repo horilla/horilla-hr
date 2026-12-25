@@ -67,7 +67,7 @@ class ReportSubscriptionForm(ModelForm):
         super().__init__(*args, **kwargs)
 
         self.fields["recipients_employees"] = HorillaMultiSelectField(
-            queryset=Employee.objects.all(),
+            queryset=ReportSubscription.eligible_recipients(Employee.objects.all()),
             required=False,
             widget=HorillaMultiSelectWidget(
                 filter_route_name="employee-widget-filter",

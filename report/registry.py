@@ -10,6 +10,7 @@ from typing import Callable, Optional
 from django.apps import apps
 from django.utils.translation import gettext_lazy as _
 
+from report.data_permissions import holds_all, report_permissions
 from report.engine import ReportFilters
 
 QueryFn = Callable[[ReportFilters], dict]
@@ -23,13 +24,10 @@ class ReportDefinition:
     name: str
     domain: str
     description: str
-    permission: str
     query_fn: QueryFn
-    # Additional permissions that also grant this report, any-of. Lets a
-    # report be granted on its own subject-matter permission without
-    # revoking access from roles that only hold the primary one -- swapping
-    # `permission` outright would silently drop existing users on upgrade.
-    alt_permissions: tuple[str, ...] = field(default_factory=tuple)
+    # Filled from report.data_permissions when the report is registered. A
+    # definition built outside the catalog names its own single permission.
+    permission: str = ""
     explorer_url_name: Optional[str] = None
     export_model: Optional[str] = None
     required_apps: tuple[str, ...] = field(default_factory=tuple)
@@ -42,14 +40,20 @@ class ReportDefinition:
     def is_available(self) -> bool:
         return all(apps.is_installed(app) for app in self.required_apps)
 
+    @property
+    def permissions(self) -> tuple[str, ...]:
+        """Every permission this report asks for; the user must hold them all."""
+        listed = report_permissions(self.slug)
+        if listed is not None:
+            return listed
+        return (self.permission,) if self.permission else ()
+
     def user_has_permission(self, user) -> bool:
-        if not user or not user.is_authenticated:
-            return False
-        if user.is_superuser:
-            return True
-        if user.has_perm(self.permission):
-            return True
-        return any(user.has_perm(perm) for perm in self.alt_permissions)
+        permissions = self.permissions
+        if not permissions:
+            # A report that names no permission is for superusers only.
+            return bool(user and user.is_authenticated and user.is_superuser)
+        return holds_all(user, permissions)
 
 
 _REGISTRY: dict[str, ReportDefinition] = {}
@@ -65,6 +69,14 @@ DOMAIN_LABELS = {
 
 def register(definition: ReportDefinition) -> ReportDefinition:
     """Register a standard report definition."""
+    listed = report_permissions(definition.slug)
+    if listed is None and not definition.permission:
+        raise ValueError(
+            f"Report {definition.slug} names no permission: add it to "
+            "report.data_permissions.REPORT_PERMISSIONS"
+        )
+    if listed:
+        definition.permission = listed[0]
     _REGISTRY[definition.slug] = definition
     return definition
 

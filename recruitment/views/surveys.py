@@ -126,6 +126,7 @@ def survey_preview(request, pk=None):
 
 
 @login_required
+@permission_required(perm="recruitment.change_recruitmentsurvey")
 def question_order_update(request):
     if request.method == "POST":
         # Extract data from the request

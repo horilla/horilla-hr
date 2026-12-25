@@ -518,15 +518,31 @@ def resolve_project_import_company(
     return company, None
 
 
-def process_project_records(data_frame, selected_company=None, allowed_ids=None):
+def can_overwrite_project_on_import(user, project):
+    """
+    An import row that names an existing project rewrites it. That takes the
+    change permission, or being a manager of that project.
+    """
+    if user is None:
+        return False
+    if user.has_perm("project.change_project"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    return bool(employee and project.managers.filter(pk=employee.pk).exists())
+
+
+def process_project_records(
+    data_frame, selected_company=None, allowed_ids=None, user=None
+):
     """
     Validate and save the rows of a project import file.
 
     Returns ``(created_count, error_list)``; every failed row is returned as
     its original cells plus ``* Error`` entries, ready for the error report.
     Valid rows are saved even when others fail. A title that already exists in
-    the same company is updated (as the importer always did); the same title
-    in another company is a separate project (title + company is unique).
+    the same company is updated when ``user`` may change that project, and
+    reported as an error otherwise; the same title in another company is a
+    separate project (title + company is unique).
     """
     from django.db import transaction
 
@@ -617,6 +633,11 @@ def process_project_records(data_frame, selected_company=None, allowed_ids=None)
             existing = (
                 Project.objects.entire().filter(title=title, company_id=company).first()
             )
+            if existing and not can_overwrite_project_on_import(user, existing):
+                errors["Title Error"] = _(
+                    "A project with this title already exists. "
+                    "You do not have permission to change it."
+                )
 
         if not errors:
             try:

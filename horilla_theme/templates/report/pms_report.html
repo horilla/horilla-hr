@@ -204,9 +204,9 @@
                     {% trans "Choose Report" %} :
                 </span>
                 <select id="model-select" class="oh-select mb-2" style="width: 200px">
-                    <option value="objective">{% trans "Objectives" %}</option>
-                    <option value="employeeobjective">{% trans "Employee Objective" %}</option>
-                    <option value="feedback">{% trans "Feedback" %}</option>
+                    {% if "objective" in allowed_models %}<option value="objective">{% trans "Objectives" %}</option>{% endif %}
+                    {% if "employeeobjective" in allowed_models %}<option value="employeeobjective">{% trans "Employee Objective" %}</option>{% endif %}
+                    {% if "feedback" in allowed_models %}<option value="feedback">{% trans "Feedback" %}</option>{% endif %}
                 </select>
             </div>
 
@@ -845,7 +845,9 @@
                 });
 
                 // Initial load
-                loadPivotData("objective");
+                var initialModel = $("#model-select").val();
+                updateReportHeading(initialModel);
+                loadPivotData(initialModel);
                 refreshTemplateList();
 
 

@@ -445,6 +445,7 @@ def project_import(request):
             data_frame.astype(object).replace({np.nan: None}),
             selected_company=get_session_company(request),
             allowed_ids=allowed_ids,
+            user=request.user,
         )
     except Exception as exception:
         logger.error(f"Project import error: {exception}")

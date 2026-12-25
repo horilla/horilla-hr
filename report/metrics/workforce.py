@@ -9,6 +9,7 @@ from datetime import date
 from django.db.models import Count, Q
 from django.utils.translation import gettext as _
 
+from report.data_permissions import drilldown_limit
 from report.engine import (
     ReportFilters,
     apply_org_filters,
@@ -1092,7 +1093,7 @@ def workforce_composition_drilldown(
     else:
         return empty_drilldown(title, dimension, value, _("Unsupported dimension."))
 
-    limit = int((params.get("limit") or filters.extra.get("row_limit") or 200))
+    limit = drilldown_limit(params, filters)
     total = qs.count()
     rows = []
     for emp in qs.select_related(
@@ -1219,7 +1220,7 @@ def _turnover_hires_drilldown(
     if not rows_in:
         return empty_drilldown(title, "hires", value)
 
-    limit = int(params.get("limit") or filters.extra.get("row_limit") or 200)
+    limit = drilldown_limit(params, filters)
     rows = [
         {
             "employee": str(w.employee_id),
@@ -1297,7 +1298,7 @@ def joiners_leavers_drilldown(
     if not qs:
         return empty_drilldown(_("Joiners in period"), dimension or "joiners", value)
 
-    limit = int((params.get("limit") or filters.extra.get("row_limit") or 200))
+    limit = drilldown_limit(params, filters)
     total = len(qs)
     rows = []
     for wi in qs[:limit]:

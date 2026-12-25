@@ -9,11 +9,15 @@ from base.methods import has_export_access
 from base.models import Company
 from employee.filters import EmployeeFilter
 from employee.models import Employee
-from horilla.decorators import login_required, permission_required
+from horilla.decorators import login_required
 from report.dynamic_filter_utils import (
     RELATIVE_DATE_OPERATORS,
     parse_multi_value,
     resolve_relative_date_range,
+)
+from report.data_permissions import (
+    explorer_data_required,
+    explorer_page_required,
 )
 from report.pivot_limits import pivot_json_with_meta
 
@@ -205,7 +209,7 @@ def apply_dynamic_filters(qs, request):
 
 
 @login_required
-@permission_required(perm="employee.view_employee")
+@explorer_data_required("employee")
 def employee_filter_field_options(request):
     """
     Distinct values available for a given dynamic-filter field, so the
@@ -241,7 +245,7 @@ def employee_filter_field_options(request):
 
 
 @login_required
-@permission_required(perm="employee.view_employee")
+@explorer_page_required("employee")
 def employee_report(request):
     company = "all"
     selected_company = request.session.get("selected_company")
@@ -253,6 +257,7 @@ def employee_report(request):
         "report/employee_report.html",
         {
             "company": company,
+            "allowed_models": request.report_allowed_models,
             "f": EmployeeFilter(),
             "export_access": has_export_access(request, Employee),
         },
@@ -260,7 +265,7 @@ def employee_report(request):
 
 
 @login_required
-@permission_required(perm="employee.view_employee")
+@explorer_data_required("employee")
 def employee_pivot(request):
     qs = Employee.objects.all()
     # EmployeeFilter.is_active carries initial=True, but django-filter's

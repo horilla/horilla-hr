@@ -309,6 +309,29 @@ def can_update_key_result_progress(user, employee_objective):
     )
 
 
+def can_edit_employee_key_result(user, key_result_or_objective):
+    """
+    Editing a key result of an employee: the objective or key result change
+    permissions, or a manager of the objective.
+    """
+    if (
+        user.has_perm("pms.change_objective")
+        or user.has_perm("pms.change_employeeobjective")
+        or user.has_perm("pms.change_employeekeyresult")
+    ):
+        return True
+    employee_objective = getattr(
+        key_result_or_objective, "employee_objective_id", key_result_or_objective
+    )
+    if not employee_objective:
+        return False
+    employee = getattr(user, "employee_get", None)
+    return bool(
+        employee
+        and employee_objective.objective_id.managers.filter(pk=employee.pk).exists()
+    )
+
+
 def can_archive_objective(user, objective):
     """A holder of the change permission or a manager of the objective."""
     if (

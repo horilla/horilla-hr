@@ -7,6 +7,7 @@ from datetime import timedelta
 from django.db.models import Count, Q, Sum
 from django.utils.translation import gettext as _
 
+from report.data_permissions import drilldown_limit
 from report.engine import ReportFilters, apply_org_filters, iter_months
 
 
@@ -829,7 +830,7 @@ def leave_liability_drilldown(
         employee_prefix="employee_id",
     )
     qs = apply_subordinate_scope(
-        request, qs, perm="leave.view_leaverequest", field="employee_id"
+        request, qs, perm="leave.view_availableleave", field="employee_id"
     )
     if filters.leave_type_id:
         qs = qs.filter(leave_type_id=filters.leave_type_id)
@@ -845,7 +846,7 @@ def leave_liability_drilldown(
         if value
         else _("Open leave balance")
     )
-    limit = int((params.get("limit") or filters.extra.get("row_limit") or 200))
+    limit = drilldown_limit(params, filters)
     qs = qs.select_related(
         "employee_id",
         "leave_type_id",
@@ -983,7 +984,7 @@ def overtime_analysis_drilldown(
         .annotate(seconds=_Sum("overtime_second"))
         .order_by("-seconds")
     )
-    limit = int((params.get("limit") or filters.extra.get("row_limit") or 200))
+    limit = drilldown_limit(params, filters)
     grouped = list(grouped)
     if not grouped:
         return empty_drilldown(title, dimension, value)

@@ -1394,6 +1394,7 @@ def stage_view(request):
 
 @login_required
 @hx_request_required
+@permission_required(perm="recruitment.view_stage")
 def stage_data(request, rec_id):
     stages = StageFilter(request.GET).qs.filter(recruitment_id__id=rec_id)
     previous_data = request.GET.urlencode()

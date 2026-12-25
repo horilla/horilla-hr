@@ -107,9 +107,10 @@ class HistoryAndPayrollDashboardAuthzTests(TestCase):
         self.client_for(self.owner_user).post(self.revert_url(), **HX)
         self.assertEqual(self.current_balance(), 7)
 
-    def test_change_permission_holder_can_revert(self):
+    def test_change_permission_holder_cannot_revert_a_balance(self):
+        """Leave balances have no revert rule: they change through their form."""
         self.client_for(self.hr_user).post(self.revert_url(), **HX)
-        self.assertEqual(self.current_balance(), 10)
+        self.assertEqual(self.current_balance(), 7)
 
     def test_snapshot_must_belong_to_the_record_in_the_url(self):
         other = make_available_leave(

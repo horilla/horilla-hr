@@ -121,9 +121,8 @@ class RegistryTests(SimpleTestCase):
             self.assertIsNotNone(definition, f"{slug} not registered")
             self.assertEqual(definition.domain, domain)
             self.assertTrue(callable(definition.query_fn))
-            # Each carries its own subject-matter permission so it can be
-            # granted without handing over unrelated access.
-            self.assertTrue(definition.alt_permissions)
+            # Each asks for the view permission of its own records.
+            self.assertTrue(definition.permissions)
 
     def test_retired_slugs_still_resolve(self):
         "Consolidated reports keep resolving so bookmarks do not 404."
@@ -138,16 +137,17 @@ class RegistryTests(SimpleTestCase):
             )
             self.assertEqual(definition.slug, survivor)
 
-    def test_compliance_reports_grantable_independently(self):
-        "Compliance must not require full workforce analytics access."
+    def test_compliance_reports_need_their_own_permission(self):
+        "A report opens with the view permission of its records, not a neighbour's."
         import report.metrics  # noqa: F401
         from report.registry import get_report
 
         definition = get_report("document-expiry-aging")
-        self.assertIn("horilla_documents.view_document", definition.alt_permissions)
+        self.assertEqual(definition.permissions, ("horilla_documents.view_document",))
 
         class _User:
             is_authenticated = True
+            is_active = True
             is_superuser = False
 
             def __init__(self, perms):
@@ -156,12 +156,10 @@ class RegistryTests(SimpleTestCase):
             def has_perm(self, perm):
                 return perm in self._perms
 
-        # Granted on its own subject-matter permission ...
         self.assertTrue(
             definition.user_has_permission(_User({"horilla_documents.view_document"}))
         )
-        # ... without revoking anyone who only holds the original one.
-        self.assertTrue(
+        self.assertFalse(
             definition.user_has_permission(_User({"employee.view_employee"}))
         )
         self.assertFalse(definition.user_has_permission(_User({"asset.view_asset"})))

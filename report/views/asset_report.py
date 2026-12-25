@@ -10,11 +10,15 @@ if apps.is_installed("asset"):
     from asset.models import Asset
     from base.methods import has_export_access
     from base.models import Company
-    from horilla.decorators import login_required, permission_required
+    from horilla.decorators import login_required
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
+    )
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -204,7 +208,7 @@ if apps.is_installed("asset"):
         return combined if combined is not None else qs
 
     @login_required
-    @permission_required(perm="asset.view_asset")
+    @explorer_data_required("asset")
     def asset_filter_field_options(request):
         """
         Distinct values available for a given dynamic-filter field, so the
@@ -239,7 +243,7 @@ if apps.is_installed("asset"):
         return JsonResponse({"options": options})
 
     @login_required
-    @permission_required(perm="asset.view_asset")
+    @explorer_page_required("asset")
     def asset_report(request):
         company = "all"
         selected_company = request.session.get("selected_company")
@@ -251,12 +255,13 @@ if apps.is_installed("asset"):
             "report/asset_report.html",
             {
                 "company": company,
+                "allowed_models": request.report_allowed_models,
                 "export_access": has_export_access(request, Asset),
             },
         )
 
     @login_required
-    @permission_required(perm="asset.view_asset")
+    @explorer_data_required("asset")
     def asset_pivot(request):
         qs = Asset.objects.all()
         qs = apply_dynamic_filters(qs, request)

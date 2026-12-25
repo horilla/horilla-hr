@@ -204,8 +204,8 @@
                     {% trans "Choose Report" %} :
                 </span>
                 <select id="model-select" class="oh-select mb-2" style="width: 200px">
-                    <option value="payslip">{% trans "Payslip" %}</option>
-                    <option value="allowance">{% trans "Allowance & Deduction" %}</option>
+                    {% if "payslip" in allowed_models %}<option value="payslip">{% trans "Payslip" %}</option>{% endif %}
+                    {% if "allowance" in allowed_models %}<option value="allowance">{% trans "Allowance & Deduction" %}</option>{% endif %}
                 </select>
             </div>
 
@@ -1784,7 +1784,9 @@
         }
 
         // Initial load
-        loadPivotData("payslip");
+        var initialModel = $("#model-select").val();
+        updateReportHeading(initialModel);
+        loadPivotData(initialModel);
         refreshTemplateList();
 
         // Model selection change event: switch which fields the Filters

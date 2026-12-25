@@ -7,19 +7,8 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
 from horilla.decorators import login_required
+from report.data_permissions import EXPLORER_PERMISSIONS, user_can_use_explorer
 from report.models import ReportTemplate
-
-# Each explorer's slug (a sub-type suffix is allowed) and the permission that
-# opens that explorer. Saving or reading a layout needs the same permission.
-_SLUG_PERMS = (
-    ("employee_report", "employee.view_employee"),
-    ("asset_report", "asset.view_asset"),
-    ("attendance_report", "attendance.view_attendance"),
-    ("leave_report", "leave.view_leaverequest"),
-    ("payroll_report", "payroll.view_payslip"),
-    ("pms_report", "pms.view_objective"),
-    ("recruitment_report", "recruitment.view_recruitment"),
-)
 
 # The only keys the pivot explorer reads from a stored layout.
 _CONFIG_KEYS = (
@@ -37,10 +26,18 @@ _CONFIG_KEYS = (
 
 
 def _can_use_slug(user, report_slug):
+    """
+    A layout belongs to one explorer dataset: "<explorer>_report" or
+    "<explorer>_report_<dataset>". Saving or reading it needs the permissions
+    of that dataset.
+    """
     slug = report_slug or ""
-    for prefix, perm in _SLUG_PERMS:
-        if slug == prefix or slug.startswith(prefix + "_"):
-            return user.has_perm(perm)
+    for explorer in EXPLORER_PERMISSIONS:
+        prefix = f"{explorer}_report"
+        if slug == prefix:
+            return user_can_use_explorer(user, explorer)
+        if slug.startswith(prefix + "_"):
+            return user_can_use_explorer(user, explorer, slug[len(prefix) + 1 :])
     return user.is_superuser
 
 

@@ -211,8 +211,8 @@
                     {% trans "Choose Report" %} :
                 </span>
                 <select id="model-select" class="oh-select mb-2" style="width: 200px">
-                    <option value="leave_request">{% trans "Leave Request" %}</option>
-                    <option value="available_leave">{% trans "Available Leave" %}</option>
+                    {% if "leave_request" in allowed_models %}<option value="leave_request">{% trans "Leave Request" %}</option>{% endif %}
+                    {% if "available_leave" in allowed_models %}<option value="available_leave">{% trans "Available Leave" %}</option>{% endif %}
                 </select>
             </div>
 
@@ -787,7 +787,9 @@
             };
 
             // Initial load
-            loadPivotData("leave_request");
+            var initialModel = $("#model-select").val();
+            updateReportHeading(initialModel);
+            loadPivotData(initialModel);
             refreshTemplateList();
 
             // Model selection change event: the field catalog is different

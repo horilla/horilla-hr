@@ -12,17 +12,24 @@ from typing import Optional
 from django.apps import apps
 from django.db.models import Q
 
+from base.auth_backends import get_user_groups_for_company
 from base.methods import has_export_access
 from report.models import ReportAccess
 from report.personalization import session_company_id
 from report.registry import ReportDefinition
 
 
-def _user_group_ids(user) -> set[int]:
+def _user_group_ids(user, company_id: Optional[int] = None) -> set[int]:
+    """
+    The groups the user holds in the company in question. Without a company
+    the selected company decides, as for every other permission.
+    """
     if not user or not user.is_authenticated:
         return set()
     try:
-        return set(user.groups.values_list("id", flat=True))
+        return set(
+            get_user_groups_for_company(user, company_id).values_list("id", flat=True)
+        )
     except Exception:
         return set()
 
@@ -40,9 +47,11 @@ def _rule_matches_report(rule: ReportAccess, slug: str, domain: str) -> bool:
     return True
 
 
-def _rule_applies_to_user(rule: ReportAccess, user) -> bool:
+def _rule_applies_to_user(
+    rule: ReportAccess, user, company_id: Optional[int] = None
+) -> bool:
     if rule.group_id:
-        if rule.group_id not in _user_group_ids(user):
+        if rule.group_id not in _user_group_ids(user, company_id):
             return False
     perm = (rule.permission or "").strip()
     if perm and not user.has_perm(perm):
@@ -76,7 +85,7 @@ def matching_access_rules(
     for rule in qs:
         if not _rule_matches_report(rule, definition.slug, definition.domain):
             continue
-        if not _rule_applies_to_user(rule, user):
+        if not _rule_applies_to_user(rule, user, company_id):
             continue
         matched.append(rule)
     return matched

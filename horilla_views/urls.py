@@ -4,6 +4,7 @@ horilla_views/urls.py
 
 from django.urls import path, re_path
 
+from horilla_audit.revert import HistoryRevertView
 from horilla_views import views
 from horilla_views.generic.cbv import history
 from horilla_views.generic.cbv.views import (
@@ -68,7 +69,7 @@ urlpatterns = list_view_routes + [
     ),
     path(
         "horilla-history-revert/<int:pk>/<int:history_id>/",
-        history.HorillaHistoryView.as_view(),
+        HistoryRevertView.as_view(),
         name="history-revert",
     ),
     path(

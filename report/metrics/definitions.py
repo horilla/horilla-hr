@@ -1,5 +1,7 @@
 """
 Register all Phase-1 (and compliance) standard reports with the registry.
+
+The permissions each report asks for are listed in report.data_permissions.
 """
 
 from django.utils.translation import gettext_lazy as _
@@ -94,7 +96,6 @@ def _load():
             description=_(
                 "Headcount, FTE proxy, and distribution by dept/type/job/location."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.workforce_composition,
             drilldown_fn=workforce.workforce_composition_drilldown,
             explorer_url_name="employee-report",
@@ -112,7 +113,6 @@ def _load():
                 "DEI / representation — gender and age bands plus leadership mix. "
                 "Authorized roles only; marital status excluded from default view."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.diversity_snapshot,
             explorer_url_name="employee-report",
             export_model="employee.Employee",
@@ -126,7 +126,6 @@ def _load():
             name=_("Tenure & Longevity"),
             domain="workforce",
             description=_("Average tenure and tenure bands by department."),
-            permission="employee.view_employee",
             query_fn=workforce.tenure_longevity,
             explorer_url_name="employee-report",
             export_model="employee.Employee",
@@ -143,7 +142,6 @@ def _load():
                 "Hires vs all exits (offboarding / resignation / inactive fallback), "
                 "period turnover rate, and first-year exit proxy — no voluntary split."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.turnover_attrition,
             drilldown_fn=workforce.turnover_attrition_drilldown,
             explorer_url_name="employee-report",
@@ -161,7 +159,6 @@ def _load():
                 "Period joiners and leavers (with exit source), net change, and "
                 "approximate month-end headcount trend."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.joiners_leavers,
             drilldown_fn=workforce.joiners_leavers_drilldown,
             explorer_url_name="employee-report",
@@ -180,7 +177,6 @@ def _load():
             description=_(
                 "Present days, late comes, overtime, and department breakdown."
             ),
-            permission="attendance.view_attendance",
             query_fn=time_leave.attendance_summary,
             explorer_url_name="attendance-report",
             export_model="attendance.Attendance",
@@ -197,7 +193,6 @@ def _load():
                 "Unscheduled absence vs calendar expected days (holidays/company "
                 "leaves subtracted; approved leave excluded from absence)."
             ),
-            permission="attendance.view_attendance",
             query_fn=time_leave.absenteeism_rate,
             explorer_url_name="attendance-report",
             export_model="attendance.Attendance",
@@ -214,7 +209,6 @@ def _load():
                 "OT hours by department (default). Named employee rows require "
                 "?include_names=1 and attendance.change_attendance."
             ),
-            permission="attendance.view_attendance",
             query_fn=time_leave.overtime_analysis,
             drilldown_fn=time_leave.overtime_analysis_drilldown,
             explorer_url_name="attendance-report",
@@ -232,7 +226,6 @@ def _load():
                 "Planner ratio of period-approved leave days to the current "
                 "entitlement snapshot — not an employee consumption nudge."
             ),
-            permission="leave.view_leaverequest",
             query_fn=time_leave.leave_utilization,
             explorer_url_name="leave-report",
             export_model="leave.LeaveRequest",
@@ -249,7 +242,6 @@ def _load():
                 "Open leave balances in days (available + carry forward) by type/dept — "
                 "not a currency liability."
             ),
-            permission="leave.view_leaverequest",
             query_fn=time_leave.leave_liability,
             drilldown_fn=time_leave.leave_liability_drilldown,
             explorer_url_name="leave-report",
@@ -269,7 +261,6 @@ def _load():
                 "Gross, net, deductions by department. Employer cost shown as gross proxy "
                 "until contribution components exist."
             ),
-            permission="payroll.view_payslip",
             query_fn=payroll.labor_cost_summary,
             explorer_url_name="payroll-report",
             export_model="payroll.Payslip",
@@ -286,7 +277,6 @@ def _load():
                 "Allowance and deduction component mix from payslip heads "
                 "(falls back to unsplit gross with an explicit hint)."
             ),
-            permission="payroll.view_payslip",
             query_fn=payroll.cost_composition,
             explorer_url_name="payroll-report",
             export_model="payroll.Payslip",
@@ -303,7 +293,6 @@ def _load():
                 "Gross cost per active headcount and average pay by department "
                 "(not hours-based FTE)."
             ),
-            permission="payroll.view_payslip",
             query_fn=payroll.payroll_headcount_cost,
             explorer_url_name="payroll-report",
             export_model="payroll.Payslip",
@@ -320,7 +309,6 @@ def _load():
                 "Confidential payslip register for the selected period. Export requires "
                 "export permission (matrix can_export); treat named pay rows as ops-only."
             ),
-            permission="payroll.view_payslip",
             query_fn=payroll.payslip_register,
             drilldown_fn=payroll.payslip_register_drilldown,
             explorer_url_name="payroll-report",
@@ -340,7 +328,6 @@ def _load():
                 "Stage snapshot of candidates in period (not sequential conversion), "
                 "plus mutually exclusive source mix."
             ),
-            permission="recruitment.view_recruitment",
             query_fn=talent.recruitment_funnel,
             drilldown_fn=talent.recruitment_funnel_drilldown,
             explorer_url_name="recruitment-report",
@@ -358,7 +345,6 @@ def _load():
                 "Average and median days from application (created_at) to joining_date; "
                 "open requisition aging."
             ),
-            permission="recruitment.view_recruitment",
             query_fn=talent.time_to_hire,
             explorer_url_name="recruitment-report",
             export_model="recruitment.Candidate",
@@ -372,7 +358,6 @@ def _load():
             name=_("Offer & Acceptance"),
             domain="talent",
             description=_("Offer letter status mix and acceptance rate."),
-            permission="recruitment.view_recruitment",
             query_fn=talent.offer_acceptance,
             explorer_url_name="recruitment-report",
             export_model="recruitment.Candidate",
@@ -389,7 +374,6 @@ def _load():
                 "Onboarding stage and task completion for candidates who started "
                 "onboarding in the selected period (tasks scoped to those candidates)."
             ),
-            permission="recruitment.view_recruitment",
             query_fn=talent.onboarding_progress,
             explorer_url_name="recruitment-report",
             export_model="recruitment.Candidate",
@@ -405,7 +389,6 @@ def _load():
             description=_(
                 "Objective/KR status and progress bands — not a performance rating curve."
             ),
-            permission="pms.view_objective",
             query_fn=talent.performance_distribution,
             explorer_url_name="pms-report",
             export_model="pms.EmployeeObjective",
@@ -424,8 +407,6 @@ def _load():
                 "Global audit log volume by action and model (not company-scoped). "
                 "Prefer ReportAccess matrix for production tenants."
             ),
-            permission="employee.view_employee",
-            alt_permissions=("horilla_audit.view_audittag",),
             query_fn=compliance.audit_activity,
             export_model=None,
             required_apps=(),
@@ -444,7 +425,6 @@ def _load():
             description=_(
                 "Manager count, average span, and manager-to-headcount ratio."
             ),
-            permission="employee.view_employee",
             query_fn=packs.span_of_control,
             explorer_url_name="employee-report",
             export_model="employee.Employee",
@@ -461,7 +441,6 @@ def _load():
                 "Age of open candidates since application (created_at) by stage — "
                 "not stage-entry age unless audit history is wired later."
             ),
-            permission="recruitment.view_recruitment",
             query_fn=packs.pipeline_aging,
             explorer_url_name="recruitment-report",
             export_model="recruitment.Candidate",
@@ -478,7 +457,6 @@ def _load():
                 "Hire conversion by mutually exclusive source buckets "
                 "(referral first; no double-count)."
             ),
-            permission="recruitment.view_recruitment",
             query_fn=packs.source_quality,
             explorer_url_name="recruitment-report",
             export_model="recruitment.Candidate",
@@ -494,8 +472,6 @@ def _load():
             description=_(
                 "Overdue and upcoming horilla_documents expiry buckets (90-day horizon)."
             ),
-            permission="employee.view_employee",
-            alt_permissions=("horilla_documents.view_document",),
             query_fn=packs.document_expiry_aging,
             export_model="employee.Employee",
             required_apps=("employee", "horilla_documents"),
@@ -512,7 +488,6 @@ def _load():
             description=_(
                 "Opening headcount + joiners − leavers = closing bridge for the period."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.headcount_bridge,
             explorer_url_name="employee-report",
             export_model="employee.Employee",
@@ -529,7 +504,6 @@ def _load():
                 "Exits by source, department, and tenure at exit — no voluntary/"
                 "involuntary split until reason fields exist."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.exit_analysis,
             drilldown_fn=workforce.exit_analysis_drilldown,
             explorer_url_name="employee-report",
@@ -546,7 +520,6 @@ def _load():
             description=_(
                 "Share of period joiners who exit within 90 days of joining."
             ),
-            permission="employee.view_employee",
             query_fn=workforce.new_hire_90_day_attrition,
             drilldown_fn=workforce.new_hire_90_day_attrition_drilldown,
             explorer_url_name="employee-report",
@@ -564,7 +537,6 @@ def _load():
                 "Calendar-aware unscheduled absence for the selected period "
                 "(holidays/company leave subtracted; approved leave excluded)."
             ),
-            permission="attendance.view_attendance",
             query_fn=time_leave.unscheduled_absence,
             explorer_url_name="attendance-report",
             export_model="attendance.Attendance",
@@ -581,11 +553,6 @@ def _load():
                 "Employment contracts ending and documents with expiry_date. "
                 "Visa-like classification is title-based only — not a legal visa register."
             ),
-            permission="employee.view_employee",
-            alt_permissions=(
-                "horilla_documents.view_document",
-                "payroll.view_contract",
-            ),
             query_fn=compliance.visa_contract_expiry,
             export_model="employee.Employee",
             required_apps=("employee",),
@@ -601,7 +568,6 @@ def _load():
                 "90-day retention of hires with joining_date in period — not a "
                 "performance quality score."
             ),
-            permission="recruitment.view_recruitment",
             query_fn=talent.quality_of_hire,
             explorer_url_name="recruitment-report",
             export_model="recruitment.Candidate",
@@ -618,8 +584,6 @@ def _load():
                 "Active employees who cannot be paid: missing bank details or "
                 "no active contract. An exception report -- empty is good."
             ),
-            permission="payroll.view_payslip",
-            alt_permissions=("payroll.view_contract",),
             query_fn=payroll.payroll_readiness,
             explorer_url_name="payroll-report",
             export_model="employee.Employee",
@@ -636,8 +600,6 @@ def _load():
                 "Outstanding employee loans and advances: principal, recovered "
                 "installments and remaining balance."
             ),
-            permission="payroll.view_payslip",
-            alt_permissions=("payroll.view_loanaccount",),
             query_fn=payroll.loan_advance_ledger,
             explorer_url_name="payroll-report",
             export_model="payroll.LoanAccount",
@@ -654,8 +616,6 @@ def _load():
                 "Reimbursement and encashment claims by type and status, with "
                 "pending exposure before a payroll run closes."
             ),
-            permission="payroll.view_payslip",
-            alt_permissions=("payroll.view_reimbursement",),
             query_fn=payroll.reimbursement_register,
             explorer_url_name="payroll-report",
             export_model="payroll.Reimbursement",
@@ -672,8 +632,6 @@ def _load():
                 "Asset inventory by status, and how long each assigned asset "
                 "has been held -- the offboarding recovery control."
             ),
-            permission="asset.view_asset",
-            alt_permissions=("employee.view_employee",),
             query_fn=compliance.asset_register,
             export_model="asset.Asset",
             required_apps=("asset",),

@@ -10,13 +10,17 @@ if apps.is_installed("leave"):
 
     from base.methods import has_export_access
     from base.models import Company
-    from horilla.decorators import login_required, permission_required
+    from horilla.decorators import login_required
     from leave.filters import AssignedLeaveFilter, LeaveRequestFilter
     from leave.models import AvailableLeave, LeaveRequest
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
+    )
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -258,7 +262,7 @@ if apps.is_installed("leave"):
         return combined if combined is not None else qs
 
     @login_required
-    @permission_required(perm="leave.view_leaverequest")
+    @explorer_data_required("leave")
     def leave_filter_field_options(request):
         """
         Distinct values available for a given dynamic-filter field on the
@@ -300,7 +304,7 @@ if apps.is_installed("leave"):
         return JsonResponse({"options": options})
 
     @login_required
-    @permission_required(perm="leave.view_leaverequest")
+    @explorer_page_required("leave")
     def leave_report(request):
         company = "all"
         selected_company = request.session.get("selected_company")
@@ -319,6 +323,7 @@ if apps.is_installed("leave"):
             "report/leave_report.html",
             {
                 "company": company,
+                "allowed_models": request.report_allowed_models,
                 "form": leave_request_filter.form,
                 "f": AssignedLeaveFilter(),
                 "export_access_map": export_access_map,
@@ -326,7 +331,7 @@ if apps.is_installed("leave"):
         )
 
     @login_required
-    @permission_required(perm="leave.view_leaverequest")
+    @explorer_data_required("leave")
     def leave_pivot(request):
         model_type = request.GET.get(
             "model", "leave_request"

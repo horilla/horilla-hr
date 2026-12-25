@@ -10,13 +10,17 @@ if apps.is_installed("recruitment"):
 
     from base.methods import has_export_access
     from base.models import Company
-    from horilla.decorators import login_required, permission_required
+    from horilla.decorators import login_required
     from recruitment.filters import CandidateFilter, RecruitmentFilter
     from recruitment.models import Candidate, Recruitment
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
+    )
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -326,7 +330,7 @@ if apps.is_installed("recruitment"):
         return combined if combined is not None else qs
 
     @login_required
-    @permission_required(perm="recruitment.view_recruitment")
+    @explorer_data_required("recruitment")
     def recruitment_filter_field_options(request):
         """
         Distinct values available for a given dynamic-filter field on a given
@@ -376,7 +380,7 @@ if apps.is_installed("recruitment"):
         return JsonResponse({"options": options})
 
     @login_required
-    @permission_required(perm="recruitment.view_recruitment")
+    @explorer_page_required("recruitment")
     def recruitment_report(request):
         company = "all"
         selected_company = request.session.get("selected_company")
@@ -392,6 +396,7 @@ if apps.is_installed("recruitment"):
             "report/recruitment_report.html",
             {
                 "company": company,
+                "allowed_models": request.report_allowed_models,
                 "f": CandidateFilter(),
                 "fr": RecruitmentFilter(),
                 "export_access_map": {
@@ -403,7 +408,7 @@ if apps.is_installed("recruitment"):
         )
 
     @login_required
-    @permission_required(perm="recruitment.view_recruitment")
+    @explorer_data_required("recruitment")
     def recruitment_pivot(request):
         model_type = request.GET.get("model", "candidate")  # Default to Candidate
 
