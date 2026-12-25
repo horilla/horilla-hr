@@ -38,8 +38,11 @@ import logging
 from django.utils.translation import gettext_lazy as _
 from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
+from rest_framework_simplejwt.exceptions import InvalidToken
 
 from horilla.horilla_middlewares import set_selected_company
+
+from horilla_api.sessions import session_ended
 
 logger = logging.getLogger(__name__)
 
@@ -104,6 +107,10 @@ class TenantScopedJWTAuthentication(JWTAuthentication):
             return None
 
         user, validated_token = result
+        if session_ended(validated_token):
+            # Signed out: the access token goes with the session, not at its
+            # own expiry. Answered like any token that is no longer valid.
+            raise InvalidToken(_("This session was signed out."))
         employee = getattr(user, "employee_get", None)
         if employee is not None and not employee.is_active:
             # Tokens issued before an employee was archived must stop working at

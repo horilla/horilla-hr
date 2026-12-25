@@ -226,6 +226,7 @@ from horilla.methods import (
 )
 from horilla.startup_secrets import setup_password_problem
 from horilla_api.authentication import resolve_company_id
+from horilla_api.sessions import session_ended
 from horilla_audit.forms import HistoryTrackingFieldsForm
 from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingFields
 from horilla_auth.models import HorillaUser
@@ -9454,6 +9455,8 @@ def is_jwt_token_valid(auth_header):
     except (AuthenticationFailed, TokenError):
         # not a valid token (InvalidToken), or its account is closed or gone
         return None
+    if session_ended(validated_token):
+        return None  # signed out: refused at once, as the API does
     employee = getattr(user, "employee_get", None)
     if employee is not None and not employee.is_active:
         return None  # archived: refused at once, as the API does
