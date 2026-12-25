@@ -8,9 +8,16 @@ with the Django admin site, allowing them to be managed via the admin interface.
 
 from django.contrib import admin
 
+from horilla.secret_fields import admin_with_secrets
+
 from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArguments
 
 # Register your models here.
-admin.site.register(BiometricDevices)
+admin.site.register(
+    BiometricDevices,
+    admin_with_secrets(
+        "zk_password", "bio_password", "api_key", "api_secret", "api_token"
+    ),
+)
 admin.site.register(BiometricEmployees)
 admin.site.register(COSECAttendanceArguments)

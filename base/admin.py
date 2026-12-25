@@ -41,6 +41,7 @@ from base.models import (
     WorkTypeRequest,
     WorkTypeRequestComment,
 )
+from horilla.secret_fields import admin_with_secrets
 
 # Register your models here.
 
@@ -61,7 +62,7 @@ admin.site.register(RotatingShiftAssign)
 admin.site.register(ShiftRequest)
 admin.site.register(WorkTypeRequest)
 admin.site.register(Tags)
-admin.site.register(DynamicEmailConfiguration)
+admin.site.register(DynamicEmailConfiguration, admin_with_secrets("password"))
 admin.site.register(MultipleApprovalManagers)
 admin.site.register(ShiftRequestComment)
 admin.site.register(WorkTypeRequestComment)
