@@ -15,7 +15,10 @@ Three lists below say what is left out:
   in this list that no longer does so fails the test until its line is removed,
   so the list can only shrink. New routes are never added here.
 
-There is one test method per app, made at the end of the file.
+There is one test method per app, made at the end of the file. The apps are
+in three classes by their first letter (``PageRequestChangesNothingAToH``,
+``...IToO`` and ``...PToZ``), so that each class can be run on its own in
+under two minutes.
 """
 
 import datetime
@@ -505,7 +508,7 @@ class SeededRoutesCase(SecurityProofCase):
 
 
 class PageRequestChangesNothing(SeededRoutesCase):
-    """See the module text."""
+    """See the module text. The tests are in the three classes after this one."""
 
     def check_app(self, app):
         pending = set(NOT_YET_CONVERTED.get(app, ()))
@@ -555,6 +558,18 @@ class PageRequestChangesNothing(SeededRoutesCase):
             "these routes no longer change data on GET: take them out of "
             "NOT_YET_CONVERTED",
         )
+
+
+class PageRequestChangesNothingAToH(PageRequestChangesNothing):
+    """The apps from a to h."""
+
+
+class PageRequestChangesNothingIToO(PageRequestChangesNothing):
+    """The apps from i to o."""
+
+
+class PageRequestChangesNothingPToZ(PageRequestChangesNothing):
+    """The apps from p to z."""
 
 
 class ConvertedRoutesTakePost(SeededRoutesCase):
@@ -653,7 +668,13 @@ def _add_app_tests():
 
     for app in sorted({route[0] for route in all_routes()}):
         name = "test_get_changes_nothing_" + re.sub(r"\W", "_", app)
-        setattr(PageRequestChangesNothing, name, make(app))
+        if app[:1] < "i":
+            part = PageRequestChangesNothingAToH
+        elif app[:1] < "p":
+            part = PageRequestChangesNothingIToO
+        else:
+            part = PageRequestChangesNothingPToZ
+        setattr(part, name, make(app))
 
 
 _add_app_tests()
