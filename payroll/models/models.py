@@ -4468,9 +4468,16 @@ class Reimbursement(HorillaModel):
             if encashment_settings.bonus_amount is not None:
                 amount_for_bonus = encashment_settings.bonus_amount
 
-        # Setting the created use if the used dont have the permission
-        has_perm = request.user.has_perm("payroll.change_reimbursement")
-        if not has_perm:
+        # A new claim belongs to its author unless the author may file claims
+        # for others. A claim that exists keeps its owner, whoever saves it: an
+        # approval or a rejection must never move the claim, and its payout, to
+        # the person who decided.
+        if (
+            self._state.adding
+            and request is not None
+            and not request.user.has_perm("payroll.add_reimbursement")
+            and not request.user.has_perm("payroll.change_reimbursement")
+        ):
             self.employee_id = request.user.employee_get
         if self.type == "reimbursement" and self.attachment is None:
             raise ValidationError({"attachment": "This field is required"})

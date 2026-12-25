@@ -300,8 +300,7 @@ class ReimbursementView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        # A line manager sees (and, per ReimbusementApproveRejectView below,
-        # can now decide on) their reports' claims too, not only their own --
+        # A line manager sees their reports' claims too, not only their own --
         # filtersubordinates already returns everything for a
         # payroll.view_reimbursement holder, and always includes the
         # caller's own records alongside any subordinates'.
@@ -359,11 +358,15 @@ class ReimbursementView(APIView):
 class ReimbusementApproveRejectView(APIView):
     permission_classes = [IsAuthenticated]
 
-    # A reporting manager may now decide on their own report's claim, same as
-    # leave and attendance already work -- never their own claim, and never a
-    # claim belonging to someone outside their reporting chain.
+    # Deciding on a claim takes the payroll permission, as on the web. The
+    # decorator adds that nobody decides on the own claim.
     @approver_permission_required(Reimbursement, "payroll.change_reimbursement")
     def post(self, request, pk):
+        if not request.user.has_perm("payroll.change_reimbursement"):
+            return Response(
+                {"error": _("You don't have permission to decide on this claim.")},
+                status=403,
+            )
         reimbursement = Reimbursement.objects.filter(id=pk).first()
         if reimbursement is None:
             return Response({"error": "Not found"}, status=404)

@@ -33,7 +33,7 @@ ENDPOINT = "/api/payroll/reimbusement-approve-reject/{}"
 class ReimbursementApprovalIntegrityTests(TestCase):
     def setUp(self):
         self.client = APIClient()
-        company = make_company("Reimb Co")
+        company = self.company = make_company("Reimb Co")
         self.approver_user = make_user("reimb_approver", password="secret123")
         self.approver = make_employee(
             company=company,
@@ -165,3 +165,112 @@ class ReimbursementApprovalIntegrityTests(TestCase):
         claim.refresh_from_db()
         self.assertEqual(claim.status, "requested")
         self.assertEqual(float(claim.amount), 100.0)
+
+
+class ReimbursementOwnerTests(ReimbursementApprovalIntegrityTests):
+    """A decision on a claim never changes whose claim it is."""
+
+    def _manager_client(self):
+        from employee.models import EmployeeWorkInformation
+
+        user = make_user("reimb_manager", password="secret123")
+        manager = make_employee(
+            company=self.company,
+            email="reimb_manager@test.horilla",
+            user=user,
+        )
+        EmployeeWorkInformation.objects.filter(employee_id=self.claimant).update(
+            reporting_manager_id=manager
+        )
+        client = APIClient()
+        client.force_authenticate(user=type(user).objects.get(pk=user.pk))
+        return client, manager
+
+    def _paid_to(self, claim):
+        claim.refresh_from_db()
+        if claim.allowance_id is None:
+            return []
+        return list(claim.allowance_id.specific_employees.all())
+
+    def test_a_reporting_manager_without_the_permission_decides_nothing(self):
+        client, manager = self._manager_client()
+        for status in ("approved", "rejected"):
+            with self.subTest(status=status):
+                claim = self._claim()
+                response = client.post(
+                    ENDPOINT.format(claim.id), {"status": status}, format="json"
+                )
+                self.assertEqual(response.status_code, 403)
+                claim.refresh_from_db()
+                self.assertEqual(claim.status, "requested")
+                self.assertEqual(claim.employee_id, self.claimant)
+
+    def test_a_reporting_manager_cannot_set_the_amount_of_an_encashment(self):
+        client, manager = self._manager_client()
+        claim = self._claim(claim_type="bonus_encashment", amount=1)
+        before = float(claim.amount)
+        client.post(
+            ENDPOINT.format(claim.id),
+            {"status": "approved", "amount": "987654"},
+            format="json",
+        )
+        claim.refresh_from_db()
+        self.assertEqual(claim.status, "requested")
+        self.assertEqual(float(claim.amount), before)
+
+    def test_the_claimant_is_paid_when_payroll_approves(self):
+        claim = self._claim()
+        response = self.client.post(
+            ENDPOINT.format(claim.id), {"status": "approved"}, format="json"
+        )
+        self.assertEqual(response.status_code, 200)
+        claim.refresh_from_db()
+        self.assertEqual(claim.employee_id, self.claimant)
+        self.assertEqual(self._paid_to(claim), [self.claimant])
+
+    def test_saving_a_claim_as_somebody_else_keeps_its_owner(self):
+        """Whoever saves an existing claim, for whatever reason, the owner stays."""
+        from django.test import RequestFactory
+
+        from horilla.horilla_middlewares import _thread_locals
+
+        claim = self._claim()
+        client, manager = self._manager_client()
+        request = RequestFactory().post("/")
+        request.user = manager.employee_user_id
+        _thread_locals.request = request
+        claim.description = "looked at"
+        claim.save()
+        claim.refresh_from_db()
+        self.assertEqual(claim.employee_id, self.claimant)
+
+    def test_a_new_claim_without_the_permission_belongs_to_its_author(self):
+        from django.test import RequestFactory
+
+        from horilla.horilla_middlewares import _thread_locals
+
+        client, manager = self._manager_client()
+        request = RequestFactory().post("/")
+        request.user = manager.employee_user_id
+        _thread_locals.request = request
+        self.addCleanup(setattr, _thread_locals, "request", None)
+        claim = Reimbursement.objects.create(
+            title="Train",
+            type="reimbursement",
+            employee_id=self.claimant,
+            amount=50,
+            status="requested",
+            attachment="claims/receipt.pdf",
+            allowance_on=date.today(),
+        )
+        self.assertEqual(claim.employee_id, manager)
+
+    def test_a_claim_can_be_saved_outside_a_request(self):
+        from horilla.horilla_middlewares import _thread_locals
+
+        claim = self._claim()
+        _thread_locals.request = None
+        claim.description = "nightly job"
+        claim.save()
+        claim.refresh_from_db()
+        self.assertEqual(claim.employee_id, self.claimant)
