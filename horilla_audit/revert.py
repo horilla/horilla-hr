@@ -4,7 +4,7 @@ Reverting a record to an earlier state from its history.
 A revert is an edit. It is allowed only for the models listed here, and it
 goes through the edit form of that model: the same permission, the same
 fields and the same validation as an edit on the screen. Columns the form
-does not offer are left as they are.
+does not offer, and the fields the rule names as fixed, are left as they are.
 """
 
 from dataclasses import dataclass
@@ -26,6 +26,10 @@ class RevertRule:
 
     form: str
     allowed: str
+    # Fields a revert never changes: they keep the value of the record as it
+    # is now. The permission is checked on the record as it is now, so every
+    # field that decides who may edit the record belongs here.
+    fixed: tuple
 
 
 # "app_label.modelname" -> rule. A model that is not listed cannot be reverted.
@@ -33,6 +37,7 @@ REVERT_RULES = {
     "pms.employeekeyresult": RevertRule(
         form="pms.forms.EmployeeKeyResultForm",
         allowed="pms.access.can_edit_employee_key_result",
+        fixed=("employee_objective_id",),
     ),
 }
 
@@ -62,10 +67,9 @@ def revert_form(instance, snapshot):
         return None
     form_class = import_string(rule.form)
     names = list(form_class(instance=instance).fields)
-    data = {
-        name: "" if value is None else value
-        for name, value in model_to_dict(snapshot, fields=names).items()
-    }
+    values = model_to_dict(snapshot, fields=names)
+    values.update(model_to_dict(instance, fields=[n for n in names if n in rule.fixed]))
+    data = {name: "" if value is None else value for name, value in values.items()}
     return form_class(data, instance=instance)
 
 

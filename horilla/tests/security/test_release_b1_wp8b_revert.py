@@ -127,6 +127,42 @@ class HistoryRevertTests(SecurityProofCase):
         key_result.refresh_from_db()
         self.assertEqual(key_result.current_value, 60)
 
+    def _snapshot_in_another_objective(self, key_result):
+        """Make the old row of the key result point at a second objective."""
+        from pms.models import EmployeeObjective
+
+        elsewhere = EmployeeObjective.objects.create(
+            objective_id=key_result.employee_objective_id.objective_id,
+            employee_id=self.report,
+            start_date=TODAY,
+            end_date=TODAY + datetime.timedelta(days=30),
+        )
+        old = [row for row in key_result.history.all() if row.current_value == 10][-1]
+        type(old).objects.filter(history_id=old.history_id).update(
+            employee_objective_id=elsewhere
+        )
+        return elsewhere
+
+    def test_revert_never_moves_a_key_result_to_another_objective(self):
+        for persona in ("hr_manager", "superuser"):
+            key_result = self._key_result()
+            home = key_result.employee_objective_id_id
+            elsewhere = self._snapshot_in_another_objective(key_result)
+            grant(self.hr_user, "change_employeekeyresult")
+            self.client_as(persona).post(self._revert_url(key_result, 10), **self.HTMX)
+            key_result.refresh_from_db()
+            self.assertEqual(key_result.current_value, 10, persona)
+            self.assertEqual(key_result.employee_objective_id_id, home, persona)
+            self.assertNotEqual(home, elsewhere.pk)
+
+    def test_every_revert_rule_names_its_fixed_fields(self):
+        from horilla_audit.revert import REVERT_RULES, RevertRule
+
+        with self.assertRaises(TypeError):
+            RevertRule(form="x.Form", allowed="x.allowed")
+        for label, rule in REVERT_RULES.items():
+            self.assertIsInstance(rule.fixed, tuple, label)
+
     def test_snapshot_of_another_record_is_refused(self):
         first = self._key_result()
         second = self._key_result()
