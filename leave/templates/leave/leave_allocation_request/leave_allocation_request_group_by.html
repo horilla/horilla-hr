@@ -296,11 +296,16 @@
                                                             <div class="oh-btn-group" >
                                                                 {% if perms.leave.change_leaveallocationrequest or request.user|is_reportingmanager %}
                                                                     {% if leave_allocation_request.status == 'requested' %}
-                                                                        <a type="submit" href="{% url 'leave-allocation-request-approve' leave_allocation_request.id %}"
-                                                                            title="{% trans 'Approve' %}"
-                                                                            class="oh-btn oh-btn--success w-100">
+                                                                        <form method="post" action="{% url 'leave-allocation-request-approve' leave_allocation_request.id %}" style="display: contents">
+                                                                            {% csrf_token %}
+                                                                            <button
+                                                                                type="submit"
+                                                                                title="{% trans 'Approve' %}"
+                                                                                class="oh-btn oh-btn--success w-100"
+                                                                            >
                                                                             <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
-                                                                        </a>
+                                                                        </button>
+                                                                        </form>
                                                                     {% else %}
                                                                         <a type="submit" href="#" title="{% trans 'Approve' %}"
                                                                             class="oh-btn oh-btn--success oh-btn--disabled w-100">

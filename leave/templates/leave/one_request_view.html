@@ -62,13 +62,13 @@
 
 <div class="oh-modal__dialog-footer oh-timeoff-modal__footer">
     {% if leave_request.status != 'approved' %}
-        <a href="{% url 'request-approve' leave_request.id %}" class="oh-btn oh-btn--success">
+        <form method="post" action="{% url 'request-approve' leave_request.id %}" style="display: contents">{% csrf_token %}<button type="submit" class="oh-btn oh-btn--success">
             <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
             {% trans "Approve" %}
-        </a>
+        </button></form>
     {% else %}
         <a
-            href="{% url 'request-approve' leave_request.id %}"
+            href="#"
             class="oh-btn oh-btn--success oh-btn--disabled"
             onclick="event.preventDefault()"
         >

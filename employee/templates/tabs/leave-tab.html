@@ -278,10 +278,9 @@
               {% endif %}
             {% else %}
               {% if leave_request.is_approved and leave_request.status == 'requested' and leave_request.end_date >= current_date %}
-              <a href="{% url 'request-approve' leave_request.id %}" title="{% trans 'Approve' %}"
-                  class="oh-btn oh-btn--success w-100" {% if leave_request.end_date.month > current_date.month %} onclick = "leaveRequestConfirm('This leave request is for the month of {{leave_request.start_date|date:'F'}}. Approval depends on the {{leave_request.employee_id.get_full_name|escapejs}} having available leave days for this month.',event);" {% else %}  onclick = "return confirm('{% trans "Do You really want to Approve this request?"|escapejs %}')"; {% endif %}>
+              <form method="post" action="{% url 'request-approve' leave_request.id %}" style="display: contents" {% if leave_request.end_date.month > current_date.month %} onsubmit="leaveRequestConfirm('This leave request is for the month of {{leave_request.start_date|date:'F'}}. Approval depends on the {{leave_request.employee_id.get_full_name|escapejs}} having available leave days for this month.',event);" {% else %} onsubmit="return confirm('{% trans "Do You really want to Approve this request?"|escapejs %}')" {% endif %}>{% csrf_token %}<button type="submit" title="{% trans 'Approve' %}" class="oh-btn oh-btn--success w-100">
                   <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
-              </a>
+              </button></form>
               {% else %}
               <a type="submit" href="#" title="{% trans 'Approve' %}"
                   class="oh-btn oh-btn--success oh-btn--disabled

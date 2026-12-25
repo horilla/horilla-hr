@@ -788,7 +788,7 @@ class ApproveViewTests(ForecastBase):
         url = reverse("request-approve", args=[leave.pk])
         if post:
             return self.client.post(url, post, HTTP_HX_REQUEST="true")
-        return self.client.get(url, {"confirm": 1}, HTTP_HX_REQUEST="true")
+        return self.client.post(url + "?confirm=1", HTTP_HX_REQUEST="true")
 
     def trigger(self, response):
         return json.loads(response["HX-Trigger"])
@@ -809,7 +809,7 @@ class ApproveViewTests(ForecastBase):
         avail = self.balance(available=0)
         leave = self.leave(RESET + timedelta(days=1), RESET + timedelta(days=3))
         url = reverse("request-approve", args=[leave.pk])
-        response = self.client.get(url, HTTP_HX_REQUEST="true")
+        response = self.client.post(url, HTTP_HX_REQUEST="true")
         leave.refresh_from_db()
         avail.refresh_from_db()
         summary = self.trigger(response)["leaveForecastSummary"]
@@ -830,13 +830,13 @@ class ApproveViewTests(ForecastBase):
         self.balance(available=5)
         covered = self.leave(RESET + timedelta(days=5), RESET + timedelta(days=6))
         trigger = self.trigger(
-            self.client.get(url_for(covered), HTTP_HX_REQUEST="true")
+            self.client.post(url_for(covered), HTTP_HX_REQUEST="true")
         )
         self.assertNotIn("leaveForecastSummary", trigger)
         self.assertEqual(LeaveRequest.objects.get(pk=covered.pk).status, "approved")
         # Not covered by the balance or any reset before it: the alert, never the summary.
         short = self.leave(TODAY + timedelta(days=1), TODAY + timedelta(days=9))
-        trigger = self.trigger(self.client.get(url_for(short), HTTP_HX_REQUEST="true"))
+        trigger = self.trigger(self.client.post(url_for(short), HTTP_HX_REQUEST="true"))
         self.assertIn("leaveBalanceShort", trigger)
         self.assertNotIn("leaveForecastSummary", trigger)
         # A leave type without a limit always fits the balance now.
@@ -844,7 +844,7 @@ class ApproveViewTests(ForecastBase):
         self.leave_type.save()
         unlimited = self.leave(RESET + timedelta(days=10), RESET + timedelta(days=12))
         trigger = self.trigger(
-            self.client.get(url_for(unlimited), HTTP_HX_REQUEST="true")
+            self.client.post(url_for(unlimited), HTTP_HX_REQUEST="true")
         )
         self.assertNotIn("leaveForecastSummary", trigger)
         self.assertFalse(LeaveRequest.objects.get(pk=unlimited.pk).approves_ahead)
@@ -863,7 +863,7 @@ class ApproveViewTests(ForecastBase):
     def test_a_leave_in_the_current_cycle_is_approved_without_a_summary(self):
         self.balance(available=5)
         leave = self.leave(TODAY + timedelta(days=1), TODAY + timedelta(days=2))
-        response = self.client.get(
+        response = self.client.post(
             reverse("request-approve", args=[leave.pk]), HTTP_HX_REQUEST="true"
         )
         leave.refresh_from_db()

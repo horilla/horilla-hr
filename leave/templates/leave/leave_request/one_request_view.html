@@ -168,7 +168,7 @@
                         {% if dashboard %}
                             <a
                                 href="#"
-                                hx-get="{% url 'request-approve' leave_request.id %}"
+                                hx-post="{% url 'request-approve' leave_request.id %}"
                                 hx-swap="none"
                                 hx-confirm="{% trans 'Do you want to Approve this leave request?' %}"
                                 title="{% trans 'Approve' %}"
@@ -177,14 +177,16 @@
                                 <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
                             </a>
                         {% else %}
-                            <a
-                                type="submit"
-                                href="{% url 'request-approve' leave_request.id %}"
-                                title="{% trans 'Approve' %}"
-                                class="oh-btn oh-btn--success w-100"
-                            >
+                            <form method="post" action="{% url 'request-approve' leave_request.id %}" style="display: contents">
+                                {% csrf_token %}
+                                <button
+                                    type="submit"
+                                    title="{% trans 'Approve' %}"
+                                    class="oh-btn oh-btn--success w-100"
+                                >
                                 <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
-                            </a>
+                            </button>
+                            </form>
                         {% endif %}
                     {% else %}
                         <a

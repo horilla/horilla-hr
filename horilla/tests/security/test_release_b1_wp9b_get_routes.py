@@ -73,7 +73,9 @@ class AssetRoutes(GetChangesNothingCase):
         from asset.models import AssetAssignment
 
         url = reverse("asset-allocate-return-request", args=[self.assignment.pk])
-        state = lambda: AssetAssignment.objects.get(pk=self.assignment.pk).return_request
+        state = lambda: AssetAssignment.objects.get(
+            pk=self.assignment.pk
+        ).return_request
         self.assertGetRefused("employee", url, state)
         self.post("employee", url, htmx=False)
         self.assertTrue(state())
@@ -102,9 +104,7 @@ class AssetRoutes(GetChangesNothingCase):
         from asset.models import AssetCategory
 
         url = reverse("asset-category-delete", args=[self.empty_category.pk])
-        state = lambda: AssetCategory.objects.filter(
-            pk=self.empty_category.pk
-        ).exists()
+        state = lambda: AssetCategory.objects.filter(pk=self.empty_category.pk).exists()
         self.assertGetRefused("hr_manager", url, state)
         self.post("hr_manager", url)
         self.assertFalse(state())
@@ -216,9 +216,9 @@ class AttendanceRoutes(GetChangesNothingCase):
             additional_data={"allowed_ips": ["10.0.0.1"]}
         )
         url = reverse("delete-allowed-ip") + "?id=0"
-        state = lambda: AttendanceAllowedIP.objects.entire().get(
-            pk=row.pk
-        ).additional_data
+        state = (
+            lambda: AttendanceAllowedIP.objects.entire().get(pk=row.pk).additional_data
+        )
         self.assertGetRefused("superuser", url, state)
 
     def test_bulk_routes_refuse_get(self):
@@ -229,5 +229,182 @@ class AttendanceRoutes(GetChangesNothingCase):
             "bulk-reject-attendance-request",
             "update-title",
             "delete-comment-file",
+        ):
+            self.assertGetRefused("superuser", reverse(name), lambda: None)
+
+
+class LeaveRoutes(GetChangesNothingCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from leave.models import (
+            LeaveAllocationRequest,
+            LeaveallocationrequestComment,
+            LeaverequestComment,
+            RestrictLeave,
+        )
+
+        cls.leave_type = F.make_leave_type(name="Annual B1")
+        cls.unused_type = F.make_leave_type(name="Unused B1")
+        cls.balance = F.make_available_leave(
+            employee=cls.colleague, leave_type=cls.leave_type
+        )
+        cls.own_balance = F.make_available_leave(
+            employee=cls.employee, leave_type=cls.leave_type
+        )
+        start = datetime.date.today() + datetime.timedelta(days=14)
+
+        def request_row(employee, offset):
+            day = start + datetime.timedelta(days=offset)
+            return F.make_leave_request(
+                employee=employee,
+                leave_type=cls.leave_type,
+                start_date=day,
+                end_date=day,
+                status="requested",
+            )
+
+        cls.to_approve = request_row(cls.colleague, 0)
+        cls.to_reject = request_row(cls.colleague, 1)
+        cls.to_delete = request_row(cls.colleague, 2)
+        cls.own_request = request_row(cls.employee, 3)
+        cls.comment = LeaverequestComment.objects.create(
+            request_id=cls.to_approve, employee_id=cls.hr, comment="note"
+        )
+        cls.allocation = LeaveAllocationRequest.objects.create(
+            leave_type_id=cls.leave_type,
+            employee_id=cls.colleague,
+            requested_days=2,
+            description="more days",
+            status="requested",
+        )
+        cls.allocation_to_delete = LeaveAllocationRequest.objects.create(
+            leave_type_id=cls.leave_type,
+            employee_id=cls.colleague,
+            requested_days=1,
+            description="one day",
+            status="requested",
+        )
+        cls.allocation_comment = LeaveallocationrequestComment.objects.create(
+            request_id=cls.allocation, employee_id=cls.hr, comment="note"
+        )
+        cls.restrict = RestrictLeave.objects.create(
+            title="Freeze B1",
+            start_date=datetime.date(2027, 6, 1),
+            end_date=datetime.date(2027, 6, 2),
+            description="freeze",
+        )
+
+    def status(self, row):
+        from leave.models import LeaveRequest
+
+        return lambda: LeaveRequest.objects.get(pk=row.pk).status
+
+    def exists(self, row):
+        return lambda: type(row).objects.filter(pk=row.pk).exists()
+
+    def test_approve(self):
+        url = reverse("request-approve", args=[self.to_approve.pk])
+        state = self.status(self.to_approve)
+        self.assertGetRefused("hr_manager", url, state)
+        self.assertGetRefused("hr_manager", url + "?confirm=1", state)
+        self.post("hr_manager", url)
+        self.assertEqual(state(), "approved")
+
+    def test_approve_summary_page_does_not_approve(self):
+        url = reverse("request-approve", args=[self.to_approve.pk]) + "?summary=1"
+        state = self.status(self.to_approve)
+        for headers in ({}, self.HTMX):
+            self.client_as("hr_manager").get(url, **headers)
+            self.assertEqual(state(), "requested")
+
+    def test_approve_from_employee_page(self):
+        url = reverse("request-approve", args=[self.to_approve.pk, self.colleague.pk])
+        state = self.status(self.to_approve)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url, htmx=False)
+        self.assertEqual(state(), "approved")
+
+    def test_reject(self):
+        url = reverse("request-cancel", args=[self.to_reject.pk])
+        state = self.status(self.to_reject)
+        self.client_as("hr_manager").get(url, **self.HTMX)
+        self.assertEqual(state(), "requested")
+        self.post("hr_manager", url, {"reason": "no cover"})
+        self.assertEqual(state(), "rejected")
+
+    def test_delete(self):
+        url = reverse("request-delete", args=[self.to_delete.pk])
+        state = self.exists(self.to_delete)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_owner_delete(self):
+        url = reverse("user-request-delete", args=[self.own_request.pk])
+        state = self.exists(self.own_request)
+        self.assertGetRefused("employee", url, state)
+        self.post("employee", url)
+        self.assertFalse(state())
+
+    def test_comment_delete(self):
+        url = reverse("leave-request-delete-comment", args=[self.comment.pk])
+        state = self.exists(self.comment)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_allocation_approve(self):
+        from leave.models import LeaveAllocationRequest
+
+        url = reverse("leave-allocation-request-approve", args=[self.allocation.pk])
+        state = lambda: LeaveAllocationRequest.objects.get(pk=self.allocation.pk).status
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url, htmx=False)
+        self.assertEqual(state(), "approved")
+
+    def test_allocation_delete(self):
+        url = reverse(
+            "leave-allocation-request-delete", args=[self.allocation_to_delete.pk]
+        )
+        state = self.exists(self.allocation_to_delete)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_allocation_comment_delete(self):
+        url = reverse(
+            "allocation-request-delete-comment", args=[self.allocation_comment.pk]
+        )
+        state = self.exists(self.allocation_comment)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_assigned_leave_delete(self):
+        url = reverse("assign-delete", args=[self.own_balance.pk])
+        state = self.exists(self.own_balance)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_type_delete(self):
+        url = reverse("type-delete", args=[self.unused_type.pk])
+        state = self.exists(self.unused_type)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_restricted_days_delete(self):
+        url = reverse("restrict-delete", args=[self.restrict.pk])
+        state = self.exists(self.restrict)
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_file_routes_refuse_get(self):
+        for name in (
+            "delete-leave-comment-file",
+            "delete-allocation-comment-file",
         ):
             self.assertGetRefused("superuser", reverse(name), lambda: None)

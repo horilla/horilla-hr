@@ -34,7 +34,7 @@
         <button
             type="button"
             class="oh-btn oh-btn--secondary"
-            hx-get="{{ approve_url }}?confirm=1"
+            hx-post="{{ approve_url }}?confirm=1"
             hx-swap="none"
             onclick="$(this).closest('.oh-modal').removeClass('oh-modal--show')"
         >
