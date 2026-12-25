@@ -120,7 +120,7 @@ function workTypeRequestRowApprove(url, confirmText) {
     }).then(function (result) {
         if (result.isConfirmed) {
             $.ajax({
-                type: "GET",
+                type: "POST",
                 url: url,
                 headers: {
                     "X-Requested-With": "XMLHttpRequest",

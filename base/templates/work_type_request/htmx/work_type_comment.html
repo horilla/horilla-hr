@@ -49,7 +49,7 @@
 				<span class="oh-activity-sidebar__q">{{ comment.comment }}
 					{% if request.user.employee_get == comment.employee_id or perms.base.delete_worktyperequestcomment or request.user|is_reportingmanager %}
 						<span class="float-end" hx-on:click="setTimeout(() => {reloadMessage(this);},100);"
-							hx-get="{% url 'worktype-request-delete-comment' comment.id %}" hx-swap="outerHTML swap:0.5s"
+							hx-post="{% url 'worktype-request-delete-comment' comment.id %}" hx-swap="outerHTML swap:0.5s"
 							hx-target="#commentCard{{comment.id}}">
 							<ion-icon name="close-outline" style="font-size: 24px" role="img" class="md hydrated"
 								aria-label="{% trans 'close outline' %}"></ion-icon>
@@ -65,7 +65,7 @@
 								{% if request.user.employee_get == comment.employee_id or perms.base.delete_baserequestfile or request.user|is_reportingmanager %}
 									<img src="{% static 'images/ui/minus-icon.png' %}"
 										style="display: block; width: 50%; height: 50%"
-										hx-get="{% url 'delete-work-type-comment-file' %}?ids={{ file.id }}&request_id={{ request_id }}&comment_id={{comment.id}}"
+										hx-post="{% url 'delete-work-type-comment-file' %}?ids={{ file.id }}&request_id={{ request_id }}&comment_id={{comment.id}}"
 										hx-target="#workTypeReqCommentFile{{file.id}}" hx-on:click="setTimeout(() => {reloadMessage(this);},100);"
 										onclick="event.stopPropagation();event.preventDefault()" />
 								{% endif %}

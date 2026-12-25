@@ -91,7 +91,7 @@
                         {% if perms.employee.delete_employeenote or request.user|is_reportingmanager %}
                             <span
                                 class="float-end"
-                                hx-get="{% url 'employee-note-delete' note.id %}"
+                                hx-post="{% url 'employee-note-delete' note.id %}"
                                 hx-on:click="setTimeout(() => {reloadMessage(this);},100);"
                                 hx-target="#employeeNote{{note.id}}"
                                 hx-swap="delete"
@@ -123,7 +123,7 @@
                                                 src="{% static 'images/ui/minus-icon.png' %}"
                                                 style="display: block; width: 50%; height: 50%"
                                                 hx-swap="delete"
-                                                hx-get="{% url 'delete-employee-note-file' file.id %}"
+                                                hx-post="{% url 'delete-employee-note-file' file.id %}"
                                                 hx-target="#noteFile{{file.id}}"
                                                 onclick="event.stopPropagation();event.preventDefault()"
                                             >

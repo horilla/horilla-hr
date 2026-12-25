@@ -270,7 +270,7 @@
                                             <div class="oh-btn-group">
                                                 {% if shift_request.approved == False and shift_request.canceled == False %}
                                                     <a
-                                                        href="{% url 'shift-request-approve' shift_request.id %}"
+                                                        href="{% url 'shift-request-approve' shift_request.id %}" data-post
                                                         title="{% trans 'Approve' %}"
                                                         onclick="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')"
                                                         class="oh-btn oh-btn--success w-100"
@@ -289,7 +289,7 @@
 
                                                 {% if shift_request.canceled == False %}
                                                     <a
-                                                        href="{% url 'shift-request-cancel' shift_request.id %}"
+                                                        href="{% url 'shift-request-cancel' shift_request.id %}" data-post
                                                         title="{% trans 'Reject' %}"
                                                         onclick="return confirm('{% trans "Do you want to reject this request?"|escapejs %}')"
                                                         class="oh-btn oh-btn--danger w-100"
@@ -671,7 +671,7 @@
                                                     </button></td>
                                                 {% else %}
                                                     <a
-                                                        href="/shift-allocation-request-approve/{{shift_request.id}}/"
+                                                        href="/shift-allocation-request-approve/{{shift_request.id}}/" data-post
                                                         onclick="return confirm('{% trans "Are you available for this shift reallocation?"|escapejs %}')"
                                                         class="oh-btn oh-btn--success w-100"
                                                         title='{% trans "Available" %}'
@@ -684,7 +684,7 @@
                                             {% if perms.base.change_shiftrequest or request.user|is_reportingmanager %}
                                                 {% if shift_request.approved == False and shift_request.canceled == False %}
                                                     <a
-                                                        href="/shift-request-approve/{{shift_request.id}}/"
+                                                        href="/shift-request-approve/{{shift_request.id}}/" data-post
                                                         onclick="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')"
                                                         class="oh-btn oh-btn--success w-100"
                                                         title='{% trans "Approve" %}'
@@ -705,7 +705,7 @@
                                                     </button></td>
                                                 {% else %}
                                                     <a
-                                                        href="/shift-allocation-request-cancel/{{shift_request.id}}/"
+                                                        href="/shift-allocation-request-cancel/{{shift_request.id}}/" data-post
                                                         onclick="return confirm('{% trans "Are you not available for this shift reallocation?"|escapejs %}')"
                                                         class="oh-btn oh-btn--danger w-100"
                                                         title='{% trans "Not available" %}'
@@ -761,7 +761,7 @@
                                                     </button></td>
                                                 {% else %}
                                                     <a
-                                                        href="/shift-allocation-request-cancel/{{shift_request.id}}/"
+                                                        href="/shift-allocation-request-cancel/{{shift_request.id}}/" data-post
                                                         onclick="return confirm('{% trans " Do you want to reject this request?"|escapejs %}')"
                                                         class="oh-btn oh-btn--danger w-100"
                                                         title='{% trans "Reject" %}'

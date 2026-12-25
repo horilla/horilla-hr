@@ -16,6 +16,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
+from django.views.decorators.http import require_POST
 
 from base.forms import TagsForm
 from base.methods import (
@@ -229,6 +230,7 @@ def view_policy(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("employee.delete_policy")
 def delete_policies(request):
@@ -269,6 +271,7 @@ def delete_policies(request):
     return redirect(view_policies)
 
 
+@require_POST
 @login_required
 @permission_required("employee.add_policymultiplefile")
 def add_attachment(request):
@@ -309,6 +312,7 @@ def add_attachment(request):
     return response
 
 
+@require_POST
 @login_required
 @permission_required("employee.delete_policymultiplefile")
 def remove_attachment(request):
@@ -483,6 +487,7 @@ def update_actions(request, action_id):
     return render(request, "disciplinary_actions/update_form.html", {"form": form})
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("employee.change_disciplinaryaction")
@@ -520,6 +525,7 @@ def remove_employee_disciplinary_action(request, action_id, emp_id):
     return redirect(f"/employee/disciplinary-actions-list?click_id={dis_action.id}")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("employee.delete_disciplinaryaction")

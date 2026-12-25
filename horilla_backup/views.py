@@ -2,6 +2,7 @@ from django.contrib import messages
 from django.db import connection
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.http import require_POST
 
 from horilla.decorators import (
     hx_request_required,
@@ -147,6 +148,7 @@ def gdrive_setup(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("horilla_backup.change_localbackup")
 def gdrive_Backup_stop_or_start(request):
@@ -175,6 +177,7 @@ def gdrive_Backup_stop_or_start(request):
     return redirect("gdrive")
 
 
+@require_POST
 @login_required
 @permission_required("horilla_backup.delete_localbackup")
 def gdrive_Backup_delete(request):

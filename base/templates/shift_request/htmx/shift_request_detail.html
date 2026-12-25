@@ -106,14 +106,14 @@
             <div class="oh-btn-group">
                 {% if dashboard == 'true' %}
                     <a
-                        href="/shift-request-approve/{{shift_request.id}}/"
+                        href="/shift-request-approve/{{shift_request.id}}/" data-post
                         onclick="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')"
                         class="oh-btn oh-btn--info w-50"
                         title='{% trans "Approve" %}'
                     >{% trans "Approve" %}</a>
 
                     <a
-                        href="/shift-request-cancel/{{shift_request.id}}/"
+                        href="/shift-request-cancel/{{shift_request.id}}/" data-post
                         onclick="return confirm('{% trans "Do you want to cancel this request?"|escapejs %}')"
                         class="oh-btn oh-btn--danger w-50"
                         title='{% trans "Cancel" %}'

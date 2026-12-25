@@ -49,7 +49,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 from django.views import View
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 from django.views.generic import RedirectView, TemplateView
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import AuthenticationFailed, TokenError
@@ -1032,6 +1032,7 @@ def initialize_department_edit(request, obj_id):
     )
 
 
+@require_POST
 @superuser_required
 @hx_request_required
 def initialize_department_delete(request, obj_id):
@@ -1134,6 +1135,7 @@ def initialize_job_position_edit(request, obj_id):
     )
 
 
+@require_POST
 @superuser_required
 @hx_request_required
 def initialize_job_position_delete(request, obj_id):
@@ -2597,6 +2599,7 @@ def mail_server_test_email(request):
     )
 
 
+@require_POST
 @login_required
 @superuser_required
 @permission_required("base.delete_dynamicemailconfiguration")
@@ -2770,6 +2773,7 @@ def create_mail_templates(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("base.delete_horillamailtemplate")
 def delete_mail_templates(request):
@@ -3495,6 +3499,7 @@ def rotating_work_type_assign_redirect(request, obj_id=None, employee_id=None):
         return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @scoped_manager_can_enter(
@@ -4407,6 +4412,7 @@ def rotating_shift_assign_redirect(request, obj_id, employee_id):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @scoped_manager_can_enter(
@@ -5039,6 +5045,7 @@ def handle_wtr_redirect(request, work_type_request):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 def work_type_request_cancel(request, id):
     """
@@ -5132,6 +5139,7 @@ def work_type_request_bulk_cancel(request):
     return with_bulk_result(JsonResponse({"result": done > 0}), done, failed)
 
 
+@require_POST
 @login_required
 def work_type_request_approve(request, id):
     """
@@ -5947,6 +5955,7 @@ def shift_allocation_request_update(request, shift_request_id):
     )
 
 
+@require_POST
 @login_required
 def shift_request_cancel(request, id):
     """
@@ -6021,6 +6030,7 @@ def _may_answer_shift_reallocation(request, shift_request, approve):
     )
 
 
+@require_POST
 @login_required
 def shift_allocation_request_cancel(request, id):
     """
@@ -6100,6 +6110,7 @@ def shift_request_bulk_cancel(request):
     return with_bulk_result(JsonResponse({"result": done > 0}), done, failed)
 
 
+@require_POST
 @login_required
 @manager_can_enter("base.change_shiftrequest")
 def shift_request_approve(request, id):
@@ -6155,6 +6166,7 @@ def shift_request_approve(request, id):
     return JsonResponse({"result": True}) if is_ajax else HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 def shift_allocation_request_approve(request, id):
     """
@@ -6359,6 +6371,7 @@ def notifications(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def clear_notification(request):
@@ -6378,6 +6391,7 @@ def clear_notification(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_all_notifications(request):
@@ -6393,6 +6407,7 @@ def delete_all_notifications(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_notification(request, id):
@@ -6488,6 +6503,7 @@ def all_notifications(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def notification_sound(request):
@@ -7800,6 +7816,7 @@ def multiple_level_approval_edit(request, condition_id):
     )
 
 
+@require_POST
 @login_required
 @permission_required("base.delete_multipleapprovalcondition")
 def multiple_level_approval_delete(request, condition_id):
@@ -7980,6 +7997,7 @@ def view_shift_comment(request, shift_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_shift_comment_file(request):
@@ -8063,6 +8081,7 @@ def view_work_type_comment(request, work_type_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_work_type_comment_file(request):
@@ -8107,6 +8126,7 @@ def delete_work_type_comment_file(request):
     return HttpResponse(script)
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_shiftrequest_comment(request, comment_id):
@@ -8244,6 +8264,7 @@ def create_worktyperequest_comment(request, worktype_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_worktyperequest_comment(request, comment_id):
@@ -8368,6 +8389,7 @@ def action_type_update(request, act_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("employee.delete_actiontype")
@@ -8416,6 +8438,7 @@ def _charts_use_modern_prefs(charts) -> bool:
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def dashboard_components_toggle(request):
@@ -9055,6 +9078,7 @@ def holiday_update(request, obj_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("base.delete_holidays")
@@ -9274,6 +9298,7 @@ def company_leave_update(request, id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("base.delete_companyleaves")
@@ -9311,6 +9336,7 @@ def view_penalties(request):
     return render(request, "penalty/penalty_view.html", {"records": records})
 
 
+@require_POST
 @login_required
 @permission_required("base.delete_penaltyaccounts")
 def delete_penalties(request, penalty_id):

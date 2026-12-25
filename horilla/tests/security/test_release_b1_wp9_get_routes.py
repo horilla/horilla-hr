@@ -43,7 +43,28 @@ BOOKKEEPING_TABLES = re.compile(
 )
 
 # route name -> (tables it may write on GET, why this is harmless)
-BOOKKEEPING_ROUTES = {}
+BOOKKEEPING_ROUTES = {
+    "announcement-list": (
+        ("base_announcement",),
+        "an announcement without an expiry date gets the configured default",
+    ),
+    "announcement-single-view": (
+        ("base_announcementview",),
+        "the note that this user has seen the announcement",
+    ),
+    "system-preferences-view": (
+        ("base_dynamicpagination",),
+        "the first, default row of the user's own page size",
+    ),
+    "employee-chart-show": (
+        ("base_dashboardemployeecharts",),
+        "the first, empty row of the user's own dashboard choice",
+    ),
+    "reorder-dashboard-charts": (
+        ("base_dashboardemployeecharts",),
+        "the first, empty row of the user's own dashboard choice",
+    ),
+}
 
 # app -> route names that still change data on GET. Emptied app by app as the
 # routes are converted to POST.
@@ -62,46 +83,6 @@ NOT_YET_CONVERTED = {
         "enable-timerunner",
         "revalidate-this-attendance",
         "validate-this-attendance",
-    ],
-    "base": [
-        "announcement-delete-comment",
-        "announcement-list",
-        "announcement-single-view",
-        "company-leave-delete",
-        "dashboard-components-toggle",
-        "delete-announcement",
-        "delete-penalties",
-        "employee-chart-show",
-        "holiday-delete",
-        "multiple-level-approval-delete",
-        "notification-sound",
-        "reorder-dashboard-charts",
-        "rotating-shift-assign-archive",
-        "rotating-work-type-assign-archive",
-        "shift-allocation-request-approve",
-        "shift-allocation-request-cancel",
-        "shift-request-approve",
-        "shift-request-cancel",
-        "shift-request-delete-comment",
-        "system-preferences-view",
-        "work-type-request-approve",
-        "work-type-request-cancel",
-        "worktype-request-delete-comment",
-    ],
-    "employee": [
-        "delete-actions",
-        "delete-employee-note-file",
-        "document-delete",
-        "employee-account-block-unblock",
-        "employee-archive",
-        "employee-note-delete",
-        "employee-send-invitation",
-        "remove-employee-disciplinary-action",
-        "toggle-encashment-apply-to-all",
-        "toggle-leave-encashment",
-    ],
-    "horilla_backup": [
-        "gdrive_delete",
     ],
     "helpdesk": [
         "comment-delete",
@@ -428,8 +409,8 @@ def seed_rows(case):
                 continue
 
 
-class PageRequestChangesNothing(SecurityProofCase):
-    """See the module text."""
+class SeededRoutesCase(SecurityProofCase):
+    """Synthetic rows, a superuser session and a watch on what a request writes."""
 
     @classmethod
     def setUpTestData(cls):
@@ -442,8 +423,8 @@ class PageRequestChangesNothing(SecurityProofCase):
         session_client.force_login(cls.super_user)
         cls.session_key = session_client.cookies[settings.SESSION_COOKIE_NAME].value
 
-    def request(self, url, htmx):
-        """GET ``url``; returns the tables the request wrote to and the status."""
+    def request(self, url, htmx, method="get"):
+        """Request ``url``; returns the tables it wrote to and the status."""
         written = set()
         status = None
 
@@ -459,7 +440,7 @@ class PageRequestChangesNothing(SecurityProofCase):
         with connection.execute_wrapper(watch):
             signal.setitimer(signal.ITIMER_REAL, SECONDS_PER_REQUEST)
             try:
-                status = client.get(url, **headers).status_code
+                status = getattr(client, method)(url, **headers).status_code
             except _TooSlow:
                 pass
             finally:
@@ -470,15 +451,15 @@ class PageRequestChangesNothing(SecurityProofCase):
             connection.set_rollback(False)
         return written, status
 
-    def probe(self, url, htmx):
-        """What a GET of ``url`` changed, and the status of the answer.
+    def probe(self, url, htmx, method="get"):
+        """What a request of ``url`` changed, and the status of the answer.
 
         The first is {table: {"changed": columns, "deleted": n, "inserted": n}}.
         """
         written, status = set(), None
         try:
             with transaction.atomic():
-                written, status = self.request(url, htmx)
+                written, status = self.request(url, htmx, method)
                 raise _Rollback()
         except _Rollback:
             pass
@@ -490,7 +471,7 @@ class PageRequestChangesNothing(SecurityProofCase):
         try:
             with transaction.atomic():
                 before = {table: table_rows(table) for table in written}
-                written |= self.request(url, htmx)[0]
+                written |= self.request(url, htmx, method)[0]
                 for table in sorted(written):
                     if table not in before:
                         difference[table] = {"written": 1}
@@ -521,6 +502,10 @@ class PageRequestChangesNothing(SecurityProofCase):
         except _Rollback:
             pass
         return difference, status
+
+
+class PageRequestChangesNothing(SeededRoutesCase):
+    """See the module text."""
 
     def check_app(self, app):
         pending = set(NOT_YET_CONVERTED.get(app, ()))
@@ -570,6 +555,92 @@ class PageRequestChangesNothing(SecurityProofCase):
             "these routes no longer change data on GET: take them out of "
             "NOT_YET_CONVERTED",
         )
+
+
+class ConvertedRoutesTakePost(SeededRoutesCase):
+    """The routes that used to act on GET refuse it, and still do the job on POST."""
+
+    # route name -> (address, sent by htmx)
+    ROUTES = {
+        "announcement-delete-comment": ("/announcement-delete-comment/1/", True),
+        "company-leave-delete": ("/company-leave-delete/1/", True),
+        "delete-actions": ("/employee/delete-actions/1/", True),
+        "delete-announcement": ("/delete-announcement/1/", True),
+        "delete-employee-note-file": ("/employee/delete-employee-note-file/1/", True),
+        "delete-penalties": ("/delete-penalties/1/", False),
+        "document-delete": ("/employee/document-delete/1/", True),
+        "employee-account-block-unblock": (
+            "/employee/employee-account-block-unblock/1/",
+            False,
+        ),
+        "employee-archive": ("/employee/employee-archive/1/", True),
+        "employee-note-delete": ("/employee/employee-note-delete/1/", False),
+        "employee-send-invitation": ("/employee/employee-send-invitation/1/", False),
+        "gdrive_delete": ("/backup/gdrive-delete/", False),
+        "holiday-delete": ("/holiday-delete/1/", True),
+        "multiple-level-approval-delete": ("/multiple-level-approval-delete/1/", False),
+        "notification-sound": ("/notification-sound", True),
+        "remove-employee-disciplinary-action": (
+            "/employee/remove-employee-disciplinary-action/1/1/",
+            True,
+        ),
+        "rotating-shift-assign-archive": ("/rotating-shift-assign-archive/1/", True),
+        "rotating-work-type-assign-archive": (
+            "/rotating-work-type-assign-archive/1/",
+            True,
+        ),
+        "shift-allocation-request-approve": (
+            "/shift-allocation-request-approve/1/",
+            False,
+        ),
+        "shift-allocation-request-cancel": (
+            "/shift-allocation-request-cancel/1/",
+            False,
+        ),
+        "shift-request-approve": ("/shift-request-approve/1/", False),
+        "shift-request-cancel": ("/shift-request-cancel/1/", False),
+        "shift-request-delete-comment": ("/shift-request-delete-comment/1/", True),
+        "toggle-encashment-apply-to-all": (
+            "/employee/toggle-encashment-apply-to-all/",
+            True,
+        ),
+        "toggle-leave-encashment": ("/employee/toggle-leave-encashment/", True),
+        "work-type-request-approve": ("/work-type-request-approve/1/", False),
+        "work-type-request-cancel": ("/work-type-request-cancel/1/", False),
+        "worktype-request-delete-comment": (
+            "/worktype-request-delete-comment/1/",
+            True,
+        ),
+    }
+
+    def test_get_is_refused_and_post_does_the_job(self):
+        previous_handler = signal.signal(signal.SIGALRM, _alarm)
+        try:
+            with mock.patch.object(threading.Thread, "start", lambda thread: None):
+                for name, (url, htmx) in self.ROUTES.items():
+                    with self.subTest(route=name):
+                        for with_header in (False, True):
+                            changed, status = self.probe(url, with_header)
+                            self.assertEqual(changed, {})
+                            self.assertEqual(status, 405)
+                        changed, status = self.probe(url, htmx, "post")
+                        self.assertNotEqual(changed, {}, "POST changed nothing")
+                        self.assertNotIn(status, (403, 404, 405, 500))
+        finally:
+            signal.signal(signal.SIGALRM, previous_handler)
+
+    def test_saved_filter_is_deleted_by_post_only(self):
+        from horilla_views.models import SavedFilter
+
+        saved = SavedFilter.objects.create(
+            title="Mine", path="/x/", created_by=self.super_user
+        )
+        url = f"/delete-saved-filter/{saved.pk}/"
+        client = self.client_as("superuser")
+        self.assertEqual(client.get(url, **self.HTMX).status_code, 405)
+        self.assertTrue(SavedFilter.objects.filter(pk=saved.pk).exists())
+        self.assertEqual(client.post(url, **self.HTMX).status_code, 200)
+        self.assertFalse(SavedFilter.objects.filter(pk=saved.pk).exists())
 
 
 def _add_app_tests():

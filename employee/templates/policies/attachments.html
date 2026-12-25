@@ -51,7 +51,7 @@
                     src="{% static '/images/ui/minus-icon.png' %}"
                     title="{% trans 'Remove attachment' %}"
                     style="position: absolute; top: 0; right: 0; width: 12px; height: 12px; cursor: pointer"
-                    hx-get="{% url 'remove-attachment-policy' %}?ids={{ attachment.id }}&policy_id={{ policy.id }}{% if show_inline_preview %}&show_inline_preview=1{% endif %}"
+                    hx-post="{% url 'remove-attachment-policy' %}?ids={{ attachment.id }}&policy_id={{ policy.id }}{% if show_inline_preview %}&show_inline_preview=1{% endif %}"
                     hx-target="#attachmentContainer"
                     hx-confirm="{% trans 'Are you sure you want to remove this attachment?' %}"
                 />

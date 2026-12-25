@@ -219,7 +219,7 @@
                                 <button
                                     type="button"
                                     hidden
-                                    hx-get="{% url 'delete-saved-filter' filter.id %}"
+                                    hx-post="{% url 'delete-saved-filter' filter.id %}"
                                     hx-swap="none"
                                     hx-on::after-request="if (event.detail.successful) { htmx.ajax('GET', '{% url 'roster-grid' %}?{{ roster_filter_params|escapejs }}', {target: '#rosterGridContainer'}); }"
                                 ></button>

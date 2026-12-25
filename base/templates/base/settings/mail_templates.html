@@ -37,7 +37,7 @@
                                         </a>
                                         <a
                                             class="oh-btn oh-btn--danger oh-btn--sq-sm"
-                                            href="{% url 'delete-mail-template' %}?ids={{ template.id }}"
+                                            href="{% url 'delete-mail-template' %}?ids={{ template.id }}" data-post
                                             onclick="return confirm('{% trans "Do you want to delete this template?"|escapejs %}')"
                                             title="{% trans 'Delete' %}"
                                         >

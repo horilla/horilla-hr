@@ -85,7 +85,7 @@
                     {% if profile_edit_enabled %}
                       {% if perms.employee.change_employee or request.user|check_manager:emp %}
                         <li class="oh-dropdown__item">
-                          <a href="{% url 'profile-edit-access' emp.id %}?feature=profile_edit" class="oh-dropdown__link">
+                          <a href="{% url 'profile-edit-access' emp.id %}?feature=profile_edit" data-post class="oh-dropdown__link">
                             {% if emp|edit_accessibility %}
                               {% trans "Revoke Profile Edit Access" %}
                             {% else %}

@@ -337,7 +337,7 @@ class DeleteSavedFilter(View):
     Delete saved filter
     """
 
-    def get(self, *args, **kwargs):
+    def post(self, *args, **kwargs):
         pk = kwargs["pk"]
         models.SavedFilter.objects.filter(created_by=self.request.user, pk=pk).delete()
         return HttpResponse("")
