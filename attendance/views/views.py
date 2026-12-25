@@ -799,6 +799,7 @@ def attendance_overtime_delete(request, obj_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("attendance.delete_attendanceovertime")
 def attendance_account_bulk_delete(request):
     """
@@ -1502,6 +1503,7 @@ def validate_bulk_attendance(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @manager_can_enter("attendance.change_attendance")
 def validate_this_attendance(request, obj_id):
     """
@@ -1568,6 +1570,7 @@ def validate_this_attendance(request, obj_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 def revalidate_this_attendance(request, obj_id):
     """
     This method is used to not validate the attendance.
@@ -1606,7 +1609,7 @@ def revalidate_this_attendance(request, obj_id):
 
 @login_required
 @manager_can_enter("attendance.change_attendance")
-@require_http_methods(["GET", "POST"])
+@require_http_methods(["POST"])
 def approve_overtime(request, obj_id):
     """
     This method is used to approve attendance overtime
@@ -1654,6 +1657,7 @@ def approve_overtime(request, obj_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @manager_can_enter("attendance.change_attendance")
 def approve_bulk_overtime(request):
     """
@@ -2389,6 +2393,7 @@ def update_grace_time(request, grace_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("attendance.delete_gracetime")
 def delete_grace_time(request, grace_id):
     """
@@ -2431,6 +2436,7 @@ def delete_grace_time(request, grace_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("attendance.update_gracetime")
 def update_isactive_gracetime(request):
@@ -2461,6 +2467,7 @@ def update_isactive_gracetime(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("attendance.update_gracetime")
 def update_gracetime_clock_in_clock_out(request):
@@ -2677,6 +2684,7 @@ def view_attendancerequest_comment(request, attendance_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 def delete_attendancerequest_comment(request, comment_id):
     """
@@ -2705,6 +2713,7 @@ def delete_attendancerequest_comment(request, comment_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 def delete_comment_file(request):
     """
@@ -3287,6 +3296,7 @@ def work_record_export(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("attendance.add_attendancegeneralsetting")
 def enable_timerunner(request):
@@ -3297,7 +3307,7 @@ def enable_timerunner(request):
     AttendanceGeneralSetting row (global + per-company).
     """
     company = get_session_company(request)
-    enabled = "time_runner" in request.GET.keys()
+    enabled = "time_runner" in request.POST.keys()
     if company is None:
         # "All companies" — keep every tenant row in sync so the navbar timer
         # works no matter which company an employee belongs to.
@@ -3644,6 +3654,7 @@ def create_allowed_ips(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("attendance.delete_attendance")
 def delete_allowed_ips(request):
     """

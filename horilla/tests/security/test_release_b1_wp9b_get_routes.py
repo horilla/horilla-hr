@@ -108,3 +108,126 @@ class AssetRoutes(GetChangesNothingCase):
         self.assertGetRefused("hr_manager", url, state)
         self.post("hr_manager", url)
         self.assertFalse(state())
+
+
+class AttendanceRoutes(GetChangesNothingCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from attendance.models import (
+            AttendanceRequestComment,
+            BatchAttendance,
+            GraceTime,
+        )
+
+        cls.to_validate = F.make_attendance(
+            employee=cls.colleague,
+            attendance_date=datetime.date(2026, 12, 21),
+            validated=False,
+        )
+        cls.validated = F.make_attendance(
+            employee=cls.colleague, attendance_date=datetime.date(2026, 12, 22)
+        )
+        cls.with_overtime = F.make_attendance(
+            employee=cls.colleague,
+            attendance_date=datetime.date(2026, 12, 23),
+            overtime_second=2 * 3600,
+        )
+        cls.comment = AttendanceRequestComment.objects.create(
+            request_id=cls.validated, employee_id=cls.hr, comment="note"
+        )
+        cls.batch = BatchAttendance.objects.create(title="Batch B1")
+        cls.grace = GraceTime.objects.create(
+            allowed_time="00:10:00", allowed_time_in_secs=600
+        )
+
+    def attendance(self, row, field):
+        from attendance.models import Attendance
+
+        return lambda: getattr(Attendance.objects.get(pk=row.pk), field)
+
+    def test_validate(self):
+        url = reverse("validate-this-attendance", args=[self.to_validate.pk])
+        state = self.attendance(self.to_validate, "attendance_validated")
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertTrue(state())
+
+    def test_revalidate(self):
+        url = reverse("revalidate-this-attendance", args=[self.validated.pk])
+        state = self.attendance(self.validated, "attendance_validated")
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_approve_overtime(self):
+        url = reverse("approve-overtime", args=[self.with_overtime.pk])
+        state = self.attendance(self.with_overtime, "attendance_overtime_approve")
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertTrue(state())
+
+    def test_delete_comment(self):
+        from attendance.models import AttendanceRequestComment
+
+        url = reverse("attendance-request-delete-comment", args=[self.comment.pk])
+        state = lambda: AttendanceRequestComment.objects.filter(
+            pk=self.comment.pk
+        ).exists()
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_delete_batch(self):
+        from attendance.models import BatchAttendance
+
+        url = reverse("delete-batch", args=[self.batch.pk])
+        state = lambda: BatchAttendance.objects.filter(pk=self.batch.pk).exists()
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_delete_grace_time(self):
+        from attendance.models import GraceTime
+
+        url = reverse("delete-grace-time", args=[self.grace.pk])
+        state = lambda: GraceTime.objects.filter(pk=self.grace.pk).exists()
+        self.assertGetRefused("hr_manager", url, state)
+        self.post("hr_manager", url)
+        self.assertFalse(state())
+
+    def test_time_runner_switch(self):
+        from attendance.models import AttendanceGeneralSetting
+
+        url = reverse("enable-timerunner")
+        state = lambda: list(
+            AttendanceGeneralSetting.objects.entire().values_list("time_runner")
+        )
+        AttendanceGeneralSetting.objects.entire().delete()
+        AttendanceGeneralSetting(company_id=None, time_runner=False).save()
+        self.assertGetRefused("superuser", url + "?time_runner=on", state)
+        self.post("superuser", url, {"time_runner": "on"})
+        self.assertIn((True,), state())
+
+    def test_allowed_ip_delete(self):
+        from base.models import AttendanceAllowedIP
+
+        row = AttendanceAllowedIP.objects.create(
+            additional_data={"allowed_ips": ["10.0.0.1"]}
+        )
+        url = reverse("delete-allowed-ip") + "?id=0"
+        state = lambda: AttendanceAllowedIP.objects.entire().get(
+            pk=row.pk
+        ).additional_data
+        self.assertGetRefused("superuser", url, state)
+
+    def test_bulk_routes_refuse_get(self):
+        for name in (
+            "approve-bulk-overtime",
+            "attendance-account-bulk-delete",
+            "bulk-approve-attendance-request",
+            "bulk-reject-attendance-request",
+            "update-title",
+            "delete-comment-file",
+        ):
+            self.assertGetRefused("superuser", reverse(name), lambda: None)

@@ -235,12 +235,12 @@ class AttendanceCommentBatchActivity(SecurityProofCase):
         comment = self._comment(att, self.colleague)
         f = AttendanceRequestFile.objects.create(file="x.txt")
         comment.files.add(f)
-        self.client_as("employee").get(
+        self.client_as("employee").post(
             f"/attendance/delete-comment-file/?ids={f.pk}&request_id={att.pk}",
             **self.HTMX,
         )
         self.assertTrue(AttendanceRequestFile.objects.filter(pk=f.pk).exists())
-        self.client_as("hr_manager").get(
+        self.client_as("hr_manager").post(
             f"/attendance/delete-comment-file/?ids={f.pk}&request_id={att.pk}",
             **self.HTMX,
         )
