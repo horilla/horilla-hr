@@ -90,11 +90,13 @@ class WebhookSignatureTests(TestCase):
     def test_valid_signature_reaches_message_handling(self):
         """
         A correctly signed payload must get past the gate. Asserted by
-        patching the handler the view calls for an unknown sender, so this
+        patching the handler the view calls for an active employee, so this
         fails if the signature check starts rejecting genuine deliveries --
         a "not 403" assertion would still pass if the gate broke open.
         """
-        with mock.patch("whatsapp.views.send_flow_message") as send:
+        with mock.patch("whatsapp.views.send_flow_message") as send, mock.patch(
+            "whatsapp.views.employee_for_number", return_value=mock.Mock()
+        ):
             self.client.post(
                 self.url,
                 data=self.body,

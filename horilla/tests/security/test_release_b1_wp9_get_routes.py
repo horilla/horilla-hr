@@ -67,115 +67,31 @@ BOOKKEEPING_ROUTES = {
         ("base_dashboardemployeecharts",),
         "the first, empty row of the user's own dashboard choice",
     ),
+    "leave-rules-view": (
+        ("leave_employeepastleaverestrict", "leave_leavetype"),
+        "the settings page creates its default row and the compensatory leave type",
+    ),
+    "compensatory-leave-settings-view": (
+        ("leave_leavetype",),
+        "the settings page creates the compensatory leave type once",
+    ),
+    "employee-past-leave-restriction": (
+        ("leave_employeepastleaverestrict",),
+        "the settings page creates its default row",
+    ),
+    "attendance-monthly-summary-table": (
+        ("attendance_attendancesummaryhours",),
+        "computed hours are kept for the next view",
+    ),
+    "send-mail": (
+        ("base_horillamailtemplate",),
+        "the default mail template for the candidate login is created once",
+    ),
 }
 
-# app -> route names that still change data on GET. Emptied app by app as the
-# routes are converted to POST.
-NOT_YET_CONVERTED = {
-    "asset": [
-        "asset-allocate-return-request",
-        "asset-batch-number-delete",
-        "asset-request-reject",
-    ],
-    "attendance": [
-        "approve-overtime",
-        "attendance-monthly-summary-table",
-        "attendance-request-delete-comment",
-        "delete-batch",
-        "delete-grace-time",
-        "enable-timerunner",
-        "revalidate-this-attendance",
-        "validate-this-attendance",
-    ],
-    "helpdesk": [
-        "comment-delete",
-        "delete-ticket-document",
-        "department-manager-delete",
-        "faq-delete",
-        "ticket-archive",
-        "update-deadline",
-        "update-priority",
-    ],
-    "leave": [
-        "allocation-request-delete-comment",
-        "assign-delete",
-        "compensatory-leave-settings-view",
-        "compensatory-request-delete-comment",
-        "delete-compensatory-leave",
-        "employee-past-leave-restriction",
-        "leave-allocation-request-delete",
-        "leave-request-delete-comment",
-        "leave-rules-view",
-        "leave-type-condition-delete",
-        "request-delete",
-        "restrict-delete",
-    ],
-    "offboarding": [
-        "enable-resignation-request",
-        "offboarding-note-delete",
-        "resignation-request-delete-comment",
-    ],
-    "onboarding": [
-        "assign-task-pipeline",
-    ],
-    "payroll": [
-        "delete-auto-payslip",
-        "filing-status-delete",
-        "payroll-batch-generate",
-        "payroll-request-delete-comment",
-        "payslip-status-update",
-        "tax-bracket-delete",
-    ],
-    "pms": [
-        "archive-anonymous-feedback",
-        "archive-key-result",
-        "archive-meeting",
-        "delete-anonymous-feedback",
-        "delete-bonus-point-setting",
-        "delete-employee-bonus-point",
-        "delete-employee-objective",
-        "employee-keyresult-update-status",
-        "feedback-archive",
-        "meeting-employee-remove",
-        "meeting-manager-remove",
-        "objective-archive",
-        "objective-delete",
-        "period-delete",
-        "update-isactive-bonuspoint-setting",
-    ],
-    "project": [
-        "delete-project",
-        "delete-time-sheet",
-        "project-archive",
-        "task-all-archive",
-    ],
-    "recruitment": [
-        "candidate-can-view-note",
-        "candidate-conversion",
-        "candidate-document-delete",
-        "candidate-self-tracking",
-        "candidate-self-tracking-rating-option",
-        "delete-candidate-rejection",
-        "delete-individual-note-file",
-        "delete-interview",
-        "delete-linkedin-account",
-        "delete-stage-note-file",
-        "interview-employee-remove",
-        "note-delete",
-        "note-delete-individual",
-        "rec-candidate-archive",
-        "recruitment-archive",
-        "recruitment-close-pipeline",
-        "recruitment-reopen-pipeline",
-        "recruitment-survey-question-template-delete",
-        "send-mail",
-        "skill-zone-archive",
-        "skill-zone-cand-archive",
-        "skill-zone-cand-delete",
-        "skill-zone-delete",
-        "survey-template-delete",
-    ],
-}
+# app -> route names that still change data on GET. Empty: every action takes
+# POST. Do not add to it.
+NOT_YET_CONVERTED = {}
 
 # Routes that are not requested at all.
 SKIPPED_PREFIXES = ("api/", "^api/", "admin/", "static/", "media/", "__debug__")
