@@ -103,7 +103,7 @@ class SourceAccessBase(TestCase):
             HttpResponse: The endpoint response.
         """
         self.client.force_login(user)
-        return self.client.get(reverse(url_name), {"id": obj_id})
+        return self.client.post(reverse(url_name), {"id": obj_id})
 
 
 class InterviewGoogleMeetingAccessTests(SourceAccessBase):

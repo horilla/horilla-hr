@@ -675,7 +675,7 @@ class LeaveOffboardingStreamD(SecurityProofCase):
     def _set_status(self, persona, stage, oe, task, status="completed"):
         from django.urls import reverse
 
-        return self.client_as(persona).get(
+        return self.client_as(persona).post(
             reverse("update-task-status"),
             {
                 "stage_id": stage.pk,
@@ -748,7 +748,7 @@ class LeaveOffboardingStreamD(SecurityProofCase):
             {"description": "planted"},
             **self.HTMX,
         )
-        client.get(
+        client.post(
             reverse("offboarding-note-delete", kwargs={"note_id": note.pk}), **self.HTMX
         )
         self.assertEqual(
@@ -767,7 +767,7 @@ class LeaveOffboardingStreamD(SecurityProofCase):
             title="Elsewhere", description="x", company_id=self.company_a
         )
         elsewhere.managers.add(self.manager)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("offboarding-note-delete", kwargs={"note_id": note.pk}), **self.HTMX
         )
         self.assertTrue(OffboardingNote.objects.filter(pk=note.pk).exists())
@@ -793,7 +793,7 @@ class LeaveOffboardingStreamD(SecurityProofCase):
         self.assertTrue(
             OffboardingNote.objects.filter(description="a manager note").exists()
         )
-        self.client_as("hr_manager").get(
+        self.client_as("hr_manager").post(
             reverse("offboarding-note-delete", kwargs={"note_id": note.pk}), **self.HTMX
         )
         self.assertFalse(OffboardingNote.objects.filter(pk=note.pk).exists())
@@ -1125,7 +1125,7 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         )
         decoy.assigned_to.add(self.employee)
         Comment.objects.filter(pk=comment.pk).update(id=decoy.pk)
-        self.client_as("employee").get(
+        self.client_as("employee").post(
             reverse("comment-delete", kwargs={"comment_id": decoy.pk}), **self.HTMX
         )
         self.assertTrue(Comment.objects.filter(pk=decoy.pk).exists())
@@ -1136,13 +1136,13 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         from helpdesk.models import Comment
 
         _t, mine = self._ticket(self.report)
-        self.client_as("report").get(
+        self.client_as("report").post(
             reverse("comment-delete", kwargs={"comment_id": mine.pk}), **self.HTMX
         )
         self.assertFalse(Comment.objects.filter(pk=mine.pk).exists())
         _t2, other = self._ticket(self.colleague)
         grant_app_permissions(self.hr_user, ["helpdesk"])
-        self.client_as("hr_manager").get(
+        self.client_as("hr_manager").post(
             reverse("comment-delete", kwargs={"comment_id": other.pk}), **self.HTMX
         )
         self.assertFalse(Comment.objects.filter(pk=other.pk).exists())
@@ -1328,7 +1328,7 @@ class RecruitmentStreamD(SecurityProofCase):
         recruiter_note = self._note(mine, by=self.hr)
         client = self._candidate_session(mine)
         for note in (theirs_note, recruiter_note):
-            client.get(
+            client.post(
                 reverse("note-delete-individual", kwargs={"note_id": note.pk}),
                 **self.HTMX,
             )
@@ -1341,7 +1341,7 @@ class RecruitmentStreamD(SecurityProofCase):
 
         rec = self._rec()
         note = self._note(self._candidate(rec, "n@test.horilla"), by=self.hr)
-        self.client_as("employee").get(
+        self.client_as("employee").post(
             reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX
         )
         self.assertTrue(StageNote.objects.filter(pk=note.pk).exists())
@@ -1355,12 +1355,12 @@ class RecruitmentStreamD(SecurityProofCase):
         candidate = self._candidate(rec, "n2@test.horilla")
         candidate.stage_id.stage_managers.add(self.manager)
         note = self._note(candidate, by=self.hr)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX
         )
         self.assertFalse(StageNote.objects.filter(pk=note.pk).exists())
         own = self._note(candidate)
-        self._candidate_session(candidate).get(
+        self._candidate_session(candidate).post(
             reverse("note-delete-individual", kwargs={"note_id": own.pk}), **self.HTMX
         )
         self.assertFalse(StageNote.objects.filter(pk=own.pk).exists())
@@ -1693,7 +1693,7 @@ class RecruitmentStreamD(SecurityProofCase):
         session = client.session
         session["candidate_id"] = candidate.pk
         session.save()
-        client.get(
+        client.post(
             reverse("note-delete-individual", kwargs={"note_id": note.pk}), **self.HTMX
         )
         self.assertTrue(StageNote.objects.filter(pk=note.pk).exists())

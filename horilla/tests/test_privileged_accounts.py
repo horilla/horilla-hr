@@ -608,7 +608,7 @@ class SiblingArchivePathTests(Base):
         grant(self.hr_user, "offboarding.change_offboarding")
         drop_contracts(self.owner, self.plain)
         stage, members = self._offboard(self.owner, self.plain)
-        self.as_user(self.hr_user).get(
+        self.as_user(self.hr_user).post(
             reverse("change-offboarding-stage"),
             {"employee_ids": [m.pk for m in members], "stage_id": stage.pk},
             **HX,

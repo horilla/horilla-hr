@@ -632,7 +632,7 @@ class SiblingArchivePathTests(Base):
         grant(self.hr_user, "offboarding.change_offboarding")
         drop_contracts(self.owner, self.plain)
         stage, members = self._offboard(self.owner, self.plain)
-        self.as_user(self.hr_user).get(
+        self.as_user(self.hr_user).post(
             reverse("change-offboarding-stage"),
             {"employee_ids": [m.pk for m in members], "stage_id": stage.pk},
             **HX,
@@ -1113,7 +1113,7 @@ class OffboardingArchiveProof(SecurityProofCase):
         oe = OffboardingEmployee.objects.create(
             employee_id=self.superuser, stage_id=self.notice
         )
-        resp = self.client_as("employee").get(
+        resp = self.client_as("employee").post(
             "/offboarding/offboarding-change-stage/",
             {"employee_ids": oe.pk, "stage_id": self.archived.pk},
             **self.HTMX,

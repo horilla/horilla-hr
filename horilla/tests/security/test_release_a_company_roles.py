@@ -212,7 +212,7 @@ class LeaverStageTests(CompanyRoleCase):
         HorillaUser.objects.filter(pk=employee.employee_user_id_id).update(
             is_active=False
         )
-        client.get(
+        client.post(
             reverse("offboarding-change-stage"),
             {"employee_ids": leaver.pk, "stage_id": self.normal.pk},
             **self.HTMX,

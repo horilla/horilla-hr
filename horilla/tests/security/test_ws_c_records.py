@@ -962,17 +962,17 @@ class CandidateStageTests(RecruitmentBase):
 
 class RecruitmentStructureTests(RecruitmentBase):
     def test_rec12_close_and_reopen_need_to_manage_that_recruitment(self):
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("recruitment-close-pipeline", args=[self.r2.pk]), **self.HTMX
         )
         self.r2.refresh_from_db()
         self.assertFalse(self.r2.closed)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("recruitment-close-pipeline", args=[self.r1.pk]), **self.HTMX
         )
         self.r1.refresh_from_db()
         self.assertTrue(self.r1.closed)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("recruitment-reopen-pipeline", args=[self.r1.pk]), **self.HTMX
         )
         self.r1.refresh_from_db()
@@ -1025,7 +1025,7 @@ class RecruitmentStructureTests(RecruitmentBase):
         self.assertEqual(before, after)
 
     def test_rec12_the_recruitment_manager_keeps_close_and_reopen(self):
-        self.client_as("colleague").get(
+        self.client_as("colleague").post(
             reverse("recruitment-close-pipeline", args=[self.r2.pk]), **self.HTMX
         )
         self.r2.refresh_from_db()
@@ -1036,7 +1036,7 @@ class CandidateActionTests(RecruitmentBase):
     def test_rec13_conversion_needs_the_hr_permissions(self):
         from employee.models import Employee
 
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("candidate-conversion", args=[self.c1.pk]), **self.HTMX
         )
         self.assertFalse(Employee.objects.filter(email="c1@wsc.test").exists())
@@ -1044,7 +1044,7 @@ class CandidateActionTests(RecruitmentBase):
     def test_rec13_hr_keeps_conversion(self):
         from employee.models import Employee
 
-        r = self.client_as("hr_manager").get(
+        r = self.client_as("hr_manager").post(
             reverse("candidate-conversion", args=[self.c2.pk]), **self.HTMX
         )
         self.assertNotEqual(r.status_code, 500)

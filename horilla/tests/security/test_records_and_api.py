@@ -169,9 +169,9 @@ class ProjectReadAndStatusTests(ProjectCase):
 
         _p, _s, task = self.make_project(managers=[self.manager], members=[self.report])
         url = reverse("update-project-task-status", kwargs={"task_id": task.pk})
-        self.client_as("employee").get(url + "?status=completed", **self.HTMX)
+        self.client_as("employee").post(url + "?status=completed", **self.HTMX)
         self.assertEqual(Task.objects.get(pk=task.pk).status, "to_do")
-        self.client_as("report").get(url + "?status=in_progress", **self.HTMX)
+        self.client_as("report").post(url + "?status=in_progress", **self.HTMX)
         self.assertEqual(Task.objects.get(pk=task.pk).status, "in_progress")
 
     def test_project_from_timesheet_needs_add_permission(self):
@@ -1966,7 +1966,7 @@ class OffboardingScopeTests(SecurityProofCase):
         self.assertTrue(self._exists(self.colleague))
 
     def _move(self, persona, oe, stage):
-        return self.client_as(persona).get(
+        return self.client_as(persona).post(
             "/offboarding/offboarding-change-stage/",
             {"employee_ids": oe.pk, "stage_id": stage.pk},
             **self.HTMX,
