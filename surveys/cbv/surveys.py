@@ -576,6 +576,17 @@ class SaveToLibraryView(HorillaFormView):
     def get_queryset(self):
         return None  # always a new form; "replace" picks the one to overwrite
 
+    def init_form(self, *args, data=None, files=None, instance=None, **kwargs):
+        # The library page asks for the change permission to edit a
+        # questionnaire; putting other questions in its place takes the same.
+        return self.form_class(
+            data,
+            files,
+            instance=instance,
+            initial=self.get_initial(),
+            may_replace=self.request.user.has_perm("surveys.change_questionnaire"),
+        )
+
     def get_initial(self):
         initial = super().get_initial()
         initial.update(

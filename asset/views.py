@@ -159,22 +159,28 @@ def add_asset_report(request, asset_id=None):
         if not asset:
             return HorillaRedirect(request, message=_("Asset not found"))
         asset_report_form = AssetReportForm(initial={"asset_id": asset})
-        if not request.GET.get("asset_list"):
-            asset_assignment = AssetAssignment.objects.filter(
-                asset_id=asset_id, return_date__isnull=True
-            ).first()
-            if not (
-                asset_assignment
-                and request.user.employee_get
-                == asset_assignment.assigned_to_employee_id
-                or request.user.has_perm("asset.change_asset")
-            ):
-                return redirect(asset_request_allocation_view)
+    # The person who holds the asset reports on it, or somebody who may change
+    # assets. Without an asset in the address only the latter.
+    if not request.user.has_perm("asset.change_asset"):
+        holds = (
+            asset_id
+            and AssetAssignment.objects.filter(
+                asset_id=asset_id,
+                return_date__isnull=True,
+                assigned_to_employee_id=getattr(request.user, "employee_get", None),
+            ).exists()
+        )
+        if not holds:
+            return handle_no_permission(request)
 
     if request.method == "POST":
         asset_report_form = AssetReportForm(
             request.POST, request.FILES, initial={"asset_id": asset_id}
         )
+        if asset_id:
+            asset_report_form.fields["asset_id"].queryset = Asset.objects.filter(
+                id=asset_id
+            )
 
         if asset_report_form.is_valid():
             asset_report = asset_report_form.save()

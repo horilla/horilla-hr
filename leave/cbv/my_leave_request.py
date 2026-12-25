@@ -414,6 +414,8 @@ class MyLeaveRequestForm(HorillaFormView):
             )
             if form.instance.pk:
                 leave_request = form.save(commit=False)
+                # An edit never moves the request to somebody else.
+                leave_request.employee_id = emp
 
                 start_date = leave_request.start_date
                 end_date = leave_request.end_date

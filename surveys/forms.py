@@ -180,11 +180,12 @@ class SaveToLibraryForm(QuestionnaireForm):
     field_order = ["replace"]
     cols = {"replace": 12, "title": 12, "description": 12, "is_anonymous": 12}
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, may_replace=False, **kwargs):
         super().__init__(*args, **kwargs)
+        # Putting the questions in place of a questionnaire changes it.
         library = [
             (str(q.pk), _("Replace: %(title)s") % {"title": q.title})
-            for q in Questionnaire.objects.all()
+            for q in (Questionnaire.objects.all() if may_replace else ())
         ]
         if library:
             self.fields["replace"].choices = [

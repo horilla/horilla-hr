@@ -247,6 +247,14 @@ class AssetReportFormView(HorillaFormView):
         initial["asset_id"] = self.kwargs.get("asset_id")
         return initial
 
+    def init_form(self, *args, **kwargs):
+        # The asset of the address, the one that was checked, is the only choice.
+        form = super().init_form(*args, **kwargs)
+        form.fields["asset_id"].queryset = Asset.objects.filter(
+            id=self.kwargs.get("asset_id")
+        )
+        return form
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         asset_id = self.kwargs.get("asset_id")

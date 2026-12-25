@@ -4884,6 +4884,8 @@ def document_create(request, id):
     form.fields["candidate_id"].queryset = Candidate.objects.filter(id=id)
     if request.method == "POST":
         form = CandidateDocumentForm(request.POST, request.FILES)
+        # the candidate of the address, the one that was checked
+        form.fields["candidate_id"].queryset = Candidate.objects.filter(id=id)
         if form.is_valid():
             document = form.save(commit=False)
             # A document uploaded by a user who is allowed to add documents

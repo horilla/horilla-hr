@@ -4520,6 +4520,12 @@ def redeem_points(request, emp_id):
         return HorillaRedirect(
             request, message=_("No Employee found matching the query.")
         )
+    # Points are redeemed by the person they belong to, or by somebody who may
+    # file claims for others. Seeing the points of a report is not enough.
+    if getattr(
+        request.user, "employee_get", None
+    ) != employee and not request.user.has_perm("payroll.add_reimbursement"):
+        return handle_no_permission(request)
 
     avialable_points = 0
     if BonusPoint.objects.filter(employee_id=employee).exists():
