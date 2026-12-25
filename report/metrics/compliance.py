@@ -8,42 +8,42 @@ from django.apps import apps
 from django.db.models import Count, Q
 from django.utils.translation import gettext as _
 
-from horilla.horilla_middlewares import current_company_ids
-from report.data_permissions import holds_all
+from base.auth_backends import company_scoped_active
+from horilla.horilla_middlewares import current_company_ids, get_selected_company
+from horilla.privilege import permissions_by_company
 from report.engine import ReportFilters, apply_org_filters, empty_report
 
 logger = logging.getLogger(__name__)
 
 
-def _session_company_id(filters: ReportFilters):
-    """Selected company from the request on ``filters``, when there is one."""
-    request = getattr(filters, "request", None)
-    if request is None:
-        return None
+def _viewer_company_ids(filters: ReportFilters, permission: str):
+    """
+    The companies in which the viewer holds ``permission``, narrowed to the
+    selected one, for rows that no company manager limits. None means every
+    company; an empty list means nothing may be shown. A company named in the
+    request counts only when it is one of them.
+    """
+    viewer = filters.viewer
+    if viewer is None:
+        return []
+    selected = filters.company_id or get_selected_company()
     try:
-        from report.personalization import session_company_id
-
-        return session_company_id(request)
-    except Exception:
-        return None
-
-
-def _viewer_company_ids(filters: ReportFilters):
-    """
-    The companies the viewer reads, for records that no company manager
-    limits. None means every company.
-    """
-    company_id = filters.company_id or _session_company_id(filters)
-    if company_id:
-        return [company_id]
-    if getattr(filters.viewer, "is_superuser", False):
-        return None
-    ids = current_company_ids.get()  # a background run
-    if ids is None and filters.request is not None:
-        ids = getattr(filters.request, "all_my_company_ids", None)
-        if ids is None:
-            ids = getattr(filters.request, "allowed_company_ids", None)
-    return ids
+        selected = int(selected)
+    except (TypeError, ValueError):  # nothing selected, or "all"
+        selected = None
+    if viewer.is_superuser or not company_scoped_active():
+        return [selected] if selected else None
+    held = {
+        company_id
+        for company_id, names in permissions_by_company(viewer).items()
+        if company_id and permission in names
+    }
+    background = current_company_ids.get()
+    if background is not None:
+        held &= set(background)
+    if selected:
+        held &= {selected}
+    return sorted(held)
 
 
 def audit_activity(filters: ReportFilters) -> dict:
@@ -71,7 +71,7 @@ def audit_activity(filters: ReportFilters) -> dict:
     # deleted users, anonymous) are only shown to superusers: attributing
     # them to whichever tenant happens to be selected would be worse than
     # omitting them.
-    company_ids = _viewer_company_ids(filters)
+    company_ids = _viewer_company_ids(filters, "horilla_audit.view_audittag")
     if company_ids is not None:
         actor_company = "actor__employee_get__employee_work_info__company_id"
         scope = Q(**{f"{actor_company}__in": list(company_ids)})
@@ -154,7 +154,10 @@ def visa_contract_expiry(filters: ReportFilters) -> dict:
     horizon_end = max(filters.to_date, today + timedelta(days=90))
     rows = []
     contracts_ending = 0
-    contracts_shown = holds_all(filters.viewer, ("payroll.view_contract",))
+    # The names of pay contracts are for those who may see contracts, company
+    # by company.
+    contract_companies = _viewer_company_ids(filters, "payroll.view_contract")
+    contracts_shown = contract_companies != []
     visa_like = 0
     other_docs = 0
 
@@ -173,9 +176,10 @@ def visa_contract_expiry(filters: ReportFilters) -> dict:
             employee_prefix="employee_id",
             apply_employment_status=False,
         )
-        # The names of pay contracts are for those who may see contracts.
-        if not contracts_shown:
-            qs = qs.none()
+        if contract_companies is not None:
+            qs = qs.filter(
+                employee_id__employee_work_info__company_id__in=contract_companies
+            )
         contracts_ending = qs.count()
         for c in qs.order_by("contract_end_date")[:100]:
             emp = c.employee_id

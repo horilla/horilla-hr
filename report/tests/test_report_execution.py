@@ -16,6 +16,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from django.apps import apps
+from django.contrib.auth.models import Permission
 from django.test import TestCase
 
 from horilla.testkit.company import clear_selected_company
@@ -960,6 +961,11 @@ class AuditActivityScopingTests(TestCase):
         from report.metrics.compliance import audit_activity
 
         self._entries()
+        self.user_a.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label="horilla_audit", codename="view_audittag"
+            )
+        )
         from_date, to_date = resolve_period_preset("all_time", self.today)
         scoped = audit_activity(
             ReportFilters(
@@ -967,6 +973,7 @@ class AuditActivityScopingTests(TestCase):
                 to_date=to_date,
                 period_preset="all_time",
                 company_id=self.company_a.id,
+                owner=self.user_a,
             )
         )
         kpis = {str(k["label"]): k["value"] for k in scoped["kpis"]}
@@ -981,9 +988,12 @@ class AuditActivityScopingTests(TestCase):
         self._entries()
         from_date, to_date = resolve_period_preset("all_time", self.today)
 
+        owner = make_user("audit-owner", is_superuser=True)
+
         def entries(**kw):
             payload = audit_activity(
                 ReportFilters(
+                    owner=owner,
                     from_date=from_date,
                     to_date=to_date,
                     period_preset="all_time",

@@ -81,6 +81,7 @@ def filters_for_compare(
         to_date=prior_to,
         period_preset="custom",
         request=None,
+        owner=filters.viewer,
         extra={**(filters.extra or {}), "is_compare": True},
     )
 

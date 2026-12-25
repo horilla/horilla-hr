@@ -555,9 +555,11 @@ class EmployeeViewOnlyWalk(ReportDataCase):
         self.assertIn("Colleague Proof", text(pivot))
 
 
-class AuditCompanyTests(SecurityProofCase):
-    """Audit entries have no company of their own: they follow the company of
-    the person who made the change."""
+class CompanyOfTheViewerTests(ReportDataCase):
+    """Records without a company of their own, and rows that take a further
+    permission, stay in the companies where the viewer holds it."""
+
+    AUDIT = "horilla_audit.view_audittag"
 
     def setUp(self):
         from auditlog.models import LogEntry
@@ -575,34 +577,88 @@ class AuditCompanyTests(SecurityProofCase):
                 actor=user,
             )
 
-    def _count(self, **attributes):
-        from report.engine import ReportFilters
-        from report.metrics.compliance import audit_activity
+    def _role(self, user, company, *permissions):
+        from django.contrib.auth.models import Group
 
-        filters = ReportFilters(from_date=TODAY, to_date=TODAY, **attributes)
-        return audit_activity(filters)["kpis"][0]["value"]
+        from base.models import CompanyGroupAssignment
 
-    def _request(self, user, companies):
+        group = Group.objects.create(name=f"role {user.pk} {company.pk}")
+        for name in permissions:
+            app, code = name.split(".")
+            group.permissions.add(
+                Permission.objects.get(content_type__app_label=app, codename=code)
+            )
+        CompanyGroupAssignment.objects.create(user=user, company=company, group=group)
+        user.groups.add(group)
+
+    def _filters(self, user, **attributes):
         from django.test import RequestFactory
 
+        from report.engine import ReportFilters
+
         request = RequestFactory().get("/")
-        request.user = user
+        request.user = type(user).objects.get(pk=user.pk)
         request.session = {"selected_company": "all"}
-        request.all_my_company_ids = companies
-        return request
+        return ReportFilters(
+            from_date=TODAY,
+            to_date=TODAY + datetime.timedelta(days=60),
+            **{"request": request, **attributes},
+        )
 
-    def test_all_my_companies_means_the_companies_of_the_viewer(self):
-        request = self._request(self.employee_user, {self.company_a.pk})
-        self.assertEqual(self._count(request=request), 1)
+    def _audited(self, user, **attributes):
+        from report.metrics.compliance import audit_activity
 
-    def test_a_superuser_sees_every_company(self):
-        self.assertEqual(self._count(request=self._request(self.super_user, None)), 3)
+        return audit_activity(self._filters(user, **attributes))["kpis"][0]["value"]
+
+    def test_all_my_companies_means_those_with_the_permission(self):
+        self._role(self.employee_user, self.company_a, self.AUDIT)
+        self._role(self.employee_user, self.company_b, "employee.view_employee")
+        self.assertEqual(self._audited(self.employee_user), 1)
+
+    def test_a_company_named_in_the_address_is_not_believed(self):
+        self._role(self.employee_user, self.company_a, self.AUDIT)
+        named = {"company_id": self.company_b.pk}
+        self.assertEqual(self._audited(self.employee_user, **named), 0)
+        named = {"company_id": self.company_a.pk}
+        self.assertEqual(self._audited(self.employee_user, **named), 1)
+
+    def test_a_superuser_sees_every_company_and_may_name_one(self):
+        self.assertEqual(self._audited(self.super_user), 3)
+        named = {"company_id": self.company_b.pk}
+        self.assertEqual(self._audited(self.super_user, **named), 2)
+
+    def test_nobody_known_means_nothing(self):
+        self.assertEqual(self._audited(self.employee_user, request=None), 0)
+
+    def test_the_comparison_period_keeps_the_viewer(self):
+        from report.compare import filters_for_compare
+        from report.metrics.compliance import _viewer_company_ids
+
+        self._role(self.employee_user, self.company_a, self.AUDIT)
+        prior = filters_for_compare(self._filters(self.employee_user), "prior_period")
+        self.assertEqual(_viewer_company_ids(prior, self.AUDIT), [self.company_a.pk])
 
     def test_a_background_run_stays_in_its_companies(self):
         from horilla.horilla_middlewares import current_company_ids
 
+        for company in (self.company_a, self.company_b):
+            self._role(self.employee_user, company, self.AUDIT)
+        owner = type(self.employee_user).objects.get(pk=self.employee_user.pk)
         token = current_company_ids.set([self.company_a.pk])
         try:
-            self.assertEqual(self._count(), 1)
+            count = self._audited(self.employee_user, request=None, owner=owner)
         finally:
             current_company_ids.reset(token)
+        self.assertEqual(count, 1)
+
+    def test_contract_rows_only_from_companies_with_the_contract_permission(self):
+        from report.metrics.compliance import visa_contract_expiry
+
+        both = ("employee.view_employee", "horilla_documents.view_document")
+        self._role(self.employee_user, self.company_a, *both)
+        self._role(self.employee_user, self.company_b, *both, "payroll.view_contract")
+        report = visa_contract_expiry(self._filters(self.employee_user))
+        self.assertNotIn(CONTRACT, str(report))
+        self._role(self.report_user, self.company_a, *both, "payroll.view_contract")
+        report = visa_contract_expiry(self._filters(self.report_user))
+        self.assertIn(CONTRACT, str(report))
