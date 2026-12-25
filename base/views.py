@@ -25,7 +25,12 @@ from django import forms
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import (
+    authenticate,
+    login,
+    logout,
+    update_session_auth_hash,
+)
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
@@ -1439,32 +1444,40 @@ def change_password(request):
         HttpResponse: Renders the password change form if the request method is GET or
                       the form is invalid. If the form is valid and the password is changed
                       successfully, the page reloads with a success message. A POST with
-                      ``dismiss`` set clears the new-employee flag without changing the
-                      password and redirects to the home page.
+                      ``dismiss`` set redirects to the home page; it clears the
+                      new-employee flag only where the company does not force the
+                      change of a first password.
     """
     user = request.user
     form = ChangePasswordForm(user=user)
+    from base.middleware import password_change_is_forced
+
+    forced = password_change_is_forced(request)
+    context = {"form": form, "password_change_forced": forced}
     if request.method == "POST":
         if request.POST.get("dismiss"):
-            if getattr(user, "is_new_employee", False):
+            # Closing the form ends the reminder only where the company does
+            # not force the change; where it does, only a new password ends it.
+            if getattr(user, "is_new_employee", False) and not forced:
                 user.is_new_employee = False
                 user.save(update_fields=["is_new_employee"])
             return redirect("/")
         form = ChangePasswordForm(user, request.POST)
+        context["form"] = form
         if form.is_valid():
             new_password = form.cleaned_data["new_password"]
             user.set_password(new_password)
-            user.save()
-            user = authenticate(request, username=user.username, password=new_password)
             if hasattr(user, "is_new_employee"):
                 user.is_new_employee = False
-                user.save()
-            login(request, user)
+            user.save()
+            # Keeps this session, with its verified sign-in code, and ends
+            # the other sessions of the account.
+            update_session_auth_hash(request, user)
             messages.success(request, _("Password changed successfully"))
             return HttpResponse("<script>window.location.href='/';</script>")
-        return render(request, "base/auth/password_change_form.html", {"form": form})
+        return render(request, "base/auth/password_change_form.html", context)
 
-    return render(request, "base/auth/password_change.html", {"form": form})
+    return render(request, "base/auth/password_change.html", context)
 
 
 @login_required
@@ -1489,9 +1502,6 @@ def change_username(request):
             new_username = form.cleaned_data["username"]
             user.username = new_username
             user.save()
-            if hasattr(user, "is_new_employee"):
-                user.is_new_employee = False
-                user.save()
             messages.success(request, _("Username changed successfully"))
             return HttpResponse("<script>window.location.href='/';</script>")
         return render(request, "base/auth/username_change_form.html", {"form": form})

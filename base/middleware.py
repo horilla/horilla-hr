@@ -13,6 +13,7 @@ from django.core.cache import cache
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import redirect
+from django.urls import Resolver404, resolve
 from django.utils.translation import gettext_lazy as _
 
 from base.backends import ConfiguredEmailBackend
@@ -426,6 +427,25 @@ class CompanyMiddleware:
         return self.get_response(request)
 
 
+# Parts of a page that the change-password page itself asks for.
+PASSWORD_CHANGE_FRAGMENTS = ("reload-messages",)
+
+
+def password_change_is_forced(request):
+    """Whether the signed-in user has to change a first password now: the
+    account still has the password it was given, and the company has not
+    switched the forced change off."""
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        return False
+    if not getattr(user, "is_new_employee", True):
+        return False
+    force_setting = ForcePasswordChangeSetting.objects.filter(
+        company_id=get_session_company(request)
+    ).first()
+    return force_setting is None or force_setting.is_enabled
+
+
 class ForcePasswordChangeMiddleware:
     """
     Middleware to force password change for new employees.
@@ -450,42 +470,49 @@ class ForcePasswordChangeMiddleware:
         if request.path.startswith(("/jsi18n/", "/media/")):
             return self.get_response(request)
 
-        if hasattr(request, "user") and request.user.is_authenticated:
-            if getattr(request.user, "is_new_employee", True):
-                force_setting = ForcePasswordChangeSetting.objects.filter(
-                    company_id=get_session_company(request)
-                ).first()
-                if force_setting is not None and not force_setting.is_enabled:
+        if password_change_is_forced(request):
+            # The sign-in code comes first. Until it is given,
+            # TwoFactorAuthMiddleware (next in line) decides, and it keeps
+            # the change-password page closed.
+            if two_factor_is_enforced() and not request.session.get(
+                "otp_code_verified", False
+            ):
+                return self.get_response(request)
+
+            if request.headers.get("HX-Request"):
+                if self._is_fragment(request):
                     return self.get_response(request)
-
-                # HTMX sub-requests that originate from the change-password page
-                # (e.g. the notification button's hx-trigger="load") must be allowed
-                # through. Without this, the middleware redirects those sub-requests
-                # back to /change-password/, HTMX swaps the full page HTML into the
-                # notification container (which contains yet another notification
-                # button), and the loop repeats indefinitely.
-                hx_current_url = request.headers.get("HX-Current-URL", "")
-                if request.headers.get("HX-Request") and hx_current_url:
-                    current_path = urlparse(hx_current_url).path.rstrip("/")
-                    if current_path in excluded_paths:
-                        return self.get_response(request)
-
-                # For HTMX navigation requests coming from other pages, respond with
-                # HX-Redirect so the browser performs a proper full-page navigation
-                # to /change-password/ instead of swapping partial content, which
-                # would leave the URL and displayed content out of sync.
-                messages.warning(
-                    request,
-                    _("You must change your password before continuing."),
-                )
-                if request.headers.get("HX-Request"):
-                    response = HttpResponse(status=204)
+                response = HttpResponse(status=204)
+                # A part request made by the change-password page gets an empty
+                # answer: sending that page to itself would load it again, and
+                # again. HX-Current-URL is written by the caller, so it only
+                # ever decides between two refusals. From any other page the
+                # browser is sent to /change-password/ as a full page.
+                current_path = urlparse(
+                    request.headers.get("HX-Current-URL", "")
+                ).path.rstrip("/")
+                if current_path not in excluded_paths:
+                    messages.warning(
+                        request,
+                        _("You must change your password before continuing."),
+                    )
                     response["HX-Redirect"] = "/change-password/"
-                    return response
+                return response
 
-                return redirect("change-password")
+            messages.warning(
+                request,
+                _("You must change your password before continuing."),
+            )
+            return redirect("change-password")
 
         return self.get_response(request)
+
+    @staticmethod
+    def _is_fragment(request):
+        try:
+            return resolve(request.path_info).url_name in PASSWORD_CHANGE_FRAGMENTS
+        except Resolver404:
+            return False
 
 
 logger = logging.getLogger(__name__)
