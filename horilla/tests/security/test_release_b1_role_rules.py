@@ -1,0 +1,384 @@
+"""
+Who a declared rule lets write.
+
+* The add permission of a role rule does not edit; the role does.
+* Views that check the caller themselves say so, so the employee, the manager
+  and the candidate keep their normal work.
+* A stored secret is not printed on a Django admin page.
+"""
+
+import datetime
+from unittest import mock
+
+from django.contrib.auth.models import Permission
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.urls import reverse
+
+from horilla.testkit.factories import (
+    make_candidate,
+    make_employee,
+    make_job_position,
+    make_recruitment,
+    make_stage,
+    make_user,
+)
+from horilla.tests.security.base import PASSWORD, SecurityProofCase
+from horilla.tests.security.test_release_b1_wp8a_form_write_guard import (
+    EMPLOYEE_MAY_WRITE,
+    walk_forms,
+)
+from horilla.tests.security.test_release_b1_wp9_get_routes import SeededRoutesCase
+
+
+class RoleRuleCase(SecurityProofCase):
+    def give(self, persona, *names):
+        for name in names:
+            app_label, codename = name.split(".")
+            self.users[persona].user_permissions.add(
+                Permission.objects.get(
+                    content_type__app_label=app_label, codename=codename
+                )
+            )
+        return self.client_as(persona)
+
+
+class AddIsNotChangeTests(RoleRuleCase):
+    def edit_period(self, client):
+        from pms.models import Period
+
+        period = Period.objects.create(
+            period_name="before",
+            start_date=datetime.date(2026, 1, 1),
+            end_date=datetime.date(2026, 3, 31),
+        )
+        period.company_id.add(self.company_a)
+        client.post(
+            reverse("period-update", args=[period.pk]),
+            {
+                "period_name": "after",
+                "start_date": "2026-01-01",
+                "end_date": "2026-03-31",
+                "company_id": [self.company_a.pk],
+            },
+            **self.HTMX,
+        )
+        return Period.objects.get(pk=period.pk).period_name
+
+    def edit_talent_pool(self, client):
+        from recruitment.models import SkillZone
+
+        zone = SkillZone.objects.create(
+            title="before", description="d", company_id=self.company_a
+        )
+        client.post(
+            reverse("skill-zone-update", args=[zone.pk]),
+            {"title": "after", "description": "d", "company_id": self.company_a.pk},
+            **self.HTMX,
+        )
+        return SkillZone._base_manager.get(pk=zone.pk).title
+
+    def test_the_add_permission_does_not_edit(self):
+        client = self.give("employee", "pms.add_period", "recruitment.add_skillzone")
+        self.assertEqual(self.edit_period(client), "before")
+        self.assertEqual(self.edit_talent_pool(client), "before")
+
+    def test_the_change_permission_edits(self):
+        client = self.give(
+            "employee",
+            "pms.add_period",
+            "pms.change_period",
+            "recruitment.add_skillzone",
+            "recruitment.change_skillzone",
+        )
+        self.assertEqual(self.edit_period(client), "after")
+        self.assertEqual(self.edit_talent_pool(client), "after")
+
+    def test_a_manager_edits_with_and_without_the_add_permission(self):
+        recruitment = make_recruitment(
+            company=self.company_a,
+            title="R",
+            job_position=make_job_position(title="JP"),
+        )
+        recruitment.recruitment_managers.add(self.employee)
+        self.assertEqual(self.edit_talent_pool(self.client_as("employee")), "after")
+        client = self.give("employee", "recruitment.add_skillzone")
+        self.assertEqual(self.edit_talent_pool(client), "after")
+
+    def test_asking_again_leaves_the_request_as_it_was(self):
+        """The refusal of the second question is not shown to anybody."""
+        client = self.give("employee", "pms.add_period")
+        self.edit_period(client)
+        self.assertEqual(
+            self.users["employee"].pk, int(client.session["_auth_user_id"])
+        )
+
+
+class CandidatePageTests(RoleRuleCase):
+    def setUp(self):
+        super().setUp()
+        from recruitment.models import CandidateDocument, RecruitmentGeneralSetting
+
+        RecruitmentGeneralSetting.objects.all().delete()
+        RecruitmentGeneralSetting.objects.create(
+            company_id=self.company_a, candidate_self_tracking=True
+        )
+        self.recruitment = make_recruitment(
+            company=self.company_a,
+            title="R1",
+            job_position=make_job_position(title="JP1"),
+        )
+        self.stage = make_stage(recruitment=self.recruitment, stage="S1")
+        self.candidate = make_candidate(
+            recruitment=self.recruitment, stage=self.stage, email="c1@test.horilla"
+        )
+        self.document = CandidateDocument.objects.create(
+            title="Identity card", candidate_id=self.candidate, status="requested"
+        )
+
+    def as_candidate(self, client):
+        session = client.session
+        session["candidate_id"] = self.candidate.pk
+        session.save()
+        return client
+
+    def notes(self, client):
+        from recruitment.models import StageNote
+
+        client.post(
+            reverse("candidate-add-notes", args=[self.candidate.pk]),
+            {"description": "hello"},
+            **self.HTMX,
+        )
+        return StageNote.objects.filter(candidate_id=self.candidate).count()
+
+    def upload(self, client):
+        client.post(
+            reverse("candidate-file-upload", args=[self.document.pk]),
+            {
+                "document": SimpleUploadedFile(
+                    "a.pdf", b"%PDF-1.4\n%%EOF", content_type="application/pdf"
+                )
+            },
+            **self.HTMX,
+        )
+        self.document.refresh_from_db()
+        return bool(self.document.document)
+
+    def test_a_candidate_writes_a_note_and_uploads(self):
+        client = self.as_candidate(self.client)
+        self.assertEqual(self.notes(client), 1)
+        self.assertTrue(self.upload(client))
+
+    def test_a_candidate_in_a_browser_with_an_employee_session(self):
+        client = self.as_candidate(self.client_as("employee"))
+        self.assertEqual(self.notes(client), 1)
+        self.assertTrue(self.upload(client))
+
+    def test_a_recruitment_manager_writes_a_note(self):
+        self.recruitment.recruitment_managers.add(self.employee)
+        self.assertEqual(self.notes(self.client_as("employee")), 1)
+
+    def test_a_viewer_neither_writes_a_note_nor_uploads(self):
+        client = self.give(
+            "employee",
+            "recruitment.view_candidate",
+            "recruitment.view_candidatedocument",
+        )
+        client.raise_request_exception = False
+        self.assertEqual(self.notes(client), 0)
+        self.assertFalse(self.upload(client))
+
+
+class LeaveTests(RoleRuleCase):
+    def comments(self, client):
+        from leave.models import CompensatoryLeaverequestComment
+
+        client.post(
+            reverse("create-compensatory-leave-comment", args=[self.request_row.pk]),
+            {"comment": "hello"},
+            **self.HTMX,
+        )
+        return CompensatoryLeaverequestComment.objects.filter(
+            request_id=self.request_row
+        ).count()
+
+    def test_the_employee_and_the_manager_comment_on_a_compensatory_request(self):
+        from leave.models import (
+            CompensatoryLeaveRequest,
+            LeaveGeneralSetting,
+            LeaveType,
+        )
+
+        LeaveGeneralSetting.objects.all().delete()
+        LeaveGeneralSetting.objects.create(compensatory_leave=True)
+        leave_type = LeaveType.objects.create(name="Comp", is_compensatory_leave=True)
+        self.request_row = CompensatoryLeaveRequest(
+            leave_type_id=leave_type,
+            employee_id=self.employee,
+            requested_days=1,
+            description="worked on a holiday",
+        )
+        CompensatoryLeaveRequest.save_base(self.request_row, raw=True)
+        work = self.employee.employee_work_info
+        work.reporting_manager_id = self.colleague
+        work.save()
+        self.assertEqual(self.comments(self.client_as("employee")), 1)
+        self.assertEqual(self.comments(self.client_as("colleague")), 2)
+
+    def test_seeing_the_past_leave_rule_does_not_switch_it(self):
+        from leave.models import EmployeePastLeaveRestrict
+
+        def switched_off(client):
+            EmployeePastLeaveRestrict.objects.all().delete()
+            client.post(reverse("employee-past-leave-restriction"), {}, **self.HTMX)
+            return EmployeePastLeaveRestrict.objects.filter(enabled=False).exists()
+
+        client = self.give("employee", "leave.view_leavegeneralsetting")
+        self.assertFalse(switched_off(client))
+        client = self.give("employee", "leave.change_leavegeneralsetting")
+        self.assertTrue(switched_off(client))
+
+
+class AdminPageTests(RoleRuleCase):
+    SECRET = "stored-secret-value"
+
+    def setUp(self):
+        super().setUp()
+        from horilla_ldap.models import LDAPSettings
+
+        self.row = LDAPSettings.objects.create(
+            ldap_server="ldap://a.invalid",
+            bind_dn="cn=a",
+            bind_password=self.SECRET,
+            base_dn="dc=a",
+        )
+        self.url = reverse("admin:horilla_ldap_ldapsettings_change", args=[self.row.pk])
+
+    def test_a_viewer_of_the_admin_page_does_not_see_the_secret(self):
+        client = self.staff("horilla_ldap.view_ldapsettings")
+        response = client.get(self.url)
+        self.assertContains(response, "ldap://a.invalid")
+        self.assertNotContains(response, self.SECRET)
+
+    def test_a_save_without_a_new_secret_keeps_it(self):
+        client = self.client_as("superuser")
+        self.assertNotContains(client.get(self.url), self.SECRET)
+        data = {"ldap_server": "ldap://b.invalid", "bind_dn": "cn=a", "base_dn": "dc=a"}
+        client.post(self.url, {**data, "bind_password": ""})
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.ldap_server, "ldap://b.invalid")
+        self.assertEqual(self.row.bind_password, self.SECRET)
+        client.post(self.url, {**data, "bind_password": "new-one"})
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.bind_password, "new-one")
+
+    def staff(self, *permissions):
+        self.users["employee"].is_staff = True
+        self.users["employee"].save()
+        return self.give("employee", *permissions)
+
+    def test_a_user_editor_does_not_make_a_superuser(self):
+        client = self.staff("horilla_auth.change_horillauser")
+        own = self.users["employee"]
+        url = reverse("admin:horilla_auth_horillauser_change", args=[own.pk])
+        page = client.get(url)
+        self.assertEqual(page.status_code, 200)
+        self.assertNotContains(page, own.password)
+        data = {"username": own.username, "is_active": "on", "is_superuser": "on"}
+        client.post(url, data)
+        own.refresh_from_db()
+        self.assertFalse(own.is_superuser)
+
+        root = self.users["superuser"]
+        url = reverse("admin:horilla_auth_horillauser_change", args=[root.pk])
+        client.post(url, {"username": "renamed", "is_active": ""})
+        root.refresh_from_db()
+        self.assertTrue(root.is_active)
+        self.assertNotEqual(root.username, "renamed")
+
+    def test_the_app_sign_ins_are_listed_without_their_tokens(self):
+        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+        from rest_framework_simplejwt.tokens import RefreshToken
+
+        token = str(RefreshToken.for_user(self.users["colleague"]))
+        row = OutstandingToken.objects.get(user=self.users["colleague"])
+        client = self.staff("token_blacklist.view_outstandingtoken")
+        page = client.get(
+            reverse("admin:token_blacklist_outstandingtoken_change", args=[row.pk])
+        )
+        self.assertContains(page, row.jti)
+        self.assertNotContains(page, token)
+
+    def test_no_admin_page_of_a_model_with_secrets_prints_them(self):
+        """Every registered model: a field named like a secret is covered."""
+        import re
+
+        from django.contrib import admin
+        from django.db import models
+
+        from horilla.secret_fields import SecretFieldsAdmin
+
+        named_like_a_secret = re.compile(
+            r"(secret|password|api_key|(^|_)token)$", re.IGNORECASE
+        )
+        uncovered = []
+        for model, model_admin in admin.site._registry.items():
+            secret = getattr(model_admin, "secret_fields", ())
+            covered = {*secret, *(model_admin.exclude or ())}
+            for field in model._meta.concrete_fields:
+                if (
+                    field.editable
+                    and isinstance(field, (models.CharField, models.TextField))
+                    and named_like_a_secret.search(field.name)
+                    and field.name not in covered
+                ):
+                    uncovered.append(f"{model._meta.label}.{field.name}")
+            if secret:
+                self.assertIsInstance(model_admin, SecretFieldsAdmin)
+                names = {field.name for field in model._meta.concrete_fields}
+                self.assertLessEqual(set(secret), names, model._meta.label)
+        self.assertEqual(uncovered, [])
+
+
+class AddPermissionNeverEditsTest(SeededRoutesCase):
+    """
+    The walk of test_release_b1_wp8a_form_write_guard on existing rows, as a
+    user who holds every ``add_`` and ``view_`` permission and no ``change_``.
+    """
+
+    # Another permission is the rule of the page, on purpose.
+    PERMISSION_OF_ANOTHER_MODEL = {
+        "settings-update-skills": "the skill names belong to the recruitment setup"
+    }
+
+    def test_add_permissions_never_pass_an_edit(self):
+        # A new person: the sample rows give roles to the first ones.
+        user = make_user("only_adds", password=PASSWORD)
+        make_employee(
+            company=self.company_a,
+            email="only_adds@test.horilla",
+            first_name="Only",
+            last_name="Adds",
+            user=user,
+        )
+        self.users["only_adds"] = user
+        user.user_permissions.add(
+            *Permission.objects.filter(codename__regex=r"^(add|view)_")
+        )
+        # Some of these forms call an outside service; the walk stays offline.
+        with mock.patch("socket.getaddrinfo", side_effect=OSError("offline")):
+            observations, _unseen = walk_forms(
+                self.client_as("only_adds"), numbers=(1, 2)
+            )
+        edits = [item for item in observations if item.editing]
+        self.assertGreater(len({item.name for item in edits}), 45)
+        passed = sorted(
+            {
+                str(item)
+                for item in edits
+                if item.allowed
+                and item.name not in EMPLOYEE_MAY_WRITE
+                and item.name not in self.PERMISSION_OF_ANOTHER_MODEL
+            }
+        )
+        self.assertEqual(passed, [], "\n" + "\n".join(passed))

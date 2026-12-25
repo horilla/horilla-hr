@@ -70,6 +70,7 @@ from horilla.methods import (
     remove_dynamic_url,
 )
 from horilla.week import week_start
+from horilla.write_rules import own_write_rule
 from leave import forecast
 from leave.decorators import *
 from leave.filters import *
@@ -93,7 +94,6 @@ from leave.services import (
 )
 from leave.threading import LeaveMailSendThread
 from notifications.signals import notify
-from horilla.write_rules import own_write_rule
 
 
 def generate_error_report(error_list, error_data, file_name):
@@ -6680,6 +6680,7 @@ if apps.is_installed("attendance"):
     @login_required
     @is_compensatory_leave_enabled()
     @hx_request_required
+    @own_write_rule("the employee, the managers of the request, or the permission")
     def create_compensatory_leave_comment(request, comp_leave_id):
         """
         This method renders form and template to create Compensatory leave comments
@@ -6848,6 +6849,11 @@ if apps.is_installed("recruitment"):
 @login_required
 @permission_required("leave.view_leavegeneralsetting")
 def employee_past_leave_restriction(request):
+    # Seeing the setting is not switching it.
+    if request.method == "POST" and not request.user.has_perm(
+        "leave.change_leavegeneralsetting"
+    ):
+        return handle_no_permission(request)
     selected_company = request.session.get("selected_company")
     if selected_company != "all":
         enabled_restriction = EmployeePastLeaveRestrict.objects.filter(

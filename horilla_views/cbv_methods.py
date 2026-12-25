@@ -51,7 +51,6 @@ from horilla.config import logger
 from horilla.export_safety import safe_cell
 from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
-from horilla.write_rules import declare_write_rule, rule_passed
 from horilla.methods import handle_no_permission
 from horilla.week import (  # noqa: F401 (first_day_of_week, week_start re-exported)
     WEEKDAY_NAMES,
@@ -59,6 +58,7 @@ from horilla.week import (  # noqa: F401 (first_day_of_week, week_start re-expor
     week_start,
     weekday_position,
 )
+from horilla.write_rules import declare_write_rule, rule_passed
 from horilla_views.templatetags.generic_template_filters import getattribute
 
 FIELD_WIDGET_MAP = {
@@ -160,7 +160,7 @@ def decorator_with_arguments(decorator):
 
             """
             return decorator(
-                rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+                rule_passed(func, decorator, args, kwargs), *args, **kwargs
             )
 
         return inner_wrapper
@@ -270,7 +270,8 @@ class EmployeeScopeMixin:
             and not employees_in_scope(request, ids, perm, self.scope_include_self)
         ):
             return handle_no_permission(request)
-        if perm:
+        # An existing record that names nobody was not checked against anybody.
+        if perm and (ids or not self.kwargs.get("pk")):
             declare_write_rule(request, "EmployeeScopeMixin", (perm,))
         return super().dispatch(request, *args, **kwargs)
 

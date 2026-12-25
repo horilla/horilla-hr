@@ -43,7 +43,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 from rapidfuzz import fuzz
 
 from base.backends import ConfiguredEmailBackend
@@ -73,6 +73,7 @@ from horilla.decorators import (
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.write_rules import declare_write_rule, own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
@@ -148,7 +149,6 @@ from recruitment.models import (
 )
 from recruitment.views.linkedin import delete_post, post_recruitment_in_linkedin
 from recruitment.views.paginator_qry import paginator_qry
-from horilla.write_rules import own_write_rule
 
 
 def is_stagemanager(request, stage_id=False):
@@ -5002,6 +5002,20 @@ def candidate_documents_visible_to(request):
     return queryset.filter(candidate_id__id=candidate_id)
 
 
+def _is_the_signed_in_candidate(request, candidate_id):
+    """Whether the portal session of this browser is that of the candidate."""
+    signed_in = request.session.get("candidate_id")
+    return signed_in is not None and str(signed_in) == str(candidate_id)
+
+
+def _manages_recruitments(user):
+    """A manager of a recruitment or of a stage."""
+    employee = getattr(user, "employee_get", None) if user.is_authenticated else None
+    return employee is not None and (
+        employee.stage_set.exists() or employee.recruitment_set.exists()
+    )
+
+
 def candidate_reachable_by(request, cand_id):
     """The Candidate the requester may act on, or None.
 
@@ -5035,16 +5049,10 @@ def candidate_reachable_by(request, cand_id):
     if user.is_authenticated:
         if user.has_perm("recruitment.view_candidate"):
             return candidate
-        employee = getattr(user, "employee_get", None)
-        if employee is not None and (
-            employee.stage_set.exists() or employee.recruitment_set.exists()
-        ):
+        if _manages_recruitments(user):
             return candidate
 
-    session_candidate_id = request.session.get("candidate_id")
-    if session_candidate_id is not None and str(session_candidate_id) == str(
-        candidate.pk
-    ):
+    if _is_the_signed_in_candidate(request, candidate.pk):
         return candidate
     return None
 
@@ -5064,6 +5072,8 @@ def file_upload(request, id):
     document_item = candidate_documents_visible_to(request).filter(id=id).first()
     if not document_item:
         return HttpResponse()
+    if _is_the_signed_in_candidate(request, document_item.candidate_id_id):
+        declare_write_rule(request, "own rule: a document of the candidate")
     form = CandidateDocumentUploadForm(instance=document_item)
     if request.method == "POST":
         form = CandidateDocumentUploadForm(
@@ -5196,6 +5206,11 @@ def candidate_add_notes(request, cand_id):
         return HorillaRedirect(
             request, message=_("No Candidate found matching the query.")
         )
+
+    if _is_the_signed_in_candidate(request, candidate.pk) or _manages_recruitments(
+        request.user
+    ):
+        declare_write_rule(request, "own rule: the candidate, or a manager")
 
     updated_by = request.user.employee_get if request.user.is_authenticated else None
     label = (

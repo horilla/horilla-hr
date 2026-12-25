@@ -10,7 +10,7 @@ from payroll.models.models import EncashmentGeneralSettings
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 

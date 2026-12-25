@@ -20,12 +20,15 @@ Two declarations never count, so the default applies with them:
 
 * a ``view_`` permission. Reading a record is not a reason to write it.
 * ``add_<model>`` of the form's own model on an edit. Adding is not changing.
+  A role rule that names it (``manager_can_enter("pms.add_period")``) counts on
+  an edit when the role lets the caller in without that permission.
 
 The rule covers people signed in to the web pages. A page that is open
 without a login (a job application) and the REST API, which declares its
 permissions on its own classes, are outside it.
 """
 
+import copy
 from functools import wraps
 
 from django.core.exceptions import PermissionDenied
@@ -102,27 +105,65 @@ def _named_permissions(args, kwargs):
     return tuple(found)
 
 
-def declare_write_rule(request, name, perms=()):
-    """Note on the request that the rule ``name`` let the caller in."""
+def declare_write_rule(request, name, perms=(), passes_without=None):
+    """
+    Note on the request that the rule ``name`` let the caller in.
+    ``passes_without(permission)`` asks a role rule again for a caller who does
+    not hold that permission.
+    """
     if request is None:
         return
     rules = getattr(request, _RULES_ATTR, None)
     if rules is None:
         rules = []
         setattr(request, _RULES_ATTR, rules)
-    rules.append((name, tuple(perms)))
+    rules.append((name, tuple(perms), passes_without))
 
 
 def declared_write_rules(request):
     return list(getattr(request, _RULES_ATTR, None) or [])
 
 
-def rule_passed(function, name, args=(), kwargs=None):
+class _NoMessages:
+    def add(self, *args, **kwargs):
+        pass
+
+
+def _asks_again(request, decorator, args, kwargs, view_args, view_kwargs):
+    """
+    A function of a permission name: does ``decorator`` let the caller of
+    ``request`` in when that permission is taken away?
+    """
+
+    def passes_without(permission):
+        reached = []
+
+        def view(*_args, **_kwargs):
+            reached.append(True)
+
+        user = request.user
+        stand_in = copy.copy(getattr(user, "_wrapped", user))
+        stand_in.has_perm = lambda perm, obj=None: (
+            perm != permission and user.has_perm(perm, obj)
+        )
+        shown = getattr(request, "_messages", None)
+        request.user, request._messages = stand_in, _NoMessages()
+        try:
+            decorator(view, *args, **(kwargs or {}))(*view_args, **view_kwargs)
+        finally:
+            request.user, request._messages = user, shown
+        return bool(reached)
+
+    return passes_without
+
+
+def rule_passed(function, decorator, args=(), kwargs=None):
     """
     Wrap the view a rule decorator guards, so that the rule is noted when the
     decorator lets the caller through. Decorators that are not rules get the
-    view back unchanged.
+    view back unchanged. ``decorator`` is the decorator or only its name.
     """
+    name = decorator if isinstance(decorator, str) else decorator.__name__
     if name not in PERMISSION_RULES and name not in ROLE_RULES:
         return function
     perms = _named_permissions(args, kwargs or {})
@@ -133,7 +174,13 @@ def rule_passed(function, name, args=(), kwargs=None):
             (arg for arg in view_args[:2] if isinstance(arg, HttpRequest)),
             None,
         )
-        declare_write_rule(request or _current_request(), name, perms)
+        request = request or _current_request()
+        passes_without = None
+        if name in ROLE_RULES and request is not None and callable(decorator):
+            passes_without = _asks_again(
+                request, decorator, args, kwargs, view_args, view_kwargs
+            )
+        declare_write_rule(request, name, perms, passes_without)
         return function(*view_args, **view_kwargs)
 
     return passed
@@ -181,10 +228,11 @@ def default_permission(model, instance=None):
     return f"{model._meta.app_label}.{action}_{model._meta.model_name}"
 
 
-def _counts(user, name, perms, model, editing):
+def _counts(user, rule, model, editing):
     """Whether a declared rule that let the caller in is a rule for this write."""
+    name, perms, passes_without = rule
+    own_add = f"{model._meta.app_label}.add_{model._meta.model_name}"
     if name in PERMISSION_RULES:
-        own_add = f"{model._meta.app_label}.add_{model._meta.model_name}"
         for perm in perms:
             codename = perm.split(".", 1)[1]
             if codename.startswith("view_"):
@@ -196,6 +244,8 @@ def _counts(user, name, perms, model, editing):
         return False
     if perms and all(perm.split(".", 1)[1].startswith("view_") for perm in perms):
         return False
+    if editing and own_add in perms and user.has_perm(own_add):
+        return passes_without is not None and passes_without(own_add)
     return True
 
 
@@ -206,10 +256,11 @@ def form_write_allowed(request, model, instance=None):
     """
     user = request.user
     editing = bool(instance is not None and instance.pk)
-    for name, perms in declared_write_rules(request):
-        if _counts(user, name, perms, model, editing):
-            return True
-    return user.has_perm(default_permission(model, instance))
+    if user.has_perm(default_permission(model, instance)):
+        return True
+    return any(
+        _counts(user, rule, model, editing) for rule in declared_write_rules(request)
+    )
 
 
 def refuse_unpermitted_write(form):

@@ -15,8 +15,8 @@ from django.utils.translation import gettext as _
 from horilla import settings
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
-from horilla.write_rules import rule_passed
 from horilla.settings import BASE_DIR, TEMPLATES
+from horilla.write_rules import rule_passed
 
 logger = logging.getLogger(__name__)
 
@@ -26,7 +26,7 @@ TEMPLATES[0]["DIRS"] = [os.path.join(BASE_DIR, "templates")]
 # form that is sent knows which rule the view declared (horilla/write_rules.py).
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 
@@ -81,7 +81,7 @@ def any_permission_required(function, perms):
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 
@@ -146,7 +146,7 @@ def delete_permission(function):
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 
@@ -197,7 +197,7 @@ def duplicate_permission(function):
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 

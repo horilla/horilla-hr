@@ -9,7 +9,7 @@ from pms.models import AnonymousFeedback, EmployeeObjective, Objective
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 

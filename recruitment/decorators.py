@@ -58,7 +58,7 @@ def decorator_with_arguments(decorator):
 
             """
             return decorator(
-                rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+                rule_passed(func, decorator, args, kwargs), *args, **kwargs
             )
 
         return inner_wrapper

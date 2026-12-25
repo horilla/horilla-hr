@@ -92,6 +92,7 @@
                             hx-trigger="change"
                             hx-on-htmx-after-request="window.location.reload()"
                             {% if enabled_restriction.enabled %} checked {% endif %}
+                            {% if not perms.leave.change_leavegeneralsetting %} disabled {% endif %}
                         />
                         <div class="toggle-switch"></div>
                     </label>

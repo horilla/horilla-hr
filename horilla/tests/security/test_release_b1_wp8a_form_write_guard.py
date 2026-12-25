@@ -82,7 +82,7 @@ class Observation:
 
     def __str__(self):
         action = "change" if self.editing else "add"
-        rules = ", ".join(f"{name}({' '.join(perms)})" for name, perms in self.rules)
+        rules = ", ".join(f"{name}({' '.join(perms)})" for name, perms, _ in self.rules)
         return (
             f"{self.name or '-'}\t/{self.path}\t{self.model}\t{action}\t"
             f"{'allowed' if self.allowed else 'refused'}\t{rules or 'no rule'}"

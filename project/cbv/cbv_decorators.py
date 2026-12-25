@@ -2,8 +2,8 @@ from django.contrib import messages
 from django.utils.translation import gettext as _
 
 from horilla.horilla_middlewares import _thread_locals
-from horilla.write_rules import rule_passed
 from horilla.http import HorillaRedirect
+from horilla.write_rules import rule_passed
 from project.methods import (
     any_project_manager,
     any_task_manager,
@@ -16,7 +16,7 @@ from project.methods import (
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+        rule_passed(func, decorator, args, kwargs), *args, **kwargs
     )
 )
 
