@@ -16,7 +16,12 @@ from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArgumen
 admin.site.register(
     BiometricDevices,
     admin_with_secrets(
-        "zk_password", "bio_password", "api_key", "api_secret", "api_token"
+        "zk_password",
+        "bio_password",
+        "api_key",
+        "api_secret",
+        "api_token",
+        destinations=["machine_ip", "api_url"],
     ),
 )
 admin.site.register(BiometricEmployees)

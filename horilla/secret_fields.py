@@ -15,9 +15,17 @@ SECRET_PLACEHOLDER = "********"
 
 
 class KeepSavedSecretsMixin:
-    """List the form's secret fields in ``secret_fields``; put this mixin first."""
+    """
+    List the form's secret fields in ``secret_fields``; put this mixin first.
+
+    ``secret_destinations`` names the fields that say where the secret is sent
+    (a server address, a token URL). A new address asks for the secret again:
+    otherwise a person who may edit the record could have the saved secret sent
+    to a server of their own.
+    """
 
     secret_fields: tuple = ()
+    secret_destinations: tuple = ()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -42,14 +50,30 @@ class KeepSavedSecretsMixin:
             instance is not None and instance.pk and getattr(instance, name, "")
         )
 
+    def secret_in_use(self, name):
+        """Whether the record as posted uses this secret."""
+        return True
+
+    def _is_default(self, name):
+        """A value the model fills in by itself is not a secret."""
+        saved = getattr(self.instance, name)
+        return saved == self.instance._meta.get_field(name).get_default()
+
     def clean(self):
         cleaned = super().clean()
         if cleaned is None:
             cleaned = self.cleaned_data
+        moved = set(self.secret_destinations) & set(self.changed_data)
         for name in self.secret_fields:
             if name in self.fields and not cleaned.get(name):
                 if self._has_saved_secret(name) and name not in self.errors:
-                    cleaned[name] = getattr(self.instance, name)
+                    if not moved or self._is_default(name):
+                        cleaned[name] = getattr(self.instance, name)
+                    elif self.secret_in_use(name):
+                        self.add_error(
+                            name,
+                            _("The address changed. Enter this value again."),
+                        )
         return cleaned
 
 
@@ -65,10 +89,16 @@ class SecretFieldsAdmin(admin.ModelAdmin):
     """
 
     secret_fields: tuple = ()
+    secret_destinations: tuple = ()
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         kwargs["form"] = type(
-            "SecretFieldsForm", (_AdminForm,), {"secret_fields": self.secret_fields}
+            "SecretFieldsForm",
+            (_AdminForm,),
+            {
+                "secret_fields": self.secret_fields,
+                "secret_destinations": self.secret_destinations,
+            },
         )
         return super().get_form(request, obj, change=change, **kwargs)
 
@@ -83,6 +113,10 @@ class SecretFieldsAdmin(admin.ModelAdmin):
         return [name for name in super().get_fields(request, obj) if name not in hidden]
 
 
-def admin_with_secrets(*names):
+def admin_with_secrets(*names, destinations=()):
     """The admin class of a model whose fields ``names`` hold secrets."""
-    return type("SecretFieldsAdmin", (SecretFieldsAdmin,), {"secret_fields": names})
+    return type(
+        "SecretFieldsAdmin",
+        (SecretFieldsAdmin,),
+        {"secret_fields": names, "secret_destinations": tuple(destinations)},
+    )

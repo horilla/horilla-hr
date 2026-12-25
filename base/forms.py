@@ -2869,6 +2869,7 @@ class DynamicMailConfForm(KeepSavedSecretsMixin, ModelForm):
     """
 
     secret_fields = ("password",)
+    secret_destinations = ("host",)
 
     class Meta:
         model = DynamicEmailConfiguration

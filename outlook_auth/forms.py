@@ -13,6 +13,7 @@ class OutlookServerForm(KeepSavedSecretsMixin, ModelForm):
     """
 
     secret_fields = ("outlook_client_secret",)
+    secret_destinations = ("outlook_token_url",)
 
     class Meta:
         """

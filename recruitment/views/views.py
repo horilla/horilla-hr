@@ -5207,8 +5207,8 @@ def candidate_add_notes(request, cand_id):
             request, message=_("No Candidate found matching the query.")
         )
 
-    if _is_the_signed_in_candidate(request, candidate.pk) or _manages_recruitments(
-        request.user
+    if _is_the_signed_in_candidate(request, candidate.pk) or (
+        request.user.is_authenticated and can_manage_candidate_notes(request, candidate)
     ):
         declare_write_rule(request, "own rule: the candidate, or a manager")
 

@@ -9,6 +9,7 @@ from .models import LDAPSettings
 
 class LDAPSettingsForm(KeepSavedSecretsMixin, ModelForm):
     secret_fields = ("bind_password",)
+    secret_destinations = ("ldap_server",)
 
     bind_password = forms.CharField(
         widget=forms.PasswordInput(attrs={"class": "oh-input w-100"}), required=True

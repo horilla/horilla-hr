@@ -247,17 +247,23 @@ class EmployeeScopeMixin:
         if request.method == "POST":
             for field in self.scope_fields:
                 ids += [value for value in request.POST.getlist(field) if value]
+        return ids + (self.get_record_employee_ids() or [])
+
+    def get_record_employee_ids(self):
+        """The employees the existing record belongs to; None without a record."""
         pk = self.kwargs.get("pk")
         model = getattr(self, "model", None)
-        if pk and model is not None and self.scope_instance_field:
-            instance = model.objects.filter(pk=pk).first()
-            owner = getattr(instance, self.scope_instance_field, None)
-            if owner is not None:
-                if hasattr(owner, "all"):
-                    ids += [employee.pk for employee in owner.all()]
-                else:
-                    ids.append(owner.pk)
-        return ids
+        if not (pk and model is not None and self.scope_instance_field):
+            return None
+        instance = model.objects.filter(pk=pk).first()
+        if instance is None:
+            return None
+        owner = getattr(instance, self.scope_instance_field, None)
+        if owner is None:
+            return []
+        if hasattr(owner, "all"):
+            return [employee.pk for employee in owner.all()]
+        return [owner.pk]
 
     def dispatch(self, request, *args, **kwargs):
         from base.methods import employees_in_scope
@@ -270,8 +276,16 @@ class EmployeeScopeMixin:
             and not employees_in_scope(request, ids, perm, self.scope_include_self)
         ):
             return handle_no_permission(request)
-        # An existing record that names nobody was not checked against anybody.
-        if perm and (ids or not self.kwargs.get("pk")):
+        # A record that names nobody is nobody's report: the caller cannot be
+        # checked against it, whomever the request names.
+        if (
+            perm
+            and request.method == "POST"
+            and self.get_record_employee_ids() == []
+            and not request.user.has_perm(perm)
+        ):
+            return handle_no_permission(request)
+        if perm:
             declare_write_rule(request, "EmployeeScopeMixin", (perm,))
         return super().dispatch(request, *args, **kwargs)
 

@@ -10,4 +10,7 @@ from outlook_auth import models
 # Register your models here.
 
 
-admin.site.register(models.AzureApi, admin_with_secrets("outlook_client_secret"))
+admin.site.register(
+    models.AzureApi,
+    admin_with_secrets("outlook_client_secret", destinations=["outlook_token_url"]),
+)

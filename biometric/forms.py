@@ -32,6 +32,12 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
     """
 
     secret_fields = ("zk_password", "bio_password", "api_key", "api_secret")
+    secret_destinations = ("machine_ip", "api_url")
+    # The other fields are hidden for the type, so nobody could fill them in.
+    secrets_of_type = {
+        "zk": ("zk_password",),
+        "anviz": ("api_key", "api_secret"),
+    }
 
     cols = {
         "name": 12,
@@ -78,6 +84,10 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
         company_widget = self.fields["company_id"].widget
         if isinstance(company_widget, forms.Select):
             company_widget.option_template_name = default_select_option_template
+
+    def secret_in_use(self, name):
+        machine_type = self.cleaned_data.get("machine_type")
+        return name in self.secrets_of_type.get(machine_type, ("bio_password",))
 
 
 class BiometricDeviceSchedulerForm(ModelForm):

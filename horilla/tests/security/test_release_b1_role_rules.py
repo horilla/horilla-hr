@@ -178,6 +178,17 @@ class CandidatePageTests(RoleRuleCase):
         self.recruitment.recruitment_managers.add(self.employee)
         self.assertEqual(self.notes(self.client_as("employee")), 1)
 
+    def test_a_manager_of_another_recruitment_writes_no_note(self):
+        other = make_recruitment(
+            company=self.company_a,
+            title="R2",
+            job_position=make_job_position(title="JP2"),
+        )
+        other.recruitment_managers.add(self.employee)
+        client = self.client_as("employee")
+        client.raise_request_exception = False
+        self.assertEqual(self.notes(client), 0)
+
     def test_a_viewer_neither_writes_a_note_nor_uploads(self):
         client = self.give(
             "employee",
@@ -263,14 +274,56 @@ class AdminPageTests(RoleRuleCase):
     def test_a_save_without_a_new_secret_keeps_it(self):
         client = self.client_as("superuser")
         self.assertNotContains(client.get(self.url), self.SECRET)
+        data = {"ldap_server": "ldap://a.invalid", "bind_dn": "cn=b", "base_dn": "dc=a"}
+        client.post(self.url, {**data, "bind_password": ""})
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.bind_dn, "cn=b")
+        self.assertEqual(self.row.bind_password, self.SECRET)
+
+    def test_a_new_address_asks_for_the_secret_again(self):
+        client = self.client_as("superuser")
         data = {"ldap_server": "ldap://b.invalid", "bind_dn": "cn=a", "base_dn": "dc=a"}
         client.post(self.url, {**data, "bind_password": ""})
         self.row.refresh_from_db()
-        self.assertEqual(self.row.ldap_server, "ldap://b.invalid")
-        self.assertEqual(self.row.bind_password, self.SECRET)
+        self.assertEqual(self.row.ldap_server, "ldap://a.invalid")
         client.post(self.url, {**data, "bind_password": "new-one"})
         self.row.refresh_from_db()
+        self.assertEqual(self.row.ldap_server, "ldap://b.invalid")
         self.assertEqual(self.row.bind_password, "new-one")
+
+    def test_a_device_asks_only_for_the_secret_of_its_type(self):
+        from biometric.forms import BiometricDeviceForm
+        from biometric.models import BiometricDevices
+
+        def moved(machine_type, **secrets):
+            device = BiometricDevices.objects.create(
+                name="Gate",
+                machine_type=machine_type,
+                machine_ip="192.0.2.1",
+                port=4370,
+                bio_username="user",
+                company_id=self.company_a,
+                **secrets,
+            )
+            data = {
+                "name": "Gate",
+                "machine_type": machine_type,
+                "machine_ip": "192.0.2.2",
+                "port": "4370",
+                "bio_username": "user",
+                "device_direction": device.device_direction,
+                "company_id": self.company_a.pk,
+            }
+            form = BiometricDeviceForm(data, instance=device)
+            form._post_clean = lambda: None  # the model asks the device itself
+            form.full_clean()
+            return set(form.errors)
+
+        self.assertEqual(moved("zk", zk_password="1234"), {"zk_password"})
+        self.assertEqual(moved("zk", zk_password="0"), set())
+        self.assertEqual(
+            moved("cosec", bio_password="s", zk_password="1234"), {"bio_password"}
+        )
 
     def staff(self, *permissions):
         self.users["employee"].is_staff = True
@@ -338,6 +391,43 @@ class AdminPageTests(RoleRuleCase):
                 names = {field.name for field in model._meta.concrete_fields}
                 self.assertLessEqual(set(secret), names, model._meta.label)
         self.assertEqual(uncovered, [])
+
+
+class RecordOfNobodyTests(RoleRuleCase):
+    def test_naming_an_own_report_does_not_open_a_request_of_nobody(self):
+        from horilla_documents.models import DocumentRequest
+
+        row = DocumentRequest.objects.create(title="before", format="any")
+        self.client_as("manager_of_one").post(
+            reverse("document-request-update", args=[row.pk]),
+            {
+                "title": "after",
+                "format": "any",
+                "max_size": "5",
+                "employee_id": [self.report.pk],
+            },
+            **self.HTMX,
+        )
+        row.refresh_from_db()
+        self.assertEqual(row.title, "before")
+
+    def test_a_manager_edits_the_request_of_a_report(self):
+        from horilla_documents.models import DocumentRequest
+
+        row = DocumentRequest.objects.create(title="before", format="any")
+        row.employee_id.add(self.report)
+        self.client_as("manager_of_one").post(
+            reverse("document-request-update", args=[row.pk]),
+            {
+                "title": "after",
+                "format": "any",
+                "max_size": "5",
+                "employee_id": [self.report.pk],
+            },
+            **self.HTMX,
+        )
+        row.refresh_from_db()
+        self.assertEqual(row.title, "after")
 
 
 class DriveBackupTests(RoleRuleCase):
