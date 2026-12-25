@@ -34,7 +34,9 @@
             class="w-24"
             onsubmit="return confirm('{% trans "Do you want to archive this Employee objective?"|escapejs %}')"
             action='{% url "archive-employee-objective" instance.id %}'
+            method="post"
         >
+            {% csrf_token %}
             <input type="hidden" name="archive" value="False" id="">
             <input type="hidden" name="single_view" value="True">
             <button

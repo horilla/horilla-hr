@@ -2,8 +2,8 @@
 A route that accepts only POST is not called with GET by the interface.
 
 The templates and scripts name a route with ``{% url "name" %}``. Where that
-name stands in a plain link, an ``hx-get`` or ``htmx.ajax('GET', ...)``, the
-view has to accept GET; a link to a POST-only view shows the 405 page.
+name stands in a plain link, an ``hx-get``, ``htmx.ajax('GET', ...)`` or a form
+without ``method="post"``, the view has to accept GET; a link to a POST-only view shows the 405 page.
 """
 
 import re
@@ -22,6 +22,9 @@ GET_CALLS = [
     re.compile(r"""location(?:\.href)?\s*=\s*[`"']\s*""" + URL_TAG),
     re.compile(r"""\$\.get\(\s*[`"']\s*""" + URL_TAG),
 ]
+FORM = re.compile(r"<form\b(?:[^>%]|%\}|\{%[^%]*%\}|%)*>")
+FORM_ACTION = re.compile(r"""\saction\s*=\s*["']?\s*""" + URL_TAG)
+FORM_POST = re.compile(r"""\bmethod\s*=\s*["']?post""", re.I)
 COMMENTS = re.compile(
     r"\{%\s*comment\b.*?\{%\s*endcomment\s*%\}|<!--.*?-->|\{#.*?#\}", re.S
 )
@@ -78,6 +81,11 @@ class PostOnlyRoutesAreNotLinked(SimpleTestCase):
                 continue
             text = path.read_text(errors="ignore")
             text = COMMENTS.sub(lambda m: "\n" * m[0].count("\n"), text)
+            for form in FORM.finditer(text):
+                action = FORM_ACTION.search(form[0])
+                if action and action[1] in post_only and not FORM_POST.search(form[0]):
+                    line = text.count("\n", 0, form.start()) + 1
+                    problems.append(f"{path.relative_to(ROOT)}:{line} {action[1]}")
             for pattern in GET_CALLS:
                 for call in pattern.finditer(text):
                     # <a href="..." data-post> is sent as a POST form (index.js)
