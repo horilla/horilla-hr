@@ -16,8 +16,16 @@ from django.utils.translation import gettext_lazy as _
 from asset.cbv.asset_batch_no import DynamicCreateBatchNo
 from asset.filters import AssetFilter
 from asset.forms import AssetCategoryForm, AssetForm, AssetReportForm
-from asset.models import Asset, AssetCategory, AssetDocuments, AssetItem, AssetReport
+from asset.models import (
+    Asset,
+    AssetAssignment,
+    AssetCategory,
+    AssetDocuments,
+    AssetItem,
+    AssetReport,
+)
 from base.methods import has_export_access
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -218,6 +226,21 @@ class AssetReportFormView(HorillaFormView):
     form_class = AssetReportForm
     model = AssetReport
     new_display_title = _("Add Asset Report")
+    # dispatch: the employee who holds the asset, or the asset permission
+    write_rule = "holder of the asset"
+
+    def dispatch(self, request, *args, **kwargs):
+        if request.user.is_authenticated and not request.user.has_perm(
+            "asset.change_asset"
+        ):
+            holds = AssetAssignment.objects.filter(
+                asset_id=kwargs.get("asset_id"),
+                return_date__isnull=True,
+                assigned_to_employee_id=getattr(request.user, "employee_get", None),
+            ).exists()
+            if not holds:
+                return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_initial(self) -> dict:
         initial = super().get_initial()

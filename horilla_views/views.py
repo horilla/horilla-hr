@@ -300,6 +300,8 @@ class SavedFilter(HorillaFormView):
     SavedFilter
     """
 
+    # A saved filter belongs to the user who saves it.
+    write_rule = "own saved filter"
     model = models.SavedFilter
     form_class = SavedFilterForm
     new_display_title = "Save Applied Filter"

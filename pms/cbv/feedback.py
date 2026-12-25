@@ -615,6 +615,8 @@ class AddAnonymousFeedbackForm(RecordAccessMixin, HorillaFormView):
 
     # editing: its author, or a holder of the change permission
     record_rule = staticmethod(can_archive_anonymous_feedback)
+    # creating: every employee may leave anonymous feedback
+    write_rule = "own anonymous feedback"
 
     form_class = AnonymousFeedbackForm
     model = AnonymousFeedback
@@ -764,6 +766,8 @@ class FeedbackUpdateFormView(HorillaFormView):
     the reviewee cannot be changed.
     """
 
+    # dispatch: the permission, the feedback's manager or the reporting manager.
+    write_rule = "manager of the feedback"
     form_class = FeedbackForm
     model = Feedback
     template_name = "cbv/360_feedback/form/form_inherit.html"

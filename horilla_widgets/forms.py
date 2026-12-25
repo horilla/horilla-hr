@@ -9,6 +9,7 @@ from typing import Any, Dict
 from django import forms
 from django.db import DataError
 
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_widgets.widgets.horilla_multi_select_field import (
     HorillaMultiSelectField,
     choice_error,
@@ -87,7 +88,7 @@ class HorillaForm(forms.Form):
         return cleaned_data
 
 
-class HorillaModelForm(forms.ModelForm):
+class HorillaModelForm(WriteRuleFormMixin, forms.ModelForm):
     def clean(self) -> Dict[str, Any]:
         for field_name, field_instance in self.fields.items():
             if isinstance(field_instance, HorillaMultiSelectField):

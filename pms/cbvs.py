@@ -248,6 +248,8 @@ class EmployeeBonusPointFormView(views.HorillaFormView):
     BonusPointForm View
     """
 
+    # dispatch: the permission or the reporting manager of the employee.
+    write_rule = "reporting manager of the employee"
     form_class = EmployeeBonusPointForm
     model = models.EmployeeBonusPoint
     new_display_title = _("Create Employee Bonus Point ")

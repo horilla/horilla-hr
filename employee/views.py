@@ -160,6 +160,7 @@ from horilla_documents.forms import (
 )
 from horilla_documents.models import Document, DocumentRequest
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 
 def return_none(a, b):
@@ -969,6 +970,7 @@ def can_access_document(request, document, perm, restrict_owner=False):
 
 @login_required
 @hx_request_required
+@own_write_rule("own document")
 def file_upload(request, id):
     """
     This function is used to upload documents of an employee in employee individual & profile view.
@@ -1312,6 +1314,7 @@ def document_bulk_reject(request):
 
 @login_required
 @require_http_methods(["POST"])
+@own_write_rule("own bank details")
 def employee_profile_bank_details(request):
     """
     This method is used to fill self bank details
@@ -1329,6 +1332,7 @@ def employee_profile_bank_details(request):
 
 @login_required
 @permission_required("employee.view_profile")
+@own_write_rule("own profile")
 def employee_profile_update(request):
     """
     This method is used update own profile of the requested employee
@@ -4432,6 +4436,7 @@ def bonus_points_history_tab(request, pk):
 
 
 @login_required
+@own_write_rule("the permission or the reporting manager")
 def add_bonus_points(request, emp_id):
     """
     This function is used to add bonus points to an employee
@@ -4490,6 +4495,7 @@ def add_bonus_points(request, emp_id):
 
 @login_required
 @owner_can_enter("employee.view_bonuspoint", Employee)
+@own_write_rule("own bonus points")
 def redeem_points(request, emp_id):
     """
     This function is used to redeem bonus points for an employee

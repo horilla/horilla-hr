@@ -85,6 +85,7 @@ from horilla.base_address import mail_base_address
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.secret_fields import KeepSavedSecretsMixin
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_audit.models import AuditTag
 from horilla_auth.models import HorillaUser
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
@@ -191,7 +192,7 @@ def get_next_monthly_date(start_date, rotate_every):
     return next_change
 
 
-class ModelForm(forms.ModelForm):
+class ModelForm(WriteRuleFormMixin, forms.ModelForm):
     """
     Override of Django ModelForm to add initial styling and defaults.
     """

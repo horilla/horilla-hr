@@ -56,6 +56,7 @@ from horilla.decorators import (
 )
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 
 def _clean_requested_data_none_strings(requested_data):
@@ -72,6 +73,7 @@ def _clean_requested_data_none_strings(requested_data):
 
 
 @login_required
+@own_write_rule("own attendance request")
 def request_attendance(request):
     """
     This method is used to render template to register new attendance for a normal user
@@ -157,6 +159,7 @@ def request_attendance_view(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("attendance request for oneself or one's reports")
 def request_new(request):
     """
     This method is used to create new attendance requests
@@ -220,6 +223,7 @@ def request_new(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("batch of one's attendance request")
 def create_batch_attendance(request):
     form = BatchAttendanceForm()
     previous_form_data = request.GET.urlencode()
@@ -312,6 +316,7 @@ def delete_batch(request, batch_id):
 
 
 @login_required
+@own_write_rule("attendance request of an employee in the caller's scope")
 def attendance_request_changes(request, attendance_id):
     """
     This method is used to store the requested changes to the instance

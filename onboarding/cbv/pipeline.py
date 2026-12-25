@@ -1008,7 +1008,7 @@ class CandidateKanbanView(HorillaKanbanView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
-    stage_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
+    stage_manager_can_enter(perm="onboarding.change_candidatestage"), name="dispatch"
 )
 class ChangeStage(HorillaFormView):
     """

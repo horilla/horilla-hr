@@ -43,7 +43,9 @@ from base.methods import (
 from horilla.filters import FilterSet
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import _thread_locals, get_selected_company
+from horilla import write_rules
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla.models import HorillaModel
 from horilla.nested_group_by import nested_group_by_queryset
 from horilla.signals import post_generic_import, pre_generic_import
@@ -2373,6 +2375,12 @@ class HorillaFormView(FormView):
 
     restrict_company_field: bool = True
 
+    # The rule for sending this form. Empty: ``add_<model>`` to create and
+    # ``change_<model>`` to edit, unless a decorator or a mixin of the class
+    # declares another rule (horilla/write_rules.py). When the view applies
+    # its own rule in its code, name that rule here ("own leave request").
+    write_rule: str = ""
+
     # NOTE: dynamic create views overwrite the form's save method.
     is_dynamic_create_view: bool = False
     # [(field_name, DynamicFormView, [other_field1, ...])] - other_fields are passed the selected field's value.
@@ -2406,10 +2414,33 @@ class HorillaFormView(FormView):
         response = super().get(request, *args, **kwargs)
         return response
 
+    def write_allowed(self, request) -> bool:
+        """Whether the caller may send this form: see ``write_rule``."""
+        if not write_rules.is_guarded_write(request):
+            return True
+        if self.write_rule:
+            write_rules.declare_write_rule(request, f"own rule: {self.write_rule}")
+        model = getattr(getattr(self.form_class, "_meta", None), "model", None)
+        return write_rules.form_write_allowed(
+            request, model or self.model, self.get_queryset()
+        )
+
+    @classmethod
+    def offers_dynamic_create(cls, request) -> bool:
+        """
+        Whether the "Create ..." choice of this small form is shown to the
+        caller. A view with a role rule overrides this.
+        """
+        if cls.write_rule:
+            return True
+        return request.user.has_perm(write_rules.default_permission(cls.model))
+
     def post(
         self, request: HttpRequest, *args: str, pk=None, **kwargs: Any
     ) -> HttpResponse:
         _pk = pk
+        if not self.write_allowed(request):
+            return handle_no_permission(request)
         if pk and not self.get_queryset():
             messages.error(request, _("Matching query does not exists."))
             return HorillaRedirect(request)
@@ -2560,12 +2591,13 @@ class HorillaFormView(FormView):
                     queryset = form.fields[field].queryset
                     choices = [(instance.id, instance) for instance in queryset]
                     choices.insert(0, ("", "Select option"))
-                    choices.append(
-                        (
-                            "dynamic_create",
-                            _("Create %(label)s") % {"label": field_label},
+                    if view.offers_dynamic_create(self.request):
+                        choices.append(
+                            (
+                                "dynamic_create",
+                                _("Create %(label)s") % {"label": field_label},
+                            )
                         )
-                    )
                     attrs = form.fields[field].widget.attrs
                     for data_field in additional_data_fields:
 

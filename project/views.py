@@ -67,6 +67,7 @@ from .methods import (
     valid_project_import_headers,
 )
 from .models import *
+from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -768,6 +769,7 @@ def task_view(request, project_id, **kwargs):
 
 @login_required
 @hx_request_required
+@own_write_rule("manager of the project")
 def quick_create_task(request, stage_id):
     project_stage = ProjectStage.objects.filter(id=stage_id).first()
     if not project_stage:
@@ -815,6 +817,7 @@ def quick_create_task(request, stage_id):
 
 
 @login_required
+@own_write_rule("manager of the project")
 def create_task(request, stage_id):
     """
     For creating new task in project view
@@ -849,6 +852,7 @@ def create_task(request, stage_id):
 
 
 @login_required
+@own_write_rule("manager of the project")
 def create_task_in_project(request, project_id):
     """
     For creating new task in project view
@@ -1085,6 +1089,7 @@ def task_timesheet(request, task_id):
 
 
 @login_required
+@own_write_rule("own time sheet")
 def create_timesheet_task(request, task_id):
     task = Task.objects.get(id=task_id)
     project = task.project
@@ -1108,6 +1113,7 @@ def create_timesheet_task(request, task_id):
 
 
 @login_required
+@own_write_rule("own time sheet, or manager of the task")
 def update_timesheet_task(request, timesheet_id):
     timesheet = TimeSheet.objects.filter(id=timesheet_id).first()
     if not timesheet:
@@ -1525,6 +1531,7 @@ def get_stages(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("manager of the project")
 def create_stage_taskall(request):
     """
     This is an ajax method to return json response to create stage related
@@ -1757,6 +1764,7 @@ def get_tasks_in_timesheet(request):
 
 
 @login_required
+@own_write_rule("own time sheet")
 def time_sheet_creation(request):
     """
     View function to handle the creation of a new timesheet.
@@ -1818,6 +1826,7 @@ def time_sheet_project_creation(request):
 
 
 @login_required
+@own_write_rule("manager of the project")
 def time_sheet_task_creation(request):
     """
     View function to handle the creation of a new task from timesheet form.
@@ -1869,6 +1878,7 @@ def time_sheet_task_creation(request):
 
 
 @login_required
+@own_write_rule("own time sheet, or manager of the project")
 def time_sheet_update(request, time_sheet_id):
     """
     Update an existing timesheet.

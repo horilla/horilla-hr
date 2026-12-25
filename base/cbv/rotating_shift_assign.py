@@ -436,7 +436,7 @@ class RotatingShiftFormView(EmployeeScopeMixin, HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("base.view_rotatingshiftassign"), name="dispatch")
+@method_decorator(manager_can_enter("base.add_rotatingshiftassign"), name="dispatch")
 class RotatingShiftAssignDuplicate(EmployeeScopeMixin, HorillaFormView):
     """
     Duplicate form view

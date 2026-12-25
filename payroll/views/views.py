@@ -68,6 +68,7 @@ from payroll.models.models import (
 )
 from payroll.models.payroll_batch import PayrollBatch
 from payroll.models.tax_models import PayrollSettings
+from horilla.write_rules import own_write_rule
 
 # Create your views here.
 
@@ -1786,6 +1787,7 @@ def payslip_select_filter(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a claim the caller may open")
 def create_payrollrequest_comment(request, payroll_id):
     """
     This method renders form and template to create Reimbursement request comments

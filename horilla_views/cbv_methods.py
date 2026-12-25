@@ -51,6 +51,7 @@ from horilla.config import logger
 from horilla.export_safety import safe_cell
 from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
+from horilla.write_rules import declare_write_rule, rule_passed
 from horilla.methods import handle_no_permission
 from horilla.week import (  # noqa: F401 (first_day_of_week, week_start re-exported)
     WEEKDAY_NAMES,
@@ -158,7 +159,9 @@ def decorator_with_arguments(decorator):
                 function: The decorated function.
 
             """
-            return decorator(func, *args, **kwargs)
+            return decorator(
+                rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
+            )
 
         return inner_wrapper
 
@@ -267,6 +270,8 @@ class EmployeeScopeMixin:
             and not employees_in_scope(request, ids, perm, self.scope_include_self)
         ):
             return handle_no_permission(request)
+        if perm:
+            declare_write_rule(request, "EmployeeScopeMixin", (perm,))
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -289,6 +294,8 @@ class RecordAccessMixin:
             obj = model.objects.filter(pk=pk).first()
             if obj is not None and not type(self).record_rule(request.user, obj):
                 return handle_no_permission(request)
+            if obj is not None:
+                declare_write_rule(request, "RecordAccessMixin")
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -342,6 +349,8 @@ class AddOrChangePermissionMixin:
         perm = self.get_required_permission()
         if perm and not request.user.has_perm(perm):
             return handle_no_permission(request)
+        if perm:
+            declare_write_rule(request, "AddOrChangePermissionMixin", (perm,))
         return super().dispatch(request, *args, **kwargs)
 
 

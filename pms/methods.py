@@ -4,11 +4,12 @@ from django.shortcuts import render
 
 from employee.models import EmployeeWorkInformation
 from horilla.methods import handle_no_permission
+from horilla.write_rules import rule_passed
 from pms.models import AnonymousFeedback, EmployeeObjective, Objective
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

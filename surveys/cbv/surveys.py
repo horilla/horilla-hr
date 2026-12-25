@@ -354,6 +354,8 @@ class SurveyFormView(HorillaFormView):
 class SurveyQuestionFormView(HorillaFormView):
     """Add or edit one question of a survey (survey pk in ?survey=)."""
 
+    # dispatch: who may manage the survey.
+    write_rule = "manager of the survey"
     model = SurveyQuestion
     form_class = SurveyQuestionForm
     new_display_title = _("Add question")
@@ -547,6 +549,8 @@ class QuestionnaireFormView(HorillaFormView):
 class SaveToLibraryView(HorillaFormView):
     """Keep a survey's questions in the library (survey pk in the URL)."""
 
+    # dispatch: the questionnaire permission and the survey.
+    write_rule = "manager of the survey"
     model = Questionnaire
     form_class = SaveToLibraryForm
     new_display_title = _("Save to library")

@@ -535,7 +535,7 @@ class TaskTimeSheet(RecordAccessMixin, TimeSheetList):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
-    is_projectmanager_or_member_or_perms("project.view_timesheet"), name="dispatch"
+    is_projectmanager_or_member_or_perms("project.add_timesheet"), name="dispatch"
 )
 class TimeSheetFormView(HorillaFormView):
     """

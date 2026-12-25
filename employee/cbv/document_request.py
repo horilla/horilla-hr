@@ -30,6 +30,7 @@ from employee.models import Employee
 from horilla.decorators import manager_can_enter
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.write_rules import declare_write_rule
 from horilla_documents.forms import DocumentForm
 from horilla_documents.forms import DocumentRejectCbvForm as RejectForm
 from horilla_documents.forms import DocumentRequestForm, DocumentUpdateForm
@@ -268,6 +269,8 @@ class DocumentAccessMixin:
             request, document, self.change_perm, restrict_owner=True
         ):
             return handle_no_permission(request)
+        if document is not None:
+            declare_write_rule(request, "DocumentAccessMixin")
         return super().dispatch(request, *args, **kwargs)
 
     def init_form(self, *args, **kwargs):

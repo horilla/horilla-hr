@@ -85,6 +85,7 @@ from horilla.import_permissions import may_import, refused_record_message
 from horilla.methods import horilla_users_with_perms
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 
 def asset_del(request, asset):
@@ -146,6 +147,7 @@ def asset_creation(request, asset_category_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("the employee who holds the asset, or the asset permission")
 def add_asset_report(request, asset_id=None):
     """
     Function for adding asset report to the asset
@@ -725,6 +727,7 @@ def request_creation_hx_returns(referer, user):
 
 @login_required
 @hx_request_required
+@own_write_rule("own asset request")
 def asset_request_creation(request):
     """
     Creates a new AssetRequest object and saves it to the database.

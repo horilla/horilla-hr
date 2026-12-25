@@ -193,6 +193,8 @@ class ReportSubscriptionsListView(HorillaListView):
 class ReportSubscriptionFormView(HorillaFormView):
     """Create/edit form for a report subscription."""
 
+    # A subscription belongs to its owner, for reports the owner may open.
+    write_rule = "own report subscription"
     model = ReportSubscription
     form_class = ReportSubscriptionForm
     new_display_title = _("Create a schedule")

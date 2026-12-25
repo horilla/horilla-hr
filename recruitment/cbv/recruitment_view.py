@@ -825,6 +825,8 @@ class AddCandidateFormView(HorillaFormView):
     form view for add candidate
     """
 
+    # dispatch: the permission, or a manager of the stage or recruitment.
+    write_rule = "manager of the stage or recruitment"
     form_class = AddCandidateForm
     model = Candidate
     new_display_title = _("Add Candidate")

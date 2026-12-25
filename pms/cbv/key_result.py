@@ -260,7 +260,7 @@ class KeyResultsDetailedView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter(perm="pms.view_keyresult"), name="dispatch")
+@method_decorator(manager_can_enter(perm="pms.add_keyresult"), name="dispatch")
 class KeyResultFormView(HorillaFormView):
     """
     form view for create and update key results

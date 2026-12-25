@@ -9,10 +9,11 @@ from base.methods import get_pagination, get_subordinates
 from employee.models import Employee
 from horilla.http import HorillaRedirect
 from project.models import Project, Task, TimeSheet
+from horilla.write_rules import rule_passed
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

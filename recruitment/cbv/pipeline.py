@@ -1150,7 +1150,7 @@ class PipelineNav(HorillaNavView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(
-    manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
+    manager_can_enter(perm="recruitment.change_candidate"), name="dispatch"
 )
 class ChangeStage(HorillaFormView):
     """

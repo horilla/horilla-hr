@@ -98,6 +98,7 @@ from recruitment.filters import CandidateFilter, CandidateReGroup, RecruitmentFi
 from recruitment.forms import RejectedCandidateForm
 from recruitment.models import Candidate, Recruitment, RejectedCandidate
 from recruitment.pipeline_grouper import group_by_queryset
+from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -1189,6 +1190,7 @@ def kanban_view(request):
 PORTAL_PASSWORD_KEY = "onboarding_portal_password"
 
 
+@own_write_rule("onboarding portal link")
 def user_creation(request, token):
     """
     function used to choose the password of the account in onboarding portal.
@@ -1295,6 +1297,7 @@ def profile_view(request, token):
     )
 
 
+@own_write_rule("onboarding portal link")
 def employee_creation(request, token):
     """
     function used to create employee.
@@ -1458,6 +1461,7 @@ def _bank_details_form_for_display(bank_info):
     return form
 
 
+@own_write_rule("onboarding portal link")
 def employee_bank_details(request, token):
     """
     function used to create employee bank details creation.

@@ -4,10 +4,11 @@ from horilla.http import HorillaRedirect
 from project.methods import any_project_manager, any_task_manager, any_task_member
 
 from .models import Project, ProjectStage, Task
+from horilla.write_rules import rule_passed
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

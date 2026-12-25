@@ -498,6 +498,8 @@ class ReimbursementsFormView(HorillaFormView):
     Create and edit form for reimbursements
     """
 
+    # dispatch: an employee's own claim, or the payroll permission.
+    write_rule = "own reimbursement claim"
     model = Reimbursement
     form_class = ReimbursementForm
     template_name = "cbv/reimbursements/forms.html"

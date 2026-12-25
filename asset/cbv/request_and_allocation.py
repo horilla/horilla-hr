@@ -1020,6 +1020,8 @@ class AssetRequestCreateForm(HorillaFormView):
     Create Asset request
     """
 
+    # An employee asks for an asset; dispatch keeps an edit to the owner.
+    write_rule = "own asset request"
     model = AssetRequest
     form_class = AssetRequestForm
     template_name = "cbv/request_and_allocation/forms/req_form.html"
@@ -1070,6 +1072,8 @@ class AssetServiceRequestCreateForm(HorillaFormView):
     employee's own My Assets row.
     """
 
+    # An employee reports a problem with an asset assigned to them.
+    write_rule = "own service request"
     model = AssetServiceRequest
     form_class = AssetServiceRequestForm
     template_name = "cbv/request_and_allocation/forms/service_request_form.html"

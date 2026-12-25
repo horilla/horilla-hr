@@ -290,6 +290,8 @@ class TaskCreateForm(HorillaFormView):
     Form view for create and update tasks
     """
 
+    # post(): the permission, or a manager of the project or of the task.
+    write_rule = "manager of the project or task"
     model = Task
     form_class = TaskAllForm
     template_name = "cbv/tasks/task_form.html"

@@ -30,6 +30,8 @@ class ProjectStageCreateForm(HorillaFormView):
     form view fro create and edit stages
     """
 
+    # post(): the permission or a manager of the project.
+    write_rule = "manager of the project"
     form_class = ProjectStageForm
     model = ProjectStage
     new_display_title = _("Create Project Stage")

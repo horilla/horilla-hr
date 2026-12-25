@@ -222,6 +222,7 @@ from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingF
 from horilla_auth.models import HorillaUser
 from notifications.models import Notification
 from notifications.signals import notify
+from horilla.write_rules import own_write_rule
 
 CHARTS = [
     ("employee_work_info", _("Employee Work Info")),
@@ -1424,6 +1425,7 @@ setattr(PasswordResetConfirmView, "success_url", "/")
 
 
 @login_required
+@own_write_rule("own account")
 def change_password(request):
     """
     Handles the password change process for a logged-in user.
@@ -1465,6 +1467,7 @@ def change_password(request):
 
 
 @login_required
+@own_write_rule("own account")
 def change_username(request):
     """
     Handles the username change process for a logged-in user.
@@ -4947,6 +4950,7 @@ def handle_wtr_close_hx_url(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("work type request for oneself or one's reports")
 def work_type_request(request):
     """
     This method is used to create request for work type  .
@@ -5427,6 +5431,7 @@ def shift_requests_url(shift_request):
 
 @login_required
 @hx_request_required
+@own_write_rule("shift request for oneself or one's reports")
 def shift_request(request):
     """
     This method is used to create shift request
@@ -5495,6 +5500,7 @@ def update_employee_allocation(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("shift request for oneself or one's reports")
 def shift_request_allocation(request):
     """
     This method is used to create shift request reallocation
@@ -5885,6 +5891,7 @@ def shift_request_update(request, shift_request_id):
 
 
 @login_required
+@own_write_rule("shift request for oneself or one's reports")
 def shift_allocation_request_update(request, shift_request_id):
     """
     This method is used to update shift request instance
@@ -7835,6 +7842,7 @@ def multiple_level_approval_delete(request, condition_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a request the caller may open")
 def create_shiftrequest_comment(request, shift_id):
     """
     This method renders form and template to create shift request comments
@@ -8132,6 +8140,7 @@ def delete_shiftrequest_comment(request, comment_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on a request the caller may open")
 def create_worktyperequest_comment(request, worktype_id):
     """
     This method renders form and template to create Work type request comments
@@ -9327,11 +9336,16 @@ def delete_penalties(request, penalty_id):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(
-    permission_required("horilla_meet.view_googlecloudcredential"), name="dispatch"
-)
 class EnableIntegrationsView(View):
-    """Handles enabling/disabling Google Meet integration dynamically."""
+    """Handles enabling/disabling an integration dynamically."""
+
+    # The integrations that can be switched, each with the permission to
+    # change its settings. Another label is refused.
+    switch_permissions = {
+        "horilla_meet": "horilla_meet.change_googlecloudcredential",
+        "whatsapp": "whatsapp.change_whatsappcredientials",
+        "linkedin": "recruitment.change_linkedinaccount",
+    }
 
     def post(self, request, *args, **kwargs):
         """Handles POST request to enable/disable an integration app."""
@@ -9340,6 +9354,9 @@ class EnableIntegrationsView(View):
         if not app_label:
             messages.error(request, _("Missing app_label"))
             return HttpResponse("<script>window.location.reload()</script>")
+        perm = self.switch_permissions.get(app_label)
+        if perm is None or not request.user.has_perm(perm):
+            return handle_no_permission(request)
 
         selected_company = request.session.get("selected_company")
         if selected_company and selected_company != "all":

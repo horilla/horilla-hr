@@ -13,6 +13,7 @@ from django.utils.safestring import SafeText
 from django.utils.translation import gettext_lazy as _
 
 from horilla.horilla_middlewares import _thread_locals
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_views import models
 from horilla_views.cbv_methods import (
     BOOLEAN_CHOICES,
@@ -76,7 +77,7 @@ class ToggleColumnForm(forms.Form):
         return table_html
 
 
-class SavedFilterForm(forms.ModelForm):
+class SavedFilterForm(WriteRuleFormMixin, forms.ModelForm):
     """
     SavedFilterForm
     """

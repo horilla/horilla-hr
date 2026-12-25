@@ -323,6 +323,8 @@ class ProjectFormView(HorillaFormView):
     form view for create project
     """
 
+    # dispatch: the permission, or a manager of the project on an edit.
+    write_rule = "manager of the project"
     model = Project
     form_class = ProjectForm
     template_name = "cbv/projects/project_form.html"

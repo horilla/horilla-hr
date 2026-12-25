@@ -7,13 +7,14 @@ from django.shortcuts import redirect
 from django.utils.translation import gettext_lazy as _
 
 from horilla.methods import handle_no_permission
+from horilla.write_rules import rule_passed
 from leave.models import LeaveGeneralSetting
 
 from .models import LeaveAllocationRequest
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
-        func, *args, **kwargs
+        rule_passed(func, decorator.__name__, args, kwargs), *args, **kwargs
     )
 )
 

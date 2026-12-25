@@ -126,6 +126,7 @@ from pms.models import (
     QuestionOptions,
     QuestionTemplate,
 )
+from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -898,6 +899,7 @@ def objective_detailed_view_activity(request, id):
 
 @login_required
 @hx_request_required
+@own_write_rule("comment on an objective the caller may open")
 def objective_detailed_view_comment(request, id):
     """
     This view is used to create comment object for objective activity, using htmx
@@ -1254,6 +1256,7 @@ def get_objective_keyresults(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("owner or manager of the objective")
 def update_employee_objective(request, emp_obj_id):
     """
     This function is used to update the employee objective
@@ -3470,6 +3473,7 @@ def objective_select_filter(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own anonymous feedback")
 def anonymous_feedback_add(request):
     """
     View function for adding anonymous feedback.
@@ -3513,6 +3517,7 @@ def anonymous_feedback_add(request):
 
 @login_required
 @hx_request_required
+@own_write_rule("own anonymous feedback")
 def edit_anonymous_feedback(request, obj_id):
     """
     View function for editing anonymous feedback.
@@ -3632,6 +3637,7 @@ def view_single_anonymous_feedback(request, obj_id):
 
 @login_required
 @hx_request_required
+@own_write_rule("manager of the objective")
 def employee_keyresult_creation(request, emp_obj_id):
     """
     This view is for employee keyresult creation , and returns a employee keyresult form.
