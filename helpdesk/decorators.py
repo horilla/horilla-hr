@@ -5,6 +5,7 @@ from django.utils.translation import gettext as _
 from base.methods import check_manager
 from helpdesk.models import Ticket
 from horilla.http.response import HorillaRedirect
+from horilla.http.values import request_values
 
 decorator_with_arguments = (
     lambda decorator: lambda *args, **kwargs: lambda func: decorator(
@@ -26,10 +27,10 @@ def ticket_owner_can_enter(function, perm: str, model: object, manager_access=Fa
         if kwargs:
             instance_id = kwargs[list(kwargs.keys())[0]]
         else:
-            # Some routes (e.g. comment-edit/) carry no URL kwargs and pass
-            # the instance id as a GET param instead, following the
-            # <model>_id naming convention.
-            instance_id = request.GET.get(f"{model.__name__.lower()}_id")
+            # Some routes (e.g. comment-edit/) carry no URL kwargs and name the
+            # instance as <model>_id. Read it the way the view reads it, so
+            # that the check and the action are about the same record.
+            instance_id = request_values(request).get(f"{model.__name__.lower()}_id")
         ticket = None
         if model == Employee:
             employee = Employee.objects.get(id=instance_id)
