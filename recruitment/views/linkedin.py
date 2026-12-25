@@ -7,6 +7,7 @@ from django.http import HttpResponse
 from django.shortcuts import redirect
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.http import require_POST
 
 from horilla.base_address import mail_base_address
 from horilla.config import logger
@@ -15,6 +16,7 @@ from horilla.http.response import HorillaRedirect
 from recruitment.models import LinkedInAccount
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.update_linkedinaccount")
 def update_isactive_linkedin(request, obj_id):
@@ -42,6 +44,7 @@ def update_isactive_linkedin(request, obj_id):
     return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
 
+@require_POST
 @login_required
 @permission_required("recruitment.delete_linkedinaccount")
 def delete_linkedin_account(request, pk, return_redirect=True):

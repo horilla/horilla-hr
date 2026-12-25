@@ -24,7 +24,7 @@
 
     {% if instance.document and instance.status != "approved" and perms.recruitment.change_candidatedocument %}
         <a
-            hx-get="{% url 'candidate-document-approve' instance.id %}"
+            hx-post="{% url 'candidate-document-approve' instance.id %}"
             title="{% trans 'Approve' %}"
             class="h-7 w-7 flex items-center justify-center bg-success text-white rounded-md hover:bg-success-dark transition duration-300"
         >

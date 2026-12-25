@@ -203,8 +203,8 @@
                                                             {% if perms.recruitment.change_candidate %}
                                                                 {% if not cand.email in emp_list and not cand.start_onboard %}
                                                                     <a
-                                                                        href="{% url 'candidate-conversion' cand.id %}"
-                                                                        onclick="return confirm('{% trans "Are you sure you want to convert this candidate into an employee?"|escapejs %}')"
+                                                                        href="#" hx-post="{% url 'candidate-conversion' cand.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                        hx-confirm="{% trans "Are you sure you want to convert this candidate into an employee?" %}"
                                                                         class="oh-btn oh-btn--light-bkg w-100"
                                                                         title="{% trans 'To employee ' %}"
                                                                         style="padding: 0.8rem 1rem"

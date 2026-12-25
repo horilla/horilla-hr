@@ -7,7 +7,7 @@
     {% if perms.recruitment.delete_recruitment %}
       {% if instance.is_active %}
         <a
-          hx-get="{% url 'recruitment-archive' instance.id %}"
+          hx-post="{% url 'recruitment-archive' instance.id %}"
           hx-swap="none"
           hx-confirm="{% trans 'Are you sure you want to archive this recruitment?' %}"
           hx-on::after-request="if(event.detail.successful){$('#applyFilter').click();$('#reloadMessagesButton').click();}"
@@ -16,7 +16,7 @@
         ><ion-icon name="archive"></ion-icon></a>
       {% else %}
         <a
-          hx-get="{% url 'recruitment-archive' instance.id %}"
+          hx-post="{% url 'recruitment-archive' instance.id %}"
           hx-swap="none"
           hx-confirm="{% trans 'Are you sure you want to unarchive this recruitment?' %}"
           hx-on::after-request="if(event.detail.successful){$('#applyFilter').click();$('#reloadMessagesButton').click();}"
@@ -28,7 +28,7 @@
     {% if perms.recruitment.change_recruitment %}
       {% if instance.closed %}
         <a
-          hx-get="{% url 'recruitment-reopen-pipeline' instance.id %}"
+          hx-post="{% url 'recruitment-reopen-pipeline' instance.id %}"
           hx-swap="none"
           hx-confirm="{% trans 'Are you sure you want to reopen this recruitment?' %}"
           hx-on::after-request="if(event.detail.successful){$('#applyFilter').click();$('#reloadMessagesButton').click();}"
@@ -37,7 +37,7 @@
         ><ion-icon name="lock-open-outline"></ion-icon></a>
       {% else %}
         <a
-          hx-get="{% url 'recruitment-close-pipeline' instance.id %}"
+          hx-post="{% url 'recruitment-close-pipeline' instance.id %}"
           hx-swap="none"
           hx-confirm="{% trans 'Are you sure you want to close this recruitment?' %}"
           hx-on::after-request="if(event.detail.successful){$('#applyFilter').click();$('#reloadMessagesButton').click();}"

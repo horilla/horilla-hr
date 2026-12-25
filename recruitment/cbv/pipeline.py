@@ -144,7 +144,7 @@ def recruitment_pipeline_actions(request, rec):
                 {
                     "action": _("Reopen"),
                     "attrs": f"""
-                        hx-get="{reverse("recruitment-reopen-pipeline", kwargs={"rec_id": rec.pk})}"
+                        hx-post="{reverse("recruitment-reopen-pipeline", kwargs={"rec_id": rec.pk})}"
                         hx-target="#pipelineTabStrip"
                         hx-include="#filterForm"
                         hx-swap="innerHTML"
@@ -159,7 +159,7 @@ def recruitment_pipeline_actions(request, rec):
                 {
                     "action": _("Close"),
                     "attrs": f"""
-                        hx-get="{reverse("recruitment-close-pipeline", kwargs={"rec_id": rec.pk})}"
+                        hx-post="{reverse("recruitment-close-pipeline", kwargs={"rec_id": rec.pk})}"
                         hx-target="#pipelineTabStrip"
                         hx-include="#filterForm"
                         hx-swap="innerHTML"

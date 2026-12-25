@@ -150,8 +150,8 @@
                                             {% if perms.recruitment.delete_surveytemplate %}
                                                 <li>
                                                     <a
-                                                        href="{% url 'survey-template-delete' %}?title={{grouper.grouper}}"
-                                                        onclick="return confirm('{% trans "Do you want to delete this template"|escapejs %}')"
+                                                        href="#" hx-post="{% url 'survey-template-delete' %}?title={{grouper.grouper}}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                        hx-confirm="{% trans "Do you want to delete this template" %}"
                                                         class="block w-full text-left px-3 py-2 text-danger cursor-pointer"
                                                     >
                                                         {% trans "Delete" %}

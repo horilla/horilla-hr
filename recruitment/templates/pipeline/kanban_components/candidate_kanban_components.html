@@ -209,7 +209,7 @@
                     {% endif %}
                     {% if perms.recruitment.delete_candidate %}
                         <li class="oh-dropdown__item">
-                            <a onclick="return confirm('{% trans "Do you want to archive this candidate?"|escapejs %}')" href="{% url 'rec-candidate-archive' cand.id %}?is_active=False" class="oh-dropdown__link ">{% trans "Archive" %}</a>
+                            <a hx-confirm="{% trans "Do you want to archive this candidate?" %}" href="#" hx-post="{% url 'rec-candidate-archive' cand.id %}?is_active=False" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}" class="oh-dropdown__link ">{% trans "Archive" %}</a>
                         </li>
                     {% endif %}
                     {% if perms.recruitment.delete_candidate %}

@@ -193,9 +193,9 @@
                               {% endif %}
                               {% if perms.recruitment.delete_recruitment %}
                                 {% if rec.is_active %}
-                                  <a href="{% url 'recruitment-archive' rec.id %}" class="oh-btn oh-btn--light-bkg w-100" title="{% trans 'Archive' %}"><ion-icon name="archive"></ion-icon></a>
+                                  <a href="#" hx-post="{% url 'recruitment-archive' rec.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}" class="oh-btn oh-btn--light-bkg w-100" title="{% trans 'Archive' %}"><ion-icon name="archive"></ion-icon></a>
                                   {% else %}
-                                  <a href="{% url 'recruitment-archive' rec.id %}" class="oh-btn oh-btn--light-bkg w-100" title="{% trans 'Unarchive' %}"><ion-icon name="archive"></ion-icon></a>
+                                  <a href="#" hx-post="{% url 'recruitment-archive' rec.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}" class="oh-btn oh-btn--light-bkg w-100" title="{% trans 'Unarchive' %}"><ion-icon name="archive"></ion-icon></a>
                                 {% endif %}
                                 <span>
                                   <form

@@ -61,11 +61,11 @@
                             {% if perms.recruitment.delete_candidate %}
                             {% if cand.is_active  %}
                             <li class="oh-dropdown__item">
-                                <a href="{% url 'rec-candidate-archive' cand.id %}" onclick="return confirm('{% trans "Do you want to archive this candidate?"|escapejs %}')" class="oh-dropdown__link">{% trans "Archive" %}</a>
+                                <a href="#" hx-post="{% url 'rec-candidate-archive' cand.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}" hx-confirm="{% trans "Do you want to archive this candidate?" %}" class="oh-dropdown__link">{% trans "Archive" %}</a>
                             </li>
                             {% else %}
                             <li class="oh-dropdown__item">
-                                <a href="{% url 'rec-candidate-archive' cand.id %}" onclick="return confirm('{% trans "Do you want to un-archive this candidate?"|escapejs %}')" class="oh-dropdown__link">{% trans "Un-Archive" %}</a>
+                                <a href="#" hx-post="{% url 'rec-candidate-archive' cand.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}" hx-confirm="{% trans "Do you want to un-archive this candidate?" %}" class="oh-dropdown__link">{% trans "Un-Archive" %}</a>
                             </li>
                             {% endif %}
                             {% endif %}

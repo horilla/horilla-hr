@@ -112,8 +112,8 @@
                             {% if not cand.start_onboard and perms.recruitment.change_candidate %}
                             <li class="oh-dropdown__item">
                                 <a
-                                    href="{% url 'candidate-conversion' cand.id %}"
-                                    onclick="return confirm('{% trans "Are you sure you want to convert this candidate into an employee?"|escapejs %}')"
+                                    href="#" hx-post="{% url 'candidate-conversion' cand.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                    hx-confirm="{% trans "Are you sure you want to convert this candidate into an employee?" %}"
                                     style="text-decoration: none"
                                 >
                                     {% trans "Convert to Employee" %}</a
@@ -197,8 +197,8 @@
                             {% if cand.is_active %}
                                 <li class="oh-dropdown__item">
                                     <a
-                                        href="{% url 'rec-candidate-archive' cand.id %}"
-                                        onclick="return confirm('{% trans "Do you want to archive this candidate?"|escapejs %}')"
+                                        href="#" hx-post="{% url 'rec-candidate-archive' cand.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                        hx-confirm="{% trans "Do you want to archive this candidate?" %}"
                                         class="oh-dropdown__link"
                                         >{% trans "Archive" %}</a
                                     >
@@ -206,8 +206,8 @@
                             {% else %}
                                 <li class="oh-dropdown__item">
                                     <a
-                                        href="{% url 'rec-candidate-archive' cand.id %}"
-                                        onclick="return confirm('{% trans "Do you want to un-archive this candidate?"|escapejs %}')"
+                                        href="#" hx-post="{% url 'rec-candidate-archive' cand.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                        hx-confirm="{% trans "Do you want to un-archive this candidate?" %}"
                                         class="oh-dropdown__link"
                                         >{% trans "Un-Archive" %}</a
                                     >
