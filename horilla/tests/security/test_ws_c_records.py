@@ -735,9 +735,9 @@ class RequestCommentTests(SecurityProofCase):
         from base.models import BaserequestFile
 
         shift, comment, attachment = self._shift_comment(self.colleague, self.colleague)
-        self.client_as("manager_of_one").get(
-            reverse("delete-shift-comment-file"),
-            {"ids": [attachment.pk], "shift_id": shift.pk, "comment_id": comment.pk},
+        self.client_as("manager_of_one").post(
+            reverse("delete-shift-comment-file")
+            + f"?ids={attachment.pk}&shift_id={shift.pk}&comment_id={comment.pk}",
             **self.HTMX,
         )
         self.assertTrue(BaserequestFile.objects.filter(pk=attachment.pk).exists())
@@ -751,13 +751,9 @@ class RequestCommentTests(SecurityProofCase):
             ("hr_manager", self.colleague, self.colleague),
         ):
             shift, comment, attachment = self._shift_comment(owner, author)
-            self.client_as(persona).get(
-                reverse("delete-shift-comment-file"),
-                {
-                    "ids": [attachment.pk],
-                    "shift_id": shift.pk,
-                    "comment_id": comment.pk,
-                },
+            self.client_as(persona).post(
+                reverse("delete-shift-comment-file")
+                + f"?ids={attachment.pk}&shift_id={shift.pk}&comment_id={comment.pk}",
                 **self.HTMX,
             )
             self.assertFalse(
@@ -768,7 +764,7 @@ class RequestCommentTests(SecurityProofCase):
         from base.models import ShiftRequestComment
 
         _shift, comment, _a = self._shift_comment(self.colleague, self.colleague)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("shift-request-delete-comment", args=[comment.pk]), **self.HTMX
         )
         self.assertTrue(ShiftRequestComment.objects.filter(pk=comment.pk).exists())
