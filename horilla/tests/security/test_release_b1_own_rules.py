@@ -170,6 +170,48 @@ class OwnRuleTests(SecurityProofCase):
         self.assertEqual(request.description, "after")
         self.assertEqual(request.employee_id, self.employee)
 
+    def test_an_edit_is_checked_for_its_owner(self):
+        """The rules (here: no second request for the same day) look at the
+        owner, whoever the form names."""
+        from leave.models import LeaveRequest
+
+        leave_type = make_leave_type()
+        for employee in (self.employee, self.colleague):
+            make_available_leave(employee=employee, leave_type=leave_type, available=10)
+        first = datetime.date.today() + datetime.timedelta(days=14)
+        second = first + datetime.timedelta(days=7)
+        requests = []
+        for day in (first, second):
+            requests.append(
+                LeaveRequest(
+                    employee_id=self.employee,
+                    leave_type_id=leave_type,
+                    start_date=day,
+                    end_date=day,
+                    description="before",
+                    requested_days=1,
+                )
+            )
+            requests[-1].save()
+        for named in (self.employee, self.colleague):
+            with self.subTest(named=named.get_full_name()):
+                self.client_as("employee").post(
+                    reverse("user-request-update", args=[requests[1].pk]),
+                    {
+                        "employee_id": named.pk,
+                        "leave_type_id": leave_type.pk,
+                        "start_date": first,
+                        "start_date_breakdown": "full_day",
+                        "end_date": first,
+                        "end_date_breakdown": "full_day",
+                        "description": "after",
+                        "requested_days": 1,
+                    },
+                    **self.HTMX,
+                )
+                saved = LeaveRequest.objects.entire().get(pk=requests[1].pk)
+                self.assertEqual(saved.start_date, second)
+
     # --- asset reports
     def _assets(self):
         from asset.models import Asset, AssetAssignment, AssetCategory, AssetLot

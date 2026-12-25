@@ -354,6 +354,25 @@ class MyLeaveRequestForm(HorillaFormView):
                 return HorillaRedirect(request)
         return super().dispatch(request, *args, **kwargs)
 
+    def _data_of_the_owner(self, data):
+        """What was sent, with the owner as the employee of an edit: the checks
+        of the form and the save are then about the same person, and an edit
+        never moves the request to somebody else."""
+        if data is None or not self.kwargs.get("pk"):
+            return data
+        data = data.copy()
+        data["employee_id"] = str(self.request.user.employee_get.pk)
+        return data
+
+    def init_form(self, *args, data=None, files=None, instance=None, **kwargs):
+        return super().init_form(
+            *args,
+            data=self._data_of_the_owner(data),
+            files=files,
+            instance=instance,
+            **kwargs,
+        )
+
     # def get_initial(self) -> dict:
     #     initial = super().get_initial()
     #     emp = self.request.user.employee_get
@@ -405,17 +424,12 @@ class MyLeaveRequestForm(HorillaFormView):
 
         emp = self.request.user.employee_get
         emp_id = emp.id
-        form = self.form_class(
-            self.request.POST, instance=self.form.instance, employee=emp
-        )
+        data = self._data_of_the_owner(self.request.POST)
+        form = self.form_class(data, instance=self.form.instance, employee=emp)
         if form.is_valid():
-            self.form_class(
-                self.request.POST, self.request.FILES, instance=self.form.instance
-            )
+            self.form_class(data, self.request.FILES, instance=self.form.instance)
             if form.instance.pk:
                 leave_request = form.save(commit=False)
-                # An edit never moves the request to somebody else.
-                leave_request.employee_id = emp
 
                 start_date = leave_request.start_date
                 end_date = leave_request.end_date
