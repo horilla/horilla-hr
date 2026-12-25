@@ -6,6 +6,7 @@ This module is used to map url pattens with django views or methods
 
 import calendar
 import csv
+import functools
 import hmac
 import ipaddress
 import json
@@ -25,7 +26,12 @@ from django import forms
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import (
+    authenticate,
+    login,
+    logout,
+    update_session_auth_hash,
+)
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
@@ -35,19 +41,19 @@ from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.core.management import call_command
 from django.core.validators import validate_ipv46_address
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Count, ProtectedError, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils._os import safe_join
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, strip_tags
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext_lazy, gettext_noop
 from django.views import View
 from django.views.decorators.http import require_http_methods
 from django.views.generic import RedirectView, TemplateView
@@ -206,10 +212,13 @@ from horilla.decorators import (
 )
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
-from horilla.horilla_middlewares import set_selected_company
+from horilla.base_address import mail_base_address
+from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
+from horilla.client_ip import client_ip
+from horilla.rate_limit import within_limit
 from horilla.methods import (
     get_horilla_model_class,
     handle_no_permission,
@@ -217,6 +226,7 @@ from horilla.methods import (
 )
 from horilla.startup_secrets import setup_password_problem
 from horilla_api.authentication import resolve_company_id
+from horilla_api.sessions import session_ended
 from horilla_audit.forms import HistoryTrackingFieldsForm
 from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingFields
 from horilla_auth.models import HorillaUser
@@ -1280,16 +1290,18 @@ def include_employee_instance(request, form):
     return form
 
 
-def mask_email(email):
-    """j***@acme.com: the first character of the name and the whole domain."""
-    name, _sep, domain = email.partition("@")
-    if not domain:
-        return email
-    return f"{name[:1]}***@{domain}"
-
-
 def reset_send_success(request):
     return render(request, "reset_send.html")
+
+
+RESET_ANSWER = gettext_lazy(
+    "If an account matches what you entered, a password reset link has been "
+    "sent to its email address."
+)
+# Requests per client address, and mails per account, within the window.
+RESET_ADDRESS_LIMIT = 10
+RESET_ACCOUNT_LIMIT = 3
+RESET_WINDOW = 600
 
 
 class HorillaPasswordResetView(PasswordResetView):
@@ -1315,44 +1327,80 @@ class HorillaPasswordResetView(PasswordResetView):
             messages.error(self.request, _("Primary mail server is not configured"))
             return redirect("forgot-password")
 
-        user = find_reset_user(form.cleaned_data["email"])
-        if not user:
+        # One answer for every name, so the page does not tell which accounts
+        # exist or where their mail goes, and a limit on asking.
+        address = client_ip(self.request) or "unknown"
+        if not within_limit(
+            f"password-reset:address:{address}", RESET_ADDRESS_LIMIT, RESET_WINDOW
+        ):
             messages.error(
                 self.request,
-                _(
-                    "No account found with this username or email. "
-                    "Check it and try again."
-                ),
+                _("Too many requests. Try again in a few minutes."),
             )
-            return redirect("forgot-password")
-        opts = {
-            "use_https": self.request.is_secure(),
-            "token_generator": self.token_generator,
-            "from_email": email_backend.dynamic_from_email_with_display_name,
-            "email_template_name": self.email_template_name,
-            "subject_template_name": self.subject_template_name,
-            "request": self.request,
-            "html_email_template_name": self.html_email_template_name,
-            "extra_email_context": self.extra_email_context,
-        }
-        form.save(**opts)
-        if not form.sent_to_email:
-            messages.error(
-                self.request,
-                _("This account has no email address to send the reset link to."),
-            )
-            return redirect("forgot-password")
-        # Masked (j***@acme.com): this page is reached without logging in, so
-        # the full address of whoever owns the username is not shown.
-        messages.success(
+            return self.render_to_response(self.get_context_data(form=form), status=429)
+
+        # Everything that depends on the account (finding it, the limit per
+        # account, the link, the mail) happens after the answer, in a thread,
+        # for every request alike: the time the answer takes says nothing.
+        # What the mail needs from this request is read here.
+        base_address = mail_base_address(self.request)
+        work = functools.partial(
+            self._send_reset_mail,
+            form,
             self.request,
-            _("Password reset link sent to %(email)s")
-            % {"email": mask_email(form.sent_to_email)},
+            translation.get_language(),
+            {
+                "domain_override": base_address.host,
+                "use_https": base_address.is_secure,
+                "token_generator": self.token_generator,
+                "from_email": email_backend.dynamic_from_email_with_display_name,
+                "email_template_name": self.email_template_name,
+                "subject_template_name": self.subject_template_name,
+                "html_email_template_name": self.html_email_template_name,
+                "extra_email_context": self.extra_email_context,
+            },
         )
+        threading.Thread(
+            target=_reset_mail_thread,
+            args=(work, threading.current_thread()),
+            daemon=True,
+        ).start()
+        messages.success(self.request, RESET_ANSWER)
         if self.request.user.is_authenticated:
             return HorillaRedirect(self.request)
 
         return redirect(reverse_lazy("reset-send-success"))
+
+    @staticmethod
+    def _send_reset_mail(form, request, language, opts):
+        user = find_reset_user(form.cleaned_data["email"])
+        # A mailbox is not filled either: past the limit for one account no
+        # further mail goes out.
+        if user is None or not within_limit(
+            f"password-reset:account:{user.pk}", RESET_ACCOUNT_LIMIT, RESET_WINDOW
+        ):
+            return
+        # The mail backend chooses the mail server of the company of the
+        # request it finds here; a new thread starts without one.
+        before = _thread_locals.request
+        _thread_locals.request = request
+        try:
+            with translation.override(language):
+                form.save(**opts)
+        finally:
+            _thread_locals.request = before
+
+
+def _reset_mail_thread(work, started_by):
+    """Run `work` after the answer has gone out. A failure is logged, and the
+    thread's own database connection is closed at the end."""
+    try:
+        work()
+    except Exception:
+        logger.exception("password reset mail could not be sent")
+    finally:
+        if threading.current_thread() is not started_by:
+            connection.close()
 
 
 @method_decorator(login_required, name="dispatch")
@@ -1436,32 +1484,40 @@ def change_password(request):
         HttpResponse: Renders the password change form if the request method is GET or
                       the form is invalid. If the form is valid and the password is changed
                       successfully, the page reloads with a success message. A POST with
-                      ``dismiss`` set clears the new-employee flag without changing the
-                      password and redirects to the home page.
+                      ``dismiss`` set redirects to the home page; it clears the
+                      new-employee flag only where the company does not force the
+                      change of a first password.
     """
     user = request.user
     form = ChangePasswordForm(user=user)
+    from base.middleware import password_change_is_forced
+
+    forced = password_change_is_forced(request)
+    context = {"form": form, "password_change_forced": forced}
     if request.method == "POST":
         if request.POST.get("dismiss"):
-            if getattr(user, "is_new_employee", False):
+            # Closing the form ends the reminder only where the company does
+            # not force the change; where it does, only a new password ends it.
+            if getattr(user, "is_new_employee", False) and not forced:
                 user.is_new_employee = False
                 user.save(update_fields=["is_new_employee"])
             return redirect("/")
         form = ChangePasswordForm(user, request.POST)
+        context["form"] = form
         if form.is_valid():
             new_password = form.cleaned_data["new_password"]
             user.set_password(new_password)
-            user.save()
-            user = authenticate(request, username=user.username, password=new_password)
             if hasattr(user, "is_new_employee"):
                 user.is_new_employee = False
-                user.save()
-            login(request, user)
+            user.save()
+            # Keeps this session, with its verified sign-in code, and ends
+            # the other sessions of the account.
+            update_session_auth_hash(request, user)
             messages.success(request, _("Password changed successfully"))
             return HttpResponse("<script>window.location.href='/';</script>")
-        return render(request, "base/auth/password_change_form.html", {"form": form})
+        return render(request, "base/auth/password_change_form.html", context)
 
-    return render(request, "base/auth/password_change.html", {"form": form})
+    return render(request, "base/auth/password_change.html", context)
 
 
 @login_required
@@ -1486,9 +1542,6 @@ def change_username(request):
             new_username = form.cleaned_data["username"]
             user.username = new_username
             user.save()
-            if hasattr(user, "is_new_employee"):
-                user.is_new_employee = False
-                user.save()
             messages.success(request, _("Username changed successfully"))
             return HttpResponse("<script>window.location.href='/';</script>")
         return render(request, "base/auth/username_change_form.html", {"form": form})
@@ -1498,6 +1551,8 @@ def change_username(request):
 
 OTP_MAX_MISSES = 5
 OTP_LOCK_SECONDS = 600
+# Codes mailed to one person within OTP_LOCK_SECONDS.
+OTP_SEND_LIMIT = 5
 
 
 def _otp_key(user):
@@ -1521,6 +1576,14 @@ def _otp_locked(user):
 
 def _otp_reset(user):
     cache.delete(_otp_key(user))
+
+
+def _otp_send_key(user):
+    return f"otp-sends:{getattr(user, 'pk', None)}"
+
+
+def _otp_sends_used_up(user):
+    return (cache.get(_otp_send_key(user)) or 0) >= OTP_SEND_LIMIT
 
 
 def two_factor_auth(request):
@@ -1583,7 +1646,7 @@ def two_factor_auth(request):
     if not settings.TWO_FACTORS_AUTHENTICATION:
         return redirect("/")
 
-    if otp is None:
+    if otp is None and not _otp_sends_used_up(request.user):
         send_otp(request)
     return render(request, "base/auth/two_factor_auth.html")
 
@@ -1599,6 +1662,11 @@ def send_otp(request):
 
     email = user.email
     if not email:
+        return redirect("two-factor")
+    if not within_limit(_otp_send_key(user), OTP_SEND_LIMIT, OTP_LOCK_SECONDS):
+        messages.error(
+            request, _("Too many codes requested. Try again in a few minutes.")
+        )
         return redirect("two-factor")
     email_backend = ConfiguredEmailBackend()
     display_email_name = email_backend.dynamic_from_email_with_display_name
@@ -9387,6 +9455,8 @@ def is_jwt_token_valid(auth_header):
     except (AuthenticationFailed, TokenError):
         # not a valid token (InvalidToken), or its account is closed or gone
         return None
+    if session_ended(validated_token):
+        return None  # signed out: refused at once, as the API does
     employee = getattr(user, "employee_get", None)
     if employee is not None and not employee.is_active:
         return None  # archived: refused at once, as the API does

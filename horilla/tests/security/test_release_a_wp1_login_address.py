@@ -8,6 +8,7 @@ import sys
 from unittest import mock
 
 from django.core import mail
+from django.core.cache import cache
 from django.forms.models import model_to_dict
 from django.test import Client, override_settings
 from django.urls import reverse
@@ -16,6 +17,9 @@ from rest_framework.test import APIClient
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.testkit import make_employee, make_user
 from horilla.tests.security.base import SecurityProofCase
+from horilla.tests.security.test_release_b1_wp13_reset_and_codes import (
+    reset_mail_at_once,
+)
 from horilla_auth.models import HorillaUser
 
 NEW = "new.address@elsewhere.test"
@@ -42,9 +46,12 @@ class LoginAddressCase(SecurityProofCase):
 
     def reset_recipients(self, identifier):
         mail.outbox.clear()
-        Client(raise_request_exception=False).post(
-            "/forgot-password/", {"email": identifier}
-        )
+        cache.clear()  # the page limits requests per address and per account
+        # The mail is made after the answer, in a thread; here it runs at once.
+        with reset_mail_at_once():
+            Client(raise_request_exception=False).post(
+                "/forgot-password/", {"email": identifier}
+            )
         return [address for message in mail.outbox for address in message.to]
 
     def report_to_manager(self, employee):

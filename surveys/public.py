@@ -20,20 +20,12 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
+from horilla.client_ip import client_ip
 from surveys import answers as answer_rules
 from surveys.models import SurveyAnswer, SurveyInvitation, SurveyResponse
 
 TOKEN_PROBE_LIMIT = 30
 TOKEN_PROBE_WINDOW = 600
-
-
-def client_ip(request):
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    return (
-        forwarded.split(",")[0].strip()
-        if forwarded
-        else request.META.get("REMOTE_ADDR", "")
-    )
 
 
 def find_invitation(request, token):

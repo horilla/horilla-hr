@@ -26,6 +26,7 @@ from base.models import (
     Announcement,
     AnnouncementExpire,
     Company,
+    CompanyGroupAssignment,
     DefaultExportPermission,
     PenaltyAccounts,
     RotatingShiftAssign,
@@ -34,6 +35,36 @@ from base.models import (
 from employee.models import Employee, Policy
 from horilla.client_ip import client_ip
 from horilla.methods import get_horilla_model_class
+from horilla_auth.models import HorillaUser
+
+
+@receiver(m2m_changed, sender=HorillaUser.groups.through)
+def remove_company_assignments_with_the_group(
+    sender, instance, action, reverse, pk_set, **kwargs
+):
+    """
+    Taking a user out of a group, from any screen, also removes the user's
+    company assignments for that group. The permissions of a group reach a
+    user through those assignments (CompanyGroupAssignment), so a group that
+    was only taken off the user would go on giving its permissions.
+    """
+    if action == "post_remove":
+        if reverse:  # group.user_set.remove(users)
+            rows = CompanyGroupAssignment.objects.filter(
+                group=instance, user_id__in=pk_set
+            )
+        else:  # user.groups.remove(groups)
+            rows = CompanyGroupAssignment.objects.filter(
+                user=instance, group_id__in=pk_set
+            )
+    elif action == "post_clear":
+        if reverse:
+            rows = CompanyGroupAssignment.objects.filter(group=instance)
+        else:
+            rows = CompanyGroupAssignment.objects.filter(user=instance)
+    else:
+        return
+    rows.delete()
 
 
 @receiver(post_save, sender=Company)

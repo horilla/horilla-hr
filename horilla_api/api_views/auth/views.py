@@ -6,8 +6,15 @@ from drf_yasg import openapi
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from rest_framework_simplejwt.exceptions import AuthenticationFailed
-from rest_framework_simplejwt.serializers import TokenRefreshSerializer
+from rest_framework_simplejwt.exceptions import (
+    AuthenticationFailed,
+    InvalidToken,
+    TokenError,
+)
+from rest_framework_simplejwt.serializers import (
+    TokenBlacklistSerializer,
+    TokenRefreshSerializer,
+)
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import RefreshToken
 from rest_framework_simplejwt.utils import get_md5_hash_password
@@ -15,6 +22,13 @@ from rest_framework_simplejwt.views import TokenBlacklistView, TokenRefreshView
 
 from base.middleware import two_factor_is_enforced
 from horilla_api.docs import document_api
+
+from horilla_api.sessions import (
+    SignedRefreshToken,
+    end_session,
+    session_ended,
+    start_session,
+)
 
 from ...api_methods.base.capabilities import build_capabilities
 from ...api_serializers.auth.serializers import (
@@ -81,15 +95,12 @@ class LoginAPIView(APIView):
         if "username" in request.data and "password" in request.data:
             username = request.data.get("username")
             password = request.data.get("password")
-            # Pass `request`: django-axes needs it to attribute the attempt to
-            # a client and enforce the lockout. Without it the API login is
-            # exempt from the brute-force protection the HTML login has --
-            # and axes raises rather than silently allowing it.
-            user = authenticate(request, username=username, password=password)
-            if user and two_factor_is_enforced():
+            if two_factor_is_enforced():
                 # The second factor is a web-session step; the API cannot ask
                 # for it. Handing out tokens on the password alone would
-                # bypass it, so password login is refused while it is on.
+                # bypass it, so password login is refused while it is on:
+                # before the password is looked at, so that the answer does
+                # not say whether it was right.
                 return Response(
                     {
                         "error": _(
@@ -99,6 +110,11 @@ class LoginAPIView(APIView):
                     },
                     status=403,
                 )
+            # Pass `request`: django-axes needs it to attribute the attempt to
+            # a client and enforce the lockout. Without it the API login is
+            # exempt from the brute-force protection the HTML login has --
+            # and axes raises rather than silently allowing it.
+            user = authenticate(request, username=username, password=password)
             if user:
                 employee = user.employee_get
                 if employee is None or not employee.is_active:
@@ -106,6 +122,7 @@ class LoginAPIView(APIView):
                     # the API must too, or an offboarded manager keeps mobile access.
                     return Response({"error": _("Invalid credentials")}, status=401)
                 refresh = RefreshToken.for_user(user)
+                start_session(refresh)
                 face_detection = False
                 face_detection_image = None
                 geo_fencing = False
@@ -243,14 +260,14 @@ class RevocationAwareTokenRefreshSerializer(TokenRefreshSerializer):
     """
 
     def validate(self, attrs):
+        refresh = self.token_class(attrs["refresh"])
+        user_id = refresh.payload.get(jwt_settings.USER_ID_CLAIM)
+        user = (
+            get_user_model()
+            .objects.filter(**{jwt_settings.USER_ID_FIELD: user_id})
+            .first()
+        )
         if jwt_settings.CHECK_REVOKE_TOKEN:
-            refresh = self.token_class(attrs["refresh"])
-            user_id = refresh.payload.get(jwt_settings.USER_ID_CLAIM)
-            user = (
-                get_user_model()
-                .objects.filter(**{jwt_settings.USER_ID_FIELD: user_id})
-                .first()
-            )
             if user is None or refresh.payload.get(
                 jwt_settings.REVOKE_TOKEN_CLAIM
             ) != get_md5_hash_password(user.password):
@@ -258,6 +275,16 @@ class RevocationAwareTokenRefreshSerializer(TokenRefreshSerializer):
                     _("The user's password has been changed."),
                     code="password_changed",
                 )
+        # The same two refusals an access token meets (see
+        # horilla_api/authentication.py): no new tokens for a session that
+        # was signed out, nor for an employee who was archived.
+        if session_ended(refresh):
+            raise InvalidToken(_("This session was signed out."))
+        employee = getattr(user, "employee_get", None)
+        if employee is not None and not employee.is_active:
+            raise AuthenticationFailed(
+                _("Account is not active."), code="no_active_account"
+            )
         return super().validate(attrs)
 
 
@@ -277,15 +304,42 @@ class TokenRefreshAPIView(TokenRefreshView):
     throttle_scope = "login"
 
 
+class SessionEndingBlacklistSerializer(TokenBlacklistSerializer):
+    def validate(self, attrs):
+        # Any correctly signed refresh token that has not expired ends its
+        # session, also one that was exchanged already: when a copy of the
+        # token was exchanged by somebody else, the owner still holds the
+        # older one, and signing out with it must end what the copy started.
+        # A forged or expired token raises here and ends nothing.
+        try:
+            refresh = SignedRefreshToken(attrs["refresh"])
+        except TokenError as error:
+            raise InvalidToken(error.args[0]) from error
+        user = (
+            get_user_model()
+            .objects.filter(
+                **{
+                    jwt_settings.USER_ID_FIELD: refresh.payload.get(
+                        jwt_settings.USER_ID_CLAIM
+                    )
+                }
+            )
+            .first()
+        )
+        end_session(refresh, user)
+        return {}
+
+
 class LogoutAPIView(TokenBlacklistView):
     """
-    Blacklist a refresh token so it can no longer be exchanged.
+    Sign out: the refresh token can no longer be exchanged, and the access
+    tokens of the same sign-in stop working at once (horilla_api/sessions.py).
 
-    Note what this does not do: access tokens are stateless and are not
-    revocable, so one issued moments before logout stays valid until it
-    expires (at most ACCESS_TOKEN_LIFETIME). Blacklisting the refresh token
-    caps the session rather than ending it instantly. Password change remains
-    the immediate kill switch, via CHECK_REVOKE_TOKEN.
+    Other sign-ins of the same person, on other devices, go on. To end them
+    all, change the password (CHECK_REVOKE_TOKEN). An access token issued
+    before sessions were marked carries no session and still runs until it
+    expires, at most ACCESS_TOKEN_LIFETIME.
     """
 
+    serializer_class = SessionEndingBlacklistSerializer
     throttle_scope = "login"
