@@ -34,6 +34,7 @@ from whatsapp.flows import (
 )
 from whatsapp.models import WhatsappCredientials
 from whatsapp.utils import (
+    NOT_AN_ACTIVE_EMPLOYEE,
     employee_for_number,
     asset_request_create,
     attendance_request_create,
@@ -201,6 +202,14 @@ def whatsapp(request):
 
                             profile_name = contacts.get("profile", {}).get("name")
                             from_number = messages.get("from")
+                            # Everything below is for an employee who may
+                            # still sign in. Anybody else gets one short
+                            # answer, and Meta gets 200 so that it does not
+                            # deliver the message again.
+                            sender = employee_for_number(from_number)
+                            if sender is None:
+                                send_text_message(from_number, NOT_AN_ACTIVE_EMPLOYEE)
+                                return HttpResponse("Message processed", status=200)
                             text = messages.get("text", {}).get("body")
                             type = messages.get("type", {})
                             flow_response = (
@@ -247,11 +256,7 @@ def whatsapp(request):
                                 send_template_message(from_number, "welcome_message")
                             elif text == "image":
                                 try:
-                                    image_relative_url = (
-                                        Employee.objects.filter(phone=from_number)
-                                        .first()
-                                        .employee_profile.url
-                                    )
+                                    image_relative_url = sender.employee_profile.url
                                     image_link = request.build_absolute_uri(
                                         image_relative_url
                                     )
@@ -261,11 +266,7 @@ def whatsapp(request):
                                 send_image_message(from_number, image_link)
                             elif text == "document":
                                 try:
-                                    document_relative_url = (
-                                        Employee.objects.filter(phone=from_number)
-                                        .first()
-                                        .employee_profile.url
-                                    )
+                                    document_relative_url = sender.employee_profile.url
                                     document_link = request.build_absolute_uri(
                                         document_relative_url
                                     )
@@ -545,9 +546,7 @@ def flow_conversion(number, flow_response_json):
 
     employee = employee_for_number(number)
     if employee is None:
-        return send_text_message(
-            number, "This number does not belong to an active employee."
-        )
+        return send_text_message(number, NOT_AN_ACTIVE_EMPLOYEE)
     flow_response = json.loads(flow_response_json)
     message = "Something went wrong ......"
     type = flow_response["type"]

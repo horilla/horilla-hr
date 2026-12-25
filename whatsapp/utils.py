@@ -53,6 +53,9 @@ def get_meta_url(id, service):
     return f"https://graph.facebook.com/v24.0/{id}/{service}"
 
 
+NOT_AN_ACTIVE_EMPLOYEE = "This number does not belong to an active employee."
+
+
 def employee_for_number(number):
     """
     The employee who may act through WhatsApp from `number`: an active
@@ -398,6 +401,9 @@ def send_flow_message(to, template_name):
         dict: The JSON response from the API containing the status of the request.
     """
 
+    employee = employee_for_number(to)
+    if employee is None:
+        return send_text_message(to, NOT_AN_ACTIVE_EMPLOYEE)
     data = get_meta_details_from_number(to)
     headers = {
         "Authorization": f'Bearer {data.get("token","")}',
@@ -412,7 +418,6 @@ def send_flow_message(to, template_name):
         .first()
         .flow_id
     )
-    employee = Employee.objects.get(phone=to)
     details = flow_message_details(template_name, employee)
 
     flow_paylod = {
@@ -557,7 +562,7 @@ def create_request(
 
     user = employee.employee_user_id if employee else None
     if not (employee and employee.is_active and user and user.is_active):
-        return "This number does not belong to an active employee."
+        return NOT_AN_ACTIVE_EMPLOYEE
 
     factory = CustomRequestFactory()
     request = factory.post("/")
