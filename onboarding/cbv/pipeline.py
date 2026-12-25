@@ -1061,6 +1061,9 @@ class ChangeStage(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(
+    all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
+)
 class KanbanRequiredTaskCheck(View):
     """
     Pre-move check for the onboarding kanban drag-and-drop: blocks forward
@@ -1079,6 +1082,14 @@ class KanbanRequiredTaskCheck(View):
         ).first()
         if not candidate_stage or not target_stage:
             return JsonResponse({"blocked": False})
+        # The answer names the open tasks of the candidate.
+        if not can_view_onboarding_candidate(
+            request.user, candidate_stage.candidate_id
+        ):
+            return JsonResponse(
+                {"blocked": True, "message": str(_("You don't have permission."))},
+                status=403,
+            )
 
         current_stage = candidate_stage.onboarding_stage_id
         if current_stage.sequence is None or target_stage.sequence is None:

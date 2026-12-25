@@ -42,7 +42,7 @@ from base.methods import filtersubordinates
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
-from horilla.methods import horilla_users_with_perms
+from horilla.methods import handle_no_permission, horilla_users_with_perms
 from horilla_views.cbv_methods import (
     login_required,
     owner_can_enter,
@@ -734,13 +734,14 @@ class AssetAllocationNav(HorillaNavView):
             ("assigned_to_employee_id", _("Employee")),
             ("asset_id", _("Asset")),
         ]
-        if self.request.user.has_perm("asset.view_assetassignment"):
+        if self.request.user.has_perm("asset.add_assetassignment"):
             self.create_attrs = f"""
                                 data-toggle="oh-modal-toggle"
                                 data-target="#genericModal"
                                 hx-get="{reverse('asset-allocate-creation')}"
                                 hx-target="#genericModalBody"
                                 """
+        if self.request.user.has_perm("asset.view_assetassignment"):
             self.actions = [
                 {
                     "action": _("Asset Renewal"),
@@ -1107,10 +1108,10 @@ class AssetServiceRequestCreateForm(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(permission_required(perm="asset.add_asset"), name="dispatch")
 class AssetAllocationFormView(HorillaFormView):
     """
-    Create Asset Allocation
+    Create or change an asset allocation. Creating asks for the permission to
+    add an allocation, changing one for the permission to change it.
     """
 
     model = AssetAssignment
@@ -1119,6 +1120,9 @@ class AssetAllocationFormView(HorillaFormView):
 
     def dispatch(self, request, *args, **kwargs):
         pk = kwargs.get("pk")
+        perm = "asset.change_assetassignment" if pk else "asset.add_assetassignment"
+        if not request.user.has_perm(perm):
+            return handle_no_permission(request)
         if pk and not AssetAssignment.objects.filter(id=pk).exists():
             messages.error(request, _("Asset allocation not found."))
             return HorillaRedirect(request)
