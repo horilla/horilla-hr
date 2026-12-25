@@ -78,7 +78,7 @@ class ClaimRequestAccessControlTests(TestCase):
         """
         self.client.force_login(self.outsider_user)
 
-        self.client.get(self.url, {"approve": "True"})
+        self.client.post(self.url, {"approve": "True"})
 
         self.assertNotIn(
             self.claimant,
@@ -98,7 +98,7 @@ class ClaimRequestAccessControlTests(TestCase):
         """
         self.client.force_login(self.owner_user)
 
-        self.client.get(self.url, {"approve": "True"})
+        self.client.post(self.url, {"approve": "True"})
 
         self.assertNotIn(
             self.claimant,
@@ -115,7 +115,7 @@ class ClaimRequestAccessControlTests(TestCase):
         )
         self.client.force_login(self.outsider_user)
 
-        self.client.get(self.url, {"approve": "True"})
+        self.client.post(self.url, {"approve": "True"})
 
         self.assertIn(
             self.claimant,

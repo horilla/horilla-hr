@@ -122,14 +122,14 @@
                                                                     <li class="oh-dropdown__item">
                                                                         {% if ticket.is_active %}
                                                                             <a
-                                                                                href="{% url 'ticket-archive' ticket.id %}"
-                                                                                onclick="event.stopPropagation();return confirm('{% trans "Do you want to archive this ticket?"|escapejs %}')"
+                                                                                href="#" hx-post="{% url 'ticket-archive' ticket.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                                hx-confirm="{% trans "Do you want to archive this ticket?" %}"
                                                                                 class="oh-dropdown__link"
                                                                             >{% trans "Archive" %}</a>
                                                                         {% else %}
                                                                             <a
-                                                                                href="{% url 'ticket-archive' ticket.id %}"
-                                                                                onclick="event.stopPropagation();return confirm('{% trans "Do you want to un-archive this ticket?"|escapejs %}')"
+                                                                                href="#" hx-post="{% url 'ticket-archive' ticket.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                                hx-confirm="{% trans "Do you want to un-archive this ticket?" %}"
                                                                                 class="oh-dropdown__link"
                                                                             >{% trans "Un-archive" %}</a>
                                                                         {% endif %}
@@ -523,16 +523,16 @@
                                                                         {% if ticket.is_active %}
                                                                             <li class="oh-dropdown__item">
                                                                                 <a
-                                                                                    href="{% url 'ticket-archive' ticket.id %}"
-                                                                                    onclick="event.stopPropagation();return confirm('{% trans "Do you want to archive this ticket?"|escapejs %}')"
+                                                                                    href="#" hx-post="{% url 'ticket-archive' ticket.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                                    hx-confirm="{% trans "Do you want to archive this ticket?" %}"
                                                                                     class="oh-dropdown__link"
                                                                                 >{% trans "Archive" %}</a>
                                                                             </li>
                                                                         {% else %}
                                                                             <li class="oh-dropdown__item">
                                                                                 <a
-                                                                                    href="{% url 'ticket-archive' ticket.id %}"
-                                                                                    onclick="event.stopPropagation();return confirm('{% trans "Do you want to un-archive this ticket?"|escapejs %}')"
+                                                                                    href="#" hx-post="{% url 'ticket-archive' ticket.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                                    hx-confirm="{% trans "Do you want to un-archive this ticket?" %}"
                                                                                     class="oh-dropdown__link"
                                                                                 >{% trans "Un-archive" %}</a>
                                                                             </li>
@@ -978,16 +978,16 @@
                                                                             {% if ticket.is_active %}
                                                                                 <li class="oh-dropdown__item">
                                                                                     <a
-                                                                                        href="{% url 'ticket-archive' ticket.id %}"
-                                                                                        onclick="event.stopPropagation();return confirm('{% trans "Do you want to archive this ticket?"|escapejs %}')"
+                                                                                        href="#" hx-post="{% url 'ticket-archive' ticket.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                                        hx-confirm="{% trans "Do you want to archive this ticket?" %}"
                                                                                         class="oh-dropdown__link"
                                                                                     >{% trans "Archive" %}</a>
                                                                                 </li>
                                                                             {% else %}
                                                                                 <li class="oh-dropdown__item">
                                                                                     <a
-                                                                                        href="{% url 'ticket-archive' ticket.id %}"
-                                                                                        onclick="event.stopPropagation();return confirm('{% trans "Do you want to un-archive this ticket?"|escapejs %}')"
+                                                                                        href="#" hx-post="{% url 'ticket-archive' ticket.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                                                                                        hx-confirm="{% trans "Do you want to un-archive this ticket?" %}"
                                                                                         class="oh-dropdown__link"
                                                                                     >{% trans "Un-archive" %}</a>
                                                                                 </li>
