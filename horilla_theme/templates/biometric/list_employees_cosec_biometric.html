@@ -117,14 +117,17 @@
                         <td class="text-sm text-left p-3 text-[#666] h-[45px]">
                             <div class="oh-btn-group">
                                 {% if employee.face_count %}
-                                    <a
-                                        class="oh-btn oh-btn--success w-100"
-                                        href="{% url 'enable-cosec-face-recognition' user_id=employee.user_id device_id=device_id %}"
-                                        onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
-                                        title="{% trans 'Enable Face' %}"
-                                    >
+                                    <form method="post" action="{% url 'enable-cosec-face-recognition' user_id=employee.user_id device_id=device_id %}" style="display: contents">
+                                        {% csrf_token %}
+                                        <button
+                                            type="submit"
+                                            class="oh-btn oh-btn--success w-100"
+                                            onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
+                                            title="{% trans 'Enable Face' %}"
+                                        >
                                         <ion-icon name="person-circle-outline"></ion-icon>
-                                    </a>
+                                    </button>
+                                    </form>
                                 {% endif %}
                                 {% if perms.biometric.change_biometricemployees %}
                                     <a
@@ -145,19 +148,22 @@
                                     </a>
                                 {% endif %}
                                 {% if perms.biometric.delete_biometricemployees %}
-                                    <a
-                                        class="oh-btn oh-btn--danger w-100"
-                                        href="{% url 'delete-cosec-user' user_id=employee.user_id device_id=device_id %}"
-                                        onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
-                                        title="{% trans 'Delete' %}"
-                                    >
+                                    <form method="post" action="{% url 'delete-cosec-user' user_id=employee.user_id device_id=device_id %}" style="display: contents">
+                                        {% csrf_token %}
+                                        <button
+                                            type="submit"
+                                            class="oh-btn oh-btn--danger w-100"
+                                            onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
+                                            title="{% trans 'Delete' %}"
+                                        >
                                         <ion-icon
                                             name="trash-outline"
                                             role="img"
                                             class="md hydrated"
                                             aria-label="{% trans 'trash outline' %}"
                                         ></ion-icon>
-                                    </a>
+                                    </button>
+                                    </form>
                                 {% endif %}
                             </div>
                         </td>

@@ -569,3 +569,80 @@ class PayrollRoutes(GetChangesNothingCase):
             ("remove-structure-deduction", [1, self.deduction.pk]),
         ):
             self.assertGetRefused("superuser", reverse(name, args=args), lambda: None)
+
+
+class BiometricRoutes(GetChangesNothingCase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        from base.models import BiometricAttendance, Company
+        from biometric.models import BiometricDevices
+
+        # The device pages work only where biometric attendance is switched on.
+        for company in [None, *Company.objects.all()]:
+            BiometricAttendance.objects.update_or_create(
+                company_id=company, defaults={"is_installed": True}
+            )
+
+        def device(name):
+            return BiometricDevices.objects.create(
+                name=name, machine_type="zk", machine_ip="192.0.2.10", port=4370
+            )
+
+        cls.device = device("Door B1")
+        cls.device_to_delete = device("Gate B1")
+        BiometricDevices.objects.filter(pk=cls.device.pk).update(
+            is_scheduler=True, scheduler_duration="00:10"
+        )
+
+    def field(self, name):
+        from biometric.models import BiometricDevices
+
+        return lambda: getattr(
+            BiometricDevices.objects.entire().get(pk=self.device.pk), name
+        )
+
+    def test_archive(self):
+        url = reverse("biometric-device-archive", args=[self.device.pk])
+        state = self.field("is_active")
+        self.assertGetRefused("superuser", url, state)
+        self.post("superuser", url)
+        self.assertFalse(state())
+
+    def test_unschedule(self):
+        url = reverse("biometric-device-unschedule", args=[self.device.pk])
+        state = self.field("is_scheduler")
+        self.assertGetRefused("superuser", url, state)
+        self.post("superuser", url)
+        self.assertFalse(state())
+
+    def test_delete(self):
+        from biometric.models import BiometricDevices
+
+        url = reverse("biometric-device-delete", args=[self.device_to_delete.pk])
+        state = (
+            lambda: BiometricDevices.objects.entire()
+            .filter(pk=self.device_to_delete.pk)
+            .exists()
+        )
+        self.assertGetRefused("superuser", url, state)
+        self.post("superuser", url)
+        self.assertFalse(state())
+
+    def test_device_actions_refuse_get(self):
+        pk = self.device.pk
+        for name, args, query in (
+            ("biometric-device-live-capture", [], f"?deviceId={pk}&is_live=on"),
+            ("biometric-device-fetch-logs", [pk], ""),
+            ("biometric-device-bulk-fetch-logs", [], f"?selected_device_ids={pk}"),
+            ("delete-biometric-user", [1, pk], ""),
+            ("delete-cosec-user", ["1", pk], ""),
+            ("enable-cosec-face-recognition", ["1", pk], ""),
+            ("biometric-users-bulk-delete", [], ""),
+            ("cosec-users-bulk-delete", [], ""),
+        ):
+            self.assertGetRefused(
+                "superuser",
+                reverse(name, args=args) + query,
+                lambda: (self.field("is_live")(), self.field("last_fetch_date")()),
+            )
