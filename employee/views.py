@@ -313,6 +313,7 @@ def self_info_update(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("accessibility.change_defaultaccessibility")
 def profile_edit_access(request, emp_id):
@@ -863,6 +864,7 @@ def update_document_title(request, id):
     return HttpResponse("")
 
 
+@require_POST
 @login_required
 @hx_request_required
 def document_delete(request, id):
@@ -1696,6 +1698,7 @@ def save_employee_bulk_update(request):
     return redirect("/employee/employee-view/?view=list")
 
 
+@require_POST
 @login_required
 @permission_required("employee.change_employee")
 def employee_account_block_unblock(request, emp_id):
@@ -2721,6 +2724,7 @@ def employee_bulk_reset_password_admin(request):
     return render(request, "employee/reset_password_result.html", {"results": results})
 
 
+@require_POST
 @login_required
 @permission_required("employee.change_employee")
 def employee_send_invitation(request, emp_id):
@@ -2802,6 +2806,7 @@ def employee_bulk_send_invitation(request):
     return JsonResponse({"message": "Success"})
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("employee.delete_employee")
@@ -2984,6 +2989,7 @@ def replace_employee(request, emp_id):
     return redirect(f"{reverse('employee-view')}?view=list")
 
 
+@require_POST
 @login_required
 @permission_required("employee.view_employee")
 def get_manager_in(request):
@@ -4234,6 +4240,7 @@ def employee_note_update(request, note_id):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="employee.delete_employeenote")
 def employee_note_delete(request, note_id):
@@ -4296,6 +4303,7 @@ def add_more_employee_files(request, note_id):
     return redirect(f"/employee/note-tab/{employee_id}")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter(perm="employee.delete_notefiles")
@@ -4778,6 +4786,7 @@ def encashment_condition_create(request):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("payroll.change_encashmentgeneralsettings")
@@ -4807,6 +4816,7 @@ def toggle_leave_encashment(request):
     return HttpResponse("")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("payroll.change_encashmentgeneralsettings")

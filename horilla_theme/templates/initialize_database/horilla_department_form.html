@@ -9,7 +9,7 @@
                 hx-swap="outerHTML">{{ instance }}</button>
             <button type="button" class="rg-chip__x" title="{% trans 'Delete' %}" aria-label="{% trans 'Delete' %} {{ instance }}"
                 hx-confirm="{% trans 'Are you sure you want to delete this department?' %}"
-                hx-get="{% url 'initialize-department-delete' instance.id %}" hx-target="#initializeDepartment"
+                hx-post="{% url 'initialize-department-delete' instance.id %}" hx-target="#initializeDepartment"
                 hx-swap="outerHTML">&times;</button>
         </li>
         {% endfor %}

@@ -12,6 +12,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
+from django.views.decorators.http import require_POST
 
 from base.forms import AnnouncementCommentForm, AnnouncementForm
 from base.methods import closest_numbers, filter_own_records, visible_announcements
@@ -191,6 +192,7 @@ def create_announcement(request):
     return render(request, "announcement/announcement_form.html", {"form": form})
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("base.delete_announcement")
@@ -301,6 +303,7 @@ def update_announcement(request, anoun_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("base.change_announcement")
@@ -395,6 +398,7 @@ def comment_view(request, anoun_id):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 def delete_announcement_comment(request, comment_id):

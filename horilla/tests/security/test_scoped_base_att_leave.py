@@ -75,10 +75,10 @@ class ShiftRequestScoping(SecurityProofCase):
     # BASE-15
     def test_base15_unrelated_employee_cannot_approve_or_cancel(self):
         req = self._request(self.colleague, reallocate_to=self.report)
-        self.client_as("employee").get(
+        self.client_as("employee").post(
             f"/shift-allocation-request-approve/{req.pk}/", **self.HTMX
         )
-        self.client_as("employee").get(
+        self.client_as("employee").post(
             f"/shift-allocation-request-cancel/{req.pk}/", **self.HTMX
         )
         req.refresh_from_db()
@@ -87,7 +87,7 @@ class ShiftRequestScoping(SecurityProofCase):
 
     def test_base15_requester_cannot_approve_own_request(self):
         req = self._request(self.colleague, reallocate_to=self.report)
-        self.client_as("colleague").get(
+        self.client_as("colleague").post(
             f"/shift-allocation-request-approve/{req.pk}/", **self.HTMX
         )
         req.refresh_from_db()
@@ -95,7 +95,7 @@ class ShiftRequestScoping(SecurityProofCase):
 
     def test_base15_requester_with_permission_cannot_approve_own_request(self):
         req = self._request(self.hr, reallocate_to=self.report)
-        self.client_as("hr_manager").get(
+        self.client_as("hr_manager").post(
             f"/shift-allocation-request-approve/{req.pk}/", **self.HTMX
         )
         req.refresh_from_db()
@@ -103,28 +103,28 @@ class ShiftRequestScoping(SecurityProofCase):
 
     def test_base15_target_manager_and_hr_keep_access(self):
         mine = self._request(self.colleague, reallocate_to=self.report)
-        self.client_as("report").get(
+        self.client_as("report").post(
             f"/shift-allocation-request-approve/{mine.pk}/", **self.HTMX
         )
         mine.refresh_from_db()
         self.assertTrue(mine.reallocate_approved)
 
         managed = self._request(self.report, reallocate_to=self.colleague)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             f"/shift-allocation-request-approve/{managed.pk}/", **self.HTMX
         )
         managed.refresh_from_db()
         self.assertTrue(managed.reallocate_approved)
 
         declined = self._request(self.colleague, reallocate_to=self.report)
-        self.client_as("report").get(
+        self.client_as("report").post(
             f"/shift-allocation-request-cancel/{declined.pk}/", **self.HTMX
         )
         declined.refresh_from_db()
         self.assertTrue(declined.reallocate_canceled)
 
         hr_req = self._request(self.colleague, reallocate_to=self.employee)
-        self.client_as("hr_manager").get(
+        self.client_as("hr_manager").post(
             f"/shift-allocation-request-approve/{hr_req.pk}/", **self.HTMX
         )
         hr_req.refresh_from_db()

@@ -5,7 +5,7 @@
 	<div class="oh-btn-group">
 		{% if is_owner and not can_manage and not instance.approved and not instance.reallocate_canceled and not instance.reallocate_approved %}
 			<a
-				href=" {% url 'shift-allocation-request-approve' instance.id %}"
+				href=" {% url 'shift-allocation-request-approve' instance.id %}" data-post
 				onclick="return confirm(`{% trans 'Are you available for this shift reallocation?'|escapejs %}`)"
 				class="oh-btn oh-btn--info w-100"
 				title="{% trans 'Available' %}"
@@ -21,7 +21,7 @@
 		{% if can_change or can_manage %}
 			{% if not instance.reallocate_approved and not instance.approved and not instance.reallocate_canceled %}
 				<a
-					href="{% url 'shift-allocation-request-approve' instance.id %}"
+					href="{% url 'shift-allocation-request-approve' instance.id %}" data-post
 					onclick="return confirm(`{% trans 'Do you want to approve this request?'|escapejs %}`)"
 					class="oh-btn oh-btn--success w-100"
 					title="{% trans 'Approve' %}"
@@ -41,7 +41,7 @@
 
 		{% if is_owner and not can_manage and not instance.reallocate_canceled and not instance.approved and not instance.reallocate_approved %}
 			<a
-				href=" {% url 'shift-allocation-request-cancel' instance.id %}"
+				href=" {% url 'shift-allocation-request-cancel' instance.id %}" data-post
 				onclick="return confirm(`{% trans 'Are you not available for this shift reallocation?'|escapejs %}`)"
 				class="oh-btn oh-btn--danger w-100"
 				title="{% trans 'Not available' %}"
@@ -95,7 +95,7 @@
 
 		{% if can_manage and not instance.reallocate_canceled and not instance.approved and not instance.reallocate_approved %}
 			<a
-				href="{% url 'shift-allocation-request-cancel' instance.id %}"
+				href="{% url 'shift-allocation-request-cancel' instance.id %}" data-post
 				onclick="return confirm(`{% trans 'Do you want to reject this request?'|escapejs %}`)"
 				class="oh-btn oh-btn--danger w-100"
 				title="{% trans 'Reject' %}"

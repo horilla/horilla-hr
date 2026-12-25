@@ -128,7 +128,7 @@
                                     {% trans "Approve" %}
                                 </a>
                                 <a
-                                    href="/work-type-request-cancel/{{work_type_request.id}}/"
+                                    href="/work-type-request-cancel/{{work_type_request.id}}/" data-post
                                     onclick="return confirm('{% trans 'Do you want to cancel this request?'|escapejs %}')"
                                     class="oh-btn oh-btn--danger w-50"
                                     title="{% trans 'Reject' %}"

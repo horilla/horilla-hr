@@ -9,7 +9,7 @@
                 hx-swap="outerHTML">{{ instance.job_position }} <span class="rg-chip__sub">{{ instance.department_id }}</span></button>
             <button type="button" class="rg-chip__x" title="{% trans 'Delete' %}" aria-label="{% trans 'Delete' %} {{ instance.job_position }}"
                 hx-confirm="{% trans 'Are you sure you want to delete this job position?' %}"
-                hx-get="{% url 'initialize-job-position-delete' instance.id %}" hx-target="#initializeJobPositions"
+                hx-post="{% url 'initialize-job-position-delete' instance.id %}" hx-target="#initializeJobPositions"
                 hx-swap="outerHTML">&times;</button>
         </li>
         {% endfor %}

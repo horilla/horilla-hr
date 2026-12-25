@@ -264,7 +264,7 @@ class BaseStreamD(SecurityProofCase):
         comment, attachment = self._shift_comment(req, self.colleague)
         client = self.client_as("employee")
         self.assertDenied(client.get(f"/view-shift-comment/{req.pk}/", **self.HTMX))
-        client.get(
+        client.post(
             f"/delete-shift-comment-file/?ids={attachment.pk}"
             f"&shift_id={req.pk}&comment_id={comment.pk}",
             **self.HTMX,
@@ -277,12 +277,12 @@ class BaseStreamD(SecurityProofCase):
         req = self._shift_request(self.colleague)
         comment, attachment = self._shift_comment(req, self.colleague)
         client = self.client_as("manager_of_one")
-        client.get(
+        client.post(
             f"/delete-shift-comment-file/?ids={attachment.pk}"
             f"&shift_id={req.pk}&comment_id={comment.pk}",
             **self.HTMX,
         )
-        client.get(f"/shift-request-delete-comment/{comment.pk}/", **self.HTMX)
+        client.post(f"/shift-request-delete-comment/{comment.pk}/", **self.HTMX)
         self.assertTrue(BaserequestFile.objects.filter(pk=attachment.pk).exists())
         self.assertTrue(ShiftRequestComment.objects.filter(pk=comment.pk).exists())
 
@@ -293,7 +293,7 @@ class BaseStreamD(SecurityProofCase):
         theirs = self._shift_request(self.colleague)
         my_comment, _mine = self._shift_comment(mine, self.report)
         _their_comment, their_file = self._shift_comment(theirs, self.colleague)
-        self.client_as("report").get(
+        self.client_as("report").post(
             f"/delete-shift-comment-file/?ids={their_file.pk}"
             f"&shift_id={mine.pk}&comment_id={my_comment.pk}",
             **self.HTMX,
@@ -310,13 +310,13 @@ class BaseStreamD(SecurityProofCase):
                 f"/view-shift-comment/{req.pk}/", **self.HTMX
             )
             self.assertEqual(r.status_code, 200, persona)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             f"/delete-shift-comment-file/?ids={attachment.pk}"
             f"&shift_id={req.pk}&comment_id={comment.pk}",
             **self.HTMX,
         )
         self.assertFalse(BaserequestFile.objects.filter(pk=attachment.pk).exists())
-        self.client_as("report").get(
+        self.client_as("report").post(
             f"/shift-request-delete-comment/{comment.pk}/", **self.HTMX
         )
         self.assertFalse(ShiftRequestComment.objects.filter(pk=comment.pk).exists())
@@ -333,7 +333,7 @@ class BaseStreamD(SecurityProofCase):
         self.assertDenied(
             client.get(f"/worktype-request-add-comment/{req.pk}/", **self.HTMX)
         )
-        client.get(f"/worktype-request-delete-comment/{comment.pk}/", **self.HTMX)
+        client.post(f"/worktype-request-delete-comment/{comment.pk}/", **self.HTMX)
         self.assertTrue(WorkTypeRequestComment.objects.filter(pk=comment.pk).exists())
 
     # BASE-17

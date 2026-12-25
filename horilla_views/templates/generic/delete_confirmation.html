@@ -197,21 +197,21 @@
                                             {% for item in models_dict.items %}
                                                 <li
                                                     class="oh-inner-sidebar__item"
-                                                    id="{{item.0.verbose_name|lower}}item"
+                                                    id="{{item.0|lower}}item"
                                                     onclick="localStorage.setItem('DeletenavItem','#'+$(this).attr('id'))"
                                                 >
                                                     <a
-                                                        id="{{item.0.verbose_name|lower}}"
+                                                        id="{{item.0|lower}}"
                                                         onclick="$(`[data-target='#{{key|escapejs_template}}']`).click();$(this).parent().find('button').click()"
                                                         class="oh-inner-sidebar__link confirmation-sidebar--item"
-                                                    >{{ item.0.verbose_name }}</a>
+                                                    >{{ item.0 }}</a>
                                                     <button
                                                         hidden
-                                                        hx-get="/{{dynamic_list_path|get_item:item.0.verbose_name}}"
+                                                        hx-get="{{ item.1.path }}"
                                                         hx-target="#dynamicRelatedLists{{key}}"
                                                     >
                                                     </button>
-                                                    <div id="storedIds{{key}}{{item.0.verbose_name}}" data-ids="[]">
+                                                    <div id="storedIds{{key}}{{item.0}}" data-ids="[]">
                                                     </div>
                                                 </li>
                                             {% endfor %}

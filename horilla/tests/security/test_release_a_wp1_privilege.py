@@ -65,7 +65,7 @@ class RolesInOtherCompaniesTests(SecurityProofCase):
                 )
                 self.assertFalse(self.account(self.colleague_user).is_new_employee)
                 self.assertTrue(Employee.objects.get(pk=self.colleague.pk).is_active)
-        client.get(reverse("employee-account-block-unblock", args=[self.colleague.pk]))
+        client.post(reverse("employee-account-block-unblock", args=[self.colleague.pk]))
         self.assertTrue(self.account(self.colleague_user).is_active)
 
     def test_the_api_deletes_only_accounts_the_caller_may_change(self):

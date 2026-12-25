@@ -80,7 +80,11 @@ class PostOnlyRoutesAreNotLinked(SimpleTestCase):
             text = COMMENTS.sub(lambda m: "\n" * m[0].count("\n"), text)
             for pattern in GET_CALLS:
                 for call in pattern.finditer(text):
-                    if call[1] in post_only:
+                    # <a href="..." data-post> is sent as a POST form (index.js)
+                    tag = text[
+                        text.rfind("<", 0, call.start()) : text.find(">", call.end())
+                    ]
+                    if call[1] in post_only and "data-post" not in tag:
                         line = text.count("\n", 0, call.start()) + 1
                         problems.append(f"{path.relative_to(ROOT)}:{line} {call[1]}")
         self.assertEqual(problems, [], "\n" + "\n".join(problems))

@@ -159,7 +159,7 @@
                           {% endif %}
                           {% if perms.base.change_rotatingshiftassign  or request.user|is_reportingmanager %}
                             {% if rshift.is_active %}
-                              <form hx-target="{% trans 'Do you want to archive this rotating shift assign?' %}" hx-get="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
+                              <form hx-target="{% trans 'Do you want to archive this rotating shift assign?' %}" hx-post="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
                                     hx-target="#view-container" style="width:100%"
                                 >
                                   <button class="oh-btn oh-btn--danger w-100" title="{% trans 'Archive' %}">
@@ -167,7 +167,7 @@
                                   </button>
                               </form>
                             {% else %}
-                              <form hx-confirm="{% trans 'Do you Want to un-archive this rotating shift assign?' %}" hx-get="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
+                              <form hx-confirm="{% trans 'Do you Want to un-archive this rotating shift assign?' %}" hx-post="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
                                     hx-target="#view-container" style="width:100%"
                                 >
                                   <button class="oh-btn oh-btn--danger w-100" title="{% trans 'Un-Archive' %}">

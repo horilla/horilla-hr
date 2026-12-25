@@ -41,20 +41,20 @@ class ArchiveRoutePermissionTests(TestCase):
         return Employee.objects.get(pk=self.target.pk).is_active
 
     def test_view_only_access_cannot_archive(self):
-        response = self.client.get(self.url, {"employee_id": self.target.pk}, **HX)
+        response = self.client.post(f"{self.url}?employee_id={self.target.pk}", **HX)
         self.assertTrue(self._active())
         self.assertTemplateUsed(response, DENIED_TEMPLATE)
 
     def test_view_only_access_cannot_unarchive(self):
         Employee.objects.filter(pk=self.target.pk).update(is_active=False)
-        self.client.get(self.url, {"employee_id": self.target.pk}, **HX)
+        self.client.post(f"{self.url}?employee_id={self.target.pk}", **HX)
         self.assertFalse(self._active())
 
     def test_delete_permission_archives(self):
         self.user.user_permissions.add(
             Permission.objects.get(codename="delete_employee")
         )
-        self.client.get(self.url, {"employee_id": self.target.pk}, **HX)
+        self.client.post(f"{self.url}?employee_id={self.target.pk}", **HX)
         self.assertFalse(self._active())
 
     def test_view_only_access_still_shows_the_blocking_records(self):
@@ -64,8 +64,8 @@ class ArchiveRoutePermissionTests(TestCase):
             reporting_manager_id=self.target
         )
         self.assertTrue(self.target.get_archive_condition())
-        response = self.client.get(
-            self.url, {"employee_id": self.target.pk, "offboarding": "True"}, **HX
+        response = self.client.post(
+            f"{self.url}?employee_id={self.target.pk}&offboarding=True", **HX
         )
         self.assertEqual(response.status_code, 200)
         self.assertTemplateNotUsed(response, DENIED_TEMPLATE)

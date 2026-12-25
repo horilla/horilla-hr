@@ -46,7 +46,7 @@
         authoritative render. -->
         <button
             hidden
-            hx-get="{% url 'delete-saved-filter' filter.id %}"
+            hx-post="{% url 'delete-saved-filter' filter.id %}"
             hx-swap="none"
             hx-on::after-request="if(event.detail.successful){$('#{{ root_view_id|default:view_id }} .reload-record').click();}"
         ></button>

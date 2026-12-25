@@ -191,22 +191,22 @@
                                         {% for item in models_dict.items %}
                                             <div
                                                 class="sidebarItem mb-[5px] hover:bg-primary-100 hover:text-primary-600 cursor-pointer font-medium rounded-md w-full flex justify-between items-center gap-2 px-4 py-2 bg-[#0000000c] text-[13px] transition-all"
-                                                id="{{item.0.verbose_name|lower}}item"
+                                                id="{{item.0|lower}}item"
                                                 data-key="#{{key}}"
                                                 onclick="handleSidebarItemClick(this)"
                                             >
-                                                <div id="{{item.0.verbose_name|lower}}_id" style="min-width: 0; overflow-wrap: anywhere;">
-                                                    {{ item.0.verbose_name }}
+                                                <div id="{{item.0|lower}}_id" style="min-width: 0; overflow-wrap: anywhere;">
+                                                    {{ item.0 }}
                                                 </div>
 
                                                 <button
                                                     hidden
-                                                    hx-get="/{{dynamic_list_path|get_item:item.0.verbose_name}}"
+                                                    hx-get="{{ item.1.path }}"
                                                     hx-target="#dynamicRelatedLists{{key}}"
                                                 >
                                                 </button>
 
-                                                <div id="storedIds{{key}}{{item.0.verbose_name}}" data-ids="[]"></div>
+                                                <div id="storedIds{{key}}{{item.0}}" data-ids="[]"></div>
                                             </div>
                                         {% endfor %}
                                     {% endwith %}

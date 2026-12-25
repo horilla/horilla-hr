@@ -284,7 +284,7 @@ class DeleteAndArchiveTests(Base):
         self.assertFalse(HorillaUser.objects.get(pk=self.plain_user.pk).is_active)
 
     def test_hr_cannot_block_a_staff_account(self):
-        self.as_user(self.hr_user).get(
+        self.as_user(self.hr_user).post(
             reverse("employee-account-block-unblock", kwargs={"emp_id": self.staff.pk})
         )
         self.assertTrue(HorillaUser.objects.get(pk=self.staff_user.pk).is_active)
@@ -598,7 +598,7 @@ class SiblingArchivePathTests(Base):
 
     def test_the_related_records_page_does_not_archive_a_superuser(self):
         drop_contracts(self.owner)
-        self.as_user(self.hr_user).get(
+        self.as_user(self.hr_user).post(
             reverse("get-manager-in") + f"?employee_id={self.owner.pk}", **HX
         )
         self.assertTrue(Employee.objects.get(pk=self.owner.pk).is_active)
@@ -606,7 +606,7 @@ class SiblingArchivePathTests(Base):
 
     def test_the_same_page_still_archives_an_ordinary_employee(self):
         drop_contracts(self.plain)
-        self.as_user(self.hr_user).get(
+        self.as_user(self.hr_user).post(
             reverse("get-manager-in") + f"?employee_id={self.plain.pk}", **HX
         )
         self.assertFalse(Employee.objects.get(pk=self.plain.pk).is_active)

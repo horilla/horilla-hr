@@ -257,7 +257,7 @@
                                                     type="button"
                                                     class="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-[#1c1c1c] text-white text-[10px] leading-none flex items-center justify-center cursor-pointer p-0 border-0"
                                                     title="{% trans 'Remove file' %}"
-                                                    hx-get="{% url 'delete-employee-note-file' file.id %}"
+                                                    hx-post="{% url 'delete-employee-note-file' file.id %}"
                                                     hx-target="#noteFile{{file.id}}"
                                                     hx-swap="delete"
                                                     hx-confirm="{% trans 'Are you sure you want to remove this file?' %}"

@@ -19,10 +19,12 @@ from django.core.cache import cache as CACHE
 from django.core.exceptions import FieldDoesNotExist
 from django.db import connection, router, transaction
 from django.db.models.fields.related import ForeignKey, OneToOneField
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils.decorators import method_decorator
+from django.utils.html import format_html
 from django.utils.translation import gettext as _
 from django.views import View
 from django.views.decorators.csrf import csrf_protect
@@ -51,7 +53,6 @@ from horilla_views.cbv_methods import (
     get_short_uuid,
     hx_request_required,
     login_required,
-    merge_dicts,
     referrer_path,
 )
 from horilla_views.forms import SavedFilterForm
@@ -339,7 +340,7 @@ class DeleteSavedFilter(View):
     Delete saved filter
     """
 
-    def get(self, *args, **kwargs):
+    def post(self, *args, **kwargs):
         pk = kwargs["pk"]
         models.SavedFilter.objects.filter(created_by=self.request.user, pk=pk).delete()
         return HttpResponse("")
@@ -420,21 +421,173 @@ class LastAppliedFilter(View):
         return HttpResponse("success")
 
 
+def delete_dialog_origin(user, label, pk):
+    """
+    The record the delete dialog is about, for a user who may delete it.
+
+    Returns ``(record, None)``, or ``(None, reason)`` with the reason as a
+    message, a template name or nothing.
+    """
+    try:
+        app, model_name = label.split(".")
+        model = apps.get_model(app, model_name)
+    except (AttributeError, ValueError, LookupError):
+        return None, _("Invalid model parameter format.")
+    if not user.has_perm(f"{app}.delete_{model_name.lower()}"):
+        return None, "no_perm.html"
+    try:
+        record = model.objects.filter(pk=pk).first()
+    except (TypeError, ValueError):
+        record = None
+    if not record:
+        return None, _("Record not found.")
+    refusal = delete_refusal(user, record)
+    if refusal:
+        return None, refusal
+    return record, None
+
+
+def delete_dialog_records(record):
+    """
+    The records that go with ``record`` and those that stand in the way.
+
+    Returns ``(collector, related, protected)``; the two lists hold records of
+    every model, ``related`` with ``record`` itself.
+    """
+    using = router.db_for_write(record._meta.model)
+    collector = NestedObjects(using=using, origin=[record])
+    collector.collect([record])
+    related = []
+    collector.nested(lambda instance: related.append(instance) or instance)
+    return collector, related, list(collector.protected)
+
+
+def fields_pointing_at(instance, record):
+    """The foreign keys of ``instance`` that hold ``record``."""
+    target = record._meta.concrete_model
+    return [
+        field
+        for field in instance._meta.get_fields()
+        if isinstance(field, (ForeignKey, OneToOneField))
+        and field.related_model._meta.concrete_model is target
+        # the stored id, so the related record is not loaded for each key
+        and getattr(instance, field.attname) == record.pk
+    ]
+
+
+def delete_dialog_name(model):
+    """The name of a model in the dialog; a many-to-many table has that of its owner."""
+    return model.__name__.split("_")[0]
+
+
 @method_decorator(login_required, name="dispatch")
-class DynamiListView(HorillaListView):
+@method_decorator(hx_request_required, name="dispatch")
+class DeleteDialogRelatedList(HorillaListView):
     """
-    DynamicListView for Generic Delete
+    One list of the delete dialog: the records of one model that go with the
+    record to delete, or stand in its way.
+
+    The address names the record (``origin``, ``origin_pk``) and the model of
+    the list (``related``); nothing is kept between requests.
     """
 
-    instances = []
+    origin = ""
+    origin_pk = ""
+    related = ""
+    columns = [("Record", "dynamic_display_name_generic_delete")]
+    records_per_page = 5
+    filter_selected = False
+    quick_export = False
 
-    def get_queryset(self):
-        search = self.request.GET.get("search", "")
+    @property
+    def model(self):
+        try:
+            return apps.get_model(self.related)
+        except (ValueError, LookupError):
+            raise Http404
 
-        def _search_filter(instance):
-            return search in str(instance).lower()
+    @property
+    def selected_instances_key_id(self):
+        model = self.model
+        app_name = apps.get_app_config(model._meta.app_label).verbose_name
+        return f"storedIds{app_name}{delete_dialog_name(model)}"
 
-        return filter(_search_filter, self.instances)
+    @selected_instances_key_id.setter
+    def selected_instances_key_id(self, value):
+        """The address already says which list this is."""
+
+    def records(self):
+        """(record to delete, records of this list, the protected ones among them)."""
+        if not hasattr(self, "_records"):
+            record, _reason = delete_dialog_origin(
+                self.request.user, self.origin, self.origin_pk
+            )
+            mine, protected = [], []
+            if record is not None:
+                model = self.model
+                _collector, related, blocked = delete_dialog_records(record)
+                protected = [item for item in blocked if type(item) is model]
+                mine = [item for item in related if type(item) is model] + protected
+            self._records = record, mine, protected
+        return self._records
+
+    @property
+    def bulk_update_fields(self):
+        record, mine, _protected = self.records()
+        model = self.model
+        if "_" in model.__name__:
+            return [record._meta.model_name] if record is not None else []
+        names = []
+        for instance in mine:
+            for field in fields_pointing_at(instance, record):
+                if field.name not in names:
+                    names.append(field.name)
+        return names
+
+    def get_queryset(self, *args, **kwargs):
+        search = self.request.GET.get("search", "").lower()
+        self._saved_filters = self.request.GET
+        _record, mine, _protected = self.records()
+        return self.model.objects.filter(
+            pk__in=[item.pk for item in mine if search in str(item).lower()]
+        )
+
+    def display_name(self, instance, record, protected_ids):
+        """The cell of one record."""
+        model = type(instance)
+        if "_" in model.__name__:
+            owner_name, field_name = model.__name__.split("_", 1)
+            owner = apps.get_model(model._meta.app_label, owner_name)
+            return format_html(
+                '{} <i style="color:#989898;">(In {})</i>',
+                str(getattr(instance, owner_name.lower())),
+                owner._meta.get_field(field_name).verbose_name,
+            )
+        if instance.pk not in protected_ids:
+            return str(instance)
+        names = {
+            str(field.verbose_name)
+            for field in fields_pointing_at(instance, record)
+            if "PROTECT" in field.remote_field.on_delete.__name__
+        }
+        return format_html(
+            '{} <i style="color:red;">(Record in {})</i>',
+            str(instance),
+            ",".join(sorted(names)),
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        record, _mine, protected = self.records()
+        protected_ids = {item.pk for item in protected}
+        page = context.get("queryset")
+        if page is not None and hasattr(page, "object_list"):
+            page.object_list = list(page.object_list)
+            for instance in page.object_list:
+                instance.dynamic_display_name_generic_delete = self.display_name(
+                    instance, record, protected_ids
+                )
+        return context
 
 
 @method_decorator(login_required, name="dispatch")
@@ -452,226 +605,37 @@ class HorillaDeleteConfirmationView(View):
         """
         GET method
         """
-        from horilla.urls import path, urlpatterns
-
-        pk = self.request.GET.get("pk")
-        try:
-            app, MODEL_NAME = self.request.GET.get("model").split(".")
-        except:
-            messages.error(self.request, _("Invalid model parameter format."))
+        delete_object, reason = delete_dialog_origin(
+            self.request.user,
+            self.request.GET.get("model"),
+            self.request.GET.get("pk"),
+        )
+        if delete_object is None:
+            if reason == "no_perm.html":
+                return render(self.request, reason)
+            messages.error(self.request, reason)
             return HorillaFormView.HttpResponse()
+        collector, related, protected = delete_dialog_records(delete_object)
 
-        if not self.request.user.has_perm(app + ".delete_" + MODEL_NAME.lower()):
-            return render(self.request, "no_perm.html")
-        model = apps.get_model(app, MODEL_NAME)
-
-        delete_object = model.objects.filter(pk=pk).first()
-        if not delete_object:
-            messages.error(self.request, _("Record not found."))
-            return HorillaFormView.HttpResponse()
-        refusal = delete_refusal(self.request.user, delete_object)
-        if refusal:
-            messages.error(self.request, refusal)
-            return HorillaFormView.HttpResponse()
-        objs = [delete_object]
-        using = router.db_for_write(delete_object._meta.model)
-        collector = NestedObjects(using=using, origin=objs)
-        collector.collect(objs)
-        MODEL_MAP = {}
-        PROTECTED_MODEL_MAP = {}
-        DYNAMIC_PATH_MAP = {}
-        MODEL_RELATED_FIELD_MAP = {}
-        MODEL_RELATED_PROTECTED_FIELD_MAP = {}
-
-        def format_callback(instance, protected=False):
-            if not MODEL_RELATED_FIELD_MAP.get(instance._meta.model):
-                MODEL_RELATED_FIELD_MAP[instance._meta.model] = []
-                MODEL_RELATED_PROTECTED_FIELD_MAP[instance._meta.model] = []
-
-            def find_related_field(obj, related_instance):
-                related_model = related_instance._meta.concrete_model
-                for field in obj._meta.get_fields():
-                    # Check if the field is a foreign key (or related model)
-                    if isinstance(
-                        field, (models.models.ForeignKey, models.models.OneToOneField)
-                    ):
-                        # Compare the stored id instead of getattr(obj, field.name):
-                        # that loads the related object, i.e. one query per foreign key
-                        # per related record, which made this dialog take many seconds
-                        # for records with thousands of related rows.
-                        if (
-                            field.related_model._meta.concrete_model
-                            is not related_model
-                            or getattr(obj, field.attname) != related_instance.pk
-                        ):
-                            continue
-                        # The field points at the record being deleted
-                        if "PROTECT" in field.remote_field.on_delete.__name__:
-                            MODEL_RELATED_PROTECTED_FIELD_MAP[
-                                instance._meta.model
-                            ].append((field.name, field.verbose_name))
-                        MODEL_RELATED_FIELD_MAP[instance._meta.model].append(field.name)
-
-            find_related_field(instance, delete_object)
-            app_label = instance._meta.app_label
-            app_label = apps.get_app_config(app_label).verbose_name
+        # app name -> model name -> what the page needs of that list
+        model_map = {}
+        dynamic_list_path = {}
+        for instance in related + protected:
             model = instance._meta.model
-
-            model.verbose_name = model.__name__.split("_")[0]
-
-            model_map = PROTECTED_MODEL_MAP if protected else MODEL_MAP
-
-            if app_label not in model_map:
-                model_map[app_label] = {}
-
-            if model not in model_map[app_label]:
-                model_map[app_label][model] = []
-                DYNAMIC_PATH_MAP[model.verbose_name] = (
-                    f"{get_short_uuid(prefix='generic-delete',length=10)}"
+            app_name = apps.get_app_config(model._meta.app_label).verbose_name
+            name = delete_dialog_name(model)
+            entry = model_map.setdefault(app_name, {}).get(name)
+            if entry is None:
+                path = reverse(
+                    "generic-delete-related",
+                    kwargs={
+                        "origin": delete_object._meta.label,
+                        "origin_pk": delete_object.pk,
+                        "related": model._meta.label,
+                    },
                 )
-
-                class DynamiListView(HorillaListView):
-                    """
-                    DynamicListView for Generic Delete
-                    """
-
-                    instances = []
-                    columns = [
-                        (
-                            "Record",
-                            "dynamic_display_name_generic_delete",
-                        ),
-                    ]
-                    records_per_page = 5
-                    filter_selected = False
-                    quick_export = False
-
-                    selected_instances_key_id = "storedIds" + app_label
-
-                    def dynamic_display_name_generic_delete(self):
-
-                        is_protected = False
-                        classname = self.__class__.__name__
-                        app_label = self._meta.app_label
-
-                        app_verbose_name = apps.get_app_config(app_label).verbose_name
-                        protected = PROTECTED_MODEL_MAP.get(app_verbose_name, {}).get(
-                            self._meta.model, []
-                        )
-                        ids = [instance.pk for instance in protected]
-                        if self.pk in ids:
-                            is_protected = True
-
-                        if "_" in classname:
-                            field_name = classname.split("_", 1)[1]
-                            classname = classname.split("_")[0]
-
-                            object_field_name = classname.lower()
-                            model = apps.get_model(app_label, classname)
-
-                            field = model._meta.get_field(field_name)
-
-                            return f"""
-                            {getattr(self, object_field_name)}
-                            <i style="color:#989898;">(In {field.verbose_name})</i>
-                            """
-                        indication = f"""
-                        {self}
-                        """
-                        if is_protected:
-                            verbose_names = [
-                                str(i[1])
-                                for i in list(
-                                    set(
-                                        MODEL_RELATED_PROTECTED_FIELD_MAP.get(
-                                            self._meta.model, ""
-                                        )
-                                    )
-                                )
-                            ]
-                            indication = (
-                                indication
-                                + f"""
-                            <i style="color:red;">(Record in {",".join(verbose_names)})</i>
-                            """
-                            )
-                        return indication
-
-                    def __init__(self, **kwargs):
-                        super().__init__(**kwargs)
-                        self._saved_filters = self.request.GET
-
-                    def get_context_data(self, **kwargs):
-                        context = super().get_context_data(**kwargs)
-                        context["search_url"] = "/" + self.search_url
-                        return context
-
-                    def get_queryset(self):
-                        search = self.request.GET.get("search", "")
-
-                        def _search_filter(instance):
-                            return search in str(instance).lower()
-
-                        self.instances = list(
-                            set(
-                                (
-                                    self.instances
-                                    + MODEL_MAP.get(
-                                        apps.get_app_config(
-                                            self.model._meta.app_label
-                                        ).verbose_name,
-                                        {},
-                                    ).get(self.model, [])
-                                    + PROTECTED_MODEL_MAP.get(
-                                        apps.get_app_config(
-                                            self.model._meta.app_label
-                                        ).verbose_name,
-                                        {},
-                                    ).get(self.model, [])
-                                )
-                            )
-                        )
-
-                        queryset = self.model.objects.filter(
-                            pk__in=[
-                                instance.pk
-                                for instance in filter(_search_filter, self.instances)
-                            ]
-                        )
-                        return queryset
-
-                model.dynamic_display_name_generic_delete = (
-                    DynamiListView.dynamic_display_name_generic_delete
-                )
-
-                DynamiListView.model = model
-                if "_" in model.__name__:
-                    DynamiListView.bulk_update_fields = [MODEL_NAME.lower()]
-                else:
-                    DynamiListView.bulk_update_fields = MODEL_RELATED_FIELD_MAP.get(
-                        model, []
-                    )
-                DynamiListView.instances = model_map[app_label][model]
-                DynamiListView.search_url = DYNAMIC_PATH_MAP[model.verbose_name]
-                DynamiListView.selected_instances_key_id = (
-                    DynamiListView.selected_instances_key_id + model.verbose_name
-                )
-
-                urlpatterns.append(
-                    path(
-                        DynamiListView.search_url,
-                        DynamiListView.as_view(),
-                        name=DynamiListView.search_url,
-                    )
-                )
-            model_map[app_label][model].append(instance)
-
-            return instance
-
-        _to_delete = collector.nested(format_callback)
-        protected = [
-            format_callback(obj, protected=True) for obj in collector.protected
-        ]
+                entry = model_map[app_name][name] = {"name": name, "path": path}
+                dynamic_list_path[model._meta.label] = path.lstrip("/")
 
         model_count = {
             model._meta.verbose_name_plural: len(objs)
@@ -685,8 +649,8 @@ class HorillaDeleteConfirmationView(View):
             protected_model_count[model._meta.verbose_name_plural] += 1
         protected_model_count = dict(protected_model_count)
         context = {
-            "model_map": merge_dicts(MODEL_MAP, PROTECTED_MODEL_MAP),
-            "dynamic_list_path": DYNAMIC_PATH_MAP,
+            "model_map": model_map,
+            "dynamic_list_path": dynamic_list_path,
             "delete_object": delete_object,
             "protected": protected,
             "model_count_sum": sum(model_count.values()),

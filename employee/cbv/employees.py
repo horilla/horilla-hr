@@ -857,7 +857,7 @@ class EmployeeCard(HorillaCardView):
                         "action": "profile_edit_accessibility_display",
                         "accessibility": "employee.cbv.accessibility.action_accessible",
                         "attrs": """
-                        href="{toggle_profile_edit_access_url}"
+                        href="{toggle_profile_edit_access_url}" data-post
                         class="oh-dropdown__link"
                         style="cursor: pointer;"
                     """,

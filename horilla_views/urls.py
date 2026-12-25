@@ -68,6 +68,11 @@ urlpatterns = list_view_routes + [
         name="generic-delete",
     ),
     path(
+        "generic-delete-related/<str:origin>/<str:origin_pk>/<str:related>/",
+        views.DeleteDialogRelatedList.as_view(),
+        name="generic-delete-related",
+    ),
+    path(
         "horilla-history-revert/<int:pk>/<int:history_id>/",
         HistoryRevertView.as_view(),
         name="history-revert",

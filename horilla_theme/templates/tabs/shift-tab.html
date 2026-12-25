@@ -566,7 +566,7 @@
                                                         {% if rshift.is_active %}
                                                             <form
                                                                 hx-confirm="{% trans 'Do you want to archive this rotating shift assign?' %}"
-                                                                hx-get="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
+                                                                hx-post="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
                                                                 hx-target="#shift_target"
                                                                 style="width: 100%"
                                                             >
@@ -588,7 +588,7 @@
                                                         {% else %}
                                                             <form
                                                                 hx-confirm="{% trans 'Do you Want to un-archive this rotating shift assign?' %}"
-                                                                hx-get="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
+                                                                hx-post="{% url 'rotating-shift-assign-archive' rshift.id %}?{{pd}}"
                                                                 hx-target="#shift_target"
                                                                 style="width: 100%"
                                                             >
@@ -791,7 +791,7 @@
                                                             {% if rwork_type.is_active %}
                                                                 <form
                                                                     hx-confirm="{% trans 'Do you want to archive this rotating work type assign?' %}"
-                                                                    hx-get="{% url 'rotating-work-type-assign-archive' rwork_type.id %}?{{pd}}"
+                                                                    hx-post="{% url 'rotating-work-type-assign-archive' rwork_type.id %}?{{pd}}"
                                                                     hx-target="#shift_target"
                                                                     style="width: 100%"
                                                                 >
@@ -805,7 +805,7 @@
                                                             {% else %}
                                                                 <form
                                                                     hx-confirm="{% trans 'Do you want to un-archive this rotating work type assign?' %}"
-                                                                    hx-get="{% url 'rotating-work-type-assign-archive' rwork_type.id %}?{{pd}}"
+                                                                    hx-post="{% url 'rotating-work-type-assign-archive' rwork_type.id %}?{{pd}}"
                                                                     hx-target="#shift_target"
                                                                     style="width: 100%"
                                                                 >
@@ -1014,7 +1014,7 @@
                                                 >
                                                     <div class="oh-btn-group">
                                                         {% if shift_request.approved == False and shift_request.canceled == False %}
-                                                            <a  href="{% url 'shift-request-approve' shift_request.id %}"
+                                                            <a  href="{% url 'shift-request-approve' shift_request.id %}" data-post
                                                                 title="{% trans 'Approve' %}"
                                                                 onclick="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')"
                                                                 class="oh-btn oh-btn--success">
@@ -1034,7 +1034,7 @@
                                                         {% endif %}
                                                         {% if shift_request.canceled == False %}
                                                             <a
-                                                                href="{% url 'shift-request-cancel' shift_request.id %}"
+                                                                href="{% url 'shift-request-cancel' shift_request.id %}" data-post
                                                                 title="{% trans 'Reject' %}"
                                                                 onclick="return confirm('{% trans "Do you want to reject this request?"|escapejs %}')"
                                                                 class="oh-btn oh-btn--danger">

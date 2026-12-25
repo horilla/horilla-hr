@@ -17,6 +17,7 @@ from django.utils.translation import gettext_noop
 
 from base.forms import ModelForm
 from base.methods import reload_queryset
+from base.widgets import RichTextEditor
 from employee.filters import EmployeeFilter
 from employee.forms import MultipleFileField
 from employee.models import Employee
@@ -544,7 +545,7 @@ class ResignationLetterForm(ModelForm):
     }
 
     description = forms.CharField(
-        widget=forms.Textarea(attrs={"data-summernote": "", "style": "display:none;"}),
+        widget=RichTextEditor(attrs={"style": "display:none;"}),
         label="Description",
     )
     verbose_name = "Resignation Letter"

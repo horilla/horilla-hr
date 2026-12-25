@@ -16,6 +16,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from base.models import IntegrationApps
+from base.widgets import RichTextEditor
 from horilla.decorators import hx_request_required
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
@@ -320,7 +321,7 @@ class RecruitmentCreationFormExtended(RecruitmentCreationForm):
         widgets = {
             "start_date": forms.DateInput(attrs={"type": "date"}),
             "end_date": forms.DateInput(attrs={"type": "date"}),
-            "description": forms.Textarea(attrs={"data-summernote": ""}),
+            "description": RichTextEditor(),
             "vacancy": forms.NumberInput(attrs={"min": 1}),
         }
         labels = {

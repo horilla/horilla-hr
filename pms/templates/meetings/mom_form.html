@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 {% if messages %}
     <span
         hx-get="/pms/filter-meeting"
@@ -35,7 +35,7 @@
                 class="p-4 oh-input w-100 d-none"
                 required="True"
                 id="id_response{{meeting.id}}"
-            >{{meeting.response|default:""}}</textarea>
+            >{{meeting.response|default:""|sanitize_html|force_escape}}</textarea>
         </div>
         <div class="oh-modal__dialog-footer p-0">
             <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow mt-3">

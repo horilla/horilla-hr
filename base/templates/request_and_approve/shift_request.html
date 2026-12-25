@@ -42,7 +42,7 @@
                 >
                     <div class="oh-btn-group float-end">
                         <a
-                            href="/shift-request-approve/{{shift_request.id}}/"
+                            href="/shift-request-approve/{{shift_request.id}}/" data-post
 							onclick="return confirm('{% trans "Do you want to approve this shift request?"|escapejs %}')"
                             class="oh-btn oh-btn--success"
                             title="{% trans 'Approve' %}"
@@ -50,7 +50,7 @@
                         ></a>
 
                         <a
-                            href="/shift-request-cancel/{{shift_request.id}}/"
+                            href="/shift-request-cancel/{{shift_request.id}}/" data-post
 							onclick="return confirm('{% trans "Do you want to cancel this request?"|escapejs %}')"
                             class="oh-btn oh-btn--danger"
                             title="{% trans 'cancel' %}"

@@ -20,6 +20,7 @@ from base.methods import (
     reload_queryset,
 )
 from base.models import Company
+from base.widgets import RichTextEditor
 from employee.filters import EmployeeFilter
 from horilla import horilla_middlewares
 from horilla_widgets.forms import _clean_multi_select_ids
@@ -1245,7 +1246,7 @@ class MeetingResponseForm(ModelForm):
         model = Meetings
         fields = ["response"]
         widgets = {
-            "response": forms.Textarea(attrs={"data-summernote": ""}),
+            "response": RichTextEditor(),
         }
 
 
