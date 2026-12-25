@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_POST, require_http_methods
 
 from base.auth_backends import company_scoped_active, get_allowed_company_ids
 from base.import_template_data import import_template_frame, write_import_xlsx
@@ -31,6 +31,7 @@ from base.methods import (
     parse_sequence_map,
 )
 from base.views import generate_error_report
+from horilla.http.values import request_values
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.export_safety import safe_frame
 from horilla.http import HorillaRedirect
@@ -275,6 +276,7 @@ def project_update(request, project_id):
     )
 
 
+@require_POST
 @login_required
 @project_update_permission()
 def change_project_status(request, project_id):
@@ -335,13 +337,14 @@ def change_project_status(request, project_id):
     return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
 
+@require_POST
 @login_required
 @project_delete_permission()
 def project_delete(request, project_id):
     """
     For deleting existing project
     """
-    view_type = request.GET.get("view")
+    view_type = request_values(request).get("view")
     project_view_url = reverse("project-view")
     redirected_url = f"{project_view_url}?view={view_type}"
     Project.objects.get(id=project_id).delete()
@@ -582,6 +585,7 @@ def project_bulk_export(request):
     return response
 
 
+@require_POST
 @login_required
 @hx_request_required
 def project_bulk_archive(request):
@@ -591,7 +595,7 @@ def project_bulk_archive(request):
         messages.error(request, _("Could not retrieve project IDs."))
         return HttpResponse("<script>$('#applyFilter').click();</script>")
 
-    is_active_raw = request.GET.get("is_active", "").lower()
+    is_active_raw = request_values(request).get("is_active", "").lower()
 
     if is_active_raw in ["true"]:
         is_active = True
@@ -666,6 +670,7 @@ def project_bulk_delete(request):
     return HttpResponse("<script>$('#applyFilter').click();</script>")
 
 
+@require_POST
 @login_required
 @project_delete_permission()
 def project_archive(request, project_id):
@@ -927,13 +932,14 @@ def update_task(request, task_id):
     )
 
 
+@require_POST
 @login_required
 @task_delete_permission()
 def delete_task(request, task_id):
     """
     For delete task
     """
-    view_type = request.GET.get("view")
+    view_type = request_values(request).get("view")
     path = urlparse(request.META["HTTP_REFERER"]).path
     url_after_project = path.split("project/")[1].rstrip("/")
     # Split into components
@@ -1022,12 +1028,13 @@ def task_filter(request, project_id):
     return render(request, templete, context)
 
 
+@require_POST
 @login_required
 def task_stage_change(request, task_id):
     """
     This method is used to change the current stage of a task
     """
-    stage_id = request.GET.get("stage")
+    stage_id = request_values(request).get("stage")
     task = Task.find(task_id)
     if not task:
         return HorillaRedirect(request, message=_("Task not found"))
@@ -1142,6 +1149,7 @@ def update_timesheet_task(request, timesheet_id):
     return render(request, "task/new/forms/update_timesheet.html", context=context)
 
 
+@require_POST
 @login_required
 def drag_and_drop_task(request):
     """
@@ -1244,9 +1252,10 @@ def task_all_create(request):
     )
 
 
+@require_POST
 @login_required
 def update_project_task_status(request, task_id):
-    status = request.GET.get("status")
+    status = request_values(request).get("status")
     task = Task.find(task_id)
     if not task:
         return HorillaRedirect(request, message=_("Task not found"))
@@ -1316,6 +1325,7 @@ def task_all_filter(request):
     return render(request, templete, context)
 
 
+@require_POST
 @login_required
 # @permission_required("project.change_task")
 # @require_http_methods(["POST"])
@@ -1328,7 +1338,7 @@ def task_all_bulk_archive(request):
         messages.error(request, _("Missing required parameter: ids"))
         return JsonResponse({"error": "Missing required parameter: ids"}, status=400)
     is_active = False
-    if request.GET.get("is_active") == "True":
+    if request_values(request).get("is_active") == "True":
         is_active = True
     done = failed = 0
     for task_id in ids:
@@ -1342,6 +1352,7 @@ def task_all_bulk_archive(request):
     return with_bulk_result(JsonResponse({"message": "Success"}), done, failed)
 
 
+@require_POST
 @login_required
 # @permission_required("project.delete_task")
 def task_all_bulk_delete(request):
@@ -1377,6 +1388,7 @@ def task_all_bulk_delete(request):
     return JsonResponse({"message": "Success"})
 
 
+@require_POST
 @login_required
 # @permission_required("project.change_task")
 def task_all_archive(request, task_id):
@@ -1459,13 +1471,14 @@ def update_project_stage(request, stage_id):
     )
 
 
+@require_POST
 @login_required
 @project_stage_delete_permission()
 def delete_project_stage(request, stage_id):
     """
     For delete project stage
     """
-    view_type = request.GET.get("view")
+    view_type = request_values(request).get("view")
     if view_type == None:
         view_type = "list"
     stage = ProjectStage.objects.filter(id=stage_id).first()
@@ -1557,6 +1570,7 @@ def create_stage_taskall(request):
     )
 
 
+@require_POST
 @login_required
 def drag_and_drop_stage(request):
     """
@@ -1910,6 +1924,7 @@ def time_sheet_update(request, time_sheet_id):
         return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 def time_sheet_delete(request, time_sheet_id):
     """
@@ -1930,9 +1945,9 @@ def time_sheet_delete(request, time_sheet_id):
         timesheet.delete()
         messages.success(request, _("The timesheet has been deleted successfully."))
         view_type = "card"
-        if request.GET.get("view") == "list":
+        if request_values(request).get("view") == "list":
             view_type = "list"
-        task_id = request.GET.get("task_id")
+        task_id = request_values(request).get("task_id")
         if task_id:
             return redirect(f"/project/task-timesheet/{task_id}/")
         return redirect("/project/view-time-sheet" + "?view=" + view_type)

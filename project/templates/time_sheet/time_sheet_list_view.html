@@ -99,8 +99,8 @@
               </a>
               <a
                 class="oh-btn oh-btn--danger w-100"
-                href="{% url 'delete-time-sheet' time_sheet.id %}"
-                onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this timesheet?'|escapejs %}`)"
+                href="#" hx-post="{% url 'delete-time-sheet' time_sheet.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
+                hx-confirm="{% trans 'Do you want to delete this timesheet?' %}"
               >
                 <ion-icon
                   name="trash-outline"
