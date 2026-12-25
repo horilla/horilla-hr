@@ -13,11 +13,15 @@ if apps.is_installed("attendance"):
     from attendance.models import Attendance
     from base.methods import has_export_access
     from base.models import Company
-    from horilla.decorators import login_required, permission_required
+    from horilla.decorators import login_required
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
+    )
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -313,7 +317,7 @@ if apps.is_installed("attendance"):
         return combined if combined is not None else qs
 
     @login_required
-    @permission_required(perm="attendance.view_attendance")
+    @explorer_data_required("attendance")
     def attendance_filter_field_options(request):
         """
         Distinct values available for a given dynamic-filter field, so the
@@ -348,7 +352,7 @@ if apps.is_installed("attendance"):
         return JsonResponse({"options": options})
 
     @login_required
-    @permission_required(perm="attendance.view_attendance")
+    @explorer_page_required("attendance")
     def attendance_report(request):
         company = "all"
         selected_company = request.session.get("selected_company")
@@ -360,13 +364,14 @@ if apps.is_installed("attendance"):
             "report/attendance_report.html",
             {
                 "company": company,
+                "allowed_models": request.report_allowed_models,
                 "f": AttendanceFilters(),
                 "export_access": has_export_access(request, Attendance),
             },
         )
 
     @login_required
-    @permission_required(perm="attendance.view_attendance")
+    @explorer_data_required("attendance")
     def attendance_pivot(request):
         qs = Attendance.objects.all()
         filter_obj = AttendanceFilters(request.GET, queryset=qs)

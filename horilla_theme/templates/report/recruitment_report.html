@@ -203,10 +203,10 @@
                     {% trans "Choose Report" %} :
                 </span>
                 <select id="model-select" class="oh-select mb-2" style="width: 200px">
-                    <option value="candidate">{% trans "Candidate" %}</option>
-                    <option value="recruitment">{% trans "Recruitment" %}</option>
+                    {% if "candidate" in allowed_models %}<option value="candidate">{% trans "Candidate" %}</option>{% endif %}
+                    {% if "recruitment" in allowed_models %}<option value="recruitment">{% trans "Recruitment" %}</option>{% endif %}
                     {% if "onboarding"|app_installed %}
-                        <option value="onboarding">{% trans "Onboarding" %}</option>
+                        {% if "onboarding" in allowed_models %}<option value="onboarding">{% trans "Onboarding" %}</option>{% endif %}
                     {% endif %}
                 </select>
             </div>
@@ -839,7 +839,9 @@
             }
 
             // Initial load with the default model
-            loadPivotData("candidate");
+            var initialModel = $("#model-select").val();
+            updateReportHeading(initialModel);
+            loadPivotData(initialModel);
             refreshTemplateList();
 
             // Model selection change event: switch to the new model's pivot

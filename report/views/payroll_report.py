@@ -11,13 +11,17 @@ if apps.is_installed("payroll"):
 
     from base.methods import has_export_access
     from base.models import Company
-    from horilla.decorators import login_required, permission_required
+    from horilla.decorators import login_required
     from payroll.filters import PayslipFilter
     from payroll.models.models import Payslip
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
+    )
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -249,7 +253,7 @@ if apps.is_installed("payroll"):
         return combined if combined is not None else qs
 
     @login_required
-    @permission_required(perm="payroll.view_payslip")
+    @explorer_data_required("payroll")
     def payroll_filter_field_options(request):
         """
         Distinct values available for a given dynamic-filter field, so the
@@ -291,7 +295,7 @@ if apps.is_installed("payroll"):
         return JsonResponse({"options": options})
 
     @login_required
-    @permission_required(perm="payroll.view_payslip")
+    @explorer_page_required("payroll")
     def payroll_report(request):
         company = "all"
         selected_company = request.session.get("selected_company")
@@ -318,13 +322,14 @@ if apps.is_installed("payroll"):
             "report/payroll_report.html",
             {
                 "company": company,
+                "allowed_models": request.report_allowed_models,
                 "f": filter_form,
                 "export_access_map": export_access_map,
             },
         )
 
     @login_required
-    @permission_required(perm="payroll.view_payslip")
+    @explorer_data_required("payroll")
     def payroll_pivot(request):
         model_type = request.GET.get("model", "payslip")
 

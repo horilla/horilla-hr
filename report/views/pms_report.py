@@ -10,7 +10,7 @@ if apps.is_installed("pms"):
 
     from base.methods import has_export_access
     from base.models import Company
-    from horilla.decorators import login_required, permission_required
+    from horilla.decorators import login_required
     from pms.filters import EmployeeObjectiveFilter, FeedbackFilter
     from pms.models import EmployeeKeyResult, EmployeeObjective, Feedback, Objective
     from pms.views import objective_filter_pagination
@@ -18,6 +18,10 @@ if apps.is_installed("pms"):
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
+    )
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -274,7 +278,7 @@ if apps.is_installed("pms"):
         return combined if combined is not None else qs
 
     @login_required
-    @permission_required(perm="pms.view_objective")
+    @explorer_data_required("pms")
     def pms_filter_field_options(request):
         """
         Distinct values available for a given dynamic-filter field (scoped
@@ -317,7 +321,7 @@ if apps.is_installed("pms"):
         return JsonResponse({"options": options})
 
     @login_required
-    @permission_required(perm="pms.view_objective")
+    @explorer_page_required("pms")
     def pms_report(request):
 
         company = "all"
@@ -346,6 +350,7 @@ if apps.is_installed("pms"):
         context = objective_filter_pagination(request, objective_own)
         cm = {
             "company": company,
+            "allowed_models": request.report_allowed_models,
             "feedback_filter_form": feedback_filter_own.form,
             "emp_obj_form": EmployeeObjectiveFilter(),
             "export_access_map": {
@@ -359,7 +364,7 @@ if apps.is_installed("pms"):
         return render(request, "report/pms_report.html", context)
 
     @login_required
-    @permission_required(perm="pms.view_objective")
+    @explorer_data_required("pms")
     def pms_pivot(request):
 
         model_type = request.GET.get("model", "objective")

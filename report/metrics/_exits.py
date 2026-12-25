@@ -8,6 +8,7 @@ from typing import Iterator
 from django.apps import apps
 from django.db.models import Q
 
+from report.data_permissions import drilldown_limit
 from report.engine import ReportFilters, apply_org_filters
 
 
@@ -247,7 +248,7 @@ def exit_drilldown(
     if not rows_in:
         return empty_drilldown(title, dimension, value)
 
-    limit = int((params.get("limit") or filters.extra.get("row_limit") or 200))
+    limit = drilldown_limit(params, filters)
     total = len(rows_in)
     rows = []
     for row in rows_in[:limit]:

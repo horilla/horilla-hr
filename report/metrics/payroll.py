@@ -5,6 +5,7 @@ from __future__ import annotations
 from django.db.models import Avg, Count, Q, Sum
 from django.utils.translation import gettext as _
 
+from report.data_permissions import drilldown_limit
 from report.engine import ReportFilters, apply_org_filters, empty_report, iter_months
 
 
@@ -524,7 +525,7 @@ def payslip_register_drilldown(
     else:
         return empty_drilldown(title, dimension, value, _("Unsupported dimension."))
 
-    limit = int((params.get("limit") or filters.extra.get("row_limit") or 200))
+    limit = drilldown_limit(params, filters)
     total = qs.count()
     rows = []
     for slip in qs.select_related(
