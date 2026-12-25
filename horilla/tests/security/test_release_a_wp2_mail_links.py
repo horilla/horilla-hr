@@ -8,6 +8,9 @@ from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import NoReverseMatch, reverse
 
 from horilla.tests.security.base import SecurityProofCase
+from horilla.tests.security.test_release_b1_wp13_reset_and_codes import (
+    reset_mail_at_once,
+)
 
 ORIGINS = ["https://hr.example.test"]
 
@@ -22,9 +25,13 @@ class ResetMail(SecurityProofCase):
     def _mail(self, **extra):
         mail.outbox.clear()
         cache.clear()  # the page limits requests per address and per account
-        self.client.post(
-            reverse("forgot-password"), {"email": self.colleague_user.username}, **extra
-        )
+        # The mail is made after the answer, in a thread; here it runs at once.
+        with reset_mail_at_once():
+            self.client.post(
+                reverse("forgot-password"),
+                {"email": self.colleague_user.username},
+                **extra,
+            )
         self.assertEqual(len(mail.outbox), 1)
         message = mail.outbox[0]
         return message.body + "".join(str(a[0]) for a in message.alternatives)

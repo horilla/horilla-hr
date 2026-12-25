@@ -6,6 +6,7 @@ This module is used to map url pattens with django views or methods
 
 import calendar
 import csv
+import functools
 import hmac
 import ipaddress
 import json
@@ -40,13 +41,13 @@ from django.core.files.base import ContentFile
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.core.management import call_command
 from django.core.validators import validate_ipv46_address
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Count, ProtectedError, Q
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse, reverse_lazy
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils._os import safe_join
 from django.utils.decorators import method_decorator
 from django.utils.html import format_html, strip_tags
@@ -211,7 +212,8 @@ from horilla.decorators import (
 )
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
-from horilla.horilla_middlewares import set_selected_company
+from horilla.base_address import mail_base_address
+from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
@@ -1336,31 +1338,68 @@ class HorillaPasswordResetView(PasswordResetView):
             )
             return self.render_to_response(self.get_context_data(form=form), status=429)
 
-        user = find_reset_user(form.cleaned_data["email"])
-        # A mailbox is not filled either: past the limit for one account the
-        # answer stays the same and no further mail goes out.
-        if user and within_limit(
-            f"password-reset:account:{user.pk}", RESET_ACCOUNT_LIMIT, RESET_WINDOW
-        ):
-            opts = {
-                "use_https": self.request.is_secure(),
+        # Everything that depends on the account (finding it, the limit per
+        # account, the link, the mail) happens after the answer, in a thread,
+        # for every request alike: the time the answer takes says nothing.
+        # What the mail needs from this request is read here.
+        base_address = mail_base_address(self.request)
+        work = functools.partial(
+            self._send_reset_mail,
+            form,
+            self.request,
+            translation.get_language(),
+            {
+                "domain_override": base_address.host,
+                "use_https": base_address.is_secure,
                 "token_generator": self.token_generator,
                 "from_email": email_backend.dynamic_from_email_with_display_name,
                 "email_template_name": self.email_template_name,
                 "subject_template_name": self.subject_template_name,
-                "request": self.request,
                 "html_email_template_name": self.html_email_template_name,
                 "extra_email_context": self.extra_email_context,
-            }
-            try:
-                form.save(**opts)
-            except Exception:
-                logger.exception("password reset mail could not be sent")
+            },
+        )
+        threading.Thread(
+            target=_reset_mail_thread,
+            args=(work, threading.current_thread()),
+            daemon=True,
+        ).start()
         messages.success(self.request, RESET_ANSWER)
         if self.request.user.is_authenticated:
             return HorillaRedirect(self.request)
 
         return redirect(reverse_lazy("reset-send-success"))
+
+    @staticmethod
+    def _send_reset_mail(form, request, language, opts):
+        user = find_reset_user(form.cleaned_data["email"])
+        # A mailbox is not filled either: past the limit for one account no
+        # further mail goes out.
+        if user is None or not within_limit(
+            f"password-reset:account:{user.pk}", RESET_ACCOUNT_LIMIT, RESET_WINDOW
+        ):
+            return
+        # The mail backend chooses the mail server of the company of the
+        # request it finds here; a new thread starts without one.
+        before = _thread_locals.request
+        _thread_locals.request = request
+        try:
+            with translation.override(language):
+                form.save(**opts)
+        finally:
+            _thread_locals.request = before
+
+
+def _reset_mail_thread(work, started_by):
+    """Run `work` after the answer has gone out. A failure is logged, and the
+    thread's own database connection is closed at the end."""
+    try:
+        work()
+    except Exception:
+        logger.exception("password reset mail could not be sent")
+    finally:
+        if threading.current_thread() is not started_by:
+            connection.close()
 
 
 @method_decorator(login_required, name="dispatch")

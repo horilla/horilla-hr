@@ -23,12 +23,84 @@ LOCMEM_MAIL = "django.core.mail.backends.locmem.EmailBackend"
 STRONG = "Quiet-harbour-91-lamp"
 
 
+class HeldThread:
+    """Stands in for threading.Thread: keeps the work and runs it when told."""
+
+    held = []
+
+    def __init__(self, target=None, args=(), kwargs=None, **_options):
+        self.work = (target, args, kwargs or {})
+
+    def start(self):
+        self.held.append(self.work)
+
+    @classmethod
+    def run_all(cls):
+        while cls.held:
+            target, args, kwargs = cls.held.pop(0)
+            target(*args, **kwargs)
+
+
+class ThreadAtOnce(HeldThread):
+    """Runs the work at start(), so a test sees its result after the request."""
+
+    def start(self):
+        target, args, kwargs = self.work
+        target(*args, **kwargs)
+
+
+def reset_mail_at_once():
+    return mock.patch("base.views.threading.Thread", ThreadAtOnce)
+
+
 @override_settings(EMAIL_BACKEND=LOCMEM_MAIL)
 class ForgotPassword(SecurityProofCase):
     def setUp(self):
         cache.clear()
         self.addCleanup(cache.clear)
         mail.outbox.clear()
+        patcher = reset_mail_at_once()
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_request_does_no_work_that_depends_on_the_account(self):
+        from django.contrib.auth.tokens import PasswordResetTokenGenerator
+
+        from base import views
+
+        HeldThread.held.clear()
+        self.addCleanup(HeldThread.held.clear)
+        with mock.patch("base.views.threading.Thread", HeldThread), mock.patch.object(
+            views, "find_reset_user", wraps=views.find_reset_user
+        ) as find, mock.patch.object(
+            PasswordResetTokenGenerator,
+            "make_token",
+            autospec=True,
+            side_effect=PasswordResetTokenGenerator.make_token,
+        ) as make_token:
+            known = self.ask(self.colleague_user.username)
+            unknown = self.ask("nobody-by-this-name")
+            # Both answers are out; nothing was looked up, made or sent yet.
+            self.assertEqual(known, unknown)
+            self.assertEqual(len(HeldThread.held), 2)
+            find.assert_not_called()
+            make_token.assert_not_called()
+            self.assertEqual(mail.outbox, [])
+
+            with self.assertNoLogs("base.views", "ERROR"):
+                HeldThread.run_all()
+            self.assertEqual(find.call_count, 2)
+            self.assertEqual(make_token.call_count, 1)
+        self.assertEqual(
+            [message.to for message in mail.outbox], [[self.colleague_user.email]]
+        )
+
+    def test_a_failure_while_sending_is_logged_and_does_not_reach_the_visitor(self):
+        with mock.patch(
+            "base.forms.PassWordResetForm.send_mail", side_effect=OSError("no route")
+        ), self.assertLogs("base.views", "ERROR"):
+            answer = self.ask(self.colleague_user.username)
+        self.assertEqual(answer, self.ask("nobody-by-this-name"))
 
     def ask(self, identifier, **extra):
         response = Client(raise_request_exception=False).post(
