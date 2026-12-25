@@ -73,7 +73,7 @@
                                     </div>
                                 {% else %}
                                     <form
-                                        action="{% url 'asset-allocate-return-request' asset_id=asset.id %}"
+                                        method="post" action="{% url 'asset-allocate-return-request' asset_id=asset.id %}"
                                         onsubmit="return confirm('{% trans "Are you sure you want to return this asset?"|escapejs %}')"
                                     >
                                         {% csrf_token %}

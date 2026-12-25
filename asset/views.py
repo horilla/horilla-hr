@@ -21,6 +21,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
+from django.views.decorators.http import require_http_methods
 
 from asset.events import log_event
 from asset.filters import (
@@ -556,6 +557,7 @@ def asset_category_update(request, cat_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required(perm="asset.delete_assetcategory")
 def delete_asset_category(request, cat_id):
     """
@@ -862,6 +864,7 @@ def reject_request_return(request, asset_request, req_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required(perm="asset.add_assetassignment")
 def asset_request_reject(request, req_id):
     """
@@ -939,6 +942,7 @@ def asset_allocate_creation(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @owner_can_enter(
     "change_assetassignment", AssetAssignment, employee_field="assigned_to_employee_id"
 )
@@ -1765,6 +1769,7 @@ def asset_batch_update(request, batch_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required(perm="asset.delete_assetlot")
 def asset_batch_number_delete(request, batch_id):

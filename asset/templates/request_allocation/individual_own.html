@@ -121,7 +121,7 @@
                         {% if not asset_assignment.return_request %}
                             <form
                                 class="w-100"
-                                action="{% url 'asset-allocate-return-request' asset_id=asset_assignment.id %}"
+                                method="post" action="{% url 'asset-allocate-return-request' asset_id=asset_assignment.id %}"
                                 onsubmit="return confirm('{% trans "Are you sure you want to return this asset?"|escapejs %}')"
                             >
                                 {% csrf_token %}

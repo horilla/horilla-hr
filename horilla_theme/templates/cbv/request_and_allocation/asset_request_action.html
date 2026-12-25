@@ -20,20 +20,21 @@
                     class="filter brightness-0 invert"
                 >
             </a>
-            <a
-                class="h-7 w-7 flex items-center justify-center bg-danger text-white rounded-md hover:bg-danger-dark transition duration-300"
-                role="button"
-                href="{% url 'asset-request-reject' instance.id %}"
-                onclick="return confirm(`{% trans 'Do you want to reject this request?'|escapejs %}`)"
-                title="{% trans 'Reject' %}"
-            >
+            <form method="post" action="{% url 'asset-request-reject' instance.id %}" style="display: contents" onsubmit="return confirm(`{% trans 'Do you want to reject this request?'|escapejs %}`)">
+                {% csrf_token %}
+                <button
+                    type="submit"
+                    class="h-7 w-7 flex items-center justify-center bg-danger text-white rounded-md hover:bg-danger-dark transition duration-300"
+                    title="{% trans 'Reject' %}"
+                >
                 <img
                     class="filter brightness-0 invert"
                     src="{% static 'horilla_theme/assets/img/icons/close-circle-icon-original.svg' %}"
                     alt="{% trans 'Reject' %}"
                     width="13"
                 >
-            </a>
+            </button>
+            </form>
         {% else %}
             <a
                 href="#"
