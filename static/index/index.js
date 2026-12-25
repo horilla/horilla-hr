@@ -3227,3 +3227,47 @@ $(document).on(
         $(this).closest("form").find(".js-non-field-errors .errorlist").remove();
     }
 );
+
+// Requests that change data are sent with POST and the CSRF token.
+//
+// A link with the attribute data-post sends its address as a POST form, after
+// its own onclick (a confirm question) has agreed:
+//     <a href="{% url 'something-approve' id %}" data-post>Approve</a>
+function postTo(url) {
+    var form = document.createElement("form");
+    form.method = "post";
+    form.action = url;
+    form.style.display = "none";
+    var token = document.createElement("input");
+    token.type = "hidden";
+    token.name = "csrfmiddlewaretoken";
+    token.value = getCookie("csrftoken") || "";
+    form.appendChild(token);
+    document.body.appendChild(form);
+    form.submit();
+}
+
+document.addEventListener("click", function (event) {
+    var link =
+        event.target && event.target.closest
+            ? event.target.closest("a[data-post]")
+            : null;
+    if (!link || event.defaultPrevented) {
+        return;
+    }
+    event.preventDefault();
+    postTo(link.getAttribute("href"));
+});
+
+// jQuery requests to this site that are not GET carry the CSRF token.
+if (window.jQuery) {
+    jQuery.ajaxPrefilter(function (options, originalOptions, jqXHR) {
+        var method = (options.type || options.method || "GET").toUpperCase();
+        if (
+            !options.crossDomain &&
+            ["GET", "HEAD", "OPTIONS", "TRACE"].indexOf(method) === -1
+        ) {
+            jqXHR.setRequestHeader("X-CSRFToken", getCookie("csrftoken") || "");
+        }
+    });
+}
