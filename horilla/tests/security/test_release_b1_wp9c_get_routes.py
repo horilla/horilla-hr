@@ -57,7 +57,125 @@ RECRUITMENT_ROUTES = (
     "update-isactive-linkedin-account",
 )
 
-POST_ONLY_ROUTES = RECRUITMENT_ROUTES
+ONBOARDING_ROUTES = (
+    "assign-task",
+    "candidate-delete",
+    "email-send",
+    "offer-letter-bulk-status-update",
+    "onboarding-candidate-bulk-delete",
+    "onboarding-candidate-sequence-update",
+    "stage-delete",
+    "task-delete",
+    "update-offer-letter-status",
+    "change-task-status",
+)
+
+OFFBOARDING_ROUTES = (
+    "change-offboarding-stage",
+    "delete-note-attachment",
+    "delete-offboarding",
+    "delete-offboarding-employee",
+    "delete-offboarding-stage",
+    "delete-offboarding-task",
+    "delete-resignation-comment-file",
+    "delete-resignation-request",
+    "enable-resignation-request",
+    "offboarding-assign-task",
+    "offboarding-change-stage",
+    "offboarding-note-delete",
+    "resignation-request-delete-comment",
+    "update-letter-status",
+    "update-task-status",
+)
+
+PMS_ROUTES = (
+    "archive-anonymous-feedback",
+    "archive-employee-objective",
+    "archive-key-result",
+    "archive-meeting",
+    "assignees-remove",
+    "change-employee-objective-status",
+    "delete-anonymous-feedback",
+    "delete-bonus-point-setting",
+    "delete-employee-bonus-point",
+    "delete-employee-keyresult",
+    "delete-employee-objective",
+    "employee-keyresult-update-status",
+    "feedback-archive",
+    "feedback-bulk-archive",
+    "feedback-bulk-delete",
+    "feedback-delete",
+    "feedback-detailed-view-status",
+    "key-result-current-value-update",
+    "meeting-employee-remove",
+    "meeting-manager-remove",
+    "objective-archive",
+    "objective-bulk-archive",
+    "objective-bulk-delete",
+    "objective-delete",
+    "objective-detailed-view-key-result-status",
+    "objective-detailed-view-objective-status",
+    "objective-manager-remove",
+    "objectives-bulk-archive",
+    "objectives-bulk-delete",
+    "period-delete",
+    "question-delete",
+    "question-template-delete",
+    "update-isactive-bonuspoint-setting",
+    "key-result-remove",
+)
+
+PROJECT_ROUTES = (
+    "change-project-status",
+    "delete-project",
+    "delete-project-stage",
+    "delete-task",
+    "delete-time-sheet",
+    "drag-and-drop-stage",
+    "drag-and-drop-task",
+    "project-archive",
+    "project-bulk-archive",
+    "task-all-archive",
+    "task-all-bulk-archive",
+    "task-all-bulk-delete",
+    "task-stage-change",
+    "update-project-task-status",
+)
+
+HELPDESK_ROUTES = (
+    "approve-claim-request",
+    "change-ticket-status",
+    "comment-delete",
+    "comment-edit",
+    "delete-ticket-document",
+    "department-manager-delete",
+    "faq-category-delete",
+    "faq-delete",
+    "remove-tag",
+    "ticket-archive",
+    "ticket-change-tag",
+    "ticket-delete",
+    "ticket-status-change",
+    "tickets-bulk-archive",
+    "tickets-bulk-delete",
+    "update-deadline",
+    "update-priority",
+)
+
+# Routes whose name is shared with a page that only reads: the address is given.
+POST_ONLY_ADDRESSES = (
+    "/onboarding/stage-sequence-update/",
+    "/onboarding/assign-task-pipeline/1/1/",
+)
+
+POST_ONLY_ROUTES = (
+    RECRUITMENT_ROUTES
+    + ONBOARDING_ROUTES
+    + OFFBOARDING_ROUTES
+    + PMS_ROUTES
+    + PROJECT_ROUTES
+    + HELPDESK_ROUTES
+)
 
 
 def urls_of(name):
@@ -90,6 +208,13 @@ class PlainRequestTests(SecurityProofCase):
                 for headers in ({}, self.HTMX):
                     with self.subTest(route=name, url=url, htmx=bool(headers)):
                         self.assertEqual(client.get(url, **headers).status_code, 405)
+
+    def test_every_converted_address_refuses_get(self):
+        client = self.client_as("superuser")
+        for url in POST_ONLY_ADDRESSES:
+            for headers in ({}, self.HTMX):
+                with self.subTest(url=url, htmx=bool(headers)):
+                    self.assertEqual(client.get(url, **headers).status_code, 405)
 
 
 class RecruitmentCase(SecurityProofCase):
@@ -199,3 +324,67 @@ class RecruitmentWriteTests(RecruitmentCase):
         url = reverse("rec-candidate-archive", args=[self.candidate.pk])
         self.client_as("employee").post(url)
         self.assertTrue(self.fresh().is_active)
+
+
+class OtherAppWriteTests(RecruitmentCase):
+    """One write of each other app: GET changes nothing, POST does the job."""
+
+    def refused_then_done(self, url, exists, data=None, **headers):
+        client = self.client_as("superuser")
+        for get_headers in ({}, self.HTMX):
+            self.assertEqual(
+                client.get(url, data or {}, **get_headers).status_code, 405
+            )
+        self.assertTrue(exists(), "a GET changed the record")
+        response = client.post(url, data or {}, **headers)
+        self.assertLess(response.status_code, 400)
+        self.assertFalse(exists(), "the POST did not do the job")
+
+    def test_onboarding_bulk_delete(self):
+        self.refused_then_done(
+            reverse("onboarding-candidate-bulk-delete"),
+            lambda: Candidate.objects.entire().filter(pk=self.candidate.pk).exists(),
+            {"ids": f"[{self.candidate.pk}]"},
+        )
+
+    def test_offboarding_delete(self):
+        from offboarding.models import Offboarding
+
+        offboarding = Offboarding.objects.create(
+            title="Exit", description="exit", company_id=self.company_a
+        )
+        self.refused_then_done(
+            reverse("delete-offboarding", args=[offboarding.pk]),
+            lambda: Offboarding.objects.entire().filter(pk=offboarding.pk).exists(),
+        )
+
+    def test_pms_period_delete(self):
+        from pms.models import Period
+
+        period = Period.objects.create(
+            period_name="Year", start_date="2026-01-01", end_date="2026-12-31"
+        )
+        self.refused_then_done(
+            reverse("period-delete", args=[period.pk]),
+            lambda: Period.objects.entire().filter(pk=period.pk).exists(),
+        )
+
+    def test_project_archive(self):
+        from project.models import Project
+
+        project = Project.objects.create(
+            title="Build", start_date="2026-01-01", description="build"
+        )
+        self.refused_then_done(
+            reverse("project-archive", args=[project.pk]),
+            lambda: Project.objects.entire().get(pk=project.pk).is_active,
+        )
+
+    def test_helpdesk_faq_category_delete(self):
+        from helpdesk.models import FAQCategory
+
+        category = FAQCategory.objects.create(title="How to")
+        self.refused_then_done(
+            reverse("faq-category-delete", args=[category.pk]),
+            lambda: FAQCategory.objects.entire().filter(pk=category.pk).exists(),
+        )
