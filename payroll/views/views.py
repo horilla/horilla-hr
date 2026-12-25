@@ -222,6 +222,7 @@ def contract_status_update(request, contract_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.change_contract")
 def bulk_contract_status_update(request):
     """Update the status of the selected contracts in bulk."""
@@ -290,6 +291,7 @@ def update_contract_filing_status(request, contract_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.delete_contract")
 def contract_delete(request, contract_id):
@@ -497,6 +499,7 @@ def settings(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.change_payslip")
 def update_payslip_status(request, payslip_id):
     """
@@ -678,6 +681,7 @@ def view_created_payslip(request, payslip_id, **kwargs):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.delete_payslip")
 def delete_payslip(request, payslip_id):
     """
@@ -1373,6 +1377,7 @@ def payslip_export(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.delete_payslip")
 def payslip_bulk_delete(request):
     """
@@ -1413,6 +1418,7 @@ def payslip_bulk_delete(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.change_payslip")
 def slip_group_name_update(request):
     """
@@ -1459,6 +1465,7 @@ def contract_export(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.delete_contract")
 def contract_bulk_delete(request):
     """
@@ -1938,6 +1945,7 @@ def view_payrollrequest_comment(request, payroll_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 def delete_payrollrequest_comment(request, comment_id):
     """
     This method is used to delete Reimbursement request comments
@@ -1973,6 +1981,7 @@ def delete_payrollrequest_comment(request, comment_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 def delete_reimbursement_comment_file(request):
     """
     Used to delete attachment
@@ -1988,15 +1997,16 @@ def delete_reimbursement_comment_file(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.add_payrollgeneralsetting")
 def initial_notice_period(request):
     """
     This method is used to set initial value notice period
     """
-    if not request.GET.get("notice_period"):
+    if not request.POST.get("notice_period"):
         return HorillaRedirect(request, message=_("required parameter is missing"))
 
-    notice_period = eval_validate(request.GET["notice_period"])
+    notice_period = eval_validate(request.POST["notice_period"])
     selected_company = request.session.get("selected_company")
     if selected_company and selected_company != "all":
         settings = PayrollGeneralSetting.objects.filter(
@@ -2061,6 +2071,7 @@ def create_or_update_auto_payslip(request, auto_id=None):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.change_payslipautogenerate")
 def activate_auto_payslip_generate(request):
@@ -2105,6 +2116,7 @@ def activate_auto_payslip_generate(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.delete_payslipautogenerate")
 def delete_auto_payslip(request, auto_id):

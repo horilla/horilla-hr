@@ -45,7 +45,7 @@
 			<li class="oh-activity-sidebar__qa-item" id="leaveAlloCommentItem{{comment.id}}">
 				<span class="oh-activity-sidebar__q">{{ comment.comment }}
 					{% if request.user.employee_get == comment.employee_id or perms.leave.delete_leaveallocationrequestcomment or request.user|is_reportingmanager %}
-						<span class="float-end" hx-get="{% url 'allocation-request-delete-comment' comment.id %}"
+						<span class="float-end" hx-post="{% url 'allocation-request-delete-comment' comment.id %}"
 							hx-swap="outerHTML" hx-target="#leaveAlloCommentItem{{comment.id}}" hx-on:click="setTimeout(() => {reloadMessage(this);},100);">
 							<ion-icon name="close-outline" style="font-size: 24px" role="img" class="md hydrated" aria-label="{% trans 'close outline' %}"></ion-icon>
 						</span>

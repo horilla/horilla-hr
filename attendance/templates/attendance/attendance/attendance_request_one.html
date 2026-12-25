@@ -195,13 +195,16 @@
                                 <ion-icon name="ban-outline"></ion-icon>
                             </a>
                         {% elif minot <= attendance_request.overtime_second %}
-                            <a
-                                href="{% url 'approve-overtime' attendance_request.id %}"
-                                class="oh-btn oh-btn--success w-50"
-                                title='{% trans "Approve" %}'
-                            >
+                            <form method="post" action="{% url 'approve-overtime' attendance_request.id %}" style="display: contents">
+                                {% csrf_token %}
+                                <button
+                                    type="submit"
+                                    class="oh-btn oh-btn--success w-50"
+                                    title='{% trans "Approve" %}'
+                                >
                                 <ion-icon name="checkmark-done-outline"></ion-icon>
-                            </a>
+                            </button>
+                            </form>
                         {% elif attendance_request.overtime_second >= 60 %}
                             <a
                                 type="submit"
@@ -236,7 +239,7 @@
                                 data-ot-approve-id="{{attendance_request.id}}"
                                 hidden
                                 href=""
-                                onclick="window.location.href='{% url 'approve-overtime' attendance_request.id %}'"
+                                onclick="var f=document.createElement('form');f.method='post';f.action='{% url 'approve-overtime' attendance_request.id %}';f.innerHTML='<input type=hidden name=csrfmiddlewaretoken value={{ csrf_token }}>';document.body.appendChild(f);f.submit();return false"
                                 title="{% trans 'Approve Overtime' %}"
                                 class="oh-btn oh-btn--success w-100"
                             >
@@ -285,16 +288,19 @@
                             <ion-icon name="create-outline" role="img" class="md hydrated" aria-label="{% trans 'create outline' %}">
                             </ion-icon>
                         </a>
-                        <a
-                            href='{% url "validate-this-attendance" attendance_request.id %}'
-                            hx-target="#updateAttendanceBody"
-                            class="oh-btn oh-btn--success w-50"
-                            title='{% trans "Validate" %}'
-                            data-req="/attendance/request-attendance-view/?id={{attendance_request.id}}"
-                            onclick="{% if attendance_request.is_validate_request %}  event.preventDefault(); showSweetAlert($(this).data('req')); {% endif %}"
-                        >
+                        <form method="post" action="{% url "validate-this-attendance" attendance_request.id %}" style="display: contents">
+                            {% csrf_token %}
+                            <button
+                                type="submit"
+                                hx-target="#updateAttendanceBody"
+                                class="oh-btn oh-btn--success w-50"
+                                title='{% trans "Validate" %}'
+                                data-req="/attendance/request-attendance-view/?id={{attendance_request.id}}"
+                                onclick="{% if attendance_request.is_validate_request %}  event.preventDefault(); showSweetAlert($(this).data('req')); {% endif %}"
+                            >
                             <ion-icon name="checkmark-done-outline"></ion-icon>
-                        </a>
+                        </button>
+                        </form>
                         <form
                             action="{% url 'attendance-delete' attendance_request.id  %}"
                             method="post"

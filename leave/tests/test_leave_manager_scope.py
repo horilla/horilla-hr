@@ -148,7 +148,7 @@ class LeaveManagerScopeTests(TestCase):
         self.assertTrue(LeaveRequest.objects.filter(pk=self.leave.pk).exists())
 
     def test_own_manager_can_delete(self):
-        self.client_for(self.manager_user).get(
+        self.client_for(self.manager_user).post(
             reverse("request-delete", args=[self.leave.pk]), **HX
         )
         self.assertFalse(LeaveRequest.objects.filter(pk=self.leave.pk).exists())

@@ -19,8 +19,8 @@
             <div class="oh-profile ms-4">
                 <div>
                     <span class="oh-timeoff-modal__stat-title fw-bold">{% trans "Comment" %}
-                    <a href='{% url "payroll-request-delete-comment" comment.id %}' title='Delete Comment'>
-                        <ion-icon name="close-circle-outline" class="text-danger ms-3 mt-1" aria-label="close outline"></ion-icon></a>
+                    <form method="post" action="{% url "payroll-request-delete-comment" comment.id %}" style="display: contents">{% csrf_token %}<button type="submit" title='Delete Comment' style="border:0;background:none;padding:0;cursor:pointer;color:inherit">
+                        <ion-icon name="close-circle-outline" class="text-danger ms-3 mt-1" aria-label="close outline"></ion-icon></button></form>
                     </span>
                     <div>
                         <span class="oh-timeoff-title fw-bold">{{comment.comment}}</span>

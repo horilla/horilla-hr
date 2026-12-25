@@ -18,7 +18,7 @@ from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_http_methods
 
 from base.methods import get_key_instances
 from horilla.decorators import hx_request_required, login_required, permission_required
@@ -188,6 +188,7 @@ def update_filing_status(request, filing_status_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.delete_filingstatus")
 def filing_status_delete(request, filing_status_id):
@@ -351,6 +352,7 @@ def update_tax_bracket(request, tax_bracket_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.delete_taxbracket")
 def delete_tax_bracket(request, tax_bracket_id):
@@ -380,6 +382,7 @@ def delete_tax_bracket(request, tax_bracket_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.change_filingstatus")
 def update_py_code(request, pk):

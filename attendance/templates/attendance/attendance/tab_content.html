@@ -617,15 +617,18 @@
                                     </div>
                                     <div class="oh-sticky-table__td oh-sticky-table__right">
                                         {% if request.user|is_reportingmanager or perms.attendance.change_attendance %}
-                                            <a
-                                                href='{% url "validate-this-attendance" attendance.id %}'
-                                                hx-target="#updateAttendanceBody"
-                                                data-req="/attendance/request-attendance-view/?id={{attendance.id}}"
-                                                onclick="event.stopPropagation(); {% if attendance.is_validate_request %}  event.preventDefault(); showSweetAlert($(this).data('req')); {% endif %}"
-                                                class="oh-btn oh-btn--info"
-                                            >
+                                            <form method="post" action="{% url "validate-this-attendance" attendance.id %}" style="display: contents">
+                                                {% csrf_token %}
+                                                <button
+                                                    type="submit"
+                                                    hx-target="#updateAttendanceBody"
+                                                    data-req="/attendance/request-attendance-view/?id={{attendance.id}}"
+                                                    onclick="event.stopPropagation(); {% if attendance.is_validate_request %}  event.preventDefault(); showSweetAlert($(this).data('req')); {% endif %}"
+                                                    class="oh-btn oh-btn--info"
+                                                >
                                                 {% trans "Validate" %}
-                                            </a>
+                                            </button>
+                                            </form>
                                         {% endif %}
                                     </div>
                                 </div>
@@ -982,15 +985,17 @@
                                                 <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
                                             </a>
                                         {% elif minot <= attendance.overtime_second %}
-                                            <a
-                                                type="submit"
-                                                href="{% url 'approve-overtime' attendance.id %}"
-                                                title="{% trans 'Approve Overtime' %}"
-                                                class="oh-btn oh-btn--success w-100"
-                                                onclick="event.stopPropagation()"
-                                            >
+                                            <form method="post" action="{% url 'approve-overtime' attendance.id %}" style="display: contents">
+                                                {% csrf_token %}
+                                                <button
+                                                    type="submit"
+                                                    title="{% trans 'Approve Overtime' %}"
+                                                    class="oh-btn oh-btn--success w-100"
+                                                    onclick="event.stopPropagation()"
+                                                >
                                                 <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
-                                            </a>
+                                            </button>
+                                            </form>
                                         {% elif attendance.overtime_second >= 60 %}
                                             <a
                                                 type="submit"
@@ -1026,7 +1031,7 @@
                                                 data-ot-approve-id="{{attendance.id}}"
                                                 hidden
                                                 href=""
-                                                onclick="window.location.href='{% url 'approve-overtime' attendance.id %}'"
+                                                onclick="var f=document.createElement('form');f.method='post';f.action='{% url 'approve-overtime' attendance.id %}';f.innerHTML='<input type=hidden name=csrfmiddlewaretoken value={{ csrf_token }}>';document.body.appendChild(f);f.submit();return false"
                                                 title="{% trans 'Approve Overtime' %}"
                                                 class="oh-btn oh-btn--success w-100"
                                             >

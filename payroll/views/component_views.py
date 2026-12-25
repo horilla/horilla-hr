@@ -26,6 +26,7 @@ from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, Side
 from openpyxl.utils import get_column_letter
@@ -441,6 +442,7 @@ def update_allowance(request, allowance_id, **kwargs):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.delete_allowance")
 def delete_allowance(request, allowance_id, emp_id=None):
@@ -676,6 +678,7 @@ def update_deduction(request, deduction_id, **kwargs):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.delete_deduction")
 def delete_deduction(request, deduction_id, emp_id=None):
@@ -735,6 +738,7 @@ def delete_deduction(request, deduction_id, emp_id=None):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.change_salarystructure")
 def remove_structure_allowance(request, structure_pk, pk):
@@ -753,6 +757,7 @@ def remove_structure_allowance(request, structure_pk, pk):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("payroll.change_salarystructure")
 def remove_structure_deduction(request, structure_pk, pk):
@@ -1112,6 +1117,7 @@ def view_individual_payslip(request, employee_id, start_date, end_date):
 
 
 @login_required
+@require_http_methods(["POST"])
 @manager_can_enter("attendance.change_attendance")
 @hx_request_required
 def payslip_pending_attendance_action(request):
@@ -1365,6 +1371,7 @@ def hx_create_allowance(request):
 
 @login_required
 # @hx_request_required
+@require_http_methods(["POST"])
 @permission_required("payroll.add_payslip")
 def send_slip(request):
     """
@@ -1372,8 +1379,8 @@ def send_slip(request):
     """
 
     email_backend = ConfiguredEmailBackend()
-    view = request.GET.get("view")
-    payslip_ids = request.GET.getlist("id")
+    view = request.POST.get("view") or request.GET.get("view")
+    payslip_ids = request.POST.getlist("id") or request.GET.getlist("id")
 
     # payslip_ids = request.GET.get("id")
     payslips = Payslip.objects.filter(id__in=payslip_ids)
@@ -1623,6 +1630,7 @@ def view_installments(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.delete_loanaccount")
 def delete_loan(request):
     """
@@ -1655,6 +1663,7 @@ def delete_loan(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.view_loanaccount")
 def edit_installment_amount(request):
     loan_id = request.GET.get("loan_id")
@@ -2008,20 +2017,21 @@ def get_assigned_leaves(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.change_reimbursement")
 def approve_reimbursements(request):
     """
     This method is used to approve or reject the reimbursement request
     """
-    ids = request.GET.getlist("ids")
-    status = request.GET.get("status")
+    # The decision comes in the form body or, from a button, in the query string.
+    ids = request.POST.getlist("ids") or request.GET.getlist("ids")
+    status = request.POST.get("status") or request.GET.get("status")
     if not status:
         return HorillaRedirect(request, message=_("Missing required parameters."))
     if status == "canceled":
         status = "rejected"
-    amount = (
-        eval_validate(request.GET.get("amount")) if request.GET.get("amount") else 0
-    )
+    amount_text = request.POST.get("amount") or request.GET.get("amount")
+    amount = eval_validate(amount_text) if amount_text else 0
     amount = max(0, amount)
     reimbursements = Reimbursement.objects.filter(id__in=ids)
     if status and len(status):
@@ -2068,6 +2078,7 @@ def approve_reimbursements(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.delete_reimbursement")
 def delete_reimbursements(request):
     """
@@ -2149,6 +2160,7 @@ def reimbursement_attachments(request, instance_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @owner_can_enter("payroll.delete_reimbursement", Reimbursement, require_object=True)
 def delete_attachments(request, _reimbursement_id):
     """

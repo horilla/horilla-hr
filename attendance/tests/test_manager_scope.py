@@ -69,13 +69,13 @@ class ManagerScopeTests(TestCase):
     # -- validate one -------------------------------------------------------
 
     def test_manager_validates_their_own_report(self):
-        self._client("mgr_a").get(
+        self._client("mgr_a").post(
             reverse("validate-this-attendance", args=[self.att_a.pk])
         )
         self.assertTrue(self._fresh(self.att_a).attendance_validated)
 
     def test_manager_cannot_validate_someone_elses_report(self):
-        self._client("mgr_a").get(
+        self._client("mgr_a").post(
             reverse("validate-this-attendance", args=[self.att_b.pk])
         )
         self.assertFalse(self._fresh(self.att_b).attendance_validated)
@@ -93,11 +93,11 @@ class ManagerScopeTests(TestCase):
     # -- approve overtime ---------------------------------------------------
 
     def test_manager_approves_their_own_reports_overtime(self):
-        self._client("mgr_a").get(reverse("approve-overtime", args=[self.att_a.pk]))
+        self._client("mgr_a").post(reverse("approve-overtime", args=[self.att_a.pk]))
         self.assertTrue(self._fresh(self.att_a).attendance_overtime_approve)
 
     def test_manager_cannot_approve_someone_elses_reports_overtime(self):
-        self._client("mgr_a").get(reverse("approve-overtime", args=[self.att_b.pk]))
+        self._client("mgr_a").post(reverse("approve-overtime", args=[self.att_b.pk]))
         self.assertFalse(self._fresh(self.att_b).attendance_overtime_approve)
 
     def test_bulk_overtime_skips_records_outside_the_managers_reports(self):

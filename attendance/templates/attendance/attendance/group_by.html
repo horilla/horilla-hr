@@ -206,15 +206,17 @@
                                                             <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
                                                         </a>
                                                     {% else %}
-                                                        <a
-                                                            type="submit"
-                                                            href="{% url 'approve-overtime' attendance.id %}"
-                                                            title="{% trans 'Approve' %}"
-                                                            class="oh-btn oh-btn--success w-100"
-                                                            onclick="event.stopPropagation()"
-                                                        >
+                                                        <form method="post" action="{% url 'approve-overtime' attendance.id %}" style="display: contents">
+                                                            {% csrf_token %}
+                                                            <button
+                                                                type="submit"
+                                                                title="{% trans 'Approve' %}"
+                                                                class="oh-btn oh-btn--success w-100"
+                                                                onclick="event.stopPropagation()"
+                                                            >
                                                             <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
-                                                        </a>
+                                                        </button>
+                                                        </form>
                                                     {% endif %}
                                                 </div>
                                             </div>
@@ -501,15 +503,18 @@
                                                 </div>
                                                 <div class="oh-sticky-table__td oh-sticky-table__right">
                                                     {% if request.user|is_reportingmanager or perms.attendance.change_attendance %}
-                                                        <a
-                                                            href='{% url "validate-this-attendance" attendance.id %}?vpage={{validate_attendances.number}}&{{attendance_list.dynamic_name}}={{ attendance_list.list.number }}'
-                                                            hx-target="#updateAttendanceBody"
-                                                            data-req="/attendance/request-attendance-view/?id={{attendance.id}}"
-                                                            onclick="event.stopPropagation(); {% if attendance.is_validate_request %}  event.preventDefault(); showSweetAlert($(this).data('req')); {% endif %}"
-                                                            class="oh-btn oh-btn--info"
-                                                        >
+                                                        <form method="post" action="{% url "validate-this-attendance" attendance.id %}?vpage={{validate_attendances.number}}&{{attendance_list.dynamic_name}}={{ attendance_list.list.number }}" style="display: contents">
+                                                            {% csrf_token %}
+                                                            <button
+                                                                type="submit"
+                                                                hx-target="#updateAttendanceBody"
+                                                                data-req="/attendance/request-attendance-view/?id={{attendance.id}}"
+                                                                onclick="event.stopPropagation(); {% if attendance.is_validate_request %}  event.preventDefault(); showSweetAlert($(this).data('req')); {% endif %}"
+                                                                class="oh-btn oh-btn--info"
+                                                            >
                                                             {% trans "Validate" %}
-                                                        </a>
+                                                        </button>
+                                                        </form>
                                                     {% endif %}
                                                 </div>
                                             </div>

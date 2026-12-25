@@ -60,19 +60,22 @@
                             {{ attendance.attendance_overtime }}
                         </div>
                         <div class="oh-sticky-table__td">
-                            <a
-                                href="{% url 'approve-overtime' attendance.id %}"
-                                onclick="event.stopPropagation()"
-                                class="oh-btn oh-btn oh-btn--success w-100"
-                                title="{% trans 'Approve Overtime' %}"
-                            >
+                            <form method="post" action="{% url 'approve-overtime' attendance.id %}" style="display: contents">
+                                {% csrf_token %}
+                                <button
+                                    type="submit"
+                                    onclick="event.stopPropagation()"
+                                    class="oh-btn oh-btn oh-btn--success w-100"
+                                    title="{% trans 'Approve Overtime' %}"
+                                >
                                 <ion-icon
                                     class="me-1 md hydrated"
                                     name="checkmark-outline"
                                     role="img"
                                     aria-label="{% trans 'checkmark outline' %}"
                                 ></ion-icon>
-                            </a>
+                            </button>
+                            </form>
                         </div>
                     </div>
                 </div>

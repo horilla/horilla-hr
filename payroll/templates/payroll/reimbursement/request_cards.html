@@ -92,16 +92,19 @@
                                             {% endif %}
                                         {% endif %}
                                         {% if perms.payroll.delete_reimbursement %}
-                                            <a
-                                                href='{% url "delete-reimbursement" %}?ids={{req.id}}'
-                                                onclick="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')"
-                                                title='{% trans "Delete" %}'
-                                            ><ion-icon
+                                            <form method="post" action="{% url "delete-reimbursement" %}?ids={{req.id}}" style="display: contents" onsubmit="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')">
+                                                {% csrf_token %}
+                                                <button
+                                                    type="submit"
+                                                    title='{% trans "Delete" %}'
+                                                    style="border:0;background:none;padding:0;cursor:pointer;color:inherit"
+                                                ><ion-icon
                                                     class="text-danger md hydrated"
                                                     name="trash-outline"
                                                     role="img"
                                                     aria-label="{% trans 'trash outline' %}"
-                                                ></ion-icon></a>
+                                                ></ion-icon></button>
+                                            </form>
                                         {% endif %}
                                     </div>
                                 </div>
@@ -160,7 +163,7 @@
                                     {% endif %}
                                 </span>
                                 {% if perms.payroll.change_reimbursement %}
-                                    <form action="{% url 'approve-reimbursements' %}">
+                                    <form method="post" action="{% url 'approve-reimbursements' %}">{% csrf_token %}
                                         <input type="hidden" name="ids" value="{{ req.id }}">
                                         <input type="hidden" name="status">
                                         {% if req.type == 'reimbursement' %}
@@ -382,16 +385,19 @@
                                             {% endif %}
                                         {% endif %}
                                         {% if perms.payroll.delete_reimbursement %}
-                                            <a
-                                                href='{% url "delete-reimbursement" %}?ids={{req.id}}'
-                                                onclick="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')"
-                                                title='{% trans "Delete" %}'
-                                            ><ion-icon
+                                            <form method="post" action="{% url "delete-reimbursement" %}?ids={{req.id}}" style="display: contents" onsubmit="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')">
+                                                {% csrf_token %}
+                                                <button
+                                                    type="submit"
+                                                    title='{% trans "Delete" %}'
+                                                    style="border:0;background:none;padding:0;cursor:pointer;color:inherit"
+                                                ><ion-icon
                                                     class="text-danger md hydrated"
                                                     name="trash-outline"
                                                     role="img"
                                                     aria-label="{% trans 'trash outline' %}"
-                                                ></ion-icon></a>
+                                                ></ion-icon></button>
+                                            </form>
                                         {% endif %}
                                     </div>
                                 </div>
@@ -448,7 +454,7 @@
                                     {% endif %}
                                 </span>
                                 {% if perms.payroll.change_reimbursement %}
-                                    <form action="{% url 'approve-reimbursements' %}">
+                                    <form method="post" action="{% url 'approve-reimbursements' %}">{% csrf_token %}
                                         <input type="hidden" name="ids" value="{{ req.id }}">
                                         <input type="hidden" name="status">
                                         {% if req.type == 'reimbursement' %}
@@ -669,16 +675,19 @@
                                             {% endif %}
                                         {% endif %}
                                         {% if perms.payroll.delete_reimbursement %}
-                                            <a
-                                                href='{% url "delete-reimbursement" %}?ids={{req.id}}'
-                                                onclick="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')"
-                                                title='{% trans "Delete" %}'
-                                            ><ion-icon
+                                            <form method="post" action="{% url "delete-reimbursement" %}?ids={{req.id}}" style="display: contents" onsubmit="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')">
+                                                {% csrf_token %}
+                                                <button
+                                                    type="submit"
+                                                    title='{% trans "Delete" %}'
+                                                    style="border:0;background:none;padding:0;cursor:pointer;color:inherit"
+                                                ><ion-icon
                                                     class="text-danger md hydrated"
                                                     name="trash-outline"
                                                     role="img"
                                                     aria-label="{% trans 'trash outline' %}"
-                                                ></ion-icon></a>
+                                                ></ion-icon></button>
+                                            </form>
                                         {% endif %}
                                     </div>
                                 </div>
@@ -736,7 +745,7 @@
                                     {% endif %}
                                 </span>
                                 {% if perms.payroll.change_reimbursement %}
-                                    <form action="{% url 'approve-reimbursements' %}">
+                                    <form method="post" action="{% url 'approve-reimbursements' %}">{% csrf_token %}
                                         <input type="hidden" name="ids" value="{{ req.id }}">
                                         <input type="hidden" name="status">
                                         {% if req.type == 'reimbursement' %}

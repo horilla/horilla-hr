@@ -19,7 +19,7 @@
         {% else %}
             {% if instance.is_approved and instance.status == 'requested' %}
                 <a href="#"
-                    hx-get="{% url 'request-approve' instance.id %}"
+                    hx-post="{% url 'request-approve' instance.id %}"
                     hx-swap="none"
                     {% if instance.approves_ahead %}
                         {# The forecast summary that opens first is the confirmation. #}
@@ -40,7 +40,7 @@
             {% endif %}
             {% comment %} {% if instance.is_approved and instance.status == 'requested' %}
                 <a href="{% url 'request-approve' instance.id %}"
-                    hx-get="{% url 'request-approve' instance.id %}"
+                    hx-post="{% url 'request-approve' instance.id %}"
                     hx-confirm="{% if instance.end_date.month > current_date.month %}
                         'This leave request is for the month of {{ instance.start_date|date:'F' }}. Approval depends on {{ instance.employee_id.get_full_name }} having available leave days for this month.'
                     {% else %}

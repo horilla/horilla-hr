@@ -539,7 +539,7 @@ class ProgressTests(Fixture):
         correctly stop asking, which is the opposite of what is under test.
         """
         with patch.object(batch_run, "generate_slice", return_value=1):
-            response = self.client.get(self.url, HTTP_HX_REQUEST="true")
+            response = self.client.post(self.url, HTTP_HX_REQUEST="true")
 
         self.assertContains(response, 'hx-trigger="load')
         self.assertContains(response, self.url)
@@ -547,7 +547,7 @@ class ProgressTests(Fixture):
     def test_a_finished_run_stops_asking(self):
         self.batch.progress_state = PayrollBatch.DONE
         self.batch.save()
-        response = self.client.get(self.url, HTTP_HX_REQUEST="true")
+        response = self.client.post(self.url, HTTP_HX_REQUEST="true")
         self.assertNotContains(response, "hx-trigger")
 
     def test_a_failure_inside_the_slice_is_reported_not_swallowed(self):
@@ -557,7 +557,7 @@ class ProgressTests(Fixture):
         with patch.object(
             batch_run, "generate_slice", side_effect=RuntimeError("database gone")
         ):
-            response = self.client.get(self.url, HTTP_HX_REQUEST="true")
+            response = self.client.post(self.url, HTTP_HX_REQUEST="true")
 
         self.batch.refresh_from_db()
         self.assertEqual(self.batch.progress_state, PayrollBatch.FAILED)

@@ -69,7 +69,7 @@
                         cancelButtonText: '{% trans 'Cancel'|escapejs %}'
                     }).then(function(result) {
                         if (result.isConfirmed) {
-                            htmx.ajax('GET', '{% url 'validate-this-attendance' instance.id %}', {swap: 'none'});
+                            htmx.ajax('POST', '{% url 'validate-this-attendance' instance.id %}', {swap: 'none'});
                         }
                     });
                 })({{ instance.id }}); return false"

@@ -172,13 +172,17 @@
                 {% else %}
                     {% if perms.leave.change_leaveallocationrequest or request.user|is_reportingmanager %}
                         {% if leave_allocation_request.status == 'requested' %}
-                            <a
-                                href="{% url 'leave-allocation-request-approve' leave_allocation_request.id %}"
-                                class="oh-btn oh-btn--success w-100"
-                                title="{% trans 'Approve' %}"                        >
+                            <form method="post" action="{% url 'leave-allocation-request-approve' leave_allocation_request.id %}" style="display: contents">
+                                {% csrf_token %}
+                                <button
+                                    type="submit"
+                                    class="oh-btn oh-btn--success w-100"
+                                    title="{% trans 'Approve' %}"
+                                >
                                 <ion-icon class="me-1 " name="checkmark-outline"></ion-icon>
                                 {% trans "Approve" %}
-                            </a>
+                            </button>
+                            </form>
                         {% else %}
                             <a href="" class="oh-btn oh-btn--success oh-btn--disabled w-100"
                                 title="{% trans 'Approved' %}"

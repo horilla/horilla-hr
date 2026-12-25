@@ -2,11 +2,17 @@
 {% is_manager_of request.user instance as can_manage %}
 {% if perms.leave.change_leaveallocationrequest or can_manage %}
     {% if instance.status == 'requested' %}
-        <a href="{% url 'leave-allocation-request-approve' instance.id %}" class="oh-btn oh-btn--success w-100"
-            title="{% trans 'Approve' %}">
+        <form method="post" action="{% url 'leave-allocation-request-approve' instance.id %}" style="display: contents">
+            {% csrf_token %}
+            <button
+                type="submit"
+                class="oh-btn oh-btn--success w-100"
+                title="{% trans 'Approve' %}"
+            >
             <ion-icon class="me-1 " name="checkmark-outline"></ion-icon>
             {% trans "Approve" %}
-        </a>
+        </button>
+        </form>
     {% else %}
         <a href="" class="oh-btn oh-btn--success oh-btn--disabled w-100" title="{% trans 'Approved' %}"
             onclick="event.preventDefault()">

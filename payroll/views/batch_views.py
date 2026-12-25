@@ -30,6 +30,7 @@ from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.http import require_http_methods
 
 from base.methods import paginator_qry
 from employee.models import Employee
@@ -133,6 +134,7 @@ def _next_statuses(batch):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.change_payslip")
 def batch_set_status(request, batch_id):
     """
@@ -517,6 +519,7 @@ def wizard_progress(request, batch_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("payroll.add_payslip")
 @hx_request_required
 def wizard_generate_slice(request, batch_id):

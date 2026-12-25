@@ -22,7 +22,7 @@
             <div class="loan-type">{{ record.get_type_display }}</div>
             <div>
               <a class="mr-2" hx-get="{% url 'create-loan' %}?instance_id={{ record.id }}" hx-target="#objectCreateModalTarget" data-toggle="oh-modal-toggle" data-target="#objectCreateModal"><ion-icon class="text-dark" name="create-outline"></ion-icon></a>
-              <a href="{% url 'delete-loan' %}?ids={{ record.id }}" onclick="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')"><ion-icon class="text-danger" name="trash-outline"></ion-icon></a>
+              <form method="post" action="{% url 'delete-loan' %}?ids={{ record.id }}" style="display: contents" onsubmit="return confirm('{% trans "Do you want to delete this record?"|escapejs %}')">{% csrf_token %}<button type="submit" style="border:0;background:none;padding:0;cursor:pointer;color:inherit"><ion-icon class="text-danger" name="trash-outline"></ion-icon></button></form>
             </div>
           </div>
           <div class="oh-timeoff-modal__profile-content">

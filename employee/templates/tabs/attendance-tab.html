@@ -422,13 +422,16 @@
                                         </div>
                                         <div class="oh-sticky-table__td" onclick="event.stopPropagation()">
                                             {% if request.user|is_reportingmanager or perms.attendance.change_attendance %}
-                                                <a
-                                                    href='{% url "validate-this-attendance" attendance.id %}'
-                                                    hx-target="#updateAttendanceBody"
-                                                    class="oh-btn oh-btn--info"
-                                                >
+                                                <form method="post" action="{% url "validate-this-attendance" attendance.id %}" style="display: contents">
+                                                    {% csrf_token %}
+                                                    <button
+                                                        type="submit"
+                                                        hx-target="#updateAttendanceBody"
+                                                        class="oh-btn oh-btn--info"
+                                                    >
                                                     {% trans "Validate" %}
-                                                </a>
+                                                </button>
+                                                </form>
                                             {% endif %}
                                         </div>
                                     </div>

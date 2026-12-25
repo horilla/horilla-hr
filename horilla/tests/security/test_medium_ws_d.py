@@ -841,16 +841,16 @@ class PayrollStreamD(SecurityProofCase):
 
         mine, my_file = self._reimbursement(self.employee, "mine")
         _theirs, their_file = self._reimbursement(self.colleague, "theirs")
-        r = self.client_as("employee").get(
-            reverse("delete-attachments", kwargs={"_reimbursement_id": 987654}),
-            {"ids": [their_file.pk]},
+        r = self.client_as("employee").post(
+            reverse("delete-attachments", kwargs={"_reimbursement_id": 987654})
+            + f"?ids={their_file.pk}",
             **self.HTMX,
         )
         self.assertTrue(Att.objects.filter(pk=their_file.pk).exists())
         self.assertNotEqual(r.status_code, 500)
-        self.client_as("employee").get(
-            reverse("delete-attachments", kwargs={"_reimbursement_id": mine.pk}),
-            {"ids": [my_file.pk]},
+        self.client_as("employee").post(
+            reverse("delete-attachments", kwargs={"_reimbursement_id": mine.pk})
+            + f"?ids={my_file.pk}",
             **self.HTMX,
         )
         self.assertFalse(Att.objects.filter(pk=my_file.pk).exists())

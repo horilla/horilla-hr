@@ -20,7 +20,7 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import ProtectedError, Q
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -395,6 +395,7 @@ def leave_type_update(request, id, **kwargs):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("leave.delete_leavetype")
 def leave_type_delete(request, obj_id):
     """
@@ -1107,6 +1108,7 @@ def _leave_decision_denied(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @manager_can_enter("leave.delete_leaverequest")
 def leave_request_delete(request, id):
@@ -1214,8 +1216,9 @@ def _reset_to_approve(request, available_leave, leave_request):
 
 
 @login_required
+@require_http_methods(["GET", "POST"])
 @manager_can_enter("leave.change_leaverequest")
-def leave_request_approve(request, id, emp_id=None):
+def leave_request_approve(request, id, emp_id=None, summary_first=True):
     """
     function used to approve a leave request.
 
@@ -1223,12 +1226,16 @@ def leave_request_approve(request, id, emp_id=None):
     request (HttpRequest): The HTTP request object.
     id : leave request id
     emp_id : employee id if the approval operation comes from "/employee/employee-view/{employee_id}/" template.
+    summary_first : False when the caller already confirmed (bulk approval).
 
 
     Returns:
-    GET : If `emp_id` is provided, it returns to the "/employee/employee-view/{employee_id}/" template after approval.
+    POST : If `emp_id` is provided, it returns to the "/employee/employee-view/{employee_id}/" template after approval.
           Otherwise, it returns to the default leave request view template.
+    GET : only the summary of a forecasted leave (?summary=1); a GET never approves.
     """
+    if request.method != "POST" and not request.GET.get("summary"):
+        return HttpResponseNotAllowed(["POST"])
     leave_request = LeaveRequest.find(id)
     if not leave_request:
         return HorillaRedirect(
@@ -1307,9 +1314,10 @@ def leave_request_approve(request, id, emp_id=None):
         if (
             balance_check.ok
             and balance_check.ahead
-            and request.method == "GET"
+            and summary_first
             and request.headers.get("HX-Request")
             and not request.GET.get("confirm")
+            and not request.POST.get("reset_now")
         ):
             # A forecasted leave brings the balance forward, so the approver sees the summary first.
             if request.GET.get("summary"):
@@ -1337,6 +1345,8 @@ def leave_request_approve(request, id, emp_id=None):
                 }
             )
             return response
+        if request.method != "POST":
+            return HttpResponseNotAllowed(["POST"])
         if balance_check.ok:
             charge_leave_request(
                 leave_request,
@@ -1494,7 +1504,7 @@ def leave_request_bulk_approve(request):
         ):
             pending.append(leave_request.id)
     for request_id in pending:
-        leave_request_approve(request, request_id)
+        leave_request_approve(request, request_id, summary_first=False)
     done = LeaveRequest.objects.filter(id__in=pending, status="approved").count()
     return with_bulk_result(
         JsonResponse({"message": "Success"}), done, len(request_ids) - done
@@ -2300,6 +2310,7 @@ def available_leave_update(request, id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @scoped_manager_can_enter(
     "leave.delete_availableleave", AvailableLeave, lookup="obj_id"
@@ -3044,6 +3055,7 @@ def restrict_update(request, id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("leave.delete_restrictleave")
 def restrict_delete(request, id):
@@ -3359,6 +3371,7 @@ def user_request_update(request, id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 def user_request_delete(request, id):
     """
@@ -4692,6 +4705,7 @@ def _reject_leave_allocation(request, leave_allocation_request, reason):
 
 
 @login_required
+@require_http_methods(["POST"])
 @leave_allocation_reject_permission()
 def leave_allocation_request_approve(request, req_id):
     """
@@ -4754,6 +4768,7 @@ def leave_allocation_request_reject(request, req_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @leave_allocation_delete_permission()
 def leave_allocation_request_delete(request, req_id):
@@ -5815,6 +5830,7 @@ def view_allocationrequest_comment(request, leave_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 def delete_allocationrequest_comment(request, comment_id):
     """
@@ -5839,6 +5855,7 @@ def delete_allocationrequest_comment(request, comment_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 def delete_allocation_comment_file(request):
     """
     Used to delete attachment
@@ -6078,6 +6095,7 @@ def restrict_leaves_settings_view(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 def delete_leaverequest_comment(request, comment_id):
     """
@@ -6101,6 +6119,7 @@ def delete_leaverequest_comment(request, comment_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 def delete_leave_comment_file(request):
     """
     Used to delete attachment
@@ -6173,6 +6192,7 @@ if apps.is_installed("attendance"):
         )
 
     @login_required
+    @require_http_methods(["POST"])
     def delete_comment_compensatory_file(request):
         """
         Used to delete attachment
@@ -6207,6 +6227,7 @@ if apps.is_installed("attendance"):
         )
 
     @login_required
+    @require_http_methods(["POST"])
     @hx_request_required
     def delete_leaverequest_compensatory_comment(request, comment_id):
         """
@@ -6422,6 +6443,7 @@ if apps.is_installed("attendance"):
         return render(request, template, context)
 
     @login_required
+    @require_http_methods(["POST"])
     @is_compensatory_leave_enabled()
     @hx_request_required
     @scoped_manager_can_enter(
@@ -6454,6 +6476,7 @@ if apps.is_installed("attendance"):
             return HorillaRedirect(request)
 
     @login_required
+    @require_http_methods(["POST"])
     @is_compensatory_leave_enabled()
     @hx_request_required
     @scoped_manager_can_enter(
@@ -7066,6 +7089,7 @@ def leave_type_condition_create(request, leave_type_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @hx_request_required
 @permission_required("leave.change_leavetype")
 def leave_type_condition_delete(request, leave_type_id, condition_id):

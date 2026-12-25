@@ -25,6 +25,7 @@ from django.utils import timezone as django_timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
+from django.views.decorators.http import require_http_methods
 from zk import ZK
 from zk import exception as zk_exception
 
@@ -524,6 +525,7 @@ def biometric_device_schedule(request, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @hx_request_required
 @permission_required("biometric.change_biometricdevices")
@@ -609,6 +611,7 @@ def biometric_device_edit(request, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @hx_request_required
 @permission_required("biometric.change_biometricdevices")
@@ -629,6 +632,7 @@ def biometric_device_archive(request, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @hx_request_required
 @permission_required("biometric.delete_biometricdevices")
@@ -875,12 +879,13 @@ def biometric_device_test(request, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @hx_request_required
 @permission_required("biometric.view_biometricdevices")
 def biometric_device_bulk_fetch_logs(request):
     script = ""
-    zk_ids = request.GET.getlist("selected_device_ids")
+    zk_ids = request.POST.getlist("selected_device_ids")
     zk_devices = BiometricDevices.objects.filter(id__in=zk_ids, machine_type="zk")
 
     if not zk_devices:
@@ -919,6 +924,7 @@ def biometric_device_bulk_fetch_logs(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @hx_request_required
 @permission_required("biometric.view_biometricdevices")
@@ -1380,6 +1386,7 @@ def search_employee_device(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.delete_biometricemployees")
 def delete_biometric_user(request, uid, device_id):
@@ -1421,6 +1428,7 @@ def delete_biometric_user(request, uid, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.change_biometricemployees")
 def enable_cosec_face_recognition(request, user_id, device_id):
@@ -1554,6 +1562,7 @@ def edit_cosec_user(request, user_id, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.delete_biometricemployees")
 def delete_horilla_cosec_user(request, user_id, device_id):
@@ -1602,6 +1611,7 @@ def delete_horilla_cosec_user(request, user_id, device_id):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.delete_biometricemployees")
 def bio_users_bulk_delete(request):
@@ -1652,6 +1662,7 @@ def bio_users_bulk_delete(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.delete_biometricemployees")
 def cosec_users_bulk_delete(request):
@@ -2100,6 +2111,7 @@ def delete_etimeoffice_user(request, obj_id=None):
 
 
 @login_required
+@require_http_methods(["POST"])
 @install_required
 @hx_request_required
 @permission_required("biometric.change_biometricdevices")
@@ -2110,7 +2122,7 @@ def biometric_device_live(request):
     :param request: The Django request object.
     :return: A JsonResponse containing a script to be executed on the client side.
     """
-    is_live = request.GET.get("is_live")
+    is_live = request.POST.get("is_live")
     device_id = request.GET.get("deviceId")
     device = BiometricDevices.objects.get(id=device_id)
     is_live = is_live == "on"

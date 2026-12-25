@@ -16,16 +16,17 @@
                 <ion-icon name="checkmark-outline"></ion-icon>
                 {% trans "Approve" %}
             </a>
-            <a
-                class="oh-btn oh-btn--danger px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
-                role="button"
-                href="{% url 'asset-request-reject' instance.id %}"
-                onclick="return confirm(`{% trans 'Do you want to reject this request?'|escapejs %}`)"
-                title="{% trans 'Reject' %}"
-            >
+            <form method="post" action="{% url 'asset-request-reject' instance.id %}" style="display: contents" onsubmit="return confirm(`{% trans 'Do you want to reject this request?'|escapejs %}`)">
+                {% csrf_token %}
+                <button
+                    type="submit"
+                    class="oh-btn oh-btn--danger px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
+                    title="{% trans 'Reject' %}"
+                >
                 <ion-icon name="close-outline"></ion-icon>
                 {% trans "Reject" %}
-            </a>
+            </button>
+            </form>
         {% else %}
             <button
                 type="button"

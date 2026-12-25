@@ -267,6 +267,7 @@ def get_batches(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 def update_title(request):
     batch_id = request.POST.get("batch_id")
     try:
@@ -287,6 +288,7 @@ def update_title(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @permission_required("attendance.delete_batchattendance")
 def delete_batch(request, batch_id):
     try:
@@ -713,6 +715,7 @@ def select_all_filter_attendance_request(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @manager_can_enter("attendance.change_attendance")
 def bulk_approve_attendance_request(request):
     """
@@ -859,6 +862,7 @@ def bulk_approve_attendance_request(request):
 
 
 @login_required
+@require_http_methods(["POST"])
 @manager_can_enter("attendance.delete_attendance")
 def bulk_reject_attendance_request(request):
     """

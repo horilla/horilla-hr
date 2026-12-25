@@ -3,14 +3,17 @@
 <div class="flex items-center gap-2 flex-wrap">
     {% if perms.leave.change_leaveallocationrequest or can_manage %}
         {% if instance.status == 'requested' %}
-            <a
-                href="{% url 'leave-allocation-request-approve' instance.id %}"
-                class="oh-btn oh-btn--success px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
-                title="{% trans 'Approve' %}"
-            >
+            <form method="post" action="{% url 'leave-allocation-request-approve' instance.id %}" style="display: contents">
+                {% csrf_token %}
+                <button
+                    type="submit"
+                    class="oh-btn oh-btn--success px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
+                    title="{% trans 'Approve' %}"
+                >
                 <ion-icon name="checkmark-outline"></ion-icon>
                 {% trans "Approve" %}
-            </a>
+            </button>
+            </form>
         {% else %}
             <button
                 class="oh-btn oh-btn--light-bkg px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"

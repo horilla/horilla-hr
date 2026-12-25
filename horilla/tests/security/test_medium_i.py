@@ -745,7 +745,7 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
 
     def test_leave_LEAVE_12_positive_reporting_manager_approves(self):
         allocation = self._allocation(self.report)
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             f"/leave/leave-allocation-request-approve/{allocation.pk}/", **self.HTMX
         )
         allocation.refresh_from_db()

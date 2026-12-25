@@ -23,7 +23,11 @@ is paid twice) and stop when a response says the run is over. The bar still draw
   var url = "{% url 'payroll-batch-generate' batch.pk %}";
   var EXTRA = {{ extra_workers }};
   function loop() {
-    fetch(url, { credentials: "same-origin", headers: { "HX-Request": "true" } })
+    fetch(url, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "HX-Request": "true", "X-CSRFToken": "{{ csrf_token }}" },
+    })
       .then(function (response) { return response.text(); })
       .then(function (html) {
         if (html.indexOf('hx-trigger="load') !== -1) { loop(); }

@@ -9,7 +9,7 @@ length of a 500-person run.
 {% endcomment %}
 <div id="pb-progress"
      {% if not batch.is_finished %}
-     hx-get="{% url 'payroll-batch-generate' batch.pk %}"
+     hx-post="{% url 'payroll-batch-generate' batch.pk %}"
      hx-trigger="load delay:50ms"
      hx-target="#pb-progress"
      hx-swap="outerHTML"
