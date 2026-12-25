@@ -25,7 +25,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_POST, require_http_methods
 
 from base.methods import (
     closest_numbers,
@@ -51,6 +51,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.http.values import request_values
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission
@@ -433,6 +434,7 @@ def kr_create_or_update(request, kr_id=None):
     return render(request, "okr/key_result/real_kr_form.html", {"form": form})
 
 
+@require_POST
 @login_required
 @permission_required("pms.change_keyresult")
 def archive_key_result(request, pk):
@@ -523,6 +525,7 @@ def add_assignees(request, obj_id):
     return render(request, "okr/add_assignees.html", context)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter(perm="pms.delete_employeeobjective")
@@ -561,6 +564,7 @@ def objective_delete(request, obj_id):
     )
 
 
+@require_POST
 @login_required
 @permission_required("pms.change_objective")
 def objective_manager_remove(request, obj_id, manager_id):
@@ -583,6 +587,7 @@ def objective_manager_remove(request, obj_id, manager_id):
     )
 
 
+@require_POST
 @login_required
 @permission_required("pms.delete_keyresult")
 def key_result_remove(request, obj_id, kr_id):
@@ -605,6 +610,7 @@ def key_result_remove(request, obj_id, kr_id):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter("pms.delete_employeeobjective")
 def assignees_remove(request, obj_id, emp_id):
@@ -999,6 +1005,7 @@ def kr_table_view(request, emp_objective_id):
     return render(request, template, context)
 
 
+@require_POST
 @login_required
 @hx_request_required
 @owner_can_enter("pms.change_employeeobjective", EmployeeObjective, require_object=True)
@@ -1030,6 +1037,7 @@ def objective_detailed_view_objective_status(request, id):
     return redirect(objective_detailed_view_activity, id)
 
 
+@require_POST
 @login_required
 @hx_request_required
 def objective_detailed_view_key_result_status(request, obj_id, kr_id):
@@ -1130,6 +1138,7 @@ def objective_detailed_view_current_value(request, kr_id):
     return HttpResponse()
 
 
+@require_POST
 @login_required
 def objective_archive(request, id):
     """
@@ -1283,6 +1292,7 @@ def update_employee_objective(request, emp_obj_id):
         return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_employeeobjective")
 def archive_employee_objective(request, emp_obj_id):
@@ -1314,13 +1324,14 @@ def archive_employee_objective(request, emp_obj_id):
         emp_objective.archive = True
         emp_objective.save()
         messages.success(request, _("Objective archived successfully!."))
-    if request.GET.get("detail_view"):
+    if request_values(request).get("detail_view"):
         return HttpResponse(
             "<script> $('.reload-record').click(); $('#reloadMessagesButton').click();</script>"
         )
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_employeeobjective")
 def delete_employee_objective(request, emp_obj_id):
@@ -1352,6 +1363,7 @@ def delete_employee_objective(request, emp_obj_id):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 @hx_request_required
 def change_employee_objective_status(request):
@@ -1362,7 +1374,7 @@ def change_employee_objective_status(request):
         return:
             a message
     """
-    emp_obj = request.GET.get("empObjId")
+    emp_obj = request_values(request).get("empObjId")
     emp_objective = EmployeeObjective.objects.filter(id=emp_obj).first()
     if not emp_objective:
         messages.error(request, _("Employee objective not found."))
@@ -1380,7 +1392,7 @@ def change_employee_objective_status(request):
         messages.info(request, _("You don't have permission"))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
-    status = request.GET.get("status")
+    status = request_values(request).get("status")
     if not (
         request.user.has_perm("pms.change_objective")
         or request.user.has_perm("pms.change_employeeobjective")
@@ -2257,6 +2269,7 @@ def feedback_answer_view(request, id, **kwargs):
     return render(request, "feedback/answer/feedback_answer_view.html", context)
 
 
+@require_POST
 @login_required
 @permission_required(perm="pms.delete_feedback")
 def feedback_delete(request, id):
@@ -2317,6 +2330,7 @@ def feedback_delete(request, id):
     return HorillaRedirect(request, message=error_message)
 
 
+@require_POST
 @login_required
 @hx_request_required
 def feedback_detailed_view_status(request, id):
@@ -2434,6 +2448,7 @@ def get_feedback_overview(request, obj_id):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_feedback")
 def feedback_archive(request, id):
@@ -2702,6 +2717,7 @@ def question_update(request, temp_id, q_id):
         return redirect(question_template_detailed_view, temp_id)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_question")
 def question_delete(request, id):
@@ -2864,6 +2880,7 @@ def question_template_update(request, template_id):
     )
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_questiontemplate")
 def question_template_delete(request, template_id):
@@ -2970,6 +2987,7 @@ def period_update(request, period_id):
     return render(request, "period/period_update.html", context)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_period")
 def period_delete(request, period_id):
@@ -3188,6 +3206,7 @@ def create_period(request):
     return render(request, "okr/create_period.html", context={"form": form})
 
 
+@require_POST
 @login_required
 def objective_bulk_archive(request):
     """
@@ -3196,7 +3215,7 @@ def objective_bulk_archive(request):
     ids = parse_id_list(request.POST.get("ids"))
     is_active = False
     message = _("un-archived")
-    if request.GET.get("is_active") == "False":
+    if request_values(request).get("is_active") == "False":
         is_active = True
         message = _("archived")
     done = failed = 0
@@ -3213,6 +3232,7 @@ def objective_bulk_archive(request):
     return with_bulk_result(JsonResponse({"message": "Success"}), done, failed)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_employeeobjective")
 def objective_bulk_delete(request):
@@ -3247,6 +3267,7 @@ def objective_bulk_delete(request):
     return JsonResponse({"message": "Success"})
 
 
+@require_POST
 @login_required
 @permission_required("pms.delete_objective")
 def objectives_bulk_archive(request):
@@ -3261,7 +3282,7 @@ def objectives_bulk_archive(request):
     if request.method != "POST":
         return render(request, "405.html", status=405)
     ids = parse_id_list(request.POST.get("ids"))
-    archive = request.GET.get("is_active") == "False"
+    archive = request_values(request).get("is_active") == "False"
     objectives = list(Objective.objects.filter(id__in=ids))
     done = 0
     failed = len(set(ids)) - len(objectives)  # ids that no longer exist
@@ -3275,6 +3296,7 @@ def objectives_bulk_archive(request):
     return with_bulk_result(JsonResponse({"message": "Success"}), done, failed)
 
 
+@require_POST
 @login_required
 @permission_required("pms.delete_objective")
 def objectives_bulk_delete(request):
@@ -3306,6 +3328,7 @@ def objectives_bulk_delete(request):
     return JsonResponse({"message": "Success"})
 
 
+@require_POST
 @login_required
 def feedback_bulk_archive(request):
     """
@@ -3316,7 +3339,7 @@ def feedback_bulk_archive(request):
     announy_ids = parse_id_list(request.POST.get("announy_ids"))
     is_active = False
     message = _("un-archived")
-    if request.GET.get("is_active") == "False":
+    if request_values(request).get("is_active") == "False":
         is_active = True
         message = _("archived")
     done = failed = 0
@@ -3342,6 +3365,7 @@ def feedback_bulk_archive(request):
     return with_bulk_result(JsonResponse({"message": "Success"}), done, failed)
 
 
+@require_POST
 @login_required
 @manager_can_enter(perm="pms.delete_feedback")
 def feedback_bulk_delete(request):
@@ -3549,6 +3573,7 @@ def edit_anonymous_feedback(request, obj_id):
         return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 def archive_anonymous_feedback(request, obj_id):
     """
@@ -3581,6 +3606,7 @@ def archive_anonymous_feedback(request, obj_id):
     return redirect(reverse("feedback-view"))
 
 
+@require_POST
 @login_required
 @permission_required("pms.delete_anonymousfeedback")
 def delete_anonymous_feedback(request, obj_id):
@@ -3735,6 +3761,7 @@ def employee_keyresult_update(request, kr_id):
     return render(request, "okr/key_result/kr_form.html", context=context)
 
 
+@require_POST
 @login_required
 def delete_employee_keyresult(request, kr_id):
     """
@@ -3766,11 +3793,12 @@ def delete_employee_keyresult(request, kr_id):
     emp_objective.update_objective_progress()
     # objective.assignees.remove(employee)
     messages.success(request, _("Objective deleted successfully!."))
-    if request.GET.get("dashboard"):
+    if request_values(request).get("dashboard"):
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     return redirect(f"/pms/objective-detailed-view/{objective.id}")
 
 
+@require_POST
 @login_required
 def employee_keyresult_update_status(request, kr_id):
     """
@@ -3810,6 +3838,7 @@ def employee_keyresult_update_status(request, kr_id):
     return HorillaRedirect(request)
 
 
+@require_POST
 @login_required
 def key_result_current_value_update(request):
     """
@@ -4014,6 +4043,7 @@ def create_meetings(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("pms.change_meetings")
@@ -4044,6 +4074,7 @@ def archive_meetings(request, obj_id):
     return HttpResponse("")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("pms.change_meetings")
@@ -4071,6 +4102,7 @@ def meeting_manager_remove(request, meet_id, manager_id):
     return HttpResponse("")
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("pms.change_meetings")
@@ -4386,6 +4418,7 @@ def dashboard_feedback_answer(request):
     )
 
 
+@require_POST
 @login_required
 @permission_required("pms.delete_bonuspointsetting")
 def delete_bonus_point_setting(request, pk):
@@ -4401,6 +4434,7 @@ def delete_bonus_point_setting(request, pk):
     return redirect(reverse("bonus-point-setting-list-view"))
 
 
+@require_POST
 @login_required
 @permission_required("pms.delete_employeebonuspoint")
 def delete_employee_bonus_point(request, pk):
@@ -4458,6 +4492,7 @@ def bonus_setting_form_values(request):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @permission_required("pms.update_bonuspointsetting")
