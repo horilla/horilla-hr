@@ -41,9 +41,11 @@ from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformati
 from employee.templatetags.employee_filter import edit_accessibility
 from employee.views import _check_reporting_manager
 from horilla.horilla_middlewares import _thread_locals
+from horilla.privilege import can_modify_employee_account
 from horilla.signals import post_generic_delete, post_generic_import
 from horilla_auth.models import HorillaUser
 from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.delete_rules import register_delete_rule
 from horilla_views.forms import DynamicBulkUpdateForm
 from horilla_views.generic.cbv.views import (
     HorillaCardView,
@@ -878,6 +880,26 @@ class EmployeeCard(HorillaCardView):
                 onclick="window.location.href='{get_individual_url}'"
                 style="cursor:pointer"
                 """
+
+
+def employee_delete_rule(user, employee):
+    """The rule of the employee delete route, for the shared delete dialog."""
+    if not can_modify_employee_account(user, employee, "employee.delete_employee"):
+        return _("You can't delete an account with more privileges than your own.")
+    account = employee.employee_user_id
+    if (
+        account is not None
+        and account.is_superuser
+        and Employee.objects.filter(
+            is_active=True, employee_user_id__is_superuser=True
+        ).count()
+        <= 1
+    ):
+        return _("You can't delete the last superuser.")
+    return None
+
+
+register_delete_rule("employee.Employee", employee_delete_rule, whole=True)
 
 
 @receiver(post_generic_delete, sender=Employee)

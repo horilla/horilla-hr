@@ -17,7 +17,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.staticfiles import finders
 from django.core.cache import cache as CACHE
 from django.core.exceptions import FieldDoesNotExist
-from django.db import connection, router
+from django.db import connection, router, transaction
 from django.db.models.fields.related import ForeignKey, OneToOneField
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
@@ -44,6 +44,7 @@ from horilla.export_safety import (
 )
 from horilla.http.response import HorillaRedirect
 from horilla.signals import post_generic_delete, pre_generic_delete
+from horilla_views.delete_rules import delete_refusal
 from horilla_views import models
 from horilla_views.cbv_methods import (
     get_nested_field,
@@ -466,6 +467,10 @@ class HorillaDeleteConfirmationView(View):
         if not delete_object:
             messages.error(self.request, _("Record not found."))
             return HorillaFormView.HttpResponse()
+        refusal = delete_refusal(self.request.user, delete_object)
+        if refusal:
+            messages.error(self.request, refusal)
+            return HorillaFormView.HttpResponse()
         objs = [delete_object]
         using = router.db_for_write(delete_object._meta.model)
         collector = NestedObjects(using=using, origin=objs)
@@ -712,17 +717,43 @@ class HorillaDeleteConfirmationView(View):
         if not self.request.user.has_perm(app + ".delete_" + MODEL_NAME.lower()):
             return render(self.request, "no_perm.html")
         model = apps.get_model(app, MODEL_NAME)
-        delete_object = model.objects.get(pk=pk)
+        delete_object = model.objects.filter(pk=pk).first()
+        if not delete_object:
+            messages.error(self.request, _("Record not found."))
+            return HorillaFormView.HttpResponse()
         objs = [delete_object]
         using = router.db_for_write(delete_object._meta.model)
         collector = NestedObjects(using=using, origin=objs)
         collector.collect(objs)
 
+        # Ask the rules before anything is deleted: for the record itself, and
+        # for the records that would go with it.
+        together = list(collector.protected)
+        collector.nested(lambda instance: together.append(instance) or instance)
+        refusal = delete_refusal(self.request.user, delete_object)
+        for instance in together:
+            if refusal:
+                break
+            if instance is not delete_object:
+                refusal = delete_refusal(self.request.user, instance, together=True)
+        if refusal:
+            messages.error(self.request, refusal)
+            return HorillaFormView.HttpResponse()
+
+        done, failed = [], []
+
         def delete_callback(instance, protected=False):
+            label = f"{instance._meta.app_label}.delete_{instance._meta.model_name}"
+            if not self.request.user.has_perm(label):
+                messages.info(
+                    self.request,
+                    _("You don't have permission to delete %(instance)s")
+                    % {"instance": instance},
+                )
+                return
             try:
-                if self.request.user.has_perm(
-                    f"{instance._meta.app_label}.delete_{instance._meta.model.__name__.lower()}"
-                ):
+                # its own savepoint, so one refused row does not end the rest
+                with transaction.atomic():
                     pre_generic_delete.send(
                         sender=instance._meta.model,
                         instance=instance,
@@ -738,26 +769,32 @@ class HorillaDeleteConfirmationView(View):
                         view_instance=self,
                         kwargs=kwargs,
                     )
-                    messages.success(
-                        self.request, _("Deleted %(instance)s") % {"instance": instance}
-                    )
-                else:
-                    messages.info(
-                        self.request,
-                        _("You don't have permission to delete %(instance)s")
-                        % {"instance": instance},
-                    )
-            except:
+                done.append(instance)
+            except Exception:
+                failed.append(instance)
+
+        # All or nothing: when the record that was asked for cannot go, the
+        # records deleted on the way to it come back.
+        with transaction.atomic():
+            # deleting protected objects
+            for obj in collector.protected:
+                delete_callback(obj, protected=True)
+            # deleting related objects
+            collector.nested(delete_callback)
+            kept = model.objects.filter(pk=pk).exists()
+            if kept:
+                transaction.set_rollback(True)
+        if kept:
+            for instance in failed or [delete_object]:
                 messages.error(
                     self.request,
                     _("Cannot delete : %(instance)s") % {"instance": instance},
                 )
-
-        # deleting protected objects
-        for obj in collector.protected:
-            delete_callback(obj, protected=True)
-        # deleting related objects
-        collector.nested(delete_callback)
+        else:
+            for instance in done:
+                messages.success(
+                    self.request, _("Deleted %(instance)s") % {"instance": instance}
+                )
         reload_target = self.request.GET.get("reload_target")
         redirect_url = self.request.GET.get("redirect_url")
         script = ""
