@@ -21,6 +21,7 @@ from offboarding.models import (
     OffboardingStage,
     OffboardingTask,
 )
+from offboarding.scope import moving_to_stage
 
 
 class OffboardingCase(SecurityProofCase):
@@ -640,9 +641,7 @@ class ArchivedLoginTests(BulkCase):
                 move("manager_of_one", archived, self.first_notice)
                 self.assertEqual(self.stage_of(self.own_exit), archived)
                 self.assertFalse(self.login())
-                # The edit form lists active employees only.
-                back = self.by_bulk if name == "form" else move
-                back("hr_manager", archived, self.first_notice)
+                move("hr_manager", archived, self.first_notice)
                 self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
                 self.assertTrue(self.login())
 
@@ -670,26 +669,219 @@ class ArchivedLoginTests(BulkCase):
                 self.assertFalse(self.login())
                 move("hr_manager", self.first_handover, self.first_notice)
 
-    def test_the_api_follows_the_same_rule(self):
-        def put(persona, stage):
-            client = APIClient()
-            client.force_authenticate(user=self.users[persona])
-            return client.put(
-                f"/api/offboarding/offboarding-employee/{self.own_exit.pk}/",
-                {"stage_id_write": stage.pk},
-                format="json",
-            )
 
-        self.assertEqual(put("hr_manager", self.archived).status_code, 200)
-        self.assertFalse(self.login())
-        self.assertEqual(put("hr_manager", self.first_notice).status_code, 200)
-        self.assertTrue(self.login())
-        self.users["payroll_manager"].user_permissions.add(
-            Permission.objects.get(
-                codename="change_offboardingemployee",
+class LeaverRecordTests(BulkCase):
+    """One record edited in the web form or through the API: the login check
+    looks at the move and at the person that are really saved."""
+
+    API = "/api/offboarding/offboarding-employee/"
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.archived = OffboardingStage.objects.get(
+            offboarding_id=cls.first, type="archived"
+        )
+        cls.other_archive = OffboardingStage.objects.create(
+            title="Old files", type="archived", offboarding_id=cls.first, sequence=9
+        )
+        cls.users["payroll_manager"].user_permissions.add(
+            *Permission.objects.filter(
+                codename__in=("change_offboardingemployee", "add_offboardingemployee"),
                 content_type__app_label="offboarding",
             )
         )
-        self.assertEqual(put("payroll_manager", self.archived).status_code, 403)
-        self.assertTrue(self.login())
-        self.assertEqual(put("payroll_manager", self.first_handover).status_code, 200)
+        cls.boss = cls.users["superuser"].employee_get
+
+    def api(self, persona, method="put", pk=None, **data):
+        client = APIClient()
+        client.force_authenticate(user=self.users[persona])
+        path = self.API if method == "post" else f"{self.API}{self.own_exit.pk}/"
+        return getattr(client, method)(path, data, format="json")
+
+    def form(self, persona, stage, employee=None, new=False, **data):
+        address = (
+            reverse("add-offboarding-employee")
+            if new
+            else reverse("add-employee", args=[self.own_exit.pk])
+        )
+        return self.client_as(persona).post(
+            f"{address}?stage_id={stage.pk}",
+            {
+                "employee_id": (employee or self.employee).pk,
+                "stage_id": stage.pk,
+                "notice_period_starts": "2026-01-05",
+                "notice_period_ends": "2026-02-05",
+                **data,
+            },
+            **self.HTMX,
+        )
+
+    def put_in(self, stage):
+        OffboardingEmployee.objects.filter(pk=self.own_exit.pk).update(stage_id=stage)
+
+    def record(self):
+        return OffboardingEmployee.objects.get(pk=self.own_exit.pk)
+
+    def active(self, employee=None):
+        employee = employee or self.employee
+        return HorillaUser.objects.get(pk=employee.employee_user_id_id).is_active
+
+    def moves(self):
+        """The two ways, each with somebody who may edit the record but not
+        the offboarding."""
+        return {
+            "api": (
+                "payroll_manager",
+                lambda who, stage: self.api(who, stage_id_write=stage.pk),
+            ),
+            "form": ("manager_of_one", self.form),
+            "form, add permission": ("payroll_manager", self.form),
+        }
+
+    def test_into_and_out_of_the_archived_stage(self):
+        for name, (persona, move) in self.moves().items():
+            with self.subTest(way=name):
+                move(persona, self.archived)
+                self.assertEqual(self.record().stage_id, self.first_notice)
+                self.assertTrue(self.active())
+                move("hr_manager", self.archived)
+                self.assertEqual(self.record().stage_id, self.archived)
+                self.assertFalse(self.active())
+                move(persona, self.first_notice)
+                self.assertEqual(self.record().stage_id, self.archived)
+                self.assertFalse(self.active())
+                move("hr_manager", self.first_notice)
+                self.assertEqual(self.record().stage_id, self.first_notice)
+                self.assertTrue(self.active())
+
+    def test_between_two_archived_stages(self):
+        """The person was made active again by hand and stays active."""
+        for name, (persona, move) in self.moves().items():
+            with self.subTest(way=name):
+                self.put_in(self.archived)
+                move(persona, self.other_archive)
+                self.assertEqual(self.record().stage_id, self.archived)
+                self.assertTrue(self.active())
+                move("hr_manager", self.other_archive)
+                self.assertEqual(self.record().stage_id, self.other_archive)
+                self.assertTrue(self.active())
+        for persona, target in (
+            ("manager_of_one", self.archived),
+            ("hr_manager", self.other_archive),
+        ):
+            with self.subTest(bulk=persona):
+                self.put_in(self.archived)
+                self.bulk(
+                    persona,
+                    self.archived,
+                    [self.own_exit],
+                    stage_id=self.other_archive.pk,
+                )
+                self.assertEqual(self.record().stage_id, target)
+                self.assertTrue(self.active())
+
+    def test_a_record_without_a_stage(self):
+        for name, (persona, move) in self.moves().items():
+            if name != "api":
+                continue  # the form needs a stage to know the offboarding
+            self.put_in(None)
+            move(persona, self.archived)
+            self.assertIsNone(self.record().stage_id)
+            self.assertTrue(self.active())
+            move("hr_manager", self.archived)
+            self.assertEqual(self.record().stage_id, self.archived)
+            self.assertFalse(self.active())
+        # The step itself keeps the row, whatever saves it.
+        Employee.objects.entire().filter(pk=self.employee.pk).update(is_active=True)
+        HorillaUser.objects.filter(pk=self.employee.employee_user_id_id).update(
+            is_active=True
+        )
+        self.put_in(None)
+        with moving_to_stage(OffboardingEmployee.objects.all(), self.archived):
+            self.put_in(self.archived)
+        self.assertFalse(self.active())
+        self.assertTrue(self.active(self.quiet))
+
+    def test_the_record_keeps_its_person(self):
+        for persona in ("payroll_manager", "hr_manager"):
+            for stage in (self.first_notice, self.archived):
+                with self.subTest(persona=persona, stage=stage.type):
+                    response = self.api(
+                        persona, employee_id_write=self.boss.pk, stage_id_write=stage.pk
+                    )
+                    self.assertEqual(response.status_code, 400)
+                    self.assertIn("employee_id_write", response.json())
+                    response = self.form(persona, stage, self.boss)
+                    self.assertContains(response, 'id="id_employee_id_error"')
+                    record = self.record()
+                    self.assertEqual(record.employee_id, self.employee)
+                    self.assertEqual(record.stage_id, self.first_notice)
+                    self.assertTrue(self.active(self.boss))
+                    self.assertTrue(self.active())
+
+    def test_a_swapped_person_keeps_the_login(self):
+        """The second line: only the person the record had is touched."""
+        leavers = OffboardingEmployee.objects.filter(pk=self.own_exit.pk)
+        with moving_to_stage(leavers, self.archived):
+            leavers.update(stage_id=self.archived, employee_id=self.boss)
+        self.assertTrue(self.active(self.boss))
+        self.assertFalse(self.active())
+
+    def test_the_same_person_posted_again(self):
+        for persona in ("payroll_manager", "hr_manager"):
+            with self.subTest(persona=persona):
+                response = self.api(
+                    persona,
+                    employee_id_write=self.employee.pk,
+                    stage_id_write=self.first_handover.pk,
+                    notice_period_ends="2026-03-01",
+                )
+                self.assertEqual(response.status_code, 200)
+                record = self.record()
+                self.assertEqual(str(record.notice_period_ends), "2026-03-01")
+                self.assertEqual(record.stage_id, self.first_handover)
+                self.form(persona, self.first_notice)
+                record = self.record()
+                self.assertEqual(str(record.notice_period_ends), "2026-02-05")
+                self.assertEqual(record.stage_id, self.first_notice)
+                self.assertTrue(self.active())
+        # Also for a leaver who is archived already.
+        self.api("hr_manager", stage_id_write=self.archived.pk)
+        response = self.api(
+            "payroll_manager",
+            employee_id_write=self.employee.pk,
+            stage_id_write=self.archived.pk,
+            notice_period_ends="2026-03-02",
+        )
+        self.assertEqual(response.status_code, 200)
+        self.form("manager_of_one", self.archived)
+        self.assertEqual(str(self.record().notice_period_ends), "2026-02-05")
+        self.assertFalse(self.active())
+
+    def test_nobody_is_added_to_the_archived_stage(self):
+        leavers = OffboardingEmployee.objects.filter(employee_id=self.colleague)
+        for persona in ("payroll_manager", "hr_manager"):
+            with self.subTest(persona=persona):
+                response = self.api(
+                    persona,
+                    "post",
+                    employee_id_write=self.colleague.pk,
+                    stage_id_write=self.archived.pk,
+                )
+                self.assertEqual(response.status_code, 400)
+                self.assertIn("stage_id_write", response.json())
+                self.form(persona, self.archived, self.colleague, new=True)
+                self.assertFalse(leavers.exists())
+                self.assertTrue(self.active(self.colleague))
+        response = self.api(
+            "payroll_manager",
+            "post",
+            employee_id_write=self.colleague.pk,
+            stage_id_write=self.first_notice.pk,
+        )
+        self.assertEqual(response.status_code, 201)
+        leavers.delete()
+        self.form("manager_of_one", self.first_notice, self.colleague, new=True)
+        self.assertEqual(leavers.get().stage_id, self.first_notice)
+        self.assertTrue(self.active(self.colleague))

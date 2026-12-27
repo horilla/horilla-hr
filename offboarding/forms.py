@@ -11,6 +11,7 @@ from typing import Any
 
 from django import forms
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
@@ -36,6 +37,7 @@ from offboarding.models import (
     ResignationComment,
     ResignationLetter,
 )
+from offboarding.scope import is_archived_stage
 
 # Stages a new offboarding starts with in the Pipeline step: the same ones
 # Offboarding.save() and its post_save signal create, in pipeline order.
@@ -398,6 +400,10 @@ class OffboardingEmployeeForm(ModelForm):
         attrs["onchange"] = "noticePeriodUpdate($(this))"
         self.fields["notice_period_starts"].widget.attrs.update(attrs)
         if self.instance.pk:
+            # The record of a leaver keeps its person, archived or not.
+            self.fields["employee_id"].queryset = Employee.objects.entire().filter(
+                pk=self.instance.employee_id_id
+            )
             if self.instance.notice_period_starts:
                 self.initial["notice_period_starts"] = (
                     self.instance.notice_period_starts.strftime("%Y-%m-%d")
@@ -406,6 +412,15 @@ class OffboardingEmployeeForm(ModelForm):
                 self.initial["notice_period_ends"] = (
                     self.instance.notice_period_ends.strftime("%Y-%m-%d")
                 )
+
+    def clean_stage_id(self):
+        """Archiving is a move of a leaver, not a way to add one."""
+        stage = self.cleaned_data.get("stage_id")
+        if not self.instance.pk and is_archived_stage(stage):
+            raise ValidationError(
+                _("An employee cannot be added to the archived stage.")
+            )
+        return stage
 
 
 class StageSelectForm(ModelForm):

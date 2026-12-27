@@ -135,6 +135,11 @@ def scope_stage_move(user, employees, stage):
     return employees, employees.count() != total
 
 
+def is_archived_stage(stage):
+    """Is this the kind of stage that ends the login of a leaver?"""
+    return stage is not None and stage.type == "archived"
+
+
 @contextmanager
 def moving_to_stage(leavers, stage):
     """
@@ -144,18 +149,25 @@ def moving_to_stage(leavers, stage):
     The archived stage ends the login of a leaver, and moving somebody out of it
     gives the login back. Employee.save() alone does not do that:
     authentication reads the user account, so sync_login_access() is called for
-    each person. It is done for the moves that were really saved, and together
-    with them: if one person cannot be saved, nobody is moved.
+    each person. A move between two archived stages changes no login. The login
+    is that of the person the record had before, and only of the moves that were
+    really saved; if one person cannot be saved, nobody is moved.
     """
-    archiving = stage is not None and stage.type == "archived"
-    leavers = leavers.exclude(stage_id=stage)
-    if not archiving:
+    archiving = is_archived_stage(stage)
+    if archiving:
+        # A leaver may have no stage at all.
+        leavers = leavers.filter(
+            Q(stage_id__isnull=True) | ~Q(stage_id__type="archived")
+        )
+    else:
         leavers = leavers.filter(stage_id__type="archived")
     with transaction.atomic():
-        pks = list(leavers.values_list("pk", flat=True))
+        before = dict(leavers.values_list("pk", "employee_id"))
         yield
-        moved = OffboardingEmployee.objects.filter(pk__in=pks, stage_id=stage)
-        employees = Employee.objects.entire().filter(pk__in=moved.values("employee_id"))
+        moved = OffboardingEmployee.objects.filter(pk__in=before, stage_id=stage)
+        employees = Employee.objects.entire().filter(
+            pk__in=[before[pk] for pk in moved.values_list("pk", flat=True)]
+        )
         if not archiving:
             employees = employees.filter(is_active=False)
         for employee in employees:
@@ -166,15 +178,14 @@ def moving_to_stage(leavers, stage):
 
 
 def may_cross_archived_stage(user, leaver, stage):
-    """A single move of ``leaver`` to ``stage``: into or out of the archived
-    stage it ends or restores a login, so it needs the change permission and an
-    account not above the caller's. Any other move is not decided here."""
-    archived = {
-        bool(entry and entry.type == "archived") for entry in (leaver.stage_id, stage)
-    }
-    return len(archived) == 1 or (
-        user.has_perm(CHANGE_PERM)
-        and can_modify_employee_account(user, leaver.employee_id, CHANGE_PERM)
+    """A single move of ``leaver`` to ``stage``: into, out of or between archived
+    stages it needs the change permission and an account not above the caller's.
+    Any other move, or no move, is not decided here."""
+    current = leaver.stage_id
+    if current == stage or not (is_archived_stage(current) or is_archived_stage(stage)):
+        return True
+    return user.has_perm(CHANGE_PERM) and can_modify_employee_account(
+        user, leaver.employee_id, CHANGE_PERM
     )
 
 
