@@ -47,10 +47,10 @@ class CandidateTabRuleTests(SecurityProofCase):
         for key in HorillaProfileView._tab_view_registry:
             if key.startswith(prefix):
                 response = client.get(f"/hzp-tab/{key}/{candidate.pk}/", **self.HTMX)
-                answers[key[len(prefix) :]] = (
-                    response.status_code in (403, 404)
-                    or DENIED in response.content.decode(errors="ignore")
-                )
+                answers[key[len(prefix) :]] = response.status_code in (
+                    403,
+                    404,
+                ) or DENIED in response.content.decode(errors="ignore")
         self.assertGreaterEqual(len(answers), 5)
         return answers
 
