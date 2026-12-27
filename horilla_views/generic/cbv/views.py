@@ -2986,6 +2986,11 @@ class HorillaProfileView(DetailView):
 
     tabs: list = []
 
+    # record_rule(user, obj): who may open the profile of ``obj``, the same shape as
+    # in RecordAccessMixin. It decides for the page and for every tab; the rule of a
+    # tab only narrows it. None: the class checks the caller itself.
+    record_rule = None
+
     # Shared across all subclasses; keys are "{subclass-name-lower}-{tab title}", consumed by the static "hzp-tab/..." route (see dispatch_profile_tab below).
     _tab_view_registry: dict = {}
     # Same keys: (profile view class, tab dict), so the route can check the tab's accessibility rule.
@@ -3056,6 +3061,20 @@ class HorillaProfileView(DetailView):
             return self.dispatch(request, *args, **kwargs)
 
         return view
+
+    @classmethod
+    def record_allowed(cls, request, instance) -> bool:
+        """Whether ``record_rule`` lets the caller open the profile of ``instance``."""
+        return cls.record_rule is None or bool(cls.record_rule(request.user, instance))
+
+    def dispatch(self, request, *args, **kwargs):
+        """Refuse a record that ``record_rule`` does not allow."""
+        if self.record_rule is not None:
+            if not request.user.is_authenticated:
+                return unauthenticated_response(request)
+            if not self.record_allowed(request, self.get_object()):
+                return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_status_ribbon(self, instance):
         """
@@ -3226,11 +3245,10 @@ def dispatch_profile_tab(request, tab_key: str, pk: int, *args, **kwargs):
     """
     Resolve any HorillaProfileView tab through one static route, looking the view up in _tab_view_registry (avoids racy per-tab URL registration across worker processes).
 
-    The tab's "accessibility" rule hides the tab in the page; it is enforced
-    here too, for the record named by <pk>, so the tab can't be opened by URL.
+    The ``record_rule`` of the profile and the tab's "accessibility" rule are both
+    enforced here for the record named by <pk>, so a tab opens only for a person
+    who may open the profile and is shown the tab.
     """
-    from horilla.methods import handle_no_permission
-
     if not request.user.is_authenticated:
         return unauthenticated_response(request)
     view_func = HorillaProfileView._tab_view_registry.get(tab_key)
@@ -3241,6 +3259,8 @@ def dispatch_profile_tab(request, tab_key: str, pk: int, *args, **kwargs):
     instance = profile_class.get_tab_instance(request, pk)
     if instance is None:
         raise Http404
-    if not profile_class.tab_accessible(request, tab, instance):
+    if not profile_class.record_allowed(
+        request, instance
+    ) or not profile_class.tab_accessible(request, tab, instance):
         return handle_no_permission(request)
     return view_func(request, *args, pk=pk, **kwargs)
