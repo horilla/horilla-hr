@@ -117,6 +117,7 @@ from base.methods import (
     get_pagination,
     get_session_company,
     get_subordinate_employee_ids,
+    has_export_access,
     parse_id_list,
 )
 from base.models import (
@@ -2939,6 +2940,7 @@ def work_records_change_month(request):
         "f": employee_filter_form,
         "month_str": month_str,
         "export_hidden_filter_params": export_hidden_filter_params,
+        "can_export": has_export_access(request, WorkRecords),
         "filter_dict": data_dict,
     }
 
@@ -3033,6 +3035,10 @@ def _build_applied_filters_summary(filterset, request_get):
 @login_required
 @permission_required("attendance.view_workrecords")
 def work_record_export(request):
+    if not has_export_access(request, WorkRecords):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
 
     try:
         month_str = request.GET.get("month")

@@ -15,7 +15,7 @@ from attendance.models import (
     AttendanceLateComeEarlyOut,
     AttendanceOverTime,
 )
-from base.models import Department
+from base.models import DefaultExportPermission, Department
 from base.tests.test_shift_resolver import make_row
 from employee.models import EmployeeWorkInformation
 from horilla.testkit.factories import make_attendance, make_shift
@@ -284,3 +284,67 @@ class AttendanceRulePageTests(AttendanceCase):
         self.assertFalse(opened("employee"))
         self.assertFalse(opened("manager_of_one"))
         self.assertTrue(opened("hr_manager"))
+
+
+class ExportSwitchTests(AttendanceCase):
+    """With default export access switched off, an export needs its permission."""
+
+    page_url = "/attendance/monthly-summary/"
+    routes = {
+        "/attendance/monthly-summary/export/": "export_attendance",
+        "/attendance/work-record-export/": "export_workrecords",
+    }
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.users["employee"].user_permissions.set(
+            Permission.objects.filter(
+                content_type__app_label="attendance",
+                codename__in=["view_attendance", "view_workrecords"],
+            )
+        )
+
+    def switch(self, on):
+        DefaultExportPermission.objects.update(is_enabled=on)
+        for company in (None, self.company_a):
+            DefaultExportPermission.objects.update_or_create(
+                company_id=company, defaults={"is_enabled": on}
+            )
+
+    def allow(self, *codenames):
+        user = type(self.users["employee"]).objects.get(pk=self.users["employee"].pk)
+        user.user_permissions.add(*Permission.objects.filter(codename__in=codenames))
+
+    def exports(self, url):
+        page = self.client_as("employee").get(url, HTTP_REFERER=self.page_url)
+        return "spreadsheet" in page["Content-Type"]
+
+    def test_the_switch_and_the_permission_decide_about_both_exports(self):
+        for url, codename in self.routes.items():
+            with self.subTest(url=url):
+                self.switch(on=True)
+                self.assertTrue(self.exports(url))
+                self.switch(on=False)
+                self.assertFalse(self.exports(url))
+                self.allow(codename)
+                self.assertTrue(self.exports(url))
+
+    def test_the_pages_offer_the_export_by_the_same_rule(self):
+        pages = {
+            self.page_url: ("export_attendance", b"/monthly-summary/export/"),
+            "/attendance/work-records-change-month/": (
+                "export_workrecords",
+                b"/work-record-export/",
+            ),
+        }
+        for url, (codename, link) in pages.items():
+            with self.subTest(url=url):
+                self.switch(on=True)
+                self.assertIn(link, self.page("employee", url).content)
+                self.switch(on=False)
+                page = self.page("employee", url)
+                self.assertEqual(page.status_code, 200)
+                self.assertNotIn(link, page.content)
+                self.allow(codename)
+                self.assertIn(link, self.page("employee", url).content)
