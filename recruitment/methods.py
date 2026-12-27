@@ -66,6 +66,59 @@ def in_all_managers(request):
     )
 
 
+def works_on_recruitment(user, recruitment):
+    """
+    Is the user a manager of this recruitment, or of a stage in it?
+    """
+    employee = getattr(user, "employee_get", None)
+    if employee is None or recruitment is None:
+        return False
+    return (
+        recruitment.recruitment_managers.filter(pk=employee.pk).exists()
+        or recruitment.stage_set.filter(stage_managers=employee).exists()
+    )
+
+
+def visible_recruitments(user, queryset=None):
+    """The recruitments ``user`` may read: all of them with the view permission,
+    otherwise the ones they manage or have a stage in."""
+    from django.db.models import Q
+
+    from recruitment.models import Recruitment
+
+    queryset = Recruitment.objects.all() if queryset is None else queryset
+    if user.has_perm("recruitment.view_recruitment"):
+        return queryset
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return queryset.none()
+    return queryset.filter(
+        Q(recruitment_managers=employee) | Q(stage_set__stage_managers=employee)
+    ).distinct()
+
+
+def can_view_recruitment(user, recruitment):
+    """The single-record form of ``visible_recruitments``."""
+    if recruitment is None:
+        return False
+    return user.has_perm("recruitment.view_recruitment") or works_on_recruitment(
+        user, recruitment
+    )
+
+
+def counted_candidates(user, queryset=None):
+    """
+    The candidates the figures of the dashboards count: those of the
+    recruitments ``user`` may read. For names use ``visible_candidates``.
+    """
+    from recruitment.models import Candidate
+
+    queryset = Candidate.objects.all() if queryset is None else queryset
+    if user.has_perm("recruitment.view_recruitment"):
+        return queryset
+    return queryset.filter(recruitment_id__in=visible_recruitments(user).values("pk"))
+
+
 def visible_candidates(user, queryset=None):
     """The candidates ``user`` may read: all of them with the view permission,
     otherwise those of the recruitments they manage (as recruitment manager or as
@@ -95,6 +148,74 @@ def can_view_candidate(user, candidate):
     ).exists()
 
 
+def with_readable_mail_log(user, candidates):
+    """
+    Those of ``candidates`` whose mail log ``user`` may read. The log knows only
+    the address a mail went to. Without the view permission a candidate is left
+    out when an employee, or another candidate the user may not view, has the
+    same address: the mails could be theirs.
+    """
+    from django.db.models import Q
+
+    from employee.models import Employee
+    from recruitment.models import Candidate
+
+    candidates = [candidate for candidate in candidates if candidate.email]
+    if not candidates or user.has_perm("recruitment.view_candidate"):
+        return candidates
+
+    own, personal, work = Q(), Q(), Q()
+    for address in {candidate.email for candidate in candidates}:
+        own |= Q(email__iexact=address)
+        personal |= Q(email__iexact=address)
+        work |= Q(employee_work_info__email__iexact=address)
+    # Every company counts, and archived records too.
+    employees = Employee.objects.entire()
+    taken = {
+        address.lower()
+        for address in [
+            *employees.filter(personal).values_list("email", flat=True),
+            *employees.filter(work).values_list("employee_work_info__email", flat=True),
+        ]
+    }
+    everyone = Candidate.objects.entire()
+    hidden = {}
+    for pk, address in (
+        everyone.filter(own)
+        .exclude(pk__in=visible_candidates(user, everyone).values("pk"))
+        .values_list("pk", "email")
+    ):
+        hidden.setdefault(address.lower(), set()).add(pk)
+    return [
+        candidate
+        for candidate in candidates
+        if candidate.email.lower() not in taken
+        and not hidden.get(candidate.email.lower(), set()) - {candidate.pk}
+    ]
+
+
+def mail_belongs_to(user, candidate, log):
+    """May this mail, sent to the address of ``candidate``, be one of theirs? A
+    mail from before the record existed went to somebody else."""
+    return user.has_perm("recruitment.view_candidate") or bool(
+        candidate.created_at and log.created_at >= candidate.created_at
+    )
+
+
+def candidate_mail_log(user, candidate):
+    """The mails sent to ``candidate`` that ``user`` may read, newest first."""
+    from base.models import EmailLog
+
+    if not with_readable_mail_log(user, [candidate]):
+        return EmailLog.objects.none()
+    logs = EmailLog.objects.filter(to__iexact=candidate.email).order_by("-created_at")
+    if user.has_perm("recruitment.view_candidate"):
+        return logs
+    if not candidate.created_at:
+        return logs.none()
+    return logs.filter(created_at__gte=candidate.created_at)
+
+
 def can_manage_candidate_notes(request, candidate, perm="recruitment.change_stagenote"):
     """
     May the user change the notes (and their files) of this candidate? The
@@ -105,14 +226,20 @@ def can_manage_candidate_notes(request, candidate, perm="recruitment.change_stag
         return False
     if request.user.has_perm(perm):
         return True
-    employee = getattr(request.user, "employee_get", None)
-    recruitment = candidate.recruitment_id
-    if employee is None or recruitment is None:
+    return works_on_recruitment(request.user, candidate.recruitment_id)
+
+
+def can_change_note(request, note, perm="recruitment.change_stagenote"):
+    """
+    May the user change or delete this note? Its author, or whoever may manage
+    the notes of its candidate.
+    """
+    if note is None:
         return False
-    return (
-        recruitment.recruitment_managers.filter(pk=employee.pk).exists()
-        or recruitment.stage_set.filter(stage_managers=employee).exists()
-    )
+    employee = getattr(request.user, "employee_get", None)
+    if employee is not None and note.updated_by_id == employee.pk:
+        return True
+    return can_manage_candidate_notes(request, note.candidate_id, perm)
 
 
 def is_interviewer_of(user, candidate):
@@ -166,6 +293,23 @@ def can_save_interview(request, candidate, interview=None):
         and interview.candidate_id == candidate
         and interview.employee_id.filter(pk=employee.pk).exists()
     )
+
+
+def can_view_interview(user, interview):
+    """
+    May the user open this interview? The view permission, its interviewers, or
+    somebody who works on the candidate's recruitment.
+    """
+    if interview is None:
+        return False
+    if user.has_perm("recruitment.view_interviewschedule"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return False
+    return interview.employee_id.filter(
+        pk=employee.pk
+    ).exists() or works_on_recruitment(user, interview.candidate_id.recruitment_id)
 
 
 def can_manage_note_file(request, stage_file, perm="recruitment.change_stagenote"):
@@ -244,4 +388,70 @@ def manageable_candidates(request, perm="recruitment.change_candidate", queryset
     return candidates.filter(
         Q(recruitment_id__recruitment_managers=employee)
         | Q(recruitment_id__stage_set__stage_managers=employee)
+    ).distinct()
+
+
+def visible_pool_candidates(user, queryset=None):
+    """
+    The talent pool entries the user may read: all of them with their view
+    permission, otherwise those of the candidates they may read.
+    """
+    from recruitment.models import SkillZoneCandidate
+
+    queryset = SkillZoneCandidate.objects.all() if queryset is None else queryset
+    if user.has_perm("recruitment.view_skillzonecandidate"):
+        return queryset
+    return queryset.filter(candidate_id__in=visible_candidates(user).values("pk"))
+
+
+def can_manage_talent_pool(request, pool, perm):
+    """
+    May the user change this talent pool? The permission holder, or a manager
+    of a recruitment or stage when every candidate in the pool is theirs.
+    """
+    from recruitment.models import Candidate, SkillZoneCandidate
+
+    if pool is None:
+        return False
+    if request.user.has_perm(perm):
+        return True
+    if not is_stagemanager(request):
+        return False
+    own = manageable_candidates(request, perm, Candidate.objects.entire())
+    return (
+        not SkillZoneCandidate.objects.entire()
+        .filter(skill_zone_id=pool)
+        .exclude(candidate_id__in=own.values("pk"))
+        .exists()
+    )
+
+
+def visible_survey_questions(user, queryset=None):
+    """
+    The survey questions the user may read: all of them with the view
+    permission, otherwise those of the recruitments they are a manager of.
+    """
+    from recruitment.models import RecruitmentSurvey
+
+    queryset = RecruitmentSurvey.objects.all() if queryset is None else queryset
+    if user.has_perm("recruitment.view_recruitmentsurvey"):
+        return queryset
+    return queryset.filter(
+        template_id__recruitment__recruitment_managers=getattr(
+            user, "employee_get", None
+        )
+    ).distinct()
+
+
+def visible_survey_templates(user, queryset=None):
+    """The same rule for the survey templates."""
+    from recruitment.models import SurveyTemplate
+
+    queryset = SurveyTemplate.objects.all() if queryset is None else queryset
+    if user.has_perm("recruitment.view_recruitmentsurvey") or user.has_perm(
+        "recruitment.view_surveytemplate"
+    ):
+        return queryset
+    return queryset.filter(
+        recruitment__recruitment_managers=getattr(user, "employee_get", None)
     ).distinct()

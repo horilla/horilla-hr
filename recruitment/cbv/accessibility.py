@@ -8,9 +8,9 @@ from base.methods import check_manager
 from employee.models import Employee
 from horilla_auth.models import HorillaUser
 from recruitment.methods import (
-    in_all_managers,
+    can_manage_candidate,
+    can_view_candidate,
     is_recruitmentmanager,
-    is_stagemanager,
     stage_manages,
 )
 from recruitment.models import Candidate, RecruitmentGeneralSetting, RejectedCandidate
@@ -85,9 +85,7 @@ def add_reject(request, instance, user_perm):
         HorillaUser.objects.filter(username__in=mails).values_list("email", flat=True)
     )
     if not instance.email in existing_emails:
-        if request.user.has_perm(
-            "recruitment.add_rejectedcandidate"
-        ) or is_stagemanager(request):
+        if can_manage_candidate(request, instance, "recruitment.add_rejectedcandidate"):
             if not first:
                 return True
 
@@ -102,9 +100,7 @@ def edit_reject(request, instance, user_perm):
         HorillaUser.objects.filter(username__in=mails).values_list("email", flat=True)
     )
     if not instance.email in existing_emails:
-        if request.user.has_perm(
-            "recruitment.add_rejectedcandidate"
-        ) or is_stagemanager(request):
+        if can_manage_candidate(request, instance, "recruitment.add_rejectedcandidate"):
             if first:
                 return True
 
@@ -162,14 +158,13 @@ def onboarding_accessibility(
     """
     accessibility for onboarding tab in candidate individual view
     """
-    candidate = Candidate.objects.get(pk=instance.pk)
-    if (
-        candidate.cand_onboarding_task.exists()
-        and in_all_managers(request)
-        or request.user.has_perm("onboarding.view_onboardingtask")
-    ):
+    if request.user.has_perm("onboarding.view_onboardingtask"):
         return True
-    return False
+    from onboarding.access import can_view_onboarding_tasks
+
+    return instance.cand_onboarding_task.exists() and can_view_onboarding_tasks(
+        request.user, instance
+    )
 
 
 def rating_accessibility(
@@ -191,13 +186,9 @@ def rating_accessibility(
 
 def if_manager_accessibility(request, instance, *args, **kwargs):
     """
-    If manager accessibility
+    The tabs of a candidate the user may read
     """
-    return (
-        is_recruitmentmanager(request)
-        or is_stagemanager(request)
-        or request.user.has_perm("recruitment.view_candidate")
-    )
+    return can_view_candidate(request.user, instance)
 
 
 def empl_scheduled_interview_accessibility(
@@ -206,40 +197,31 @@ def empl_scheduled_interview_accessibility(
     """
     sheduled interview tab accessibility for candidate individual view, employee individual view and employee profile
     """
-    if request.user.has_perm(
-        "recruitment.view_interviewschedule"
-    ) or is_recruitmentmanager(request):
-        return True
     # This is also the Scheduled Interviews tab of the *candidate* profile.
     # A candidate's pk is not an employee id, so looking an Employee up by it
     # either raised (tab missing) or matched an unrelated employee -- which is
     # why only the first few candidates showed the tab. Only the employee
     # checks below need an Employee.
     if not isinstance(instance, Employee):
-        return is_stagemanager(request)
+        return can_view_candidate(request.user, instance)
     return bool(
-        check_manager(request.user.employee_get, instance)
+        request.user.has_perm("recruitment.view_interviewschedule")
+        or is_recruitmentmanager(request)
+        or check_manager(request.user.employee_get, instance)
         or request.user == instance.employee_user_id
     )
 
 
 def view_candidate_self_tracking(request, instance, *args, **kwargs):
-    if (
-        request.user.has_perm("recruitment.view_candidate")
-        or is_stagemanager(request)
-        or is_recruitmentmanager(request)
-    ):
+    if can_view_candidate(request.user, instance):
         if check_candidate_self_tracking(request, instance, user_perm=None):
             return True
     return False
 
 
 def request_document(request, instance, *args, **kwargs):
-    if (
-        request.user.has_perm("recruitment.change_candidate")
-        or request.user.has_perm("recruitment.add_candidatedocumentrequest")
-        or is_stagemanager(request)
-        or is_recruitmentmanager(request)
+    if can_manage_candidate(request, instance) or request.user.has_perm(
+        "recruitment.add_candidatedocumentrequest"
     ):
         return True
 

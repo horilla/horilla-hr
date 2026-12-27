@@ -8,7 +8,7 @@ named permission may; so may the people who manage the record.
 
 from django.db.models import Q
 
-from recruitment.models import Candidate
+from recruitment.models import Candidate, Recruitment
 
 
 def _employee(user):
@@ -96,4 +96,41 @@ def can_view_onboarding_candidate(user, candidate):
         return False
     return visible_onboarding_candidates(
         user, Candidate.objects.filter(pk=candidate.pk)
+    ).exists()
+
+
+def can_view_onboarding_tasks(user, candidate):
+    """
+    May the user read the onboarding tasks of this candidate? Whoever may read
+    the candidate, in recruitment or in onboarding.
+    """
+    from recruitment.methods import can_view_candidate
+
+    return can_view_candidate(user, candidate) or can_view_onboarding_candidate(
+        user, candidate
+    )
+
+
+def visible_onboarding_recruitments(user, queryset=None):
+    """The recruitments whose onboarding ``user`` may read: all of them with a
+    view permission, otherwise those they manage or have a stage or task in."""
+    queryset = Recruitment.objects.all() if queryset is None else queryset
+    if any(user.has_perm(perm) for perm in VIEW_PERMS):
+        return queryset
+    employee = _employee(user)
+    if employee is None:
+        return queryset.none()
+    return queryset.filter(
+        Q(recruitment_managers=employee)
+        | Q(onboarding_stage__employee_id=employee)
+        | Q(onboarding_stage__onboarding_task__employee_id=employee)
+    ).distinct()
+
+
+def can_view_onboarding_recruitment(user, recruitment):
+    """The single-record form of ``visible_onboarding_recruitments``."""
+    if recruitment is None:
+        return False
+    return visible_onboarding_recruitments(
+        user, Recruitment.objects.filter(pk=recruitment.pk)
     ).exists()

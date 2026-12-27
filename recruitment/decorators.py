@@ -18,6 +18,7 @@ from employee.models import Employee
 from horilla.config import logger
 from horilla.methods import handle_no_permission
 from horilla.write_rules import rule_passed
+from recruitment.methods import can_view_candidate
 from recruitment.models import Candidate, Recruitment, Stage
 
 
@@ -194,6 +195,22 @@ def recruitment_manager_can_enter(function, perm):
         return handle_no_permission(request)
 
     return _function
+
+
+def visible_candidate_required(view_func):
+    """
+    For the views of one candidate (``pk``), such as the profile tabs: the
+    candidate must be one the user may read.
+    """
+
+    @wraps(view_func)
+    def _wrapped_view(request, pk, *args, **kwargs):
+        candidate = Candidate.find(pk)
+        if candidate is not None and not can_view_candidate(request.user, candidate):
+            return handle_no_permission(request)
+        return view_func(request, pk, *args, **kwargs)
+
+    return _wrapped_view
 
 
 def candidate_login_required(view_func):

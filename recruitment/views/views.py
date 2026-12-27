@@ -52,13 +52,14 @@ from base.countries import country_arr, s_a, states
 from base.forms import MailTemplateForm
 from base.mail_text import render_mail_text
 from base.methods import (
+    check_manager,
     eval_validate,
     export_data,
     generate_pdf,
     get_key_instances,
     sortby,
 )
-from base.models import EmailLog, HorillaMailTemplate, JobPosition, clear_messages
+from base.models import HorillaMailTemplate, JobPosition, clear_messages
 from employee.models import Employee, EmployeeWorkInformation
 from employee.views import get_content_type
 from horilla import settings
@@ -83,6 +84,7 @@ from recruitment.decorators import (
     candidate_login_required,
     manager_can_enter,
     recruitment_manager_can_enter,
+    visible_candidate_required,
 )
 from recruitment.filters import (
     CandidateFilter,
@@ -116,16 +118,24 @@ from recruitment.forms import (
     ToSkillZoneForm,
 )
 from recruitment.methods import (
+    can_change_note,
     can_manage_candidate,
     can_manage_candidate_notes,
     can_manage_note_file,
     can_manage_recruitment,
+    can_manage_talent_pool,
     can_move_candidate,
     can_rate_candidate,
     can_view_candidate,
+    can_view_interview,
+    can_view_recruitment,
+    candidate_mail_log,
     manageable_candidates,
     recruitment_manages,
     visible_candidates,
+    visible_pool_candidates,
+    visible_recruitments,
+    works_on_recruitment,
 )
 from recruitment.models import (
     Candidate,
@@ -508,6 +518,13 @@ def recruitment_pipeline(request):
     )
 
 
+def _visible_stages(user, queryset):
+    """The stages of the recruitments the user may read, in their order."""
+    return queryset.filter(
+        recruitment_id__in=visible_recruitments(user).values("pk")
+    ).order_by("sequence")
+
+
 @login_required
 @hx_request_required
 @manager_can_enter(perm="recruitment.view_recruitment")
@@ -520,17 +537,7 @@ def filter_pipeline(request):
     candidate_filter = CandidateFilter(request.GET)
     view = request.GET.get("view")
     recruitments = filter_obj.qs.filter(is_active=True)
-    if not request.user.has_perm("recruitment.view_recruitment"):
-        recruitments = recruitments.filter(
-            Q(recruitment_managers=request.user.employee_get)
-        )
-        stage_recruitment_ids = (
-            stage_filter.qs.filter(stage_managers=request.user.employee_get)
-            .values_list("recruitment_id", flat=True)
-            .distinct()
-        )
-        recruitments = recruitments | filter_obj.qs.filter(id__in=stage_recruitment_ids)
-        recruitments = recruitments.filter(is_active=True).distinct()
+    recruitments = visible_recruitments(request.user, recruitments)
 
     closed = request.GET.get("closed")
     filter_dict = parse_qs(request.GET.urlencode())
@@ -539,10 +546,10 @@ def filter_pipeline(request):
     CACHE.set(
         request.session.session_key + "pipeline",
         {
-            "candidates": candidate_filter.qs.filter(is_active=True).order_by(
-                "sequence"
-            ),
-            "stages": stage_filter.qs.order_by("sequence"),
+            "candidates": visible_candidates(
+                request.user, candidate_filter.qs.filter(is_active=True)
+            ).order_by("sequence"),
+            "stages": _visible_stages(request.user, stage_filter.qs),
             "recruitments": recruitments,
             "filter_dict": filter_dict,
             "filter_query": request.GET,
@@ -581,7 +588,11 @@ def get_stage_badge_count(request):
     """
     stage_id = request.GET.get("stage_id")
     stage = Stage.find(stage_id)
-    count = stage.candidate_set.filter(is_active=True).count() if stage else 0
+    count = 0
+    if stage and can_view_recruitment(request.user, stage.recruitment_id):
+        count = visible_candidates(
+            request.user, stage.candidate_set.filter(is_active=True)
+        ).count()
     return HttpResponse(count)
 
 
@@ -601,12 +612,14 @@ def stage_component(request, view: str = "list"):
                 else _("No Recruitment found matching the query.")
             ),
         )
+    if not can_view_recruitment(request.user, recruitment):
+        return handle_no_permission(request)
 
     cache_key = request.session.session_key + "pipeline"
     pipeline_cache = CACHE.get(cache_key)
     if pipeline_cache is None:
         pipeline_cache = {
-            "stages": StageFilter(request.GET).qs.order_by("sequence"),
+            "stages": _visible_stages(request.user, StageFilter(request.GET).qs),
             "filter_dict": get_key_instances(
                 Recruitment, parse_qs(request.GET.urlencode())
             ),
@@ -714,11 +727,13 @@ def candidate_component(request):
     cache = CACHE.get(cache_key)
     if cache is None:
         cache = {
-            "stages": StageFilter(request.GET).qs.order_by("sequence"),
+            "stages": _visible_stages(request.user, StageFilter(request.GET).qs),
             "candidates": False,
         }
     if not cache.get("candidates"):
-        cache["candidates"] = CandidateFilter(request.GET).qs.filter(is_active=True)
+        cache["candidates"] = visible_candidates(
+            request.user, CandidateFilter(request.GET).qs.filter(is_active=True)
+        )
     CACHE.set(cache_key, cache, timeout=600)
 
     stage = cache["stages"].filter(id=stage_id).first()
@@ -1090,6 +1105,10 @@ def add_note(request, pk=None):
     if not candidate_obj:
         messages.error(request, _("Candidate not found."))
         return HorillaRedirect(request)
+    if not can_manage_candidate_notes(
+        request, candidate_obj, "recruitment.add_stagenote"
+    ):
+        return handle_no_permission(request)
 
     form = StageNoteForm(initial={"candidate_id": pk})
     if request.method == "POST":
@@ -1129,6 +1148,10 @@ def create_note(request, cand_id=None):
     if not candidate_obj:
         messages.error(request, _("Candidate not found."))
         return HorillaRedirect(request)
+    if not can_manage_candidate_notes(
+        request, candidate_obj, "recruitment.add_stagenote"
+    ):
+        return handle_no_permission(request)
 
     form = StageNoteForm(initial={"candidate_id": cand_id})
     if request.method == "POST":
@@ -1163,11 +1186,16 @@ def note_update(request, note_id):
         return HorillaRedirect(
             request, message=_("No Stage Note found matching the query.")
         )
+    if not can_change_note(request, note):
+        return handle_no_permission(request)
 
     form = StageNoteUpdateForm(instance=note)
     if request.POST:
+        candidate = note.candidate_id
         form = StageNoteUpdateForm(request.POST, request.FILES, instance=note)
         if form.is_valid():
+            # The note stays with its candidate, whatever the form names.
+            form.instance.candidate_id = candidate
             form.save()
             messages.success(request, _("Note updated successfully..."))
             cand_id = note.candidate_id.id
@@ -1191,6 +1219,8 @@ def note_update_individual(request, note_id):
         return HorillaRedirect(
             request, message=_("No Stage Note found matching the query.")
         )
+    if not can_change_note(request, note):
+        return handle_no_permission(request)
 
     form = StageNoteForm(instance=note)
     if request.POST:
@@ -1306,6 +1336,8 @@ def candidate_can_view_note(request, id):
     note_obj = note.first()
     if not note_obj:
         return HorillaRedirect(request, message=_("Note not found."))
+    if not can_change_note(request, note_obj):
+        return handle_no_permission(request)
 
     note.update(candidate_can_view=not note_obj.candidate_can_view)
 
@@ -1775,6 +1807,10 @@ def interview_employee_remove(request, interview_id, employee_id):
         return HorillaRedirect(
             request, message=_("No Meeting found matching the query")
         )
+    if not can_manage_candidate(
+        request, interview.candidate_id, "recruitment.change_interviewschedule"
+    ):
+        return handle_no_permission(request)
 
     interview.employee_id.remove(employee_id)
     messages.success(request, _("Interviewer removed successfully."))
@@ -1851,6 +1887,7 @@ def candidate_view_card(request):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_candidate")
+@visible_candidate_required
 def candidate_about_tab(request, pk, **kwargs):
     """
     method for rendering about tab
@@ -1871,6 +1908,7 @@ def candidate_about_tab(request, pk, **kwargs):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_candidate")
+@visible_candidate_required
 def candidate_resume_tab(request, pk, **kwargs):
     """
     method for rendering resume tab
@@ -1888,6 +1926,7 @@ def candidate_resume_tab(request, pk, **kwargs):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_candidate")
+@visible_candidate_required
 def candidate_survey_tab(request, pk, **kwargs):
     """
     method for rendering survey tab
@@ -1924,6 +1963,7 @@ def candidate_survey_tab(request, pk, **kwargs):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_candidate")
+@visible_candidate_required
 def candidate_history_tab(request, pk, **kwargs):
     """
     method for rendering history tab
@@ -1947,8 +1987,13 @@ def candidate_onboarding_tab(request, pk, **kwargs):
     """
     method for rendering onboarding tab
     """
+    from onboarding.access import can_view_onboarding_tasks
 
     candidate_obj = Candidate.find(pk)
+    if candidate_obj is not None and not can_view_onboarding_tasks(
+        request.user, candidate_obj
+    ):
+        return handle_no_permission(request)
     return render(
         request,
         "cbv/candidates/profile_onboarding_tab.html",
@@ -1960,6 +2005,7 @@ def candidate_onboarding_tab(request, pk, **kwargs):
 
 @login_required
 @all_manager_can_enter(perm="recruitment.view_candidate")
+@visible_candidate_required
 def candidate_rating_tab(request, pk, **kwargs):
     """
     method for rendering rating tab
@@ -1983,6 +2029,7 @@ def candidate_rating_tab(request, pk, **kwargs):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_candidate")
+@visible_candidate_required
 def candidate_interview_tab(request, pk, **kwargs):
     """
     method for rendering interview tab
@@ -2009,9 +2056,17 @@ def scheduled_interview_tab(request, pk, **kwargs):
     method for rendering interview tab
     """
     employee = Employee.objects.get(id=pk)
-    interviews = InterviewSchedule.objects.filter(employee_id=employee).order_by(
-        "-interview_date"
-    )
+    interviews = InterviewSchedule.objects.filter(employee_id=employee)
+    if not (
+        request.user.has_perm("recruitment.view_interviewschedule")
+        or request.user == employee.employee_user_id
+        or check_manager(request.user.employee_get, employee)
+    ):
+        # A recruitment manager sees the interviews of their own candidates.
+        interviews = interviews.filter(
+            candidate_id__in=visible_candidates(request.user).values("pk")
+        )
+    interviews = interviews.order_by("-interview_date")
     interviews = Paginator(interviews, 10).get_page(request.GET.get("page"))
     return render(
         request,
@@ -2114,6 +2169,15 @@ def candidate_update(request, cand_id, **kwargs):
     """
     try:
         candidate_obj = Candidate.objects.get(id=cand_id)
+        edit_perms = (
+            "recruitment.change_candidate",
+            "onboarding.change_onboardingcandidate",
+        )
+        if not any(
+            can_manage_candidate(request, candidate_obj, perm) for perm in edit_perms
+        ):
+            return handle_no_permission(request)
+        current_recruitment_id = candidate_obj.recruitment_id_id
         form = CandidateCreationForm(instance=candidate_obj)
         path = "/recruitment/candidate-view"
         template_name = "candidate/candidate_create_form.html"
@@ -2124,6 +2188,14 @@ def candidate_update(request, cand_id, **kwargs):
                 request.POST, request.FILES, instance=candidate_obj
             )
             if form.is_valid():
+                recruitment = form.cleaned_data.get("recruitment_id")
+                if (
+                    recruitment is not None
+                    and recruitment.pk != current_recruitment_id
+                    and not any(request.user.has_perm(perm) for perm in edit_perms)
+                    and not works_on_recruitment(request.user, recruitment)
+                ):
+                    return handle_no_permission(request)
                 candidate_obj = form.save()
                 if candidate_obj.stage_id is None:
                     candidate_obj.stage_id = Stage.objects.filter(
@@ -2337,6 +2409,8 @@ def delete_profile_image(request, obj_id):
         return HorillaRedirect(
             request, message=_("No Candidate found matching the query.")
         )
+    if not can_manage_candidate(request, candidate_obj):
+        return handle_no_permission(request)
 
     try:
         if candidate_obj.profile:
@@ -2559,6 +2633,11 @@ def interview_delete(request, interview_id):
     Args:
         interview_id: InterviewSchedule instance ID
     """
+    interview = InterviewSchedule.objects.filter(id=interview_id).first()
+    if interview and not can_manage_candidate(
+        request, interview.candidate_id, "recruitment.delete_interviewschedule"
+    ):
+        return handle_no_permission(request)
     try:
         InterviewSchedule.objects.get(id=interview_id).delete()
         messages.success(request, _("Interview deleted successfully."))
@@ -2653,7 +2732,8 @@ def get_interview_managers(request):
     if pk:
         try:
             interviewer = InterviewSchedule.objects.get(id=pk)
-            form.fields["employee_id"].initial = interviewer.employee_id.all()
+            if can_view_interview(request.user, interviewer):
+                form.fields["employee_id"].initial = interviewer.employee_id.all()
         except InterviewSchedule.DoesNotExist:
             pass
     return render(
@@ -2877,7 +2957,9 @@ def skill_zone_view(request):
     """
     This method is used to show Talent pool view
     """
-    candidates = SkillZoneCandFilter(request.GET).qs.filter(is_active=True)
+    candidates = visible_pool_candidates(
+        request.user, SkillZoneCandFilter(request.GET).qs.filter(is_active=True)
+    )
     skill_groups = group_by_queryset(
         candidates,
         "skill_zone_id",
@@ -2984,6 +3066,10 @@ def skill_zone_delete(request, sz_id):
     try:
         skill_zone = SkillZone.find(sz_id)
         if skill_zone:
+            if not can_manage_talent_pool(
+                request, skill_zone, "recruitment.delete_skillzone"
+            ):
+                return handle_no_permission(request)
             skill_zone.delete()
             messages.success(request, _("Talent pool deleted successfully."))
         else:
@@ -3011,6 +3097,10 @@ def skill_zone_archive(request, sz_id):
     """
     skill_zone = SkillZone.find(sz_id)
     if skill_zone:
+        if not can_manage_talent_pool(
+            request, skill_zone, "recruitment.change_skillzone"
+        ):
+            return handle_no_permission(request)
         is_active = skill_zone.is_active
         if is_active == True:
             skill_zone.is_active = False
@@ -3060,6 +3150,7 @@ def skill_zone_filter(request):
     else:
         skill_zone_filtered = SkillZoneFilter(request.GET).qs.filter(is_active=True)
         candidates = SkillZoneCandFilter(request.GET).qs.filter(is_active=True)
+    candidates = visible_pool_candidates(request.user, candidates)
     skill_groups = group_by_queryset(
         candidates,
         "skill_zone_id",
@@ -3189,7 +3280,7 @@ def skill_zone_cand_filter(request):
     if request.GET.get("view") == "list":
         template = "skill_zone_cand/skill_zone_cand_list.html"
 
-    candidates = SkillZoneCandidate.objects.all()
+    candidates = visible_pool_candidates(request.user)
     candidates_filter = SkillZoneCandFilter(request.GET, queryset=candidates).qs
     previous_data = request.GET.urlencode()
     data_dict = parse_qs(previous_data)
@@ -3223,6 +3314,12 @@ def skill_zone_cand_archive(request, sz_cand_id):
     """
     try:
         skill_zone_cand = SkillZoneCandidate.objects.get(id=sz_cand_id)
+        if not can_manage_candidate(
+            request,
+            skill_zone_cand.candidate_id,
+            "recruitment.delete_skillzonecandidate",
+        ):
+            return handle_no_permission(request)
         is_active = skill_zone_cand.is_active
         if is_active == True:
             skill_zone_cand.is_active = False
@@ -3253,7 +3350,14 @@ def skill_zone_cand_delete(request, sz_cand_id):
     GET : return Talent pool view template
     """
     try:
-        SkillZoneCandidate.objects.get(id=sz_cand_id).delete()
+        skill_zone_cand = SkillZoneCandidate.objects.get(id=sz_cand_id)
+        if not can_manage_candidate(
+            request,
+            skill_zone_cand.candidate_id,
+            "recruitment.delete_skillzonecandidate",
+        ):
+            return handle_no_permission(request)
+        skill_zone_cand.delete()
         messages.success(request, _("Candidate deleted successfully.."))
     except SkillZoneCandidate.DoesNotExist:
         messages.error(request, _("Candidate not found."))
@@ -3400,9 +3504,10 @@ def get_mail_log(request, pk):
     if not candidate_obj:
         return HorillaRedirect(request, message=_("Candidate not found."))
 
-    tracked_mails = EmailLog.objects.filter(to__iexact=candidate_obj.email).order_by(
-        "-created_at"
-    )
+    if not can_view_candidate(request.user, candidate_obj):
+        return handle_no_permission(request)
+
+    tracked_mails = candidate_mail_log(request.user, candidate_obj)
     return render(
         request,
         "candidate/mail_log.html",
@@ -3626,6 +3731,8 @@ def candidate_send_invitation(request, cand_id):
     if candidate is None:
         messages.error(request, _("No Candidate found matching the query."))
         return reload_messages
+    if not can_manage_candidate(request, candidate):
+        return handle_no_permission(request)
     if not candidate.email:
         messages.error(request, _("The candidate has no email address."))
         return reload_messages
@@ -3957,13 +4064,7 @@ def candidate_self_status_tracking_managers_view(request, cand_id):
     self_tracking_feature = bool(target and target.self_tracking_enabled())
     if self_tracking_feature:
         candidate_id = request.session.get("candidate_id")
-        if (
-            request.user.has_perm("recruitment.view_candidate")
-            or request.user.employee_get.recruitment_set.filter(
-                candidate__id=cand_id
-            ).exists()
-            or request.user.employee_get.stage_set.filter(candidate=cand_id).exists()
-        ):
+        if can_view_candidate(request.user, target):
             request.session["candidate_id"] = cand_id
             candidate_id = cand_id
 
@@ -4388,6 +4489,7 @@ def check_vaccancy(request):
 
 
 @login_required
+@permission_required("recruitment.view_recruitment")
 def skills_view(request):
     """
     This function is used to view skills page in settings
@@ -4447,7 +4549,7 @@ def create_skills(request):
 @require_POST
 @login_required
 @hx_request_required
-@permission_required("recruitment.delete_rejectreason")
+@permission_required("recruitment.delete_skill")
 def delete_skills(request, id=None):
     """
     This method is used to delete the skills
@@ -4485,6 +4587,8 @@ def view_bulk_resumes(request):
     recruitment = Recruitment.objects.filter(id=rec_id).first()
     if not recruitment:
         return HttpResponse()
+    if not can_manage_recruitment(request, recruitment, "recruitment.add_candidate"):
+        return handle_no_permission(request)
     resumes = Resume.objects.filter(recruitment_id=recruitment)
 
     return render(
@@ -4508,6 +4612,8 @@ def resume_application_form(request):
     except (Recruitment.DoesNotExist, Resume.DoesNotExist, ValueError, TypeError):
         messages.error(request, _("Resume not found"))
         return redirect("cbv-pipeline")
+    if not can_manage_recruitment(request, recruitment, "recruitment.add_candidate"):
+        return handle_no_permission(request)
 
     form = ApplicationForm(initial={"resume": resume_obj.file.url}, shortlisted=True)
     if request.method == "POST":
@@ -4521,6 +4627,10 @@ def resume_application_form(request):
         form = ApplicationForm(request.POST, files, shortlisted=True)
         if form.is_valid():
             candidate_obj = form.save(commit=False)
+            if not can_manage_recruitment(
+                request, candidate_obj.recruitment_id, "recruitment.add_candidate"
+            ):
+                return handle_no_permission(request)
             candidate_obj.source = "application"
             candidate_obj.referral_source = (
                 candidate_obj.referral_source or "resume_shortlisting"
@@ -4565,6 +4675,8 @@ def add_bulk_resumes(request):
     recruitment = Recruitment.objects.filter(id=rec_id).first()
     if not recruitment:
         return HttpResponse()
+    if not can_manage_recruitment(request, recruitment, "recruitment.add_candidate"):
+        return handle_no_permission(request)
     if request.method == "POST":
         files = request.FILES.getlist("files")
         for file in files:
@@ -4591,12 +4703,12 @@ def delete_resume_file(request):
     ids = request.GET.getlist("ids")
     rec_id = request.GET.get("rec_id")
     # Scope the delete to a recruitment this user can actually reach.
-    # manager_can_enter admits any reporting manager, and Resume is not
-    # company-scoped, so an unscoped filter let a manager in one company
-    # delete another company's resumes by passing their ids.
+    # Resume is not company-scoped, so the recruitment decides.
     recruitment = Recruitment.objects.filter(id=rec_id).first()
     if not recruitment:
         return HttpResponse(status=404)
+    if not can_manage_recruitment(request, recruitment, "recruitment.add_candidate"):
+        return handle_no_permission(request)
     Resume.objects.filter(id__in=ids, recruitment_id=recruitment).delete()
     CACHE.delete(f"matching_resumes_{rec_id}")
 
@@ -4792,7 +4904,9 @@ def hired_candidate_chart(request):
     data = []
     background_color = []
     border_color = []
-    recruitments = Recruitment.objects.filter(closed=False, is_active=True)
+    recruitments = visible_recruitments(
+        request.user, Recruitment.objects.filter(closed=False, is_active=True)
+    )
     for recruitment in recruitments:
         red = random.randint(0, 255)
         green = random.randint(0, 255)
@@ -5008,14 +5122,6 @@ def _is_the_signed_in_candidate(request, candidate_id):
     return signed_in is not None and str(signed_in) == str(candidate_id)
 
 
-def _manages_recruitments(user):
-    """A manager of a recruitment or of a stage."""
-    employee = getattr(user, "employee_get", None) if user.is_authenticated else None
-    return employee is not None and (
-        employee.stage_set.exists() or employee.recruitment_set.exists()
-    )
-
-
 def candidate_reachable_by(request, cand_id):
     """The Candidate the requester may act on, or None.
 
@@ -5031,11 +5137,9 @@ def candidate_reachable_by(request, cand_id):
     registration through `application-form/` is open, so the privilege needed
     is nil.
 
-    Staff access is unchanged -- the three staff tests below are the ones
-    `candidate_login_required` already performs, repeated here rather than
-    tightened, so recruiters and stage/recruitment managers keep the access
-    they have. Only the candidate branch is narrowed, from "any candidate" to
-    "this candidate".
+    Staff reach the candidates they may read (`can_view_candidate`): all of them
+    with the view permission, otherwise those of the recruitments they manage or
+    have a stage in. A candidate reaches only their own record.
 
     Companion to `candidate_documents_visible_to`, which scoped the document
     views for GHSA-p745-9729-g8jw. `candidate_add_notes` is the third view on
@@ -5046,11 +5150,8 @@ def candidate_reachable_by(request, cand_id):
         return None
 
     user = request.user
-    if user.is_authenticated:
-        if user.has_perm("recruitment.view_candidate"):
-            return candidate
-        if _manages_recruitments(user):
-            return candidate
+    if user.is_authenticated and can_view_candidate(user, candidate):
+        return candidate
 
     if _is_the_signed_in_candidate(request, candidate.pk):
         return candidate
@@ -5146,6 +5247,10 @@ def document_approve(request, id):
     Returns:
     """
     document_obj = get_object_or_404(CandidateDocument, id=id)
+    if not can_manage_candidate(
+        request, document_obj.candidate_id, "recruitment.change_candidatedocument"
+    ):
+        return handle_no_permission(request)
     if document_obj.document:
         document_obj.status = "approved"
         document_obj.save()
@@ -5170,6 +5275,10 @@ def document_reject(request, id):
     Returns:
     """
     document_obj = get_object_or_404(CandidateDocument, id=id)
+    if not can_manage_candidate(
+        request, document_obj.candidate_id, "recruitment.change_candidatedocument"
+    ):
+        return handle_no_permission(request)
     form = CandidateDocumentRejectForm()
     if document_obj.document:
         if request.method == "POST":
