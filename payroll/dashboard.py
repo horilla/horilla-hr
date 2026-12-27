@@ -112,30 +112,27 @@ def payroll_kpi_data(request):
     if prev_net > 0:
         change_pct = round(((total_net - prev_net) / prev_net) * 100, 1)
 
-    # Active loans
-    active_loans = 0
-    loan_amount = 0
-    try:
+    # Loans and claims are left out (None) for a caller who may not view them.
+    active_loans = loan_amount = pending_reimbursements = None
+    if request.user.has_perm("payroll.view_loanaccount"):
         # Loans only: salary advances and fines are separate tabs on the loans
         # page, so counting them here made the card disagree with its own list.
         loans = LoanAccount.objects.filter(
             employee_id__is_active=True, settled=False, type="loan"
         )
         active_loans = loans.count()
-        loan_amount = loans.aggregate(
-            total=Coalesce(Sum("loan_amount"), 0.0, output_field=FloatField())
-        )["total"]
-    except Exception:
-        pass
-
-    # Pending reimbursements
-    pending_reimbursements = 0
-    try:
+        loan_amount = round(
+            float(
+                loans.aggregate(
+                    total=Coalesce(Sum("loan_amount"), 0.0, output_field=FloatField())
+                )["total"]
+            ),
+            2,
+        )
+    if request.user.has_perm("payroll.view_reimbursement"):
         pending_reimbursements = Reimbursement.objects.filter(
             employee_id__is_active=True, status="requested"
         ).count()
-    except Exception:
-        pass
 
     return JsonResponse(
         {
@@ -151,7 +148,7 @@ def payroll_kpi_data(request):
             "prev_net": round(float(prev_net), 2),
             "prev_month": prev_month_start.strftime("%b %Y"),
             "active_loans": active_loans,
-            "loan_amount": round(float(loan_amount), 2),
+            "loan_amount": loan_amount,
             "pending_reimbursements": pending_reimbursements,
             "month": today.strftime("%B %Y"),
         }
@@ -355,6 +352,7 @@ def payroll_top_earners(request):
 
 @login_required
 @permission_required("payroll.view_payslip")
+@permission_required("payroll.view_contract")
 def payroll_contract_status(request):
     """Contracts ending or expired within the selected period."""
     from payroll.models.models import Contract
@@ -431,6 +429,7 @@ def payroll_contract_status(request):
 
 @login_required
 @permission_required("payroll.view_payslip")
+@permission_required("payroll.view_loanaccount")
 def payroll_loan_summary(request):
     """Loans provided within the selected period (still unsettled)."""
     from payroll.models.models import LoanAccount
@@ -489,6 +488,7 @@ def payroll_loan_summary(request):
 
 @login_required
 @permission_required("payroll.view_payslip")
+@permission_required("payroll.view_reimbursement")
 def payroll_reimbursement_summary(request):
     """Reimbursement requests summary for the selected period."""
     from payroll.models.models import Reimbursement
@@ -571,6 +571,7 @@ def payroll_reimbursement_summary(request):
 
 @login_required
 @permission_required("payroll.view_payslip")
+@permission_required("payroll.view_reimbursement")
 def payroll_pending_requests_by_type(request):
     """Pending reimbursement and encashment requests per type for the selected period."""
     from base.templatetags.horillafilters import currency_symbol_position

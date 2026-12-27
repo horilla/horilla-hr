@@ -276,6 +276,7 @@
                     <div class="pd-pie-legend" id="pd-legend-dept"></div>
                 </div>
 
+    {% if perms.payroll.view_reimbursement %}
                 <!-- Reimbursement Summary -->
                 <div class="pd-chart-card" data-chart-id="reimbursement" data-chart-label="{% trans 'Reimbursements' %}">
                     <div class="pd-chart-card__header"><div><div class="pd-chart-card__title">{% trans "Reimbursements" %}</div><div class="pd-chart-card__subtitle">{% trans "Requests by status" %}</div></div></div>
@@ -289,6 +290,7 @@
                     <div class="pd-chart-card__body"><div id="chart-pending-requests"></div></div>
                 </div>
 
+    {% endif %}
                 <div class="pd-chart-card" data-chart-id="contribution_cost" data-chart-label="{% trans 'Contribution Cost' %}">
                     <div class="pd-chart-card__header"><div><div class="pd-chart-card__title">{% trans "Contribution Cost" %}</div><div class="pd-chart-card__subtitle" id="contribution-basis">{% trans "Employee and employer share, paid payslips" %}</div></div></div>
                     <div class="pd-chart-card__body"><div id="chart-contribution-cost"></div></div>
@@ -305,6 +307,7 @@
 
         <!-- Right sidebar -->
         <div class="pd-sidebar">
+            {% if perms.payroll.view_contract %}
             <div class="pd-info-panel">
                 <div class="pd-info-panel__header">
                     <div class="pd-info-panel__heading">
@@ -316,6 +319,8 @@
                     <div class="pd-info-panel__empty">{% trans "Loading..." %}</div>
                 </div>
             </div>
+            {% endif %}
+            {% if perms.payroll.view_loanaccount %}
             <div class="pd-info-panel">
                 <div class="pd-info-panel__header">
                     <div class="pd-info-panel__heading">
@@ -327,6 +332,7 @@
                     <div class="pd-info-panel__empty">{% trans "Loading..." %}</div>
                 </div>
             </div>
+            {% endif %}
         </div>
 
     </div>
@@ -694,18 +700,21 @@ function pdInit() {
                     <div class="pd-kpi-card__value">${fmtMoneyHtml(data.total_deductions)}</div>
                     <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--blue">${escHtml(data.month)}</span></div>
                 </a>
+    {% if perms.payroll.view_loanaccount %}
                 <a href="{% url 'view-loan' %}?open_tab=Loan&settled=False&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--amber"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="22" x2="21" y2="22"/><line x1="6" y1="18" x2="6" y2="11"/><line x1="10" y1="18" x2="10" y2="11"/><line x1="14" y1="18" x2="14" y2="11"/><line x1="18" y1="18" x2="18" y2="11"/><polygon points="12 2 20 7 4 7"/></svg></div>
                     <div class="pd-kpi-card__label">{% trans "Active Loans"|escapejs %}</div>
                     <div class="pd-kpi-card__value">${escHtml(data.active_loans)}</div>
                     <div class="pd-kpi-card__sub">${data.loan_amount > 0 ? '<span class="pd-badge pd-badge--amber">' + fmtMoneyHtml(data.loan_amount) + ' {% trans "Total"|escapejs %}</span>' : '<span class="pd-badge pd-badge--green">{% trans "No Active Loans"|escapejs %}</span>'}</div>
                 </a>
+    {% endif %}
+    {% if perms.payroll.view_reimbursement %}
                 <a href="{% url 'view-reimbursement' %}?open_tab=Reimbursements&status=requested&type=reimbursement&filter_applied=1" class="pd-kpi-card">
                     <div class="pd-kpi-card__icon pd-kpi-card__icon--purple"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg></div>
                     <div class="pd-kpi-card__label">{% trans "Reimbursements"|escapejs %}</div>
                     <div class="pd-kpi-card__value">${escHtml(data.pending_reimbursements)}</div>
                     <div class="pd-kpi-card__sub"><span class="pd-badge pd-badge--amber">{% trans "Pending Requests"|escapejs %}</span></div>
-                </a>`;
+                </a>{% endif %}`;
         });
     }
     loadKpiCards();
@@ -800,6 +809,7 @@ function pdInit() {
     }
     loadDeptCost();
 
+    {% if perms.payroll.view_reimbursement %}
     // ─── REIMBURSEMENT SUMMARY ───
     const STATUS_COLOR = { requested: '#f59e0b', approved: '#22c55e', rejected: '#ef4444' };
     const reimbLegend = createPieLegend({
@@ -875,6 +885,7 @@ function pdInit() {
     }
     loadPendingRequests();
 
+    {% endif %}
     // ─── CONTRIBUTION COST ───
     let contribComps = [];
     const contribLegend = createPieLegend({
@@ -975,6 +986,7 @@ function pdInit() {
     }
     loadRunCoverage();
 
+    {% if perms.payroll.view_contract %}
     // ─── CONTRACTS ENDING ───
     function loadContractsEnding() {
     fetchP("{% url 'payroll-dashboard-contracts' %}")
@@ -1000,6 +1012,7 @@ function pdInit() {
     }
     loadContractsEnding();
 
+    {% endif %}
     // Count beside a side panel's title; hidden when there is nothing in it.
     function setCountBadge(id, n) {
         const badge = document.getElementById(id);
@@ -1008,6 +1021,7 @@ function pdInit() {
         badge.hidden = !n;
     }
 
+    {% if perms.payroll.view_loanaccount %}
     // ─── ACTIVE LOANS ───
     function loadActiveLoans() {
     fetchP("{% url 'payroll-dashboard-loans' %}")
@@ -1032,6 +1046,7 @@ function pdInit() {
     }
     loadActiveLoans();
 
+    {% endif %}
     // ── Re-run every load/chart function above in place (used by the
     // auto-refresh timer instead of location.reload()).
     function applyPeriodLabels() {
@@ -1044,12 +1059,14 @@ function pdInit() {
         loadPayslipPipeline();
         loadPayrollTrend();
         loadDeptCost();
+        {% if perms.payroll.view_reimbursement %}
         loadReimbursementSummary();
         loadPendingRequests();
+        {% endif %}
         loadContributionCost();
         loadRunCoverage();
-        loadContractsEnding();
-        loadActiveLoans();
+        {% if perms.payroll.view_contract %}loadContractsEnding();{% endif %}
+        {% if perms.payroll.view_loanaccount %}loadActiveLoans();{% endif %}
     }
 
 }
