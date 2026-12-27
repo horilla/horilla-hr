@@ -6227,7 +6227,13 @@ if apps.is_installed("attendance"):
                 )
             ):
                 return handle_no_permission(request)
-            employee = Employee.objects.get(id=request.GET.get("employee_id"))
+            employee = Employee.objects.filter(
+                id=request.GET.get("employee_id")
+            ).first()
+            if employee is None:
+                return HorillaRedirect(
+                    request, message=_("No attendance found matching the query.")
+                )
             holiday_attendance = get_leave_day_attendance(employee)
             # Get a list of tuples containing (id, attendance_date)
             attendance_dates = list(
