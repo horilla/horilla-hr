@@ -53,7 +53,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
-from horilla.export_safety import safe_frame
+from horilla.export_safety import safe_frame, safe_text_cell
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
@@ -2579,7 +2579,7 @@ def payslip_detailed_export(request):
     col_num = 1
     for subheader, font in subheaders:
         for header in subheader:
-            cell = ws.cell(row=2, column=col_num, value=str(header))
+            cell = ws.cell(row=2, column=col_num, value=safe_text_cell(str(header)))
             cell.font = font
             cell.alignment = Alignment(horizontal="center")
             cell.border = thin_border
@@ -2588,7 +2588,9 @@ def payslip_detailed_export(request):
     for row_num, payslip_data in enumerate(payslips_data, 3):
         for col_num, header in enumerate(header_row, 1):
             cell = ws.cell(
-                row=row_num, column=col_num, value=payslip_data.get(header, "")
+                row=row_num,
+                column=col_num,
+                value=safe_text_cell(payslip_data.get(header, "")),
             )
             if row_num == last_row:
                 cell.font = Font(bold=True, color="800080")

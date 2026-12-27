@@ -19,7 +19,7 @@ from typing import Any, Optional
 from django.http import HttpResponse
 from django.utils import timezone
 
-from horilla.export_safety import FORMULA_TRIGGERS, neutralize_formula
+from horilla.export_safety import FORMULA_TRIGGERS, neutralize_formula, safe_text_cell
 
 logger = logging.getLogger(__name__)
 
@@ -127,6 +127,15 @@ _FORMULA_TRIGGERS = FORMULA_TRIGGERS
 def _neutralize_formula(text: str) -> str:
     """Stop a spreadsheet treating exported text as a formula."""
     return neutralize_formula(text)
+
+
+def _cell(ws, row: int, column: int, value: Any = None):
+    """The cell at ``row``/``column``; a text ``value`` is guarded on the way in.
+
+    Every value this module writes to a workbook goes through here. The totals
+    of the data sheet are formulas of its own and are set on the cell itself.
+    """
+    return ws.cell(row=row, column=column, value=safe_text_cell(value))
 
 
 def _coerce_cell(value: Any) -> Any:
@@ -463,11 +472,11 @@ def _autofit(ws, min_width: float = 10, max_width: float = 42, start_row: int = 
 
 def _section_banner(ws, row: int, title: str, styles, cols: int = 6):
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=cols)
-    cell = ws.cell(row=row, column=1, value=title)
+    cell = _cell(ws, row=row, column=1, value=title)
     cell.font = styles["section_font"]
     cell.alignment = styles["left"]
     for col in range(1, cols + 1):
-        ws.cell(row=row, column=col).fill = styles["section_fill"]
+        _cell(ws, row=row, column=col).fill = styles["section_fill"]
     return row + 1
 
 
@@ -484,7 +493,8 @@ def _write_letterhead(ws, company: dict, styles, meta: dict, col_span: int = 6) 
     text_col = 1
 
     # Product label on the far right of row 1 (never overlapped by company merge)
-    product = ws.cell(
+    product = _cell(
+        ws,
         row=1,
         column=col_span,
         value=meta.get("product_name") or "Horilla HR · Standard Reports",
@@ -508,8 +518,8 @@ def _write_letterhead(ws, company: dict, styles, meta: dict, col_span: int = 6) 
     # Leave column col_span free for the product label
     end_col = max(text_col, col_span - 1)
 
-    name_cell = ws.cell(
-        row=row, column=text_col, value=company.get("name") or "All companies"
+    name_cell = _cell(
+        ws, row=row, column=text_col, value=company.get("name") or "All companies"
     )
     name_cell.font = styles["company_name_font"]
     name_cell.alignment = styles["top_left"]
@@ -542,7 +552,7 @@ def _write_letterhead(ws, company: dict, styles, meta: dict, col_span: int = 6) 
             detail_lines.append(f"ZIP: {company['zip']}")
 
         for line in detail_lines:
-            cell = ws.cell(row=row, column=text_col, value=line)
+            cell = _cell(ws, row=row, column=text_col, value=line)
             cell.font = styles["company_meta_font"]
             cell.alignment = styles["left"]
             if end_col > text_col:
@@ -583,7 +593,7 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
 
     # Report title block
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
-    title_cell = ws.cell(row=row, column=1, value=title)
+    title_cell = _cell(ws, row=row, column=1, value=title)
     title_cell.font = styles["title_font"]
     title_cell.alignment = styles["left"]
     ws.row_dimensions[row].height = 26
@@ -595,7 +605,7 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     if domain_label:
         subtitle_bits.append(f"Domain  {domain_label}")
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
-    sub = ws.cell(row=row, column=1, value="    ·    ".join(subtitle_bits))
+    sub = _cell(ws, row=row, column=1, value="    ·    ".join(subtitle_bits))
     sub.font = styles["subtitle_font"]
     row += 2
 
@@ -624,14 +634,14 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     start_details = row
     for idx, (label, value) in enumerate(left_details):
         r = start_details + idx
-        ws.cell(row=r, column=1, value=label).font = styles["label_font"]
-        ws.cell(row=r, column=2, value=value).font = styles["meta_font"]
+        _cell(ws, row=r, column=1, value=label).font = styles["label_font"]
+        _cell(ws, row=r, column=2, value=value).font = styles["meta_font"]
         ws.merge_cells(start_row=r, start_column=2, end_row=r, end_column=3)
 
     for idx, (label, value) in enumerate(right_details):
         r = start_details + idx
-        ws.cell(row=r, column=4, value=label).font = styles["label_font"]
-        ws.cell(row=r, column=5, value=value).font = styles["meta_font"]
+        _cell(ws, row=r, column=4, value=label).font = styles["label_font"]
+        _cell(ws, row=r, column=5, value=value).font = styles["meta_font"]
         ws.merge_cells(start_row=r, start_column=5, end_row=r, end_column=6)
 
     row = start_details + max(len(left_details), len(right_details)) + 1
@@ -644,25 +654,25 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     row = _section_banner(ws, row, "Applied filters", styles, cols=6)
     if filters_pairs:
         for c_idx, heading in ((1, "Filter"), (3, "Selection")):
-            cell = ws.cell(row=row, column=c_idx, value=heading)
+            cell = _cell(ws, row=row, column=c_idx, value=heading)
             cell.font = styles["header_font"]
             cell.alignment = styles["left"]
         for col in range(1, 7):
-            c = ws.cell(row=row, column=col)
+            c = _cell(ws, row=row, column=col)
             c.fill = styles["header_fill"]
             c.border = styles["border"]
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=2)
         ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=6)
         row += 1
         for label, value in filters_pairs:
-            lcell = ws.cell(row=row, column=1, value=str(label))
+            lcell = _cell(ws, row=row, column=1, value=str(label))
             lcell.font = styles["filter_bold"]
             lcell.alignment = styles["left"]
-            vcell = ws.cell(row=row, column=3, value=str(value))
+            vcell = _cell(ws, row=row, column=3, value=str(value))
             vcell.font = styles["filter_font"]
             vcell.alignment = styles["left"]
             for col in range(1, 7):
-                c = ws.cell(row=row, column=col)
+                c = _cell(ws, row=row, column=col)
                 c.fill = styles["filter_fill"]
                 c.border = styles["filter_border"]
             ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=2)
@@ -672,7 +682,8 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
         row += 1
     else:
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
-        filter_cell = ws.cell(
+        filter_cell = _cell(
+            ws,
             row=row,
             column=1,
             value=filters_label or "Default period / no additional filters",
@@ -680,7 +691,7 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
         filter_cell.font = styles["filter_font"]
         filter_cell.alignment = styles["left"]
         for col in range(1, 7):
-            c = ws.cell(row=row, column=col)
+            c = _cell(ws, row=row, column=col)
             c.fill = styles["filter_fill"]
             c.border = styles["filter_border"]
         ws.row_dimensions[row].height = 22
@@ -709,11 +720,11 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     if narrative:
         row = _section_banner(ws, row, "Summary", styles, cols=6)
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
-        ncell = ws.cell(row=row, column=1, value=narrative)
+        ncell = _cell(ws, row=row, column=1, value=narrative)
         ncell.font = styles["meta_font"]
         ncell.alignment = styles["left"]
         for col in range(1, 7):
-            ws.cell(row=row, column=col).border = styles["border"]
+            _cell(ws, row=row, column=col).border = styles["border"]
         ws.row_dimensions[row].height = 36
         row += 2
 
@@ -730,7 +741,7 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
         kpi_headers += ["Prior", "Change"]
     kpi_headers.append("Notes")
     for col, text in enumerate(kpi_headers, start=1):
-        cell = ws.cell(row=row, column=col, value=text)
+        cell = _cell(ws, row=row, column=col, value=text)
         cell.font = styles["header_font"]
         cell.fill = styles["header_fill"]
         cell.border = styles["border"]
@@ -740,7 +751,7 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
 
     notes_col = len(kpi_headers)
     if not kpis:
-        cell = ws.cell(row=row, column=2, value="No KPI metrics for this report.")
+        cell = _cell(ws, row=row, column=2, value="No KPI metrics for this report.")
         cell.font = styles["meta_font"]
         row += 1
     else:
@@ -753,7 +764,7 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
             values.append(kpi.get("hint", "") or "")
 
             for col, val in enumerate(values, start=1):
-                cell = ws.cell(row=row, column=col, value=val)
+                cell = _cell(ws, row=row, column=col, value=val)
                 cell.border = styles["border"]
                 cell.font = (
                     styles["kpi_value_font"] if col == 3 else styles["kpi_label_font"]
@@ -792,13 +803,14 @@ def _write_cover(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     if message:
         row += 1
         row = _section_banner(ws, row, "Notes", styles, cols=6)
-        note = ws.cell(row=row, column=1, value=str(message))
+        note = _cell(ws, row=row, column=1, value=str(message))
         note.font = styles["meta_font"]
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=6)
         row += 1
 
     row += 2
-    footer = ws.cell(
+    footer = _cell(
+        ws,
         row=row,
         column=1,
         value=(
@@ -836,7 +848,7 @@ def _write_data_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     row = _write_letterhead(ws, company, styles, meta, col_span=col_count)
 
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=col_count)
-    banner = ws.cell(row=row, column=1, value=f"{title}  —  Detail")
+    banner = _cell(ws, row=row, column=1, value=f"{title}  —  Detail")
     banner.font = styles["title_font"]
     banner.alignment = styles["left"]
     ws.row_dimensions[row].height = 24
@@ -854,23 +866,24 @@ def _write_data_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None):
             if total > len(rows)
             else f"Rows: {len(rows)} (partial list)"
         )
-    meta_cell = ws.cell(
+    meta_cell = _cell(
+        ws,
         row=row,
         column=1,
         value=f"Period: {_period_label(period)}    ·    {rows_text}",
     )
     meta_cell.font = styles["subtitle_font"]
     for col in range(1, col_count + 1):
-        ws.cell(row=row, column=col).fill = styles["section_fill"]
+        _cell(ws, row=row, column=col).fill = styles["section_fill"]
     row += 1
 
     filters_label = meta.get("filters_label")
     if filters_label:
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=col_count)
-        fcell = ws.cell(row=row, column=1, value=f"Applied filters: {filters_label}")
+        fcell = _cell(ws, row=row, column=1, value=f"Applied filters: {filters_label}")
         fcell.font = styles["filter_font"]
         for col in range(1, col_count + 1):
-            c = ws.cell(row=row, column=col)
+            c = _cell(ws, row=row, column=col)
             c.fill = styles["filter_fill"]
             c.border = styles["filter_border"]
         row += 1
@@ -878,15 +891,15 @@ def _write_data_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None):
     row += 1  # spacer before table
 
     if not headers:
-        ws.cell(row=row, column=1, value="No tabular detail for this report.").font = (
-            styles["meta_font"]
-        )
+        _cell(
+            ws, row=row, column=1, value="No tabular detail for this report."
+        ).font = styles["meta_font"]
         _set_col_widths(ws, {"A": 48})
         return ws
 
     header_row = row
     for col, header in enumerate(headers, start=1):
-        cell = ws.cell(row=header_row, column=col, value=header)
+        cell = _cell(ws, row=header_row, column=col, value=header)
         cell.font = styles["header_font"]
         cell.fill = styles["header_fill"]
         cell.border = styles["border"]
@@ -907,7 +920,7 @@ def _write_data_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None):
                 isinstance(raw, str) and re.fullmatch(r"-?\d+(\.\d+)?%", raw.strip())
             )
             value = _coerce_cell(raw)
-            cell = ws.cell(row=excel_row, column=c_idx + 1, value=value)
+            cell = _cell(ws, row=excel_row, column=c_idx + 1, value=value)
             cell.font = styles["cell_font"]
             cell.border = styles["border"]
             cell.alignment = styles["left"]
@@ -937,16 +950,16 @@ def _write_data_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None):
 
         total_row = header_row + 1 + len(rows)
         total_font = XLFont(name="Calibri", size=10, bold=True, color=COLOR_PRIMARY)
-        ws.cell(row=total_row, column=1, value="Total / Count").font = total_font
-        ws.cell(row=total_row, column=1).fill = styles["section_fill"]
-        ws.cell(row=total_row, column=1).border = styles["border"]
+        _cell(ws, row=total_row, column=1, value="Total / Count").font = total_font
+        _cell(ws, row=total_row, column=1).fill = styles["section_fill"]
+        _cell(ws, row=total_row, column=1).border = styles["border"]
 
         for c_idx, header in enumerate(headers):
             col = c_idx + 1
             col_letter = get_column_letter(col)
             data_start = header_row + 1
             data_end = header_row + len(rows)
-            cell = ws.cell(row=total_row, column=col)
+            cell = _cell(ws, row=total_row, column=col)
             cell.fill = styles["section_fill"]
             cell.border = styles["border"]
             cell.font = total_font
@@ -1056,7 +1069,7 @@ def _write_chart_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None)
     row = _write_letterhead(ws, company, styles, meta, col_span=5)
 
     ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
-    banner = ws.cell(row=row, column=1, value="Charts")
+    banner = _cell(ws, row=row, column=1, value="Charts")
     banner.font = styles["title_font"]
     banner.alignment = styles["left"]
     ws.row_dimensions[row].height = 24
@@ -1074,7 +1087,7 @@ def _write_chart_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None)
         headers = ["Category"] + [s.get("name") or "Series" for s in series_list]
         header_row = row
         for col, header in enumerate(headers, start=1):
-            cell = ws.cell(row=row, column=col, value=header)
+            cell = _cell(ws, row=row, column=col, value=header)
             cell.font = styles["header_font"]
             cell.fill = styles["header_fill"]
             cell.border = styles["border"]
@@ -1088,7 +1101,7 @@ def _write_chart_sheet(wb, payload: dict[str, Any], meta: Optional[dict] = None)
                 data = series.get("data") or []
                 values.append(_coerce_cell(data[idx] if idx < len(data) else ""))
             for col, val in enumerate(values, start=1):
-                cell = ws.cell(row=row, column=col, value=val)
+                cell = _cell(ws, row=row, column=col, value=val)
                 cell.font = styles["cell_font"]
                 cell.border = styles["border"]
                 if idx % 2 == 1:

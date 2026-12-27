@@ -1094,7 +1094,7 @@ def payslip_export(request):
             if employer_contribution > 0:
                 table5_data.append(
                     {
-                        "Employee": Employee.objects.get(id=employ),
+                        "Employee": str(Employee.objects.get(id=employ)),
                         "Employer Contribution": employer_contribution,
                         "Employee Contribution": employee_contribution,
                     }

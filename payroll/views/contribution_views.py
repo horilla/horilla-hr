@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import has_export_access
 from horilla.decorators import login_required, permission_required
+from horilla.export_safety import safe_text_cell
 from horilla.http.response import HorillaRedirect
 from payroll.methods import contributions
 from payroll.models.models import Deduction, PayPeriodSettings, Payslip
@@ -157,6 +158,7 @@ def contribution_export(request):
     name = f"contributions_{start:%Y%m%d}_{end:%Y%m%d}.csv"
     response["Content-Disposition"] = f'attachment; filename="{name}"'
 
+    # Titles, names and badge ids are free text.
     writer = csv.writer(response)
     writer.writerow(
         [
@@ -175,9 +177,9 @@ def contribution_export(request):
         for line in contributions.breakdown(payslips, row["id"]):
             writer.writerow(
                 [
-                    row["title"],
-                    line["employee"].badge_id or "",
-                    str(line["employee"]),
+                    safe_text_cell(row["title"]),
+                    safe_text_cell(line["employee"].badge_id or ""),
+                    safe_text_cell(str(line["employee"])),
                     line["start_date"],
                     line["end_date"],
                     line["status"],
