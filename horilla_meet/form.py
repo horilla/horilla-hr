@@ -1,6 +1,6 @@
 from base.forms import ModelForm, forms
-from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla.horilla_middlewares import _thread_locals
+from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_meet.models import *
 from recruitment.methods import visible_candidates
 

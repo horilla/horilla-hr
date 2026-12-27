@@ -56,8 +56,8 @@ from horilla.decorators import (
     scoped_manager_can_enter,
 )
 from horilla.http.response import HorillaRedirect, with_bulk_result
-from notifications.signals import notify
 from horilla.write_rules import own_write_rule
+from notifications.signals import notify
 
 
 def _clean_requested_data_none_strings(requested_data):

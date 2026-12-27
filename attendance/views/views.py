@@ -139,8 +139,8 @@ from horilla.decorators import (
     scoped_ids,
     scoped_manager_can_enter,
 )
-from notifications.signals import notify
 from horilla.write_rules import own_write_rule
+from notifications.signals import notify
 
 
 def attendance_validate(attendance):

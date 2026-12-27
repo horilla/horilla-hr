@@ -10,10 +10,11 @@ import datetime
 
 from django.urls import reverse
 
-from horilla.tests.security.base import SecurityProofCase
-from horilla.tests.security.test_release_b1_wp8b_reports import grant, text
-from horilla.tests.security.test_release_b1_wp8b_reports import refused as turned_away
 from horilla.testkit.factories import make_contract, make_payslip
+from horilla.tests.security.base import SecurityProofCase
+from horilla.tests.security.test_release_b1_wp8b_reports import grant
+from horilla.tests.security.test_release_b1_wp8b_reports import refused as turned_away
+from horilla.tests.security.test_release_b1_wp8b_reports import text
 
 TODAY = datetime.date.today()
 FIRST = TODAY.replace(day=1)

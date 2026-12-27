@@ -24,7 +24,6 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 
 from base.methods import (
-    has_export_access,
     closest_numbers,
     eval_validate,
     export_data,
@@ -32,6 +31,7 @@ from base.methods import (
     generate_colors,
     get_key_instances,
     get_session_company,
+    has_export_access,
     parse_id_list,
     sortby,
 )
@@ -47,6 +47,7 @@ from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from payroll.context_processors import get_active_employees
 from payroll.filters import ContractFilter, ContractReGroup, PayslipFilter
@@ -69,7 +70,6 @@ from payroll.models.models import (
 )
 from payroll.models.payroll_batch import PayrollBatch
 from payroll.models.tax_models import PayrollSettings
-from horilla.write_rules import own_write_rule
 
 # Create your views here.
 

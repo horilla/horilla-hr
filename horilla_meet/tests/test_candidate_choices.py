@@ -9,11 +9,7 @@ from django.utils import timezone
 
 from horilla.testkit.factories import make_candidate, make_recruitment
 from horilla_meet.models import GoogleMeeting
-from horilla_meet.tests.test_update_permissions import (
-    HX,
-    MeetUpdateAccessBase,
-    _grant,
-)
+from horilla_meet.tests.test_update_permissions import HX, MeetUpdateAccessBase, _grant
 
 
 class CandidateChoiceTests(MeetUpdateAccessBase):

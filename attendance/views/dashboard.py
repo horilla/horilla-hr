@@ -29,11 +29,7 @@ from attendance.models import (
     AttendanceValidationCondition,
 )
 from attendance.views.views import strtime_seconds
-from base.methods import (
-    filtersubordinates,
-    get_subordinate_employee_ids,
-    paginator_qry,
-)
+from base.methods import filtersubordinates, get_subordinate_employee_ids, paginator_qry
 from base.models import Department
 from base.templatetags.basefilters import is_reportingmanager
 from employee.models import Employee

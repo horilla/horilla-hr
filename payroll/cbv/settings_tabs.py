@@ -22,7 +22,6 @@ from payroll.cbv.pay_adjustments import PayAdjustmentListView
 from payroll.cbv.payslip_automation import PaySlipAutomationListView
 from payroll.cbv.salary_structure import SalaryStructureListView
 
-
 # The settings page opens for whoever may view at least one of its tabs.
 SETTINGS_PERMISSIONS = (
     "payroll.view_salarystructure",

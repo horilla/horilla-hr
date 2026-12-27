@@ -10,11 +10,7 @@ from django.contrib.auth.models import Permission
 from django.db.models import Sum
 from rest_framework.test import APIClient
 
-from attendance.models import (
-    Attendance,
-    AttendanceLateComeEarlyOut,
-    AttendanceOverTime,
-)
+from attendance.models import Attendance, AttendanceLateComeEarlyOut, AttendanceOverTime
 from base.models import DefaultExportPermission, Department
 from base.tests.test_shift_resolver import make_row
 from employee.models import EmployeeWorkInformation
