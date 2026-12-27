@@ -393,6 +393,34 @@ def is_geofencing_enabled(request):
     return bool(employee is not None and location_sites(employee, company))
 
 
+def _selected_or_employee_company(request):
+    selected_company = request.session.get("selected_company")
+    if selected_company and selected_company != "all":
+        return Company.objects.filter(id=selected_company).first()
+    employee = getattr(request.user, "employee_get", None)
+    return employee.get_company() if employee else None
+
+
+@register.filter(name="is_gps_tracking_enabled")
+def is_gps_tracking_enabled(request):
+    """Return True when GPS location tracking is enabled for the active company."""
+    from attendance.methods.location import get_gps_settings
+
+    company = _selected_or_employee_company(request)
+    enable_gps, _require_gps = get_gps_settings(company)
+    return enable_gps
+
+
+@register.filter(name="is_gps_location_required")
+def is_gps_location_required(request):
+    """Return True when GPS location is mandatory for Check-In/Check-Out."""
+    from attendance.methods.location import get_gps_settings
+
+    company = _selected_or_employee_company(request)
+    enable_gps, require_gps = get_gps_settings(company)
+    return enable_gps and require_gps
+
+
 @register.filter(name="is_asset_fine_enabled")
 def is_asset_fine_enabled(request):
     """

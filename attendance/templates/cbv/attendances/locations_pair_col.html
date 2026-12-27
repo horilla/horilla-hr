@@ -1,0 +1,5 @@
+{% load i18n %}
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; width: 100%;">
+    {% include "cbv/attendances/location_col.html" with kind="check_in" title=check_in_title latitude=check_in_latitude longitude=check_in_longitude address=check_in_address timestamp=check_in_timestamp maps_url=check_in_maps_url %}
+    {% include "cbv/attendances/location_col.html" with kind="check_out" title=check_out_title latitude=check_out_latitude longitude=check_out_longitude address=check_out_address timestamp=check_out_timestamp maps_url=check_out_maps_url %}
+</div>
