@@ -261,6 +261,17 @@ def can_manage_project_content(user, project, perm):
     )
 
 
+def manageable_projects(user, perm):
+    """The projects ``can_manage_project_content`` lets the user add to or
+    change: all of them with ``perm``, otherwise the ones the user manages."""
+    if user.is_superuser or user.has_perm(perm):
+        return Project.objects.all()
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return Project.objects.none()
+    return Project.objects.filter(managers=employee).distinct()
+
+
 def can_change_task(user, task):
     """Who may edit or archive a task: a superuser, a holder of the change
     permission, a manager of its project or one of its task managers."""

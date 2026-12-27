@@ -17,7 +17,7 @@ from horilla_views.generic.cbv.views import HorillaFormView
 
 # from project.decorator import project_delete_permission
 from project.forms import ProjectStageForm
-from project.methods import can_manage_project_content
+from project.methods import can_manage_project_content, manageable_projects
 from project.models import Project, ProjectStage
 
 logger = logging.getLogger(__name__)
@@ -61,29 +61,33 @@ class ProjectStageCreateForm(HorillaFormView):
         return super().post(request, *args, pk=pk, **kwargs)
 
     def get(self, request, *args, pk=None, **kwargs):
-        if request.GET.get("project_id"):
-            project_id = request.GET.get("project_id")
-        else:
-            project_id = self.kwargs.get("project_id")
-        stage_id = self.kwargs.get("pk")
-        if project_id:
-            try:
-                if project_id:
-                    project = Project.objects.filter(id=project_id).first()
-                elif stage_id:
-                    project = ProjectStage.objects.filter(id=stage_id).first().project
-                if (
-                    request.user.employee_get in project.managers.all()
-                    or request.user.is_superuser
-                ):
-                    return super().get(request, *args, pk=pk, **kwargs)
-                else:
-                    return handle_no_permission(request)
-            except Exception as e:
-                logger.error(e)
+        # Opening the form follows the rule of saving it, for every project the
+        # request names: the one of the stage and the one the form is opened for.
+        stage_id = pk or self.kwargs.get("pk")
+        project_ids = [
+            value
+            for value in (
+                request.GET.get("project_id"),
+                request.GET.get("project"),
+                self.kwargs.get("project_id"),
+            )
+            if value and str(value).isdigit()
+        ]
+        projects = list(Project.objects.filter(id__in=project_ids))
+        if len(projects) != len({str(value) for value in project_ids}):
+            return HorillaRedirect(request, message=_("Something went wrong!"))
+        if stage_id:
+            stage = ProjectStage.objects.filter(id=stage_id).first()
+            if stage is None:
                 return HorillaRedirect(request, message=_("Something went wrong!"))
-        else:
-            return super().get(request, *args, pk=pk, **kwargs)
+            projects.append(stage.project)
+        perm = "project.change_projectstage" if stage_id else "project.add_projectstage"
+        if not all(
+            can_manage_project_content(request.user, project, perm)
+            for project in projects
+        ):
+            return handle_no_permission(request)
+        return super().get(request, *args, pk=pk, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -138,7 +142,9 @@ class StageDynamicCreateForm(ProjectStageCreateForm):
             form.fields["project"].widget = forms.Select(
                 attrs={"class": "oh-select oh-select-2 w-100 oh-select2"}
             )
-            form.fields["project"].queryset = Project.objects.all()
+            form.fields["project"].queryset = manageable_projects(
+                self.request.user, "project.add_projectstage"
+            )
 
         return form
 
