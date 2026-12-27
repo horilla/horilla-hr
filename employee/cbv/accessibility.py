@@ -34,6 +34,14 @@ def may_read_employee(user, employee) -> bool:
     )
 
 
+def may_read_work_information(user, employee) -> bool:
+    """As may_read_employee, and holders of the view permission of the work
+    information."""
+    return may_read_employee(user, employee) or holds_permission_over(
+        user, "employee.view_employeeworkinformation", employee
+    )
+
+
 def works_in_reach(user, employee) -> bool:
     """
     The employee works in a company the user may work in: the user's own, and

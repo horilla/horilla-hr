@@ -433,6 +433,14 @@ def own_people_ids(request):
     return [employee.id, *get_subordinate_employee_ids(request)]
 
 
+def managed_employees(request, queryset, perm="employee.view_employee"):
+    """The rows of an Employee queryset for figures and lists about staff: all
+    with the view permission, else the people who report to the caller."""
+    if request.user.has_perm(perm):
+        return queryset
+    return queryset.filter(pk__in=get_subordinate_employee_ids(request))
+
+
 def can_view_shift_request(user, shift_request):
     """The requester, the employee asked to take the shift, a holder of the
     view permission, or the reporting manager of either."""

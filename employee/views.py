@@ -62,6 +62,7 @@ from base.methods import (
     get_pagination,
     get_session_company,
     has_export_access,
+    managed_employees,
     parse_id_list,
     sortby,
 )
@@ -1878,7 +1879,6 @@ def employee_view_update(request, obj_id, **kwargs):
         may_change_bank = employees_in_scope(
             request, [employee.id], "employee.change_employeebankdetails"
         )
-        additional_form = None
         bank_form = None
         if may_change_bank or request.user.has_perm(
             "employee.view_employeebankdetails"
@@ -1888,6 +1888,7 @@ def employee_view_update(request, obj_id, **kwargs):
                     employee_id=employee
                 ).first()
             )
+        additional_form = None
         account = employee.employee_user_id
         may_change_login = account is not None and may_change_login_address(
             request.user, account
@@ -1938,9 +1939,9 @@ def employee_view_update(request, obj_id, **kwargs):
                 #     ).first()
                 # )
             elif request.POST.get("form") == "bank":
-                instance = EmployeeBankDetails.objects.filter(
                 if not may_change_bank:
                     return handle_no_permission(request)
+                instance = EmployeeBankDetails.objects.filter(
                     employee_id=employee
                 ).first()
                 bank_form = EmployeeBankDetailsUpdateForm(
@@ -3916,7 +3917,7 @@ def dashboard(request):
 @login_required
 @hx_request_required
 def total_employees_count(request):
-    employees = Employee.objects.all().count()
+    employees = managed_employees(request, Employee.objects.all()).count()
     return HttpResponse(employees)
 
 
@@ -3925,11 +3926,16 @@ def total_employees_count(request):
 def joining_today_count(request):
     newbies_today = 0
     if apps.is_installed("recruitment"):
-        Candidate = get_horilla_model_class(app_label="recruitment", model="candidate")
-        newbies_today = Candidate.objects.filter(
-            joining_date__range=[date.today(), date.today() + timedelta(days=1)],
-            is_active=True,
-        ).count()
+        from recruitment.methods import visible_candidates
+
+        newbies_today = (
+            visible_candidates(request.user)
+            .filter(
+                joining_date__range=[date.today(), date.today() + timedelta(days=1)],
+                is_active=True,
+            )
+            .count()
+        )
     return HttpResponse(newbies_today)
 
 
@@ -3938,15 +3944,20 @@ def joining_today_count(request):
 def joining_week_count(request):
     newbies_week = 0
     if apps.is_installed("recruitment"):
-        Candidate = get_horilla_model_class(app_label="recruitment", model="candidate")
-        newbies_week = Candidate.objects.filter(
-            joining_date__range=[
-                week_start(date.today()),
-                week_start(date.today()) + timedelta(days=6),
-            ],
-            is_active=True,
-            hired=True,
-        ).count()
+        from recruitment.methods import visible_candidates
+
+        newbies_week = (
+            visible_candidates(request.user)
+            .filter(
+                joining_date__range=[
+                    week_start(date.today()),
+                    week_start(date.today()) + timedelta(days=6),
+                ],
+                is_active=True,
+                hired=True,
+            )
+            .count()
+        )
     return HttpResponse(newbies_week)
 
 
@@ -3956,10 +3967,14 @@ def leave_today_count(request):
     leave_today = 0
     if apps.is_installed("leave"):
         LeaveRequest = get_horilla_model_class(app_label="leave", model="leaverequest")
-        leave_today = LeaveRequest.objects.filter(
-            Q(start_date__lte=date.today(), end_date__gte=date.today()),
-            status__in=["approved", "cancel_requested"],
-            is_active=True,
+        leave_today = filtersubordinates(
+            request,
+            LeaveRequest.objects.filter(
+                Q(start_date__lte=date.today(), end_date__gte=date.today()),
+                status__in=["approved", "cancel_requested"],
+                is_active=True,
+            ),
+            "leave.view_leaverequest",
         ).count()
     return HttpResponse(leave_today)
 
@@ -3973,7 +3988,7 @@ def dashboard_employee(request):
         _("Active"),
         _("In-Active"),
     ]
-    employees = Employee.objects.filter()
+    employees = managed_employees(request, Employee.objects.filter())
     response = {
         "dataSet": [
             {
@@ -3999,7 +4014,7 @@ def dashboard_employee_gender(request):
     This method is used to filter out gender vise employees
     """
     labels = [_("Male"), _("Female"), _("Other")]
-    employees = Employee.objects.filter(is_active=True)
+    employees = managed_employees(request, Employee.objects.filter(is_active=True))
 
     response = {
         "dataSet": [
@@ -4024,22 +4039,13 @@ def dashboard_employee_department(request):
     """
     labels = []
     count = []
+    employees = managed_employees(request, Employee.objects.filter(is_active=True))
     departments = Department.objects.all()
     for dept in departments:
-        if len(
-            Employee.objects.filter(
-                employee_work_info__department_id__department=dept, is_active=True
-            )
-        ):
+        total = employees.filter(employee_work_info__department_id=dept).count()
+        if total:
             labels.append(dept.department)
-            count.append(
-                len(
-                    Employee.objects.filter(
-                        employee_work_info__department_id__department=dept,
-                        is_active=True,
-                    )
-                )
-            )
+            count.append(total)
     response = {
         "dataSet": [{"label": "Department", "data": count}],
         "labels": labels,
