@@ -44,7 +44,10 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accessibility.decorators import enter_if_accessible
-from accessibility.methods import update_employee_accessibility_cache
+from accessibility.methods import (
+    can_edit_own_profile,
+    update_employee_accessibility_cache,
+)
 from accessibility.middlewares import ACCESSIBILITY_CACHE_USER_KEYS
 from accessibility.models import DefaultAccessibility
 from base.backends import ConfiguredEmailBackend
@@ -152,6 +155,7 @@ from horilla.week import week_start
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
 from horilla_auth.methods import generate_random_password
 from horilla_auth.models import HorillaUser
+from horilla_documents.access import visible_document_requests, visible_documents
 from horilla_documents.forms import (
     DocumentForm,
     DocumentRejectForm,
@@ -623,12 +627,11 @@ def document_request_view(request):
     """
     previous_data = request.GET.urlencode()
     filter_class = DocumentRequestFilter()
-    document_requests = DocumentRequest.objects.all()
-    documents = Document.objects.filter(document_request_id__isnull=False)
-    documents = filtersubordinates(
-        request=request,
-        perm="horilla_documents.view_documentrequest",
-        queryset=documents,
+    document_requests = visible_document_requests(
+        request, DocumentRequest.objects.all()
+    )
+    documents = visible_documents(
+        request, Document.objects.filter(document_request_id__isnull=False)
     )
     documents = group_by_queryset(
         documents, "document_request_id", request.GET.get("page"), "page"
@@ -652,9 +655,11 @@ def document_filter_view(request):
     """
     This method is used to filter employee.
     """
-    document_requests = DocumentRequest.objects.all()
+    document_requests = visible_document_requests(
+        request, DocumentRequest.objects.all()
+    )
     previous_data = request.GET.urlencode()
-    documents = DocumentRequestFilter(request.GET).qs
+    documents = visible_documents(request, DocumentRequestFilter(request.GET).qs)
     documents = documents.exclude(document_request_id__isnull=True).order_by(
         "-document_request_id"
     )
@@ -1314,6 +1319,20 @@ def document_bulk_reject(request):
     )
 
 
+def may_edit_own_or_report(request, employee_id, perm):
+    """
+    May the caller change the personal or bank details of this employee?
+
+    Yes with ``perm``, and for the caller's reports. The own details follow the
+    profile edit switch, as on every other way to change them.
+    """
+    if request.user.has_perm(perm):
+        return True
+    if str(employee_id) == str(request.user.employee_get.pk):
+        return can_edit_own_profile(request.user)
+    return employees_in_scope(request, [employee_id], perm)
+
+
 @login_required
 @require_http_methods(["POST"])
 @own_write_rule("own bank details")
@@ -1322,6 +1341,10 @@ def employee_profile_bank_details(request):
     This method is used to fill self bank details
     """
     employee = request.user.employee_get
+    if not may_edit_own_or_report(
+        request, employee.pk, "employee.change_employeebankdetails"
+    ):
+        return handle_no_permission(request)
     instance = EmployeeBankDetails.objects.filter(employee_id=employee).first()
     form = EmployeeBankDetailsUpdateForm(request.POST, instance=instance)
     if form.is_valid():
@@ -2112,9 +2135,7 @@ def employee_create_update_personal_info(request, obj_id=None):
     if obj_id is None:
         if not request.user.has_perm("employee.add_employee"):
             return handle_no_permission(request)
-    elif not employees_in_scope(
-        request, [obj_id], "employee.change_employee", include_self=True
-    ):
+    elif not may_edit_own_or_report(request, obj_id, "employee.change_employee"):
         return handle_no_permission(request)
     employee = Employee.objects.filter(id=obj_id).first()
     form = EmployeeForm(request.POST, request.FILES, instance=employee)
@@ -2230,8 +2251,8 @@ def employee_update_bank_details(request, obj_id=None):
     """
     This method is used to render form to create employee's bank information.
     """
-    if not employees_in_scope(
-        request, [obj_id], "employee.change_employeebankdetails", include_self=True
+    if not may_edit_own_or_report(
+        request, obj_id, "employee.change_employeebankdetails"
     ):
         return handle_no_permission(request)
     employee = Employee.objects.filter(id=obj_id).first()
@@ -3172,9 +3193,7 @@ def employee_bank_details_view_create(request, obj_id):
     args:
         obj_id : employee instance id
     """
-    if not employees_in_scope(
-        request, [obj_id], "employee.add_employeebankdetails", include_self=True
-    ):
+    if not may_edit_own_or_report(request, obj_id, "employee.add_employeebankdetails"):
         return handle_no_permission(request)
     employee = Employee.objects.get(id=obj_id)
     form = EmployeeForm(instance=employee)
@@ -3207,11 +3226,10 @@ def employee_bank_details_view_update(request, obj_id):
     employee_bank_instance = EmployeeBankDetails.objects.get(id=obj_id)
     # The account salary is paid into: the same rule as the API fix for
     # GHSA-39gq-9wwx-p8hx, applied to the web route.
-    if not employees_in_scope(
+    if not may_edit_own_or_report(
         request,
-        [employee_bank_instance.employee_id_id],
+        employee_bank_instance.employee_id_id,
         "employee.change_employeebankdetails",
-        include_self=True,
     ):
         return handle_no_permission(request)
     form = EmployeeForm(instance=employee_bank_instance.employee_id)
