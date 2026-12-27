@@ -3,13 +3,13 @@ This page handles the cbv methods for existing process
 """
 
 import json
-import re
 from datetime import datetime, timedelta
 from urllib.parse import urlencode, urlparse
 
 from django import forms
 from django.apps import apps
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q
 from django.http import HttpResponse, JsonResponse
@@ -24,8 +24,13 @@ from django.views import View
 from base.context_processors import intial_notice_period
 from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_horilla_model_class, handle_no_permission
+from horilla.methods import (
+    get_horilla_model_class,
+    handle_no_permission,
+    pin_posted_choice,
+)
 from horilla_views.cbv_methods import (
+    RecordAccessMixin,
     hx_request_required,
     login_required,
     permission_required,
@@ -74,15 +79,25 @@ from offboarding.scope import (
     CHANGE_PERM,
     can_add_to_offboarding,
     can_offboard_employee,
+    can_view_offboarding,
     can_view_offboarding_employee,
     managed_offboarding_ids,
+    manages_offboarding,
+    manages_offboarding_task,
+    may_cross_archived_stage,
+    moving_to_stage,
     scope_stage_move,
     visible_offboarding_employees,
+    visible_offboardings,
 )
-from offboarding.templatetags.offboarding_filter import (
-    any_manager,
-    is_offboarding_manager,
-)
+
+
+class OffboardingBoardMixin(RecordAccessMixin):
+    """The pages of one offboarding, for the people who may open its board."""
+
+    record_model = Offboarding
+    record_rule = staticmethod(can_view_offboarding)
+    refuse_missing = True
 
 
 def offboarding_pipeline_modal_success_response(
@@ -302,6 +317,16 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
                 )
                 return self.form_invalid(form)
             if form.instance.pk:
+                target = form.cleaned_data.get("stage_id")
+                if original is None or not may_cross_archived_stage(
+                    self.request.user, original, target
+                ):
+                    form.add_error(None, _("You don't have permission."))
+                    return self.form_invalid(form)
+                with moving_to_stage(
+                    OffboardingEmployee.objects.filter(pk=original.pk), target
+                ):
+                    form.save()
                 message = _("Updated Employee")
             else:
                 message = _("Added Employee")
@@ -319,7 +344,6 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
                     redirect=reverse("offboarding-pipeline"),
                     icon="information",
                 )
-            form.save()
             messages.success(self.request, message)
             return offboarding_pipeline_modal_success_response(self.request)
 
@@ -621,9 +645,9 @@ def offboarding_pipeline_actions(request, offboarding):
     (which renders them inline in the pipeline content's own header instead).
     """
     actions = []
-    if request.user.has_perm(
-        "offboarding.add_offboardingstage"
-    ) or is_offboarding_manager(request.user.employee_get):
+    if manages_offboarding(
+        request.user, offboarding, "offboarding.add_offboardingstage"
+    ):
         actions.append(
             {
                 "action": _("Add Stage"),
@@ -648,9 +672,7 @@ def offboarding_pipeline_actions(request, offboarding):
                 """,
             }
         )
-    if request.user.has_perm(
-        "offboarding.change_offboarding"
-    ) or is_offboarding_manager(request.user.employee_get):
+    if manages_offboarding(request.user, offboarding, "offboarding.change_offboarding"):
         actions.append(
             {
                 "action": _("Edit"),
@@ -700,7 +722,10 @@ class PipeLineTabView(HorillaTabView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        offboardings = self.filter_class(self.request.GET).qs.filter(is_active=True)
+        offboardings = visible_offboardings(
+            self.request.user,
+            self.filter_class(self.request.GET).qs.filter(is_active=True),
+        )
         view_type = offboarding_view_type(self.request)
         self.tabs = []
         # Employees on each offboarding's board, not how many stages it has.
@@ -712,9 +737,14 @@ class PipeLineTabView(HorillaTabView):
         # the full, unfiltered total no matter what's actually showing.
         employee_qs = PipelineEmployeeFilter(
             self.request.GET,
-            queryset=OffboardingEmployee.objects.filter(
-                stage_id__offboarding_id__in=offboardings.values_list("pk", flat=True),
-                stage_id__is_active=True,
+            queryset=visible_offboarding_employees(
+                self.request.user,
+                OffboardingEmployee.objects.filter(
+                    stage_id__offboarding_id__in=offboardings.values_list(
+                        "pk", flat=True
+                    ),
+                    stage_id__is_active=True,
+                ),
             ),
         ).qs
         employee_counts = dict(
@@ -750,7 +780,7 @@ class PipeLineTabView(HorillaTabView):
     ),
     name="dispatch",
 )
-class OffboardingPipelineContentShell(TemplateView):
+class OffboardingPipelineContentShell(OffboardingBoardMixin, TemplateView):
     """
     Shell rendered for a single offboarding's pipeline tab - shows the
     offboarding-level actions (previously the tab bar's own kebab) above
@@ -786,7 +816,7 @@ class OffboardingPipelineContentShell(TemplateView):
     ),
     name="dispatch",
 )
-class OffboardingPipelineTabNav(HorillaNavView):
+class OffboardingPipelineTabNav(OffboardingBoardMixin, HorillaNavView):
     """
     Navbar of an offboarding's pipeline tab with the Add employee button and the
     offboarding actions.
@@ -802,10 +832,7 @@ class OffboardingPipelineTabNav(HorillaNavView):
         if offboarding:
             self.nav_title = offboarding.title
 
-        employee = getattr(self.request.user, "employee_get", None)
-        if self.request.user.has_perm("offboarding.add_offboardingemployee") or (
-            employee and is_offboarding_manager(employee)
-        ):
+        if can_add_to_offboarding(self.request.user, offboarding):
             first_stage = (
                 OffboardingStage.objects.filter(
                     offboarding_id=offboarding_id, is_active=True
@@ -828,10 +855,18 @@ class OffboardingPipelineTabNav(HorillaNavView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
-class OffboardingPipelineStage(Pipeline):
+@method_decorator(
+    any_manager_can_enter(
+        "offboarding.view_offboarding", offboarding_employee_can_enter=True
+    ),
+    name="dispatch",
+)
+class OffboardingPipelineStage(OffboardingBoardMixin, Pipeline):
     """
     Offboarding Pipeline Stage
     """
+
+    record_kwarg = "offboarding_id"
 
     model = OffboardingEmployee
     filter_class = PipelineEmployeeFilter
@@ -875,8 +910,16 @@ class OffboardingPipelineStage(Pipeline):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        # Only the leavers the reader may see are counted.
+        visible = visible_offboarding_employees(
+            self.request.user, OffboardingEmployee.objects.all()
+        )
         queryset = queryset.annotate(
-            employee_count=Count("offboardingemployee", distinct=True)
+            employee_count=Count(
+                "offboardingemployee",
+                filter=Q(offboardingemployee__in=visible.values("pk")),
+                distinct=True,
+            )
         )
         self.queryset = queryset.order_by("sequence")
         return self.queryset
@@ -892,10 +935,13 @@ class OffboardingPipelineStage(Pipeline):
         is_filtered = bool(self.request.GET.get("custom_field")) or any(
             self.request.GET.get(name) for name in PipelineEmployeeFilter.base_filters
         )
+        visible = visible_offboarding_employees(
+            self.request.user, OffboardingEmployee.objects.all()
+        )
         for stage in context["groups"]:
             stage_employees = PipelineEmployeeFilter(
                 self.request.GET,
-                queryset=OffboardingEmployee.objects.filter(stage_id=stage.pk),
+                queryset=visible.filter(stage_id=stage.pk),
             ).qs
             # get_queryset()'s own employee_count annotation counts every
             # employee in the stage, unfiltered -- PipelineStageFilter (this
@@ -911,7 +957,7 @@ class OffboardingPipelineStage(Pipeline):
 
 
 @method_decorator(login_required, name="dispatch")
-class OffboardingKanbanView(HorillaKanbanView):
+class OffboardingKanbanView(OffboardingBoardMixin, HorillaKanbanView):
     """
     Offboarding Kanban View
     """
@@ -1043,17 +1089,11 @@ class OffboardingKanbanView(HorillaKanbanView):
         return related_groups
 
     def get_queryset(self):
-        """Everybody for holders of the view permission and managers; anyone
-        else sees only their own offboarding record (as the list view does)."""
-        queryset = super().get_queryset()
-        user = self.request.user
-        if not (
-            user.has_perm("offboarding.view_offboarding")
-            or any_manager(user.employee_get)
-        ):
-            queryset = queryset.filter(employee_id=user.employee_get)
-        self.queryset = queryset
-        return queryset
+        """The leavers the reader may see (as the list view does)."""
+        self.queryset = visible_offboarding_employees(
+            self.request.user, super().get_queryset()
+        )
+        return self.queryset
 
     def has_kanban_change_permission(self):
         # Scoped per offboarding in kanban_move_item (scope_stage_move).
@@ -1094,7 +1134,8 @@ class OffboardingKanbanView(HorillaKanbanView):
         if blocked:
             messages.error(self.request, blocked)
             return JsonResponse({"error": blocked}, status=409)
-        updated = self.assign_kanban_values(employees, order, group=stage)
+        with moving_to_stage(employees, stage):
+            updated = self.assign_kanban_values(employees, order, group=stage)
         messages.success(self.request, _("Stage updated"))
         return JsonResponse({"status": "success", "updated": updated})
 
@@ -1233,13 +1274,14 @@ class OffboardingEmployeeList(HorillaListView):
         ).values_list("pk", flat=True)
         self.request.managing_offboardings = self.managing_offboardings
 
-        stage_id = self.request.GET.get("offboarding_stage_id")
-        context["stage"] = (
-            OffboardingStage.objects.filter(pk=stage_id).first() if stage_id else None
-        )
+        stage = self.requested_stage()
+        if stage and not can_view_offboarding(self.request.user, stage.offboarding_id):
+            stage = None
+        stage_id = stage.pk if stage else None
+        context["stage"] = stage
         tasks = (
-            OffboardingTask.objects.filter(stage_id=stage_id)
-            if stage_id
+            OffboardingTask.objects.filter(stage_id=stage)
+            if stage
             else OffboardingTask.objects.none()
         )
         header_attrs = dict(context.get("header_attrs") or {})
@@ -1284,9 +1326,10 @@ class OffboardingEmployeeList(HorillaListView):
                 )
             )
         context["header_attrs"] = header_attrs
-        if self.request.user.has_perm(
-            "perms.offboarding.add_offboardingtask"
-        ) or any_manager(self.request.user.employee_get):
+        if stage and (
+            self.request.user.has_perm("offboarding.add_offboardingtask")
+            or stage.offboarding_id_id in managed_offboarding_ids(self.request.user)
+        ):
             context["columns"].append(
                 (
                     f"""
@@ -1315,23 +1358,45 @@ class OffboardingEmployeeList(HorillaListView):
             )
         return context
 
+    def requested_stage(self):
+        """The stage named by the address of this list."""
+        stage_id = self.request.GET.get("offboarding_stage_id") or ""
+        if not stage_id.isdigit():
+            return None
+        return OffboardingStage.objects.filter(pk=stage_id).first()
+
+    def may_move_employees(self, stage):
+        user = self.request.user
+        return user.has_perm(
+            CHANGE_PERM
+        ) or stage.offboarding_id_id in managed_offboarding_ids(user)
+
+    def updatable_tasks(self, stage):
+        """The tasks of ``stage`` whose status the caller may set."""
+        user = self.request.user
+        tasks = OffboardingTask.objects.filter(stage_id=stage)
+        if user.has_perm(CHANGE_PERM) or user.has_perm(
+            "offboarding.change_employeetask"
+        ):
+            return list(tasks)
+        return [task for task in tasks if manages_offboarding_task(user, task)]
+
     def bulk_update_accessibility(self):
-        return (
-            self.request.user.has_perm("offboarding.change_offboardingstage")
-            or self.request.user.has_perm("offboarding.change_offboarding")
-            or any_manager(self.request.user.employee_get)
+        """Asked for the stage of the address: its leavers may be moved, or the
+        status of one of its tasks may be set."""
+        stage = self.requested_stage()
+        return stage is not None and bool(
+            self.may_move_employees(stage) or self.updatable_tasks(stage)
         )
 
     def get_bulk_form(self):
         form = super().get_bulk_form()
-        offboarding_id = self.request.GET.get("offboarding_id")
-        offboarding_stage_id = self.request.GET.get("offboarding_stage_id")
-        form.fields.get("stage_id").queryset = form.fields.get(
-            "stage_id"
-        ).queryset.filter(offboarding_id=offboarding_id)
+        stage = self.requested_stage()
+        form.fields["stage_id"].queryset = form.fields["stage_id"].queryset.filter(
+            offboarding_id=stage.offboarding_id
+        )
 
-        tasks = OffboardingTask.objects.filter(stage_id=offboarding_stage_id)
-        for task in tasks:
+        for task in self.updatable_tasks(stage):
             form.fields[f"bulk_task_status_{task.pk}"] = forms.ChoiceField(
                 choices=[
                     ("", "----------"),
@@ -1342,25 +1407,68 @@ class OffboardingEmployeeList(HorillaListView):
                 widget=forms.Select(attrs={"class": "oh-select oh-select-2 w-100"}),
             )
 
-        if not self.bulk_update_accessibility():
-            del form["stage_id"]
+        if not self.may_move_employees(stage):
+            del form.fields["stage_id"]
 
         return form
 
     def handle_bulk_submission(self, request):
-        response = super().handle_bulk_submission(request)
-        mapped_data = {
-            int(re.search(r"bulk_task_status_(\d+)", key).group(1)): value
-            for key, value in request.POST.items()
-            if re.search(r"bulk_task_status_(\d+)", key)
-        }
-        instance_ids = request.POST.get("instance_ids", "[]")
-        instance_ids = eval_validate(instance_ids)
-        for pk, status in mapped_data.items():
-            EmployeeTask.objects.filter(
-                employee_id__in=instance_ids, task_id=pk
-            ).update(status=status)
-        return response
+        if not self.bulk_update_accessibility():
+            return super().handle_bulk_submission(request)
+        from offboarding.views import _blocked_required_tasks_message, _movable_to_stage
+
+        # The stage is resolved once, before anything is written, and the form
+        # gets back the stage that was checked.
+        stage = self.requested_stage()
+        try:
+            target, post = pin_posted_choice(
+                request.POST,
+                "stage_id",
+                OffboardingStage.objects.filter(offboarding_id=stage.offboarding_id),
+            )
+        except ValidationError:
+            messages.error(request, _("Stage not found"))
+            return HorillaFormView.HttpResponse()
+        if target and not self.may_move_employees(stage):
+            target = None
+            del post["stage_id"]
+
+        # Only the leavers of the stage the caller was authorised on are
+        # touched, whatever ids were posted.
+        instance_ids = eval_validate(request.POST.get("instance_ids", "[]"))
+        employees = visible_offboarding_employees(
+            request.user,
+            OffboardingEmployee.objects.filter(pk__in=instance_ids, stage_id=stage),
+        )
+        instance_ids = list(employees.values_list("pk", flat=True))
+        valid_status = dict(EmployeeTask.statuses)
+        for task in self.updatable_tasks(stage):
+            status = request.POST.get(f"bulk_task_status_{task.pk}")
+            if status in valid_status:
+                EmployeeTask.objects.filter(
+                    employee_id__in=instance_ids, task_id=task
+                ).update(status=status)
+
+        # Moving follows the same rules as the board and the stage menu.
+        if target:
+            employees, refused = scope_stage_move(request.user, employees, target)
+            if refused:
+                messages.warning(
+                    request,
+                    _("Some employees were not moved: you do not manage that change."),
+                )
+            employees = _movable_to_stage(request, employees, target)
+            blocked = _blocked_required_tasks_message(employees, target)
+            if blocked:
+                messages.error(request, blocked)
+                employees = employees.none()
+            instance_ids = list(employees.values_list("pk", flat=True))
+        post["instance_ids"] = json.dumps(instance_ids)
+        request.POST = post
+        if target is None:
+            return super().handle_bulk_submission(request)
+        with moving_to_stage(employees, target):
+            return super().handle_bulk_submission(request)
 
 
 @method_decorator(login_required, name="dispatch")
@@ -1508,10 +1616,10 @@ if apps.is_installed("asset"):
             Returns a filtered queryset of records assigned to a specific employee
             """
 
-            offboarding_employees = OffboardingEmployee.objects.entire().values_list(
-                "employee_id__id", flat=True
-            )
-            qs = self.model.objects.entire().filter(
+            offboarding_employees = visible_offboarding_employees(
+                self.request.user, OffboardingEmployee.objects.all()
+            ).values("employee_id")
+            qs = self.model.objects.filter(
                 return_status__isnull=True,
                 assigned_to_employee_id__in=offboarding_employees,
             )
@@ -1567,19 +1675,12 @@ if apps.is_installed("pms"):
             """
             Returns a filtered queryset of records assigned to a specific employee
             """
-            offboarding_employees = OffboardingEmployee.objects.entire().values_list(
-                "employee_id__id", "notice_period_starts"
+            offboarding_employees = visible_offboarding_employees(
+                self.request.user, OffboardingEmployee.objects.all()
             )
-            if offboarding_employees:
-                id_list, date_list = map(list, zip(*offboarding_employees))
-            else:
-                id_list, date_list = [], []
-
-            qs = (
-                self.model.objects.entire()
-                .filter(employee_id__in=id_list)
-                .exclude(status="Closed")
-            )
+            qs = self.model.objects.filter(
+                employee_id__in=offboarding_employees.values("employee_id")
+            ).exclude(status="Closed")
             queryset = (
                 super().get_queryset().filter(id__in=qs.values_list("id", flat=True))
             )

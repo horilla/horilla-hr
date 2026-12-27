@@ -63,6 +63,7 @@ def delete_linkedin_account(request, pk, return_redirect=True):
 
 
 @login_required
+@permission_required("recruitment.view_linkedinaccount")
 def validate_linkedin_token(request, pk):
     linkedin_account = LinkedInAccount.find(pk)
     if not linkedin_account:

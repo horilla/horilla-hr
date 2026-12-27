@@ -8,7 +8,6 @@ from django.apps import apps
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import transaction
 from django.db.utils import IntegrityError
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -83,23 +82,17 @@ from offboarding.scope import (
     CHANGE_PERM,
     can_manage_offboarding_employee,
     can_update_employee_task,
+    managed_offboarding_ids,
+    manages_offboarding,
+    manages_offboarding_task,
+    moving_to_stage,
     scope_stage_move,
+    visible_offboarding_employees,
+    visible_offboardings,
 )
 from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
-
-
-def any_manager(employee: Employee):
-    """
-    This method is used to check the employee is in managers
-    employee: Employee model instance
-    """
-    return (
-        Offboarding.objects.filter(managers=employee).exists()
-        | OffboardingStage.objects.filter(managers=employee).exists()
-        | OffboardingTask.objects.filter(managers=employee).exists()
-    )
 
 
 def pipeline_grouper(filters={}, offboardings=[]):
@@ -119,12 +112,9 @@ def pipeline_grouper(filters={}, offboardings=[]):
                 OffboardingEmployee.objects.filter(stage_id=stage),
             ).qs.order_by("stage_id__id")
 
-            if request and not (
-                request.user.has_perm("offboarding.view_offboarding")
-                or any_manager(request.user.employee_get)
-            ):
-                stage_employees = stage_employees.filter(
-                    employee_id=request.user.employee_get
+            if request:
+                stage_employees = visible_offboarding_employees(
+                    request.user, stage_employees
                 )
 
             page_name = "page" + stage.title + str(offboarding.id)
@@ -134,9 +124,7 @@ def pipeline_grouper(filters={}, offboardings=[]):
                 filters.get(page_name),
                 page_name,
             ).object_list
-            employees = employees + [
-                employee.id for employee in stage.offboardingemployee_set.all()
-            ]
+            employees = employees + list(stage_employees.values_list("id", flat=True))
             data["stages"] = data["stages"] + employee_grouper
 
         ordered_data = []
@@ -222,7 +210,7 @@ def filter_pipeline(request):
     """
     This method is used filter offboarding process
     """
-    offboardings = PipelineFilter(request.GET).qs
+    offboardings = visible_offboardings(request.user, PipelineFilter(request.GET).qs)
     paginated_offboardings = paginator_qry_offboarding_limited(
         offboardings, request.GET.get("page")
     )
@@ -344,6 +332,10 @@ def update_stage_order(request, pk):
     offboarding = Offboarding.find(pk)
     if not offboarding:
         return HorillaRedirect(request, message=_("Offboarding not found"))
+    if not manages_offboarding(
+        request.user, offboarding, "offboarding.change_offboardingstage"
+    ):
+        return handle_no_permission(request)
 
     if request.method == "POST":
         try:
@@ -580,33 +572,11 @@ def change_stage(request):
         response.content += _swal_error_script(blocked_message).encode()
         return response
 
-    # This wont trigger the save method inside the offboarding employee
-    # employees.update(stage_id=stage)
-    for employee in employees:
-        employee.stage_id = stage
-        employee.save()
-
-    target_state = False if stage.type == "archived" else True
-    employee_ids = employees.values_list("employee_id__id", flat=True)
-    # Saved one at a time rather than through a queryset update(), because
-    # update() skips save() and therefore sync_login_access(). Authentication
-    # reads HorillaUser.is_active, not Employee.is_active, so updating in bulk
-    # archived the employee record while leaving the person's login working --
-    # and the API issues 30-day refresh tokens, so a leaver kept API access for
-    # up to a month. Syncing both directions also means moving someone back out
-    # of the archived stage restores their access.
-    # Atomic because this is now several statements where it used to be one:
-    # Employee.save() runs full_clean(), so one legacy row that no longer
-    # validates would otherwise abort the batch half-applied, leaving some
-    # people archived and others not.
-    with transaction.atomic():
-        for employee_record in Employee.objects.filter(
-            id__in=employee_ids,
-            is_active=not target_state,  # Only touch rows whose state differs
-        ):
-            employee_record.is_active = target_state
-            employee_record.save()
-            employee_record.sync_login_access()
+    # One save() each: update() would skip the save method of the leaver.
+    with moving_to_stage(employees, stage):
+        for employee in employees:
+            employee.stage_id = stage
+            employee.save()
 
     stage_forms = {}
     stage_forms[str(stage.offboarding_id.id)] = StageSelectForm(
@@ -671,22 +641,11 @@ def change_offboarding_stage(request):
             )
         )
 
-    # This wont trigger the save method inside the offboarding employee
-    # employees.update(stage_id=stage)
-    for employee in employees:
-        employee.stage_id = stage
-        employee.save()
-    if stage.type == "archived":
-        # Same reason as in change_stage: update() would skip save(), and with
-        # it sync_login_access(), leaving the leaver's login enabled.
-        with transaction.atomic():
-            for leaver in Employee.objects.filter(
-                id__in=employees.values_list("employee_id__id", flat=True),
-                is_active=True,
-            ):
-                leaver.is_active = False
-                leaver.save()
-                leaver.sync_login_access()
+    # One save() each: update() would skip the save method of the leaver.
+    with moving_to_stage(employees, stage):
+        for employee in employees:
+            employee.stage_id = stage
+            employee.save()
     stage_forms = {}
     stage_forms[str(stage.offboarding_id.id)] = StageSelectForm(
         offboarding=stage.offboarding_id
@@ -928,10 +887,19 @@ def task_assign(request):
     """
     employee_ids = request_values(request).getlist("employee_ids")
     task_id = request_values(request).get("task_id")
-    employees = OffboardingEmployee.objects.filter(id__in=employee_ids)
     task = OffboardingTask.find(task_id)
-    if not task:
+    if not task or not task.stage_id:
         return HorillaRedirect(request, message=_("Task not found"))
+    if not (
+        request.user.has_perm("offboarding.add_employeetask")
+        or manages_offboarding_task(request.user, task)
+    ):
+        return handle_no_permission(request)
+    # A task is given to the leavers of its own offboarding.
+    employees = OffboardingEmployee.objects.filter(
+        id__in=employee_ids,
+        stage_id__offboarding_id=task.stage_id.offboarding_id,
+    )
     failed = []
     for employee in employees:
         try:
@@ -954,7 +922,7 @@ def task_assign(request):
             _("Task could not be assigned to %(count)s employee(s).")
             % {"count": len(failed)},
         )
-    offboarding = employees.first().stage_id.offboarding_id
+    offboarding = task.stage_id.offboarding_id
     stage_forms = {}
     stage_forms[str(offboarding.id)] = StageSelectForm(offboarding=offboarding)
     groups = pipeline_grouper({}, [task.stage_id.offboarding_id])
@@ -981,6 +949,10 @@ def delete_task(request):
     """
     task_ids = request_values(request).getlist("task_ids")
     tasks = OffboardingTask.objects.filter(id__in=task_ids)
+    if not request.user.has_perm("offboarding.delete_offboardingtask"):
+        tasks = tasks.filter(
+            stage_id__offboarding_id__in=managed_offboarding_ids(request.user)
+        )
     if tasks:
         tasks.delete()
         messages.success(request, _("Task deleted"))
@@ -1713,7 +1685,9 @@ def dashboard_task_table(request):
     This method is used to render the employee task table page in the dashboard.
     """
 
-    employees = OffboardingEmployee.objects.entire()
+    employees = visible_offboarding_employees(
+        request.user, OffboardingEmployee.objects.all()
+    )
     return render(
         request,
         "offboarding/dashboard/employee_task_table.html",
@@ -1736,10 +1710,10 @@ if apps.is_installed("asset"):
             app_label="asset", model="assetassignment"
         )
 
-        offboarding_employees = OffboardingEmployee.objects.entire().values_list(
-            "employee_id__id", flat=True
-        )
-        assets = AssetAssignment.objects.entire().filter(
+        offboarding_employees = visible_offboarding_employees(
+            request.user, OffboardingEmployee.objects.all()
+        ).values("employee_id")
+        assets = AssetAssignment.objects.filter(
             return_status__isnull=True,
             assigned_to_employee_id__in=offboarding_employees,
         )
@@ -1762,20 +1736,12 @@ if apps.is_installed("pms"):
 
         Feedback = get_horilla_model_class(app_label="pms", model="feedback")
 
-        offboarding_employees = OffboardingEmployee.objects.entire().values_list(
-            "employee_id__id", "notice_period_starts"
+        offboarding_employees = visible_offboarding_employees(
+            request.user, OffboardingEmployee.objects.all()
         )
-
-        if offboarding_employees:
-            id_list, date_list = map(list, zip(*offboarding_employees))
-        else:
-            id_list, date_list = [], []
-
-        feedbacks = (
-            Feedback.objects.entire()
-            .filter(employee_id__in=id_list)
-            .exclude(status="Closed")
-        )
+        feedbacks = Feedback.objects.filter(
+            employee_id__in=offboarding_employees.values("employee_id")
+        ).exclude(status="Closed")
         return render(
             request,
             "offboarding/dashboard/employee_feedback_table.html",
@@ -1791,7 +1757,9 @@ def department_job_postion_chart(request):
     """
 
     departments = Department.objects.all()
-    offboarding_employees = OffboardingEmployee.objects.entire()
+    offboarding_employees = visible_offboarding_employees(
+        request.user, OffboardingEmployee.objects.all()
+    )
 
     selected_departments = [
         dept

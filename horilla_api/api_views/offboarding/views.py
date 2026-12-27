@@ -39,6 +39,7 @@ from offboarding.models import (
     OffboardingTask,
     ResignationLetter,
 )
+from offboarding.scope import may_cross_archived_stage, moving_to_stage
 
 from ...api_decorators.base.decorators import (
     manager_permission_required,
@@ -320,7 +321,14 @@ class OffboardingEmployeeGetUpdateDeleteAPIView(APIView):
             employee, data=request.data, partial=True
         )
         if serializer.is_valid():
-            serializer.save()
+            stage = serializer.validated_data.get("stage_id", employee.stage_id)
+            if not may_cross_archived_stage(request.user, employee, stage):
+                return Response(
+                    {"error": _("You don't have permission")},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            with moving_to_stage(OffboardingEmployee.objects.filter(pk=pk), stage):
+                serializer.save()
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 

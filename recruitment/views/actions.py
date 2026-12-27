@@ -34,7 +34,12 @@ from recruitment.decorators import (
 )
 from recruitment.filters import StageFilter
 from recruitment.forms import StageCreationForm
-from recruitment.methods import can_manage_recruitment, visible_candidates
+from recruitment.methods import (
+    can_change_note,
+    can_manage_recruitment,
+    visible_candidates,
+    visible_recruitments,
+)
 from recruitment.models import Candidate, Recruitment, Stage, StageNote
 from recruitment.views.linkedin import delete_post
 from recruitment.views.paginator_qry import paginator_qry
@@ -146,6 +151,8 @@ def note_delete(request, note_id):
     """
     try:
         note = StageNote.objects.get(id=note_id)
+        if not can_change_note(request, note, "recruitment.delete_stagenote"):
+            return handle_no_permission(request)
         candidate_id = note.candidate_id.id
         note.delete()
         messages.success(request, _("Note deleted"))
@@ -174,26 +181,16 @@ def note_delete_individual(request, note_id):
     if note is None:
         messages.error(request, _("No Stage Note found matching the query."))
         return HttpResponse("")
-    if candidate_reachable_by(request, note.candidate_id_id) is None:
-        return handle_no_permission(request)
-    user = request.user
-    employee = getattr(user, "employee_get", None) if user.is_authenticated else None
-    if employee is not None:
+    if request.user.is_authenticated:
         # An authenticated employee is judged as staff only.
-        allowed = bool(
-            user.has_perm("recruitment.delete_stagenote")
-            or note.updated_by_id == employee.pk
-            or note.stage_id.stage_managers.filter(pk=employee.pk).exists()
-            or note.candidate_id.recruitment_id.recruitment_managers.filter(
-                pk=employee.pk
-            ).exists()
-        )
+        allowed = can_change_note(request, note, "recruitment.delete_stagenote")
     else:
         # A candidate session deletes only a note the candidate wrote, on
         # their own record.
-        allowed = note.updated_by_id is None and str(
-            request.session.get("candidate_id")
-        ) == str(note.candidate_id_id)
+        allowed = (
+            candidate_reachable_by(request, note.candidate_id_id) is not None
+            and note.updated_by_id is None
+        )
     if not allowed:
         return handle_no_permission(request)
     note.delete()
@@ -433,8 +430,10 @@ def remove_stage_manager(request, mid, sid):
     )
     stage_obj.stage_managers.remove(manager)
     messages.success(request, _("Stage manager removed successfully."))
-    stages = Stage.objects.all()
-    stages = stages.filter(recruitment_id__is_active=True)
+    stages = Stage.objects.filter(
+        recruitment_id__in=visible_recruitments(request.user).values("pk"),
+        recruitment_id__is_active=True,
+    )
     recruitments = group_by_queryset(
         stages,
         "recruitment_id",

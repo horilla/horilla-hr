@@ -12,6 +12,7 @@ from uuid import uuid4
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.core import serializers
+from django.core.cache import cache
 from django.core.files.storage import default_storage
 from django.db.models import ProtectedError
 from django.http import HttpResponse, JsonResponse
@@ -28,6 +29,7 @@ from horilla.decorators import (
     permission_required,
 )
 from horilla.http import HorillaRedirect
+from horilla.methods import handle_no_permission
 from recruitment.filters import SurveyFilter
 from recruitment.forms import (
     AddQuestionForm,
@@ -36,6 +38,11 @@ from recruitment.forms import (
     SurveyForm,
     SurveyPreviewForm,
     TemplateForm,
+)
+from recruitment.methods import (
+    can_view_recruitment,
+    visible_survey_questions,
+    visible_survey_templates,
 )
 from recruitment.models import (
     Candidate,
@@ -95,6 +102,11 @@ def survey_form(request):
             else _("No Recruitment found matching the query.")
         )
         return HorillaRedirect(request, message=message)
+    if not (
+        request.user.has_perm("recruitment.view_recruitmentsurvey")
+        or can_view_recruitment(request.user, recruitment)
+    ):
+        return handle_no_permission(request)
 
     form = SurveyForm(recruitment=recruitment).form
     return render(request, "survey/form.html", {"form": form})
@@ -115,6 +127,8 @@ def survey_preview(request, pk=None):
             else _("No Survey Template found matching the query.")
         )
         return HorillaRedirect(request, message=message)
+    if not visible_survey_templates(request.user).filter(pk=template.pk).exists():
+        return handle_no_permission(request)
 
     form = SurveyPreviewForm(template=template, request=request).form
     preview_template = "survey/survey_preview.html"
@@ -412,11 +426,11 @@ def survey_template_tab_list(request):
     for that tab's own navbar (recruitment.cbv.recruitment_survey.SurveyTemplateNavView)
     search box and pagination.
     """
-    survey_templates = SurveyTemplate.objects.all()
+    survey_templates = visible_survey_templates(request.user)
     search = request.GET.get("search", "").strip()
     if search:
         survey_templates = survey_templates.filter(title__icontains=search)
-    questions = SurveyFilter(request.GET, RecruitmentSurvey.objects.all()).qs
+    questions = SurveyFilter(request.GET, visible_survey_questions(request.user)).qs
 
     previous_data = request.GET.urlencode()
     templates = group_by_queryset(
@@ -478,19 +492,7 @@ def survey_question_tab_list(request):
     that tab's own navbar (recruitment.cbv.recruitment_survey.SurveyQuestionNavView)
     search box and pagination.
     """
-    if request.user.has_perm("recruitment.view_recruitmentsurvey"):
-        questions = RecruitmentSurvey.objects.all()
-    else:
-        ids = []
-        for recruitment in Recruitment.objects.all():
-            for manager in recruitment.recruitment_managers.all():
-                if request.user.employee_get == manager:
-                    ids.append(recruitment.id)
-        questions = RecruitmentSurvey.objects.filter(
-            template_id__recruitment__in=ids
-        ).distinct()
-
-    questions = SurveyFilter(request.GET, questions).qs
+    questions = SurveyFilter(request.GET, visible_survey_questions(request.user)).qs
 
     previous_data = request.GET.urlencode()
     requests_ids = json.dumps(
@@ -544,6 +546,26 @@ def delete_survey_question(request, survey_id):
     return redirect("recruitment-survey-question-template-view")
 
 
+# The application form is open to everybody: only so many forms per address and
+# time window are read, so it cannot be used to send or test addresses in bulk.
+APPLICATION_WINDOW = 15 * 60
+APPLICATION_ADDRESS_LIMIT = 100
+
+
+def _too_many_applications(request):
+    """Count this form for the sender's address; true once over the limit."""
+    from horilla.client_ip import client_ip
+
+    key = f"job-application:address:{client_ip(request) or 'unknown'}"
+    if cache.add(key, 1, APPLICATION_WINDOW):
+        return False
+    try:
+        return cache.incr(key) > APPLICATION_ADDRESS_LIMIT
+    except ValueError:
+        cache.set(key, 1, APPLICATION_WINDOW)
+        return False
+
+
 @own_write_rule("public application form")
 def application_form(request):
     """
@@ -557,8 +579,9 @@ def application_form(request):
         return redirect("open-recruitments")
 
     try:
+        # The same rule as the public listing: open, published and active.
         recruitment = Recruitment.default.filter(
-            id=recruitment_id, is_published=True
+            id=recruitment_id, closed=False, is_published=True, is_active=True
         ).first()
         if not recruitment:
             messages.error(request, _("Recruitment not found"))
@@ -568,6 +591,19 @@ def application_form(request):
         return redirect("open-recruitments")
 
     if request.method == "POST":
+        if _too_many_applications(request):
+            messages.error(
+                request, _("Too many attempts. Please try again in a few minutes.")
+            )
+            return render(
+                request,
+                "candidate/application_form.html",
+                {
+                    "form": ApplicationForm(initial=request.POST.dict()),
+                    "recruitment": recruitment,
+                },
+                status=429,
+            )
         form = ApplicationForm(request.POST, request.FILES)
         if form.is_valid():
             candidate_obj = form.save(commit=False)

@@ -4,6 +4,8 @@ import importlib
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
+from django.forms import ModelChoiceField
 from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
@@ -26,6 +28,27 @@ def get_horilla_model_class(app_label, model):
     content_type = ContentType.objects.get_by_natural_key(app_label, model)
     model_class = content_type.model_class()
     return model_class
+
+
+def pin_posted_choice(post, name, queryset):
+    """
+    Resolve the select ``name`` of posted data to one record of ``queryset``.
+
+    Returns that record (None when nothing was chosen) and a copy of the data
+    that carries exactly this record, so what is saved later is what was
+    checked. Any other value, or more than one, raises ``ValidationError``.
+    """
+    values = {value for value in post.getlist(name) if value.strip()}
+    if len(values) > 1:
+        raise ValidationError(_("Select one choice only."))
+    choice = ModelChoiceField(queryset, required=False).clean(
+        values.pop() if values else None
+    )
+    post = post.copy()
+    post.pop(name, None)
+    if choice is not None:
+        post[name] = str(choice.pk)
+    return choice, post
 
 
 def get_session_key(request):

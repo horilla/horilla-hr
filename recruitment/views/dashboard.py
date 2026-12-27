@@ -16,6 +16,7 @@ from base.models import Department, JobPosition
 from employee.models import EmployeeWorkInformation
 from horilla.decorators import login_required
 from recruitment.decorators import manager_can_enter
+from recruitment.methods import counted_candidates, visible_recruitments
 from recruitment.models import Candidate, Recruitment, SkillZone, Stage
 
 
@@ -183,7 +184,7 @@ def dashboard_pipeline(request):
 
     today = _dt.date.today()
     # Exclude future recruitments (start_date > today) — they have no candidates yet
-    recruitment_obj = Recruitment.objects.filter(
+    recruitment_obj = visible_recruitments(request.user).filter(
         closed=False, is_active=True, start_date__lte=today
     )
     data_set = []
@@ -257,7 +258,7 @@ def dashboard_hiring(request):
 
     selected_year = int(request.GET.get("id") or datetime.date.today().year)
 
-    hired_candidates = Candidate.objects.filter(
+    hired_candidates = counted_candidates(request.user).filter(
         hired=True,
         joining_date__year=selected_year,
         joining_date__isnull=False,
@@ -314,12 +315,14 @@ def dashboard_hiring(request):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_recruitment")
-def dashboard_vacancy(_request):
+def dashboard_vacancy(request):
     """
     This method is used to generate a recruitment vacancy chart for the dashboard
     """
 
-    recruitment_obj = Recruitment.objects.filter(closed=False, is_event_based=False)
+    recruitment_obj = visible_recruitments(request.user).filter(
+        closed=False, is_event_based=False
+    )
     department = Department.objects.all()
     label = []
     data_set = [{"label": _("Openings"), "data": []}]
@@ -392,22 +395,17 @@ def get_open_position(request):
 
 @login_required
 @manager_can_enter(perm="recruitment.view_recruitment")
-def candidate_status(_request):
+def candidate_status(request):
     """
     This method is used to generate a CAndidate status chart for the dashboard
     """
 
-    not_sent_candidates = Candidate.objects.filter(
-        offer_letter_status="not_sent"
-    ).count()
-    sent_candidates = Candidate.objects.filter(offer_letter_status="sent").count()
-    accepted_candidates = Candidate.objects.filter(
-        offer_letter_status="accepted"
-    ).count()
-    rejected_candidates = Candidate.objects.filter(
-        offer_letter_status="rejected"
-    ).count()
-    joined_candidates = Candidate.objects.filter(offer_letter_status="joined").count()
+    candidates = counted_candidates(request.user)
+    not_sent_candidates = candidates.filter(offer_letter_status="not_sent").count()
+    sent_candidates = candidates.filter(offer_letter_status="sent").count()
+    accepted_candidates = candidates.filter(offer_letter_status="accepted").count()
+    rejected_candidates = candidates.filter(offer_letter_status="rejected").count()
+    joined_candidates = candidates.filter(offer_letter_status="joined").count()
 
     data_set = []
     labels = [_("Not Sent"), _("Sent"), _("Accepted"), _("Rejected"), _("Joined")]

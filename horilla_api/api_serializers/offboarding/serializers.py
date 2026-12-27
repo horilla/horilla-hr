@@ -2,6 +2,7 @@
 horilla_api/api_serializers/offboarding/serializers.py
 """
 
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from base.models import Company
@@ -16,6 +17,7 @@ from offboarding.models import (
     OffboardingTask,
     ResignationLetter,
 )
+from offboarding.scope import is_archived_stage
 
 
 class OffboardingSerializer(serializers.ModelSerializer):
@@ -143,6 +145,26 @@ class OffboardingEmployeeSerializer(serializers.ModelSerializer):
     class Meta:
         model = OffboardingEmployee
         fields = "__all__"
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if isinstance(self.instance, OffboardingEmployee):
+            # The record of a leaver keeps its person, archived or not.
+            person = self.fields["employee_id_write"]
+            person.queryset = Employee.objects.entire().filter(
+                pk=self.instance.employee_id_id
+            )
+            person.error_messages["does_not_exist"] = _(
+                "The employee of this record cannot be changed."
+            )
+
+    def validate_stage_id_write(self, stage):
+        """Archiving is a move of a leaver, not a way to add one."""
+        if self.instance is None and is_archived_stage(stage):
+            raise serializers.ValidationError(
+                _("An employee cannot be added to the archived stage.")
+            )
+        return stage
 
     def get_employee_id(self, obj):
         if obj.employee_id:

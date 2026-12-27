@@ -12,6 +12,11 @@ from django.utils.translation import gettext as _
 from employee.models import Employee
 from horilla.decorators import login_required
 from horilla.methods import handle_no_permission
+from recruitment.methods import (
+    counted_candidates,
+    visible_candidates,
+    visible_recruitments,
+)
 from recruitment.models import Recruitment, Stage
 
 
@@ -25,6 +30,16 @@ def _has_recruitment_permission(request):
         Stage.objects.filter(stage_managers=employee).exists()
         or Recruitment.objects.filter(recruitment_managers=employee).exists()
     )
+
+
+def _recruitments(request):
+    """The recruitments the user may read."""
+    return visible_recruitments(request.user)
+
+
+def _candidates(request):
+    """The candidates the user's figures count."""
+    return counted_candidates(request.user)
 
 
 def _parse_period(request):
@@ -59,7 +74,7 @@ def _candidates_in_period(request):
     from recruitment.models import Candidate
 
     from_date, to_date = _parse_period(request)
-    return Candidate.objects.filter(
+    return _candidates(request).filter(
         is_active=True,
         created_at__date__gte=from_date,
         created_at__date__lte=to_date,
@@ -79,9 +94,8 @@ def recruitment_kpi_data(request):
     """Return recruitment KPI summary data as JSON."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Candidate, Recruitment, Stage
 
-    recruitments = Recruitment.objects.filter(closed=False, is_event_based=False)
+    recruitments = _recruitments(request).filter(closed=False, is_event_based=False)
     ongoing = recruitments.count()
 
     total_vacancy = 0
@@ -144,7 +158,7 @@ def recruitment_offer_status(request):
     labels = [_("Not Sent"), _("Sent"), _("Accepted"), _("Rejected"), _("Joined")]
     data = []
 
-    base_qs = Candidate.objects.filter(is_active=True, recruitment_id__closed=False)
+    base_qs = _candidates(request).filter(is_active=True, recruitment_id__closed=False)
     for status in statuses:
         data.append(base_qs.filter(offer_letter_status=status).count())
 
@@ -157,16 +171,19 @@ def recruitment_stage_summary(request):
     """Candidates grouped by stage type across all active recruitments."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Candidate, Recruitment, Stage
 
-    recruitments = Recruitment.objects.filter(closed=False)
+    recruitments = _recruitments(request).filter(closed=False)
 
     stages = []
     for type_key, type_label in Stage.stage_types:
-        count = Candidate.objects.filter(
-            stage_id__stage_type=type_key,
-            is_active=True,
-        ).count()
+        count = (
+            _candidates(request)
+            .filter(
+                stage_id__stage_type=type_key,
+                is_active=True,
+            )
+            .count()
+        )
         stages.append({"type": type_key, "label": str(type_label), "count": count})
 
     return JsonResponse({"stages": stages})
@@ -178,10 +195,9 @@ def recruitment_pipeline_data(request):
     """Hiring pipeline — candidates per stage per recruitment."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Candidate, Recruitment, Stage
 
-    recruitments = Recruitment.objects.filter(closed=False)
-    all_candidates = Candidate.objects.filter(is_active=True)
+    recruitments = _recruitments(request).filter(closed=False)
+    all_candidates = _candidates(request).filter(is_active=True)
     pipeline = []
 
     for rec in recruitments:
@@ -211,13 +227,12 @@ def recruitment_source_quality(request):
     """Top recruitments by hire rate."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Candidate, Recruitment
 
-    recruitments = Recruitment.objects.filter(closed=False)
+    recruitments = _recruitments(request).filter(closed=False)
     sources = []
 
     for rec in recruitments:
-        rec_cands = Candidate.objects.filter(recruitment_id=rec, is_active=True)
+        rec_cands = _candidates(request).filter(recruitment_id=rec, is_active=True)
         total = rec_cands.count()
         if total == 0:
             continue
@@ -247,12 +262,10 @@ def recruitment_vacancy_vs_hired(request):
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
 
-    from recruitment.models import Candidate
-
     recruitments = []
 
-    for rec in Recruitment.objects.filter(closed=False):
-        rec_cands = Candidate.objects.filter(recruitment_id=rec, is_active=True)
+    for rec in _recruitments(request).filter(closed=False):
+        rec_cands = _candidates(request).filter(recruitment_id=rec, is_active=True)
         hired = (
             rec_cands.filter(Q(hired=True) | Q(stage_id__stage_type="shortlisted"))
             .distinct()
@@ -281,8 +294,12 @@ def recruitment_talent_pool(request):
         return JsonResponse({"no_permission": True})
     from recruitment.models import SkillZone
 
+    candidates = _candidates(request).values("pk")
     pools = [
-        {"pool": zone.title, "count": zone.get_active().count()}
+        {
+            "pool": zone.title,
+            "count": zone.get_active().filter(candidate_id__in=candidates).count(),
+        }
         for zone in SkillZone.objects.all()
     ]
     pools = [p for p in pools if p["count"] > 0]
@@ -297,9 +314,8 @@ def recruitment_time_to_hire(request):
     """Average time from candidate creation to hired stage, per recruitment."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Recruitment
 
-    recruitments = Recruitment.objects.filter(closed=False)
+    recruitments = _recruitments(request).filter(closed=False)
     period_candidates = _candidates_in_period(request)
     data = []
 
@@ -340,9 +356,8 @@ def recruitment_managers_data(request):
     """Ongoing recruitments with their managers."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Recruitment
 
-    recruitments = Recruitment.objects.filter(closed=False)
+    recruitments = _recruitments(request).filter(closed=False)
     period_candidates = _candidates_in_period(request)
     data = []
 
@@ -373,7 +388,9 @@ def recruitment_rejection_reasons(request):
     from recruitment.models import RejectedCandidate
 
     rejected = RejectedCandidate.objects.filter(
-        candidate_id__canceled=True, candidate_id__is_active=True
+        candidate_id__canceled=True,
+        candidate_id__is_active=True,
+        candidate_id__in=_candidates(request).values("pk"),
     )
     reasons = [
         {
@@ -404,7 +421,7 @@ def recruitment_source_of_hire(request):
 
     from recruitment.models import Candidate
 
-    base_qs = Candidate.objects.filter(is_active=True)
+    base_qs = _candidates(request).filter(is_active=True)
     sources = []
 
     try:
@@ -457,15 +474,23 @@ def recruitment_upcoming_interviews(request):
     interviews = []
 
     try:
-        qs = (
-            InterviewSchedule.objects.filter(
-                candidate_id__is_active=True,
-                interview_date__gte=from_date,
-                interview_date__lte=to_date,
-            )
-            .select_related("candidate_id", "candidate_id__stage_id")
-            .order_by("interview_date", "interview_time")[:15]
+        scheduled = InterviewSchedule.objects.filter(
+            candidate_id__is_active=True,
+            interview_date__gte=from_date,
+            interview_date__lte=to_date,
         )
+        if not request.user.has_perm("recruitment.view_interviewschedule"):
+            scheduled = scheduled.filter(
+                Q(candidate_id__in=visible_candidates(request.user).values("pk"))
+                | Q(
+                    pk__in=InterviewSchedule.objects.filter(
+                        employee_id=request.user.employee_get
+                    ).values("pk")
+                )
+            )
+        qs = scheduled.select_related(
+            "candidate_id", "candidate_id__stage_id"
+        ).order_by("interview_date", "interview_time")[:15]
 
         for iv in qs:
             cand = iv.candidate_id
@@ -497,17 +522,20 @@ def recruitment_open_by_department(request):
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
     from base.models import Department
-    from recruitment.models import Recruitment
 
     from_date, to_date = _parse_period(request)
     departments = []
 
     try:
-        recruitments = Recruitment.objects.filter(
-            closed=False,
-            is_event_based=False,
-            start_date__lte=to_date,
-        ).filter(Q(end_date__isnull=True) | Q(end_date__gte=from_date))
+        recruitments = (
+            _recruitments(request)
+            .filter(
+                closed=False,
+                is_event_based=False,
+                start_date__lte=to_date,
+            )
+            .filter(Q(end_date__isnull=True) | Q(end_date__gte=from_date))
+        )
 
         dept_data = {}
         for rec in recruitments:
@@ -556,7 +584,6 @@ def recruitment_stage_conversion(request):
     """Funnel conversion rates between stages."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Candidate, Stage
 
     conversions = []
 
@@ -566,21 +593,30 @@ def recruitment_stage_conversion(request):
 
         counts = {}
         for st in stage_types:
-            counts[st] = Candidate.objects.filter(
-                stage_id__stage_type=st,
-                is_active=True,
-                recruitment_id__closed=False,
-            ).count()
+            counts[st] = (
+                _candidates(request)
+                .filter(
+                    stage_id__stage_type=st,
+                    is_active=True,
+                    recruitment_id__closed=False,
+                )
+                .count()
+            )
 
-        total = Candidate.objects.filter(
-            is_active=True,
-            canceled=False,
-            recruitment_id__closed=False,
-        ).count()
+        total = (
+            _candidates(request)
+            .filter(
+                is_active=True,
+                canceled=False,
+                recruitment_id__closed=False,
+            )
+            .count()
+        )
 
         by_position = {}
         position_rows = (
-            Candidate.objects.filter(is_active=True, recruitment_id__closed=False)
+            _candidates(request)
+            .filter(is_active=True, recruitment_id__closed=False)
             .values("stage_id__stage_type", "job_position_id__job_position")
             .annotate(n=Count("id"))
             .order_by()
@@ -631,7 +667,7 @@ def recruitment_source_conversion(request):
     if request.GET.get("from_date") or request.GET.get("to_date"):
         candidates = _candidates_in_period(request)
     else:
-        candidates = Candidate.objects.filter(is_active=True)
+        candidates = _candidates(request).filter(is_active=True)
 
     labels = dict(Candidate.referral_source_choices)
     totals = {}
@@ -669,7 +705,6 @@ def recruitment_joinings_monthly(request):
     """Hired candidates grouped by joining-date month within the selected period."""
     if not _has_recruitment_permission(request):
         return JsonResponse({"no_permission": True})
-    from recruitment.models import Candidate
 
     from_date, to_date = _parse_period(request)
 
@@ -698,12 +733,16 @@ def recruitment_joinings_monthly(request):
         else:
             cursor = date(cursor.year, cursor.month + 1, 1)
 
-    qs = Candidate.objects.filter(
-        Q(hired=True) | Q(stage_id__stage_type="shortlisted"),
-        is_active=True,
-        joining_date__gte=from_date,
-        joining_date__lte=to_date,
-    ).distinct()
+    qs = (
+        _candidates(request)
+        .filter(
+            Q(hired=True) | Q(stage_id__stage_type="shortlisted"),
+            is_active=True,
+            joining_date__gte=from_date,
+            joining_date__lte=to_date,
+        )
+        .distinct()
+    )
     for candidate in qs:
         for b in buckets:
             if (

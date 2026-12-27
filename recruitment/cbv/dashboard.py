@@ -15,6 +15,11 @@ from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 from recruitment.cbv_decorators import manager_can_enter
 from recruitment.filters import CandidateFilter, RecruitmentFilter, SkillZoneFilter
+from recruitment.methods import (
+    counted_candidates,
+    visible_candidates,
+    visible_recruitments,
+)
 from recruitment.models import Candidate, Recruitment, SkillZone
 
 
@@ -42,7 +47,17 @@ class SkillZoneStatusList(HorillaListView):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        queryset = queryset.filter(is_active=True)
+        queryset = queryset.filter(is_active=True).annotate(
+            counted=Count(
+                "skillzonecandidate_set",
+                filter=Q(
+                    skillzonecandidate_set__candidate_id__in=counted_candidates(
+                        self.request.user
+                    ).values("pk")
+                ),
+                distinct=True,
+            )
+        )
         return queryset
 
     row_attrs = """
@@ -72,7 +87,7 @@ class CandidateOnOnboardList(HorillaListView):
     def get_queryset(self):
         queryset = super().get_queryset()
         queryset = queryset.filter(start_onboard=True)
-        return queryset
+        return visible_candidates(self.request.user, queryset)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -113,21 +128,31 @@ class CurrentHiringList(HorillaListView):
 
     def get_queryset(self):
         queryset = super().get_queryset()
+        counted = Q()
+        if not self.request.user.has_perm("recruitment.view_recruitment"):
+            counted = Q(
+                candidate__in=counted_candidates(self.request.user).values("pk")
+            )
         queryset = queryset.annotate(
             initial_count=Count(
-                "candidate", filter=Q(candidate__stage_id__stage_type="initial")
+                "candidate",
+                filter=counted & Q(candidate__stage_id__stage_type="initial"),
             ),
             test_count=Count(
-                "candidate", filter=Q(candidate__stage_id__stage_type="test")
+                "candidate",
+                filter=counted & Q(candidate__stage_id__stage_type="test"),
             ),
             interview_count=Count(
-                "candidate", filter=Q(candidate__stage_id__stage_type="interview")
+                "candidate",
+                filter=counted & Q(candidate__stage_id__stage_type="interview"),
             ),
             hired_count=Count(
-                "candidate", filter=Q(candidate__stage_id__stage_type="shortlisted")
+                "candidate",
+                filter=counted & Q(candidate__stage_id__stage_type="shortlisted"),
             ),
             cancelled_count=Count(
-                "candidate", filter=Q(candidate__stage_id__stage_type="cancelled")
+                "candidate",
+                filter=counted & Q(candidate__stage_id__stage_type="cancelled"),
             ),
         )
         return queryset
@@ -159,7 +184,7 @@ class OnGoingRecruitmentList(HorillaListView):
     def get_queryset(self):
         queryset = super().get_queryset()
         queryset = queryset.filter(closed=False)
-        return queryset
+        return visible_recruitments(self.request.user, queryset)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

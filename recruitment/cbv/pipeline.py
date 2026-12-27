@@ -7,6 +7,7 @@ from typing import Any
 
 from django.contrib import messages
 from django.core.cache import cache as CACHE
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse as DjangoHttpResponse
@@ -18,8 +19,8 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.decorators import hx_request_required
 from horilla.http.response import HorillaRedirect
-from horilla.methods import handle_no_permission
-from horilla_views.cbv_methods import login_required
+from horilla.methods import handle_no_permission, pin_posted_choice
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.kanban import HorillaKanbanView
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
@@ -32,7 +33,15 @@ from horilla_views.generic.cbv.views import (
 from horilla_views.models import ActiveView
 from recruitment import filters, forms, models
 from recruitment.cbv_decorators import manager_can_enter
-from recruitment.methods import can_move_candidate, is_stagemanager, visible_candidates
+from recruitment.methods import (
+    can_move_candidate,
+    can_view_recruitment,
+    is_stagemanager,
+    mail_belongs_to,
+    visible_candidates,
+    visible_recruitments,
+    with_readable_mail_log,
+)
 from recruitment.templatetags.recruitmentfilters import (
     recruitment_manages,
     stage_manages,
@@ -66,6 +75,15 @@ def pipeline_content_url(rec_id, view_type, params):
     else:
         path = reverse("candidate-card-cbv", kwargs={"pk": rec_id})
     return f"{path}?{query.urlencode()}"
+
+
+class RecruitmentAccessMixin(RecordAccessMixin):
+    """The pages of one recruitment, for the people who may read it."""
+
+    record_model = models.Recruitment
+    record_kwarg = "rec_id"
+    record_rule = staticmethod(can_view_recruitment)
+    refuse_missing = True
 
 
 @method_decorator(login_required, name="dispatch")
@@ -215,7 +233,9 @@ class RecruitmentTabView(HorillaTabView):
         recruitments = self.filter_class(self.request.GET).qs.filter(is_active=True)
         if self.request.GET.get("closed") in (None, "", "unknown"):
             recruitments = recruitments.filter(closed=False)
-        recruitments = recruitments.order_by("-id")
+        recruitments = visible_recruitments(self.request.user, recruitments).order_by(
+            "-id"
+        )
         view_type = self.request.GET.get("view")
         if not view_type and self.request.user and self.request.user.is_authenticated:
             active_view = (
@@ -239,13 +259,14 @@ class RecruitmentTabView(HorillaTabView):
             timeout=600,
         )
         self.tabs = []
-        view_perm = self.request.user.has_perm("recruitment.view_recruitment")
 
         # Candidates on each recruitment's board (the same set the stage
         # columns list), not how many stages it has.
         candidate_counts = dict(
-            filters.CandidateFilter(self.request.GET)
-            .qs.filter(
+            visible_candidates(
+                self.request.user, filters.CandidateFilter(self.request.GET).qs
+            )
+            .filter(
                 is_active=True,
                 stage_id__recruitment_id__in=recruitments.values_list("pk", flat=True),
             )
@@ -254,29 +275,7 @@ class RecruitmentTabView(HorillaTabView):
             .annotate(total=Count("id", distinct=True))
             .values_list("stage_id__recruitment_id", "total")
         )
-        employee = getattr(self.request.user, "employee_get", None)
-        if employee:
-            recruitment_manager_ids = set(
-                recruitments.model.recruitment_managers.through.objects.filter(
-                    employee_id=employee.id,
-                    recruitment_id__in=recruitments.values_list("pk", flat=True),
-                ).values_list("recruitment_id", flat=True)
-            )
-            stage_manager_recruitment_ids = set(
-                models.Stage.stage_managers.through.objects.filter(
-                    employee_id=employee.id,
-                    stage__recruitment_id__in=recruitments.values_list("pk", flat=True),
-                ).values_list("stage__recruitment_id", flat=True)
-            )
-        else:
-            recruitment_manager_ids = set()
-            stage_manager_recruitment_ids = set()
-
         for rec in recruitments:
-            stage_manage_perm = (
-                rec.pk in stage_manager_recruitment_ids
-                or rec.pk in recruitment_manager_ids
-            )
             tab = {}
             tab["title"] = rec
             url = reverse("recruitment-pipeline-shell", kwargs={"rec_id": rec.pk})
@@ -291,8 +290,7 @@ class RecruitmentTabView(HorillaTabView):
             self.query_params["view"] = view_type
             tab["badge_label"] = _("Candidates")
             tab["badge"] = candidate_counts.get(rec.pk, 0)
-            if stage_manage_perm or view_perm:
-                self.tabs.append(tab)
+            self.tabs.append(tab)
 
     show_filter_tags = False
 
@@ -311,10 +309,13 @@ class RecruitmentPipelineContentShell(TemplateView):
 
     def dispatch(self, request, *args, **kwargs):
         rec_id = kwargs.get("rec_id")
-        if not models.Recruitment.objects.entire().filter(id=rec_id).exists():
+        rec = models.Recruitment.objects.filter(id=rec_id).first()
+        if rec is None:
             return HorillaRedirect(
                 request, message=_("No recruitment found matching the query.")
             )
+        if not can_view_recruitment(request.user, rec):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def saved_view_type(self):
@@ -347,7 +348,7 @@ class RecruitmentPipelineContentShell(TemplateView):
 @method_decorator(
     manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class RecruitmentCandidateNav(HorillaNavView):
+class RecruitmentCandidateNav(RecruitmentAccessMixin, HorillaNavView):
     """
     Bar of a recruitment's pipeline tab with the Add candidate button and the
     recruitment actions.
@@ -388,7 +389,7 @@ class RecruitmentCandidateNav(HorillaNavView):
 @method_decorator(
     manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class RecruitmentVacancyProgress(TemplateView):
+class RecruitmentVacancyProgress(RecruitmentAccessMixin, TemplateView):
     """
     The vacancy indicator of a recruitment's pipeline tab on its own, loaded again after candidates are
     selected or moved so its figures stay current.
@@ -408,7 +409,7 @@ class RecruitmentVacancyProgress(TemplateView):
 @method_decorator(
     manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class GetStages(TemplateView):
+class GetStages(RecruitmentAccessMixin, TemplateView):
     """
     GetStages
     """
@@ -463,12 +464,13 @@ class GetStages(TemplateView):
                 is_active=True
             )
 
+        candidates_qs = visible_candidates(self.request.user, candidates_qs)
         stage_ids = [s.id for s in stages_list]
         counts = (
             candidates_qs.filter(stage_id__in=stage_ids)
             .order_by()
             .values("stage_id")
-            .annotate(total=Count("id"))
+            .annotate(total=Count("id", distinct=True))
         )
         count_map = {item["stage_id"]: item["total"] for item in counts}
         for stage in stages_list:
@@ -693,13 +695,18 @@ class CandidateList(HorillaListView):
         from base.methods import eval_validate
 
         ids = eval_validate(request.POST.get("instance_ids", "[]"))
-        stage = models.Stage.objects.filter(pk=request.POST.get("stage_id")).first()
+        try:
+            stage, post = pin_posted_choice(
+                request.POST, "stage_id", models.Stage.objects.all()
+            )
+        except ValidationError:
+            messages.error(request, _("Stage not found."))
+            return HorillaFormView.HttpResponse()
         allowed = [
             candidate.pk
             for candidate in models.Candidate.objects.filter(pk__in=ids)
             if can_move_candidate(request, candidate, stage)
         ]
-        post = request.POST.copy()
         post["instance_ids"] = json.dumps(allowed)
         request.POST = post
         return super().handle_bulk_submission(request)
@@ -745,17 +752,18 @@ class CandidateList(HorillaListView):
             self._attach_last_sent_mail(list(context["queryset"]))
         return context
 
-    @staticmethod
-    def _attach_last_sent_mail(candidates: list) -> None:
+    def _attach_last_sent_mail(self, candidates: list) -> None:
         """
-        Attach the latest sent email log to each candidate, using a single
-        query for all of them.
+        Attach the latest sent email log the user may read to each candidate,
+        without a query per candidate.
         """
         from base.models import EmailLog
 
-        if not candidates:
-            return
-        emails = {candidate.email for candidate in candidates if candidate.email}
+        user = self.request.user
+        for candidate in candidates:
+            candidate.get_last_sent_mail = None
+        candidates = with_readable_mail_log(user, candidates)
+        emails = {candidate.email.lower() for candidate in candidates}
         if not emails:
             return
         email_q = Q()
@@ -764,15 +772,17 @@ class CandidateList(HorillaListView):
         logs_newest_first = EmailLog.objects.filter(email_q).order_by("-created_at")
         latest_by_email = {}
         for log in logs_newest_first:
-            for email in emails:
-                if email in latest_by_email:
-                    continue
-                if (log.to or "").strip().lower() == email.lower():
-                    latest_by_email[email] = log
+            latest_by_email.setdefault((log.to or "").strip().lower(), log)
         for candidate in candidates:
-            candidate.get_last_sent_mail = latest_by_email.get(candidate.email)
+            log = latest_by_email.get(candidate.email.lower())
+            if log and mail_belongs_to(user, candidate, log):
+                candidate.get_last_sent_mail = log
 
     def get(self, request, *args, **kwargs):
+        stage = models.Stage.objects.filter(pk=kwargs["stage_id"]).first()
+        # A posted list calls this with the view in place of the request.
+        if stage and not can_view_recruitment(self.request.user, stage.recruitment_id):
+            return handle_no_permission(self.request)
         self.selected_instances_key_id = f"selectedCandidateRecords{kwargs['stage_id']}"
         return super().get(request, *args, **kwargs)
 
@@ -797,9 +807,10 @@ class CandidateList(HorillaListView):
                     "candidates": False,
                 }
             if not cache.get("candidates"):
-                cache["candidates"] = self.filter_class(self.request.GET).qs.filter(
-                    is_active=True
-                )
+                # The class attribute: a bulk update clears the one of the view.
+                cache["candidates"] = CandidateList.filter_class(
+                    self.request.GET
+                ).qs.filter(is_active=True)
             CACHE.set(cache_key, cache, timeout=600)
 
             queryset = (
@@ -822,7 +833,8 @@ class CandidateList(HorillaListView):
 @method_decorator(
     manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class CandidateCard(HorillaKanbanView):
+class CandidateCard(RecruitmentAccessMixin, HorillaKanbanView):
+    record_kwarg = "pk"
     model = models.Candidate
     # The tab badge counts candidates (set server-side), not stage columns
     records_count_in_tab = False
@@ -1018,6 +1030,10 @@ class CandidateCard(HorillaKanbanView):
             related_groups = related_groups.filter(recruitment_id=rec_id)
 
         return related_groups
+
+    def get_queryset(self):
+        self.queryset = visible_candidates(self.request.user, super().get_queryset())
+        return self.queryset
 
     def has_kanban_change_permission(self):
         # Applied per candidate in get_kanban_writable_queryset.

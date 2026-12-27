@@ -5,6 +5,7 @@ this page handles cbv of interview page
 from typing import Any
 
 from django.contrib import messages
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import resolve, reverse, reverse_lazy
@@ -13,7 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
 from horilla.methods import handle_no_permission
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -25,7 +26,12 @@ from notifications.signals import notify
 from recruitment.decorators import manager_can_enter, recruitment_manager_can_enter
 from recruitment.filters import InterviewFilter
 from recruitment.forms import ScheduleInterviewForm
-from recruitment.methods import can_save_interview, manageable_candidates
+from recruitment.methods import (
+    can_save_interview,
+    can_view_interview,
+    manageable_candidates,
+    visible_candidates,
+)
 from recruitment.models import Candidate, InterviewSchedule
 
 
@@ -63,6 +69,14 @@ class InterviewNavView(HorillaNavView):
             """
         else:
             self.create_attrs = None
+
+    def get_context_data(self, **kwargs: Any):
+        """The filter offers the candidates of the interviews listed here."""
+        context = super().get_context_data(**kwargs)
+        if not self.request.user.has_perm("recruitment.view_interviewschedule"):
+            field = context[self.filter_form_context_name].fields["candidate_id"]
+            field.queryset = visible_candidates(self.request.user, field.queryset)
+        return context
 
     nav_title = _("Scheduled Interviews")
     filter_instance = InterviewFilter()
@@ -158,11 +172,12 @@ class InterviewLIstView(HorillaListView):
 @method_decorator(
     recruitment_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class InterviewDetailView(HorillaDetailedView):
+class InterviewDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detailed view
     """
 
+    record_rule = staticmethod(can_view_interview)
     model = InterviewSchedule
     title = _("Details")
     header = {
@@ -194,6 +209,20 @@ class InterviewForm(HorillaFormView):
     model = InterviewSchedule
     new_display_title = _("Schedule Interview")
 
+    def dispatch(self, request, *args, **kwargs):
+        """The candidate or the interview of the address must be the user's."""
+        interview = candidate = None
+        if kwargs.get("pk"):
+            interview = InterviewSchedule.objects.filter(pk=kwargs["pk"]).first()
+            candidate = getattr(interview, "candidate_id", None)
+        elif kwargs.get("cand_id"):
+            candidate = Candidate.objects.filter(pk=kwargs["cand_id"]).first()
+        if candidate is not None and not can_save_interview(
+            request, candidate, interview
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
     def get_context_data(self, **kwargs):
         """
         Override to add custom context data.
@@ -206,12 +235,16 @@ class InterviewForm(HorillaFormView):
                 id=cand_id
             )
             self.form.fields["candidate_id"].initial = cand_id
-        elif not self.form.instance.pk:
-            self.form.fields["candidate_id"].queryset = manageable_candidates(
-                self.request,
-                "recruitment.add_interviewschedule",
-                Candidate.objects.get_queryset(),
+        else:
+            candidates = manageable_candidates(
+                self.request, "recruitment.add_interviewschedule"
             )
+            if self.form.instance.pk:
+                candidates = Candidate.objects.filter(
+                    Q(pk=self.form.instance.candidate_id_id)
+                    | Q(pk__in=candidates.values("pk"))
+                )
+            self.form.fields["candidate_id"].queryset = candidates
         if self.form.instance.pk:
             self.form_class.verbose_name = _("Schedule Interview")
         context["form"] = self.form

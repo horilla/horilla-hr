@@ -622,8 +622,12 @@ class SiblingArchivePathTests(Base):
         stage = OffboardingStage.objects.create(
             title="Archived", type="archived", offboarding_id=offboarding
         )
+        # They start in the first stage, so that the archived one is a move.
+        first = OffboardingStage.objects.get(
+            offboarding_id=offboarding, type="notice_period"
+        )
         members = [
-            OffboardingEmployee.objects.create(employee_id=e, stage_id=stage)
+            OffboardingEmployee.objects.create(employee_id=e, stage_id=first)
             for e in employees
         ]
         return stage, members

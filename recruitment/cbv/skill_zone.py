@@ -7,11 +7,18 @@ from django.http import HttpResponse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaFormView, HorillaListView
 from recruitment.cbv_decorators import manager_can_enter
 from recruitment.filters import SkillZoneCandidateFilter
 from recruitment.forms import SkillZoneCandidateForm, SkillZoneCreateForm
+from recruitment.methods import (
+    can_manage_candidate,
+    can_manage_talent_pool,
+    can_view_candidate,
+    manageable_candidates,
+)
 from recruitment.models import Candidate, SkillZone, SkillZoneCandidate
 
 
@@ -25,6 +32,14 @@ class SkillZoneFormView(HorillaFormView):
     form_class = SkillZoneCreateForm
     model = SkillZone
     new_display_title = _("Create Talent Pool")
+
+    def dispatch(self, request, *args, **kwargs):
+        pool = SkillZone.objects.filter(pk=kwargs.get("pk")).first()
+        if pool is not None and not can_manage_talent_pool(
+            request, pool, "recruitment.change_skillzone"
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -59,10 +74,27 @@ class SkillZoneCandidateFormView(HorillaFormView):
     model = SkillZoneCandidate
     new_display_title = _("Add Candidate to Talent Pool")
 
+    def dispatch(self, request, *args, **kwargs):
+        entry = SkillZoneCandidate.objects.filter(pk=kwargs.get("pk")).first()
+        if entry is not None and not can_manage_candidate(
+            request, entry.candidate_id, self.get_perm()
+        ):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
+    def get_perm(self):
+        action = "change" if self.kwargs.get("pk") else "add"
+        return f"recruitment.{action}_skillzonecandidate"
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         id = self.kwargs.get("sz_id")
         self.form.fields["skill_zone_id"].initial = id
+        self.form.fields["candidate_id"].queryset = manageable_candidates(
+            self.request,
+            self.get_perm(),
+            self.form.fields["candidate_id"].queryset,
+        )
         if cand_id := self.request.GET.get("candidate"):
             self.form.fields["candidate_id"].queryset = self.form.fields[
                 "candidate_id"
@@ -74,6 +106,15 @@ class SkillZoneCandidateFormView(HorillaFormView):
 
     def form_valid(self, form: SkillZoneCandidateForm) -> HttpResponse:
         if form.is_valid():
+            chosen = form.cleaned_data["candidate_id"]
+            # an edit names one candidate, a new entry several
+            chosen = [chosen] if isinstance(chosen, Candidate) else chosen
+            chosen = {candidate.pk for candidate in chosen}
+            allowed = manageable_candidates(self.request, self.get_perm()).filter(
+                pk__in=chosen
+            )
+            if chosen - set(allowed.values_list("pk", flat=True)):
+                return handle_no_permission(self.request)
             if form.instance.pk:
                 message = _("Candidate updated successfully.")
             else:
@@ -117,6 +158,12 @@ class SkillZoneProfileListView(HorillaListView):
         # dumps that whole response in place of the table, duplicating the
         # header on each page/sort/search click.
         self.view_id = "skillZoneCandidateList"
+
+    def dispatch(self, request, *args, **kwargs):
+        candidate = Candidate.objects.filter(pk=kwargs.get("pk")).first()
+        if candidate is not None and not can_view_candidate(request.user, candidate):
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_template_names(self):
         if self.request.headers.get("HX-Target") == self.view_id:
