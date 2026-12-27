@@ -13,6 +13,29 @@ from notifications.signals import notify
 logger = logging.getLogger(__name__)
 
 
+def current_department_managers(department):
+    """The department manager rows that count.
+
+    Removing a department manager keeps the row and switches it off, so only an
+    active row gives access to the tickets of the department or mails about them.
+    """
+    return DepartmentManager.objects.filter(
+        department=department, is_active=True, manager__is_active=True
+    )
+
+
+def department_manager_to_tell(ticket):
+    """The manager of the department the ticket was raised on, or None."""
+    try:
+        target = ticket.get_raised_on_object()
+    except (ObjectDoesNotExist, ValueError):
+        return None  # The department no longer exists.
+    if not isinstance(target, Department):
+        return None
+    row = current_department_managers(target).first()
+    return row.manager if row else None
+
+
 def manages_department_of(employee, ticket):
     """Whether ``employee`` manages the department the ticket was raised on."""
     if employee is None or ticket.assigning_type not in ("job_position", "department"):
@@ -24,9 +47,7 @@ def manages_department_of(employee, ticket):
     department = (
         target.department_id if ticket.assigning_type == "job_position" else target
     )
-    return DepartmentManager.objects.filter(
-        manager=employee, department=department
-    ).exists()
+    return current_department_managers(department).filter(manager=employee).exists()
 
 
 def is_department_manager(request, ticket):
@@ -174,10 +195,7 @@ def ticket_audience(ticket, exclude=None):
         else target
     )
     if department is not None:
-        people += [
-            item.manager
-            for item in DepartmentManager.objects.filter(department=department)
-        ]
+        people += [item.manager for item in current_department_managers(department)]
     users, seen = [], set()
     for person in people:
         user = getattr(person, "employee_user_id", None)

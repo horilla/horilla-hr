@@ -17,6 +17,7 @@ from employee.models import Employee
 from helpdesk.cbv.tags import DynamicTagsCreateFormView
 from helpdesk.filter import TicketTypeFilter
 from helpdesk.forms import TicketForm, TicketTypeForm
+from helpdesk.methods import department_manager_to_tell
 from helpdesk.models import Attachment, Ticket, TicketType
 from helpdesk.threading import TicketSendThread
 from horilla.http.response import HorillaRedirect
@@ -270,18 +271,9 @@ class TicketsCreateFormView(HorillaFormView):
                 assignees = [emp.employee_user_id for emp in employees]
                 assignees.append(ticket.employee_id.employee_user_id)
 
-                if (
-                    hasattr(ticket.get_raised_on_object(), "dept_manager")
-                    and not ticket.assigning_type == "individual"
-                ):
-                    if ticket.get_raised_on_object().dept_manager.all():
-                        manager = (
-                            ticket.get_raised_on_object()
-                            .dept_manager.all()
-                            .first()
-                            .manager
-                        )
-                        assignees.append(manager.employee_user_id)
+                manager = department_manager_to_tell(ticket)
+                if manager:
+                    assignees.append(manager.employee_user_id)
 
                 notify.send(
                     self.request.user.employee_get,

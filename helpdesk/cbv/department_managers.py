@@ -148,7 +148,7 @@ class DepartmentManagersFormView(HorillaFormView):
         If the form is valid, save the instance and display a success message.
         """
         if form.is_valid():
-            if form.instance.pk:
+            if self.kwargs.get("pk"):
                 message = _("The department manager updated successfully.")
             else:
                 message = _("The department manager created successfully.")

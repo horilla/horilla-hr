@@ -58,6 +58,7 @@ from helpdesk.methods import (
     can_delete_comment,
     can_delete_ticket,
     can_view_ticket,
+    department_manager_to_tell,
     is_department_manager,
     is_ticket_allocated_to,
     is_ticket_status,
@@ -537,12 +538,9 @@ def ticket_create(request):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,
@@ -659,10 +657,9 @@ def ticket_status_change(request, ticket_id):
     employees = ticket.assigned_to.all()
     assignees = [employee.employee_user_id for employee in employees]
     assignees.append(ticket.employee_id.employee_user_id)
-    if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-        if ticket.get_raised_on_object().dept_manager.all():
-            manager = ticket.get_raised_on_object().dept_manager.all().first().manager
-            assignees.append(manager.employee_user_id)
+    manager = department_manager_to_tell(ticket)
+    if manager:
+        assignees.append(manager.employee_user_id)
     notify.send(
         request.user.employee_get,
         recipient=assignees,
@@ -727,12 +724,9 @@ def change_ticket_status(request, ticket_id):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,
@@ -791,12 +785,9 @@ def ticket_delete(request, ticket_id):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,
@@ -1689,12 +1680,9 @@ def tickets_bulk_delete(request):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,

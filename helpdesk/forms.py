@@ -392,3 +392,17 @@ class DepartmentManagerCreateForm(ModelForm):
             self.fields["manager"].queryset = Employee.objects.filter(
                 employee_work_info__department_id=self.data.get("department")
             )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not self.instance.pk:
+            # A removed manager keeps the row: adding the person again switches it on.
+            removed = DepartmentManager.objects.filter(
+                department=cleaned_data.get("department"),
+                manager=cleaned_data.get("manager"),
+                is_active=False,
+            ).first()
+            if removed:
+                self.instance = removed
+                self.instance.is_active = True
+        return cleaned_data
