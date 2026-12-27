@@ -9,6 +9,7 @@ from urllib.parse import urlencode, urlparse
 from django import forms
 from django.apps import apps
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, ProtectedError, Q
 from django.http import HttpResponse, JsonResponse
@@ -23,7 +24,11 @@ from django.views import View
 from base.context_processors import intial_notice_period
 from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
-from horilla.methods import get_horilla_model_class, handle_no_permission
+from horilla.methods import (
+    get_horilla_model_class,
+    handle_no_permission,
+    pin_posted_choice,
+)
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
     hx_request_required,
@@ -79,6 +84,8 @@ from offboarding.scope import (
     managed_offboarding_ids,
     manages_offboarding,
     manages_offboarding_task,
+    may_cross_archived_stage,
+    moving_to_stage,
     scope_stage_move,
     visible_offboarding_employees,
     visible_offboardings,
@@ -310,6 +317,16 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
                 )
                 return self.form_invalid(form)
             if form.instance.pk:
+                target = form.cleaned_data.get("stage_id")
+                if original is None or not may_cross_archived_stage(
+                    self.request.user, original, target
+                ):
+                    form.add_error(None, _("You don't have permission."))
+                    return self.form_invalid(form)
+                with moving_to_stage(
+                    OffboardingEmployee.objects.filter(pk=original.pk), target
+                ):
+                    form.save()
                 message = _("Updated Employee")
             else:
                 message = _("Added Employee")
@@ -327,7 +344,6 @@ class OffboardingStageAddEmployeeForm(HorillaFormView):
                     redirect=reverse("offboarding-pipeline"),
                     icon="information",
                 )
-            form.save()
             messages.success(self.request, message)
             return offboarding_pipeline_modal_success_response(self.request)
 
@@ -1118,7 +1134,8 @@ class OffboardingKanbanView(OffboardingBoardMixin, HorillaKanbanView):
         if blocked:
             messages.error(self.request, blocked)
             return JsonResponse({"error": blocked}, status=409)
-        updated = self.assign_kanban_values(employees, order, group=stage)
+        with moving_to_stage(employees, stage):
+            updated = self.assign_kanban_values(employees, order, group=stage)
         messages.success(self.request, _("Stage updated"))
         return JsonResponse({"status": "success", "updated": updated})
 
@@ -1400,9 +1417,24 @@ class OffboardingEmployeeList(HorillaListView):
             return super().handle_bulk_submission(request)
         from offboarding.views import _blocked_required_tasks_message, _movable_to_stage
 
+        # The stage is resolved once, before anything is written, and the form
+        # gets back the stage that was checked.
+        stage = self.requested_stage()
+        try:
+            target, post = pin_posted_choice(
+                request.POST,
+                "stage_id",
+                OffboardingStage.objects.filter(offboarding_id=stage.offboarding_id),
+            )
+        except ValidationError:
+            messages.error(request, _("Stage not found"))
+            return HorillaFormView.HttpResponse()
+        if target and not self.may_move_employees(stage):
+            target = None
+            del post["stage_id"]
+
         # Only the leavers of the stage the caller was authorised on are
         # touched, whatever ids were posted.
-        stage = self.requested_stage()
         instance_ids = eval_validate(request.POST.get("instance_ids", "[]"))
         employees = visible_offboarding_employees(
             request.user,
@@ -1418,12 +1450,6 @@ class OffboardingEmployeeList(HorillaListView):
                 ).update(status=status)
 
         # Moving follows the same rules as the board and the stage menu.
-        target_id = request.POST.get("stage_id") or ""
-        target = (
-            OffboardingStage.objects.filter(pk=target_id).first()
-            if target_id.isdigit()
-            else None
-        )
         if target:
             employees, refused = scope_stage_move(request.user, employees, target)
             if refused:
@@ -1437,10 +1463,12 @@ class OffboardingEmployeeList(HorillaListView):
                 messages.error(request, blocked)
                 employees = employees.none()
             instance_ids = list(employees.values_list("pk", flat=True))
-        post = request.POST.copy()
         post["instance_ids"] = json.dumps(instance_ids)
         request.POST = post
-        return super().handle_bulk_submission(request)
+        if target is None:
+            return super().handle_bulk_submission(request)
+        with moving_to_stage(employees, target):
+            return super().handle_bulk_submission(request)
 
 
 @method_decorator(login_required, name="dispatch")

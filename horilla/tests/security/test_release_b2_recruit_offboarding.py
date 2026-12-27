@@ -6,10 +6,14 @@ import re
 from datetime import date
 
 from django.apps import apps
+from django.contrib.auth.models import Permission
 from django.urls import reverse
+from rest_framework.test import APIClient
 
+from employee.models import Employee
 from horilla.testkit import make_employee, make_user
 from horilla.tests.security.base import SecurityProofCase
+from horilla_auth.models import HorillaUser
 from offboarding.models import (
     EmployeeTask,
     Offboarding,
@@ -370,7 +374,7 @@ class OtherPipelineRouteTests(OffboardingCase):
                 self.assert_opens("hr_manager", name, contains="Quiet Leaver")
 
 
-class BulkUpdateTests(OffboardingCase):
+class BulkCase(OffboardingCase):
     def bulk(self, persona, stage, ids, **data):
         """What the bulk form of one stage's list posts."""
         query = (
@@ -392,6 +396,8 @@ class BulkUpdateTests(OffboardingCase):
     def stage_of(self, leaver):
         return OffboardingEmployee.objects.get(pk=leaver.pk).stage_id
 
+
+class BulkUpdateTests(BulkCase):
     def test_moving_leavers_of_another_offboarding(self):
         for persona in ("manager_of_one", "colleague", "employee", "payroll_manager"):
             with self.subTest(persona=persona):
@@ -499,3 +505,191 @@ class BulkUpdateTests(OffboardingCase):
             **{f"bulk_task_status_{self.task.pk}": ""},
         )
         self.assertEqual(self.task_status(self.own_exit), "stuck")
+
+
+class BulkStageTests(BulkCase):
+    """The stage a bulk update writes is the stage that was checked."""
+
+    def forms_of(self, stage):
+        """The same number, written the ways a number may be posted."""
+        return (str(stage.pk), f" {stage.pk}", f"+{stage.pk}", f"{stage.pk} ")
+
+    @property
+    def archived(self):
+        return OffboardingStage.objects.get(offboarding_id=self.first, type="archived")
+
+    def test_every_spelling_of_a_stage_is_checked(self):
+        status = {f"bulk_task_status_{self.task.pk}": "completed"}
+        for persona in ("manager_of_one", "hr_manager"):
+            for value in (*self.forms_of(self.second_notice), "999999", "x", "-1"):
+                with self.subTest(persona=persona, value=value):
+                    self.bulk(
+                        persona,
+                        self.first_notice,
+                        [self.own_exit],
+                        stage_id=value,
+                        **status,
+                    )
+                    self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
+                    # Refused as a whole, before the tasks were written.
+                    self.assertEqual(self.task_status(self.own_exit), "todo")
+        for value in self.forms_of(self.archived):
+            with self.subTest(archived=value):
+                self.bulk(
+                    "manager_of_one", self.first_notice, [self.own_exit], stage_id=value
+                )
+                self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
+        for value in self.forms_of(self.first_handover):
+            with self.subTest(allowed=value):
+                self.bulk(
+                    "manager_of_one", self.first_notice, [self.own_exit], stage_id=value
+                )
+                self.assertEqual(self.stage_of(self.own_exit), self.first_handover)
+                OffboardingEmployee.objects.filter(pk=self.own_exit.pk).update(
+                    stage_id=self.first_notice
+                )
+
+    def test_two_stages_are_refused(self):
+        self.bulk(
+            "manager_of_one",
+            self.first_notice,
+            [self.own_exit],
+            stage_id=[self.second_notice.pk, self.first_handover.pk],
+        )
+        self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
+
+    def test_a_task_manager_sets_the_status_only(self):
+        self.bulk(
+            "colleague",
+            self.first_notice,
+            [self.own_exit],
+            stage_id=self.first_handover.pk,
+            **{f"bulk_task_status_{self.task.pk}": "completed"},
+        )
+        self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
+        self.assertEqual(self.task_status(self.own_exit), "completed")
+
+
+class ArchivedLoginTests(BulkCase):
+    """The archived stage ends the login, moving out of it gives it back,
+    whichever way the leaver is moved."""
+
+    @property
+    def archived(self):
+        return OffboardingStage.objects.get(offboarding_id=self.first, type="archived")
+
+    def login(self):
+        account = HorillaUser.objects.get(pk=self.employee.employee_user_id_id)
+        record = Employee.objects.entire().get(pk=self.employee.pk)
+        self.assertEqual(account.is_active, record.is_active)
+        return account.is_active
+
+    def by_bulk(self, persona, source, target):
+        self.bulk(persona, source, [self.own_exit], stage_id=target.pk)
+
+    def by_menu(self, name):
+        def move(persona, source, target):
+            self.post(
+                persona,
+                name,
+                data={"employee_ids": [self.own_exit.pk], "stage_id": target.pk},
+            )
+
+        return move
+
+    def by_board(self, persona, source, target):
+        self.post(
+            persona,
+            "get-offboarding-kanban-stage",
+            self.first.pk,
+            data={
+                "kanban_action": "move-item",
+                "groupId": target.pk,
+                "order": json.dumps([self.own_exit.pk]),
+            },
+        )
+
+    def by_form(self, persona, source, target):
+        self.client_as(persona).post(
+            reverse("add-employee", args=[self.own_exit.pk]) + f"?stage_id={target.pk}",
+            {
+                "employee_id": self.employee.pk,
+                "stage_id": target.pk,
+                "notice_period_starts": date.today().isoformat(),
+                "notice_period_ends": date.today().isoformat(),
+            },
+            **self.HTMX,
+        )
+
+    def ways(self):
+        return {
+            "bulk": self.by_bulk,
+            "menu": self.by_menu("offboarding-change-stage"),
+            "list": self.by_menu("change-offboarding-stage"),
+            "board": self.by_board,
+            "form": self.by_form,
+        }
+
+    def test_the_login_follows_the_archived_stage(self):
+        archived = self.archived
+        for name, move in self.ways().items():
+            with self.subTest(way=name):
+                move("hr_manager", self.first_notice, archived)
+                self.assertEqual(self.stage_of(self.own_exit), archived)
+                self.assertFalse(self.login())
+                move("manager_of_one", archived, self.first_notice)
+                self.assertEqual(self.stage_of(self.own_exit), archived)
+                self.assertFalse(self.login())
+                # The edit form lists active employees only.
+                back = self.by_bulk if name == "form" else move
+                back("hr_manager", archived, self.first_notice)
+                self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
+                self.assertTrue(self.login())
+
+    def test_without_the_permission_nobody_is_archived(self):
+        for name, move in self.ways().items():
+            with self.subTest(way=name):
+                move("manager_of_one", self.first_notice, self.archived)
+                self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
+                self.assertTrue(self.login())
+
+    def test_an_ordinary_move_leaves_the_login_alone(self):
+        for name, move in self.ways().items():
+            with self.subTest(way=name):
+                move("manager_of_one", self.first_notice, self.first_handover)
+                self.assertEqual(self.stage_of(self.own_exit), self.first_handover)
+                self.assertTrue(self.login())
+                move("manager_of_one", self.first_handover, self.first_notice)
+        # Archived by HR on the employee page: a move does not undo that.
+        self.employee.is_active = False
+        self.employee.save()
+        self.employee.sync_login_access()
+        for name, move in self.ways().items():
+            with self.subTest(way=name, archived_by_hr=True):
+                move("hr_manager", self.first_notice, self.first_handover)
+                self.assertFalse(self.login())
+                move("hr_manager", self.first_handover, self.first_notice)
+
+    def test_the_api_follows_the_same_rule(self):
+        def put(persona, stage):
+            client = APIClient()
+            client.force_authenticate(user=self.users[persona])
+            return client.put(
+                f"/api/offboarding/offboarding-employee/{self.own_exit.pk}/",
+                {"stage_id_write": stage.pk},
+                format="json",
+            )
+
+        self.assertEqual(put("hr_manager", self.archived).status_code, 200)
+        self.assertFalse(self.login())
+        self.assertEqual(put("hr_manager", self.first_notice).status_code, 200)
+        self.assertTrue(self.login())
+        self.users["payroll_manager"].user_permissions.add(
+            Permission.objects.get(
+                codename="change_offboardingemployee",
+                content_type__app_label="offboarding",
+            )
+        )
+        self.assertEqual(put("payroll_manager", self.archived).status_code, 403)
+        self.assertTrue(self.login())
+        self.assertEqual(put("payroll_manager", self.first_handover).status_code, 200)

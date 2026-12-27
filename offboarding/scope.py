@@ -15,8 +15,12 @@ functions here narrow each action to the offboarding it touches:
   (``horilla.privilege.can_modify_account``).
 """
 
+from contextlib import contextmanager
+
+from django.db import transaction
 from django.db.models import Q
 
+from employee.models import Employee
 from horilla.privilege import can_modify_employee_account
 from offboarding.models import (
     Offboarding,
@@ -129,6 +133,49 @@ def scope_stage_move(user, employees, stage):
             # Moving someone out of the archived stage restores their login.
             employees = employees.exclude(stage_id__type="archived")
     return employees, employees.count() != total
+
+
+@contextmanager
+def moving_to_stage(leavers, stage):
+    """
+    Save a move of ``leavers`` (OffboardingEmployee queryset) into ``stage``
+    inside this block, whichever way it is saved.
+
+    The archived stage ends the login of a leaver, and moving somebody out of it
+    gives the login back. Employee.save() alone does not do that:
+    authentication reads the user account, so sync_login_access() is called for
+    each person. It is done for the moves that were really saved, and together
+    with them: if one person cannot be saved, nobody is moved.
+    """
+    archiving = stage is not None and stage.type == "archived"
+    leavers = leavers.exclude(stage_id=stage)
+    if not archiving:
+        leavers = leavers.filter(stage_id__type="archived")
+    with transaction.atomic():
+        pks = list(leavers.values_list("pk", flat=True))
+        yield
+        moved = OffboardingEmployee.objects.filter(pk__in=pks, stage_id=stage)
+        employees = Employee.objects.entire().filter(pk__in=moved.values("employee_id"))
+        if not archiving:
+            employees = employees.filter(is_active=False)
+        for employee in employees:
+            if employee.is_active == archiving:
+                employee.is_active = not archiving
+                employee.save()
+            employee.sync_login_access()
+
+
+def may_cross_archived_stage(user, leaver, stage):
+    """A single move of ``leaver`` to ``stage``: into or out of the archived
+    stage it ends or restores a login, so it needs the change permission and an
+    account not above the caller's. Any other move is not decided here."""
+    archived = {
+        bool(entry and entry.type == "archived") for entry in (leaver.stage_id, stage)
+    }
+    return len(archived) == 1 or (
+        user.has_perm(CHANGE_PERM)
+        and can_modify_employee_account(user, leaver.employee_id, CHANGE_PERM)
+    )
 
 
 def visible_offboarding_employees(user, queryset):
