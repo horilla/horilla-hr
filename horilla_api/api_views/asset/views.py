@@ -11,13 +11,20 @@ from rest_framework.views import APIView
 
 from asset.filters import AssetFilter
 from asset.models import *
-from base.methods import filtersubordinates
+from base.methods import employees_in_scope, filtersubordinates
 from horilla_api.api_methods.base.methods import reject_reason_from
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 
 from ...api_decorators.base.decorators import permission_required
 from ...api_filters.asset.filters import AssetCategoryFilter
 from ...api_serializers.asset.serializers import *
+
+
+def _view_denied(request, *perms):
+    """The refusal for a caller without any of the permissions, else None."""
+    if any(request.user.has_perm(perm) for perm in perms):
+        return None
+    return Response({"error": _("You don't have permission")}, status=403)
 
 
 class AssetAPIView(APIView):
@@ -33,6 +40,10 @@ class AssetAPIView(APIView):
             raise serializers.ValidationError(e)
 
     def get(self, request, pk=None):
+        # The list has name and status only: whoever hands out assets picks from it.
+        perms = ["asset.view_asset"] + ([] if pk else ["asset.add_assetassignment"])
+        if denied := _view_denied(request, *perms):
+            return denied
         if pk:
             asset = self.get_asset(pk)
             serializer = AssetSerializer(asset)
@@ -81,15 +92,21 @@ class AssetCategoryAPIView(APIView):
             raise serializers.ValidationError(e)
 
     def get(self, request, pk=None):
+        # Everybody picks a category for a request, so id and name are for all.
+        category_serializer = (
+            AssetCategorySerializer
+            if request.user.has_perm("asset.view_assetcategory")
+            else AssetCategoryMiniSerializer
+        )
         if pk:
             asset_category = self.get_asset_category(pk)
-            serializer = AssetCategorySerializer(asset_category)
+            serializer = category_serializer(asset_category)
             return Response(serializer.data)
         paginator = HorillaPageNumberPagination()
         queryset = AssetCategory.objects.all()
         filterset = self.filterset_class(request.GET, queryset=queryset)
         page = paginator.paginate_queryset(filterset.qs, request)
-        serializer = AssetCategorySerializer(page, many=True)
+        serializer = category_serializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
     @method_decorator(permission_required("asset.add_assetcategory"))
@@ -126,6 +143,8 @@ class AssetLotAPIView(APIView):
             raise serializers.ValidationError(e)
 
     def get(self, request, pk=None):
+        if denied := _view_denied(request, "asset.view_assetlot"):
+            return denied
         if pk:
             asset_lot = self.get_asset_lot(pk)
             serializer = AssetLotSerializer(asset_lot)
@@ -170,12 +189,20 @@ class AssetAllocationAPIView(APIView):
             raise serializers.ValidationError(e)
 
     def get(self, request, pk=None):
+        # Everything with the view permission, else one's own and one's reports'.
+        assets = filtersubordinates(
+            request,
+            AssetAssignment.objects.all(),
+            "asset.view_assetassignment",
+            field="assigned_to_employee_id",
+        )
         if pk:
-            asset_assignment = self.get_asset_assignment(pk)
+            asset_assignment = assets.filter(pk=pk).first()
+            if asset_assignment is None:
+                return Response({"error": _("Asset assignment not found.")}, status=404)
             serializer = AssetAssignmentGetSerializer(asset_assignment)
             return Response(serializer.data)
         paginator = HorillaPageNumberPagination()
-        assets = AssetAssignment.objects.all()
         page = paginator.paginate_queryset(assets, request)
         serializer = AssetAssignmentGetSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
@@ -391,6 +418,13 @@ class AssetReturnAPIView(APIView):
                 )
                 return Response(status=200)
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        else:
-            AssetAssignment.objects.filter(id=pk).update(return_request=True)
-            return Response(status=200)
+        # Asking for the return is for the holder and their managers.
+        if not employees_in_scope(
+            request,
+            [asset_assignment.assigned_to_employee_id_id],
+            "asset.change_assetassignment",
+            include_self=True,
+        ):
+            return Response({"error": _("You don't have permission")}, status=403)
+        AssetAssignment.objects.filter(id=pk).update(return_request=True)
+        return Response(status=200)

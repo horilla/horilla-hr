@@ -10,14 +10,26 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from base.decorators import manager_can_enter
+from base.methods import filtersubordinatesemployeemodel
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 
 
+def people_in_scope(request, employees):
+    """
+    The employees whose presence the caller is shown: all of them with the
+    permission to view employees or attendance, otherwise their reports.
+    """
+    perm = "employee.view_employee"
+    if request.user.has_perm("attendance.view_attendance"):
+        perm = "attendance.view_attendance"
+    return filtersubordinatesemployeemodel(request, employees, perm)
+
+
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("leave.view_leaverequest"), name="dispatch")
+@method_decorator(manager_can_enter("employee.view_employee"), name="dispatch")
 class DashboardOfflineEmployees(HorillaListView):
     """
     list view for offline employees in dashboard
@@ -42,7 +54,7 @@ class DashboardOfflineEmployees(HorillaListView):
             .filter(is_active=True)
         )
 
-        return queryset
+        return people_in_scope(self.request, queryset)
 
     columns = [
         (_("Employee"), "get_full_name", "get_avatar"),
@@ -60,7 +72,7 @@ class DashboardOfflineEmployees(HorillaListView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(manager_can_enter("leave.view_leaverequest"), name="dispatch")
+@method_decorator(manager_can_enter("employee.view_employee"), name="dispatch")
 class DashboardOnlineEmployees(HorillaListView):
     """
     list view for online employees in dashboard
@@ -85,7 +97,7 @@ class DashboardOnlineEmployees(HorillaListView):
             .filter(is_active=True)
         )
 
-        return queryset
+        return people_in_scope(self.request, queryset)
 
     columns = [
         (_("Employee"), "get_full_name", "get_avatar"),

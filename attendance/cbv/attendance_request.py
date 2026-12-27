@@ -533,9 +533,11 @@ class NewAttendanceRequestFormView(EmployeeScopeMixin, HorillaFormView):
         ).distinct()
         self.form.fields["employee_id"].initial = self.request.user.employee_get.id
         if self.request.GET.get("emp_id"):
+            # Only someone the form offers this caller anyway.
             emp_id = self.request.GET.get("emp_id")
             self.form.fields["employee_id"].queryset = Employee.objects.filter(
-                id=emp_id
+                id=emp_id,
+                id__in=self.form.fields["employee_id"].queryset.values("id"),
             )
             self.form.fields["employee_id"].initial = emp_id
         if self.form.instance.pk:

@@ -61,20 +61,15 @@
                         employee_id: employee,
                     },
                     success: function (response) {
-                        var interviews = response.interviews;
+                        var interviews = Number(response.interviews) || 0;
 
                         title = "{% trans 'Leave Request Alert.'|escapejs %}";
                         var content = `<div>
-                <p>{{request.user.employee_get|force_escape|escapejs_template}} {% trans "has interview in the requested date."|escapejs %}</p>
-                <ol style="margin-left:5%">`;
-                        interviews.forEach(function (interview, index) {
-                            content += `<li style="text-align:left; font-size:14px">${escHtml(interview)}</li>`;
-                        });
-                        content += `</ol>
+                <p>{{request.user.employee_get|force_escape|escapejs_template}} {% trans "has interview in the requested date."|escapejs %} (${interviews})</p>
                 <p style="font-weight:700">{% trans "Are you sure you want to proceed with the request?"|escapejs %}</p>
             </div>`;
 
-                        if (interviews.length != 0) {
+                        if (interviews > 0) {
                             Swal.fire({
                                 title: title,
                                 icon: "info",

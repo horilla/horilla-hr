@@ -3,6 +3,7 @@
 {% include "filter_tags.html" %}
 <div class="d-flex justify-content-between m-2 ms-0">
     <div class="d-flex justify-content-between">
+        {% if can_export %}
         <button
             class="oh-btn oh-btn--secondary"
             onclick="hlvDownloadWithProgress(`{% url 'work-record-export' %}?{{pd}}`)"
@@ -15,6 +16,7 @@
             ></ion-icon>
             {% trans "Export" %}
         </button>
+        {% endif %}
 
         <div class="oh-dropdown" x-data="{ open: false }">
             <button

@@ -96,6 +96,17 @@ class AllocationList(HorillaListView):
         super().__init__(**kwargs)
         self.search_url = reverse("list-asset")
 
+    def get_queryset(self, *args, **kwargs):
+        # Who holds which asset: everyone with the view permission, otherwise
+        # the caller's own and their reports' allocations.
+        queryset = super().get_queryset(*args, **kwargs)
+        return filtersubordinates(
+            self.request,
+            queryset,
+            "asset.view_assetassignment",
+            field="assigned_to_employee_id",
+        )
+
     columns = [
         (_("Asset"), "asset_id", "get_avatar"),
         (_("Category"), "asset_id__asset_category_id"),
@@ -178,17 +189,6 @@ class AssetAllocationList(AllocationList):
         ):
             self.action_method = "allocation_action"
             self.option_method = "allocation_option"
-
-    def get_queryset(self, *args, **kwargs):
-        # Who holds which asset: everyone with the view permission, otherwise
-        # the caller's own and their reports' allocations.
-        queryset = super().get_queryset(*args, **kwargs)
-        return filtersubordinates(
-            self.request,
-            queryset,
-            "asset.view_assetassignment",
-            field="assigned_to_employee_id",
-        )
 
     header_attrs = {
         "option": """ style = "width:110px !important" """,
@@ -1045,10 +1045,11 @@ class AssetRequestCreateForm(HorillaFormView):
         context = super().get_context_data(**kwargs)
         if self.request.GET.get("pk"):
             pk = self.request.GET.get("pk")
-            self.form.fields["requested_employee_id"].queryset = (
-                Employee.objects.filter(id=pk)
-            )
-            self.form.fields["requested_employee_id"].initial = pk
+            # Only someone the form offers this caller anyway.
+            field = self.form.fields["requested_employee_id"]
+            if pk.isdecimal() and field.queryset.filter(id=pk).exists():
+                field.queryset = field.queryset.filter(id=pk)
+                field.initial = pk
 
         if self.form.instance.pk:
             self.form_class.verbose_name = _("Asset Request")

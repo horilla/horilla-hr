@@ -13,7 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from base.methods import filtersubordinates
+from base.methods import employees_in_scope, filtersubordinates
 from horilla.decorators import check_manager
 from horilla_api.api_methods.base.methods import reject_reason_from
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
@@ -24,6 +24,7 @@ from leave.methods import (
     decide_leave_cancellation,
     effective_requested_days,
     filter_conditional_leave_request,
+    may_see_leave_balance,
     request_leave_cancellation,
 )
 from leave.models import AvailableLeave, LeaveAllocationRequest, LeaveRequest, LeaveType
@@ -437,6 +438,15 @@ class LeaveAllocationRequestGetCreateAPIView(APIView):
         employee_id = self.get_user(request).employee_get.id
         if isinstance(data, QueryDict):
             data = data.dict()
+        # For oneself or one's reports; for everybody with the permission. A
+        # missing employee is left to the serializer.
+        if data.get("employee_id") and not employees_in_scope(
+            request,
+            [data["employee_id"]],
+            "leave.add_leaveallocationrequest",
+            include_self=True,
+        ):
+            return Response({"error": _("You don't have permission")}, status=403)
         data["created_by"] = employee_id
         serializer = LeaveAllocationRequestCreateSerializer(data=data)
         if serializer.is_valid():
@@ -1381,6 +1391,8 @@ class EmployeeAvailableLeaveTypeGetAPIView(APIView):
             raise serializers.ValidationError(e)
 
     def get(self, request, pk):
+        if not may_see_leave_balance(request, pk):
+            return Response({"error": _("You don't have permission")}, status=403)
         employee = self.get_employee(pk)
         available_leave = employee.available_leave.all()
         leave_type_ids = available_leave.values_list("leave_type_id", flat=True)

@@ -29,7 +29,7 @@ from base.methods import (
 )
 from base.models import PenaltyAccounts
 from horilla.horilla_middlewares import _thread_locals
-from horilla.methods import get_horilla_model_class
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
     RecordAccessMixin,
@@ -543,7 +543,11 @@ class LeaveRequestFormView(EmployeeScopeMixin, HorillaFormView):
         """
         pk = self.kwargs.get("pk")
         if not pk:
-            return super().get_scoped_employee_ids(request)
+            ids = super().get_scoped_employee_ids(request)
+            # The address may name the employee whose leave types are offered.
+            if self.kwargs.get("emp_id"):
+                ids.append(self.kwargs["emp_id"])
+            return ids
         from leave.views import _may_act_on_leave_request
 
         instance = LeaveRequest.objects.filter(pk=pk).first()
@@ -762,8 +766,11 @@ class LeaveClashListView(LeaveRequestsListView):
         self.view_id = "leaveClash"
 
     def dispatch(self, request, *args, **kwargs):
-        if not LeaveRequest.objects.filter(id=kwargs.get("pk")).exists():
+        record = LeaveRequest.objects.filter(id=kwargs.get("pk")).first()
+        if record is None:
             return HttpResponse()
+        if not employee_record_rule("leave.view_leaverequest")(request.user, record):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self):
@@ -775,6 +782,13 @@ class LeaveClashListView(LeaveRequestsListView):
         queryset = queryset.filter(
             id__in=record.clashing_requests().values_list("id", flat=True)
         )
+        # Whoever decides this request compares it with every clash; the person
+        # who made it sees only the people in their own scope.
+        decides = employee_record_rule("leave.view_leaverequest", allow_self=False)
+        if not decides(self.request.user, record):
+            queryset = filtersubordinates(
+                self.request, queryset, "leave.view_leaverequest"
+            )
 
         return queryset.distinct()
 

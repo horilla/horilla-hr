@@ -319,15 +319,14 @@ class AssetRequestForm(ModelForm):
         Specifies the model and fields to be used for the AssetRequestForm.
         Attributes:
             model (class): The model class AssetRequest to be used for the form.
-            fields (str): A special value "__all__" to include all fields
-                          of the model in the form.
+            fields (list): What a person asks for. The status is decided by the
+                           approve and reject actions, never by this form.
             widgets (dict): A dictionary containing widget configurations for
                             specific form fields.
         """
 
         model = AssetRequest
-        fields = "__all__"
-        exclude = ["is_active"]
+        fields = ["requested_employee_id", "asset_category_id", "description"]
         widgets = {
             "requested_employee_id": forms.Select(
                 attrs={
