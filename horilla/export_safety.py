@@ -145,8 +145,16 @@ def export_model_denied(model) -> bool:
 
 
 def export_part_secret(part: str) -> bool:
-    """True when one path segment is private or looks like a secret."""
-    return not part or part.startswith("_") or bool(EXPORT_SECRET_PART.search(part))
+    """True when one path segment is private, looks like a secret or names the
+    author of an anonymous note."""
+    from horilla.field_paths import ANONYMOUS_PARTS
+
+    return (
+        not part
+        or part.startswith("_")
+        or part in ANONYMOUS_PARTS
+        or bool(EXPORT_SECRET_PART.search(part))
+    )
 
 
 def export_column_allowed(model, path) -> bool:

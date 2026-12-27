@@ -58,9 +58,7 @@ def _employees(request, employee, queryset):
     person who has left is named to their own manager only."""
     from employee.cbv.accessibility import directory_employees
 
-    return directory_employees(request, queryset).filter(
-        Q(is_active=True) | Q(pk__in=_people(request, employee))
-    )
+    return directory_employees(request, queryset)
 
 
 def _groups(request, employee, queryset):
@@ -137,10 +135,10 @@ def _offboardings(request, employee, queryset):
 
 
 def _tickets(request, employee, queryset):
-    """The same people as ``helpdesk.views.can_view_ticket``."""
+    """The same people as ``helpdesk.methods.can_view_ticket``."""
     from helpdesk.models import DepartmentManager
 
-    managed = DepartmentManager.objects.filter(manager=employee)
+    managed = DepartmentManager.objects.filter(manager=employee, is_active=True)
     departments = [str(pk) for pk in managed.values_list("department_id", flat=True)]
     positions = [
         str(pk)

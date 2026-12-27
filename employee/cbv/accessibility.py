@@ -4,6 +4,7 @@ Accessiblility
 
 from django.apps import apps
 from django.contrib.auth.context_processors import PermWrapper
+from django.db.models import Q
 
 from accessibility.methods import check_is_accessible
 from accessibility.models import DefaultAccessibility
@@ -98,12 +99,24 @@ def may_browse_directory(request) -> bool:
     )
 
 
+def without_former_colleagues(request, queryset):
+    """
+    Limit a queryset of Employee to the people who work here, plus the caller's
+    own people. Everybody who may browse the directory lists the others only with
+    the view permission, whatever ``is_active`` the address asks for.
+    """
+    if request.user.has_perm("employee.view_employee"):
+        return queryset
+    return queryset.filter(Q(is_active=True) | Q(pk__in=own_people_ids(request)))
+
+
 def directory_employees(request, queryset):
     """Limit a queryset of Employee to the rows the caller may list: the
-    directory where it is open to them, else themselves and their reports.
+    directory where it is open to them (see without_former_colleagues), else
+    themselves and their reports.
     The queryset must come from Employee.objects, which keeps to the company."""
     if may_browse_directory(request):
-        return queryset
+        return without_former_colleagues(request, queryset)
     return queryset.filter(pk__in=own_people_ids(request))
 
 

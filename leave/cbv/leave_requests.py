@@ -306,7 +306,7 @@ class LeaveRequestsNavView(HorillaNavView):
         self.search_in = [
             ("leave_type_id", "Leave Type"),
             ("status", "Status"),
-            ("employe_id__employee_work_info__department_id", "Department"),
+            ("employee_id__employee_work_info__department_id", "Department"),
             ("employee_id__employee_work_info__job_position_id", "Job Position"),
             ("employee_id__employee_work_info__company_id", "Company"),
         ]

@@ -11,7 +11,8 @@ A path is accepted only when every part names a real field of the model reached
 so far (never a method, property or private name), it is at most ``MAX_DEPTH``
 parts long, and it breaks none of these rules:
 
-* no part looks like a secret (password, token, key, ...);
+* no part looks like a secret (password, token, key, ...) or names the author of an
+  anonymous note;
 * a known salary or bank-account field is accepted only for a ``user`` who holds
   the permission of ``PAY_PERMISSIONS``;
 * the user model is never read into: a path may end on a relation *to* a user
@@ -44,6 +45,10 @@ SECRET_PART = re.compile(
     r"hash|session|signature)",
     re.IGNORECASE,
 )
+
+# Fields that name the author of an anonymous note: nobody reads, groups, sorts or
+# exports by them, whatever permission they hold.
+ANONYMOUS_PARTS = frozenset({"anonymous_feedback_id"})
 
 # Pay and bank fields, with the permission that opens each of them.
 PAY_PERMISSIONS = {
@@ -159,9 +164,9 @@ def validate_field_path(model, path, *, max_depth=MAX_DEPTH, user=None):
     for index, part in enumerate(parts):
         if not part or part.startswith("_"):
             raise FieldPathError("A field path part is not allowed.")
-        if SECRET_PART.search(part) or (
-            part in SENSITIVE_PARTS and not _may_read_pay(user, part)
-        ):
+        if SECRET_PART.search(part) or part in ANONYMOUS_PARTS:
+            raise FieldPathError("A field path names a protected field.")
+        if part in SENSITIVE_PARTS and not _may_read_pay(user, part):
             raise FieldPathError("A field path names a protected field.")
         if index > 0 and current is user_model:
             raise FieldPathError("A path may not read into the user model.")
