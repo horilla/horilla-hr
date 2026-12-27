@@ -54,6 +54,21 @@ class ExportAndBulkTests(WorkProjectCase):
     def test_export_without_any_visible_project_is_an_empty_sheet(self):
         self.assertEqual(self.exported("employee"), set())
 
+    def test_empty_selection_exports_the_visible_projects(self):
+        """The page sends an empty list when no row is ticked, which means all."""
+        for persona, titles in (
+            ("manager_of_one", {"Orchard plan"}),
+            ("employee", set()),
+        ):
+            for body in ({}, {"ids": ""}, {"ids": "[]"}):
+                with self.subTest(persona=persona, body=body):
+                    response = self.client_as(persona).post(
+                        reverse("project-bulk-export"), body
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    frame = pd.read_excel(io.BytesIO(response.content), skiprows=3)
+                    self.assertEqual(set(frame["Title"].dropna()), titles)
+
     def test_view_permission_exports_everything(self):
         self.assertEqual(self.exported("hr_manager"), {"Orchard plan", "Harbour plan"})
 
