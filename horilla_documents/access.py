@@ -8,25 +8,17 @@ and the documents that answer one.
 
 from django.db.models import Q
 
-from base.methods import get_subordinate_employee_ids
+from base.methods import own_people_ids
 
 VIEW_DOCUMENT = "horilla_documents.view_document"
 VIEW_REQUEST = "horilla_documents.view_documentrequest"
-
-
-def _own_people(request):
-    """Ids of the caller and of the caller's reports; empty without an employee."""
-    employee = getattr(request.user, "employee_get", None)
-    if employee is None:
-        return []
-    return [employee.pk, *get_subordinate_employee_ids(request)]
 
 
 def visible_documents(request, queryset):
     """Limit a queryset of Document to the rows the caller may see."""
     if request.user.has_perm(VIEW_DOCUMENT):
         return queryset
-    allowed = Q(employee_id__in=_own_people(request))
+    allowed = Q(employee_id__in=own_people_ids(request))
     if request.user.has_perm(VIEW_REQUEST):
         allowed |= Q(document_request_id__isnull=False)
     return queryset.filter(allowed)
@@ -38,6 +30,6 @@ def visible_document_requests(request, queryset):
     if request.user.has_perm(VIEW_REQUEST) or request.user.has_perm(VIEW_DOCUMENT):
         return queryset
     addressed = queryset.model.objects.filter(
-        employee_id__in=_own_people(request)
+        employee_id__in=own_people_ids(request)
     ).values("pk")
     return queryset.filter(pk__in=addressed)

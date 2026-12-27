@@ -424,6 +424,15 @@ def get_subordinate_employee_ids(
         return direct_sub_ids
 
 
+def own_people_ids(request):
+    """Ids of the caller and of the people who report to them; empty for an
+    account without an employee."""
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None:
+        return []
+    return [employee.id, *get_subordinate_employee_ids(request)]
+
+
 def can_view_shift_request(user, shift_request):
     """The requester, the employee asked to take the shift, a holder of the
     view permission, or the reporting manager of either."""

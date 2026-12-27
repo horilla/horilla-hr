@@ -5,9 +5,74 @@ Accessiblility
 from django.apps import apps
 from django.contrib.auth.context_processors import PermWrapper
 
-from base.methods import check_manager
+from accessibility.methods import check_is_accessible
+from accessibility.models import DefaultAccessibility
+from base.methods import check_manager, own_people_ids
 from employee.models import Employee
+from horilla.methods import get_accessibility_cache_key
+from horilla.privilege import holds_permission_over
 from horilla_audit.models import AccountBlockUnblock
+
+
+def is_own_or_managed(user, employee) -> bool:
+    """The user is this employee or the employee's reporting manager."""
+    if employee.employee_user_id_id == user.pk:
+        return True
+    viewer = getattr(user, "employee_get", None)
+    return bool(viewer and check_manager(viewer, employee))
+
+
+def may_read_employee(user, employee) -> bool:
+    """
+    May the user read the personal data of this employee: the employee, their
+    reporting manager, and holders of the view permission in the company the
+    employee works in.
+    """
+    return is_own_or_managed(user, employee) or holds_permission_over(
+        user, "employee.view_employee", employee
+    )
+
+
+def may_open_profile(user, employee) -> bool:
+    """
+    May the user open the profile page of this employee: those who may read the
+    personal data, and those the "Default Employee Detailed View" setting names.
+    The page shows the latter no contact data (EmployeeProfileView).
+    """
+    if may_read_employee(user, employee):
+        return True
+    viewer = getattr(user, "employee_get", None)
+    setting = DefaultAccessibility.objects.filter(
+        feature="employee_detailed_view", is_enabled=True
+    ).first()
+    return bool(
+        viewer
+        and setting
+        and not setting.exclude_all
+        and setting.employees.filter(pk=viewer.pk).exists()
+    )
+
+
+def may_browse_directory(request) -> bool:
+    """
+    May the caller list the whole employee directory: the view permission, or
+    the "Default Employee View" setting (open to everybody until it is set).
+    """
+    if request.user.has_perm("employee.view_employee"):
+        return True
+    return check_is_accessible(
+        "employee_view",
+        get_accessibility_cache_key(request),
+        getattr(request.user, "employee_get", None),
+    )
+
+
+def directory_employees(request, queryset):
+    """Limit a queryset of Employee to the rows the caller may list: the
+    directory where it is open to them, else themselves and their reports."""
+    if may_browse_directory(request):
+        return queryset
+    return queryset.filter(pk__in=own_people_ids(request))
 
 
 def edit_accessibility(

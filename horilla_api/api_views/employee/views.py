@@ -13,8 +13,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accessibility.methods import can_edit_own_profile, check_is_accessible
+from accessibility.methods import can_edit_own_profile
 from employee.bulk_update import bulk_update_employees
+from employee.cbv.accessibility import may_browse_directory
 from employee.filters import (
     DisciplinaryActionFilter,
     DocumentRequestFilter,
@@ -34,7 +35,6 @@ from employee.models import (
 from employee.policies import _visible_policies
 from employee.views import can_access_document, work_info_export, work_info_import
 from horilla.decorators import check_manager
-from horilla.methods import get_accessibility_cache_key
 from horilla.privilege import can_modify_employee_account
 from horilla_api.api_decorators.base.decorators import permission_required
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
@@ -287,12 +287,7 @@ def directory_is_accessible(request):
     new exposure relative to what this endpoint returned before, and it is
     worth deciding deliberately rather than inheriting.
     """
-    employee = getattr(request.user, "employee_get", None)
-    if not employee:
-        return False
-    return check_is_accessible(
-        "employee_view", get_accessibility_cache_key(request), employee
-    )
+    return may_browse_directory(request)
 
 
 class EmployeeListAPIView(APIView):
@@ -323,7 +318,7 @@ class EmployeeListAPIView(APIView):
         #
         # Honouring the same grant, additively: everything that resolved
         # before still resolves, this only adds the accessibility path.
-        if user.has_perm("employee.view_employee") or directory_is_accessible(request):
+        if directory_is_accessible(request):
             pass  # employees_queryset is already all employees
         else:
             subordinate_qs = user.employee_get.get_subordinate_employees()

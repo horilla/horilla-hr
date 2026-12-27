@@ -297,6 +297,7 @@
             </div>
         </div>
         <div class="col-12 col-sm-12 col-md-12 col-lg-8 d-flex align-items-center">
+            {% if not hide_contact %}
             <ul class="oh-profile__info-list">
                 <li class="oh-profile__info-list-item">
                     <span class="oh-profile__info-label">
@@ -313,6 +314,7 @@
                     <span class="oh-profile__info-value">{{ instance.get_contact }}</span>
                 </li>
             </ul>
+            {% endif %}
         </div>
     </div>
     <div class="row">

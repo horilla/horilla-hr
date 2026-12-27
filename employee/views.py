@@ -82,6 +82,7 @@ from employee.bulk_update import (
     offered_fields,
     report_bulk_exceptions,
 )
+from employee.cbv.accessibility import directory_employees
 from employee.cbv.document_request import htmx_refresh_document_request_container
 from employee.filters import DocumentRequestFilter, EmployeeFilter, EmployeeReGroup
 from employee.forms import (
@@ -4035,14 +4036,18 @@ def dashboard_employee_department(request):
 @login_required
 def widget_filter(request):
     """
-    This method is used to return all the ids of the employees
+    The ids of the employees that match the filter, for the employee picker.
+    Only of employees the caller may list.
     """
     cleaned_get = request.GET.copy()
     for key in list(cleaned_get.keys()):
         # Remove keys with only empty string values
         if all(not v.strip() for v in cleaned_get.getlist(key)):
             del cleaned_get[key]
-    ids = EmployeeFilter(data=cleaned_get).qs.values_list("id", flat=True)
+    employees = directory_employees(request, Employee.objects.all())
+    ids = EmployeeFilter(data=cleaned_get, queryset=employees).qs.values_list(
+        "id", flat=True
+    )
     return JsonResponse({"ids": list(ids)})
 
 
@@ -4052,9 +4057,9 @@ def employee_select(request):
     This method is used to return all the id of the employees to select the employee row
     """
     page_number = request.GET.get("page")
-    employees = Employee.objects.filter()
+    employees = directory_employees(request, Employee.objects.all())
     if page_number == "all":
-        employees = Employee.objects.filter(is_active=True)
+        employees = employees.filter(is_active=True)
 
     employee_ids = [str(emp.id) for emp in employees]
     total_count = employees.count()
