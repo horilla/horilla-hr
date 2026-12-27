@@ -18,7 +18,7 @@
                     <div class="oh-sticky-table__th">{% trans "Start Date" %}</div>
                     <div class="oh-sticky-table__th">{% trans "End Date" %}</div>
                     <div class="oh-sticky-table__th">{% trans "Company" %}</div>
-                    {% if perms.pms.change_period or perms.pms.delete_period or request.user|filtersubordinates %}
+                    {% if perms.pms.change_period or perms.pms.delete_period %}
                         <div class="oh-sticky-table__th">{% trans "Actions" %}</div>
                     {% endif %}
                 </div>
@@ -46,10 +46,10 @@
                                 {% trans "None." %}
                             {% endfor %}
                         </div>
-                        {% if perms.pms.change_period or perms.pms.delete_period or request.user|filtersubordinates %}
+                        {% if perms.pms.change_period or perms.pms.delete_period %}
                             <div class="oh-sticky-table__td">
                                 <div class="oh-btn-group">
-                                    {% if perms.pms.change_period or request.user|filtersubordinates %}
+                                    {% if perms.pms.change_period %}
                                         <a
                                             data-toggle="oh-modal-toggle"
                                             data-target="#PeriodModal"
@@ -67,7 +67,7 @@
                                             </ion-icon>
                                         </a>
                                     {% endif %}
-                                    {% if perms.pms.delete_period or request.user|filtersubordinates %}
+                                    {% if perms.pms.delete_period %}
                                         <a
                                             class="oh-btn oh-btn--danger w-100"
                                             hx-confirm="{% trans 'Do you want to delete this period ?' %}"

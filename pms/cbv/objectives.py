@@ -84,6 +84,9 @@ class ObjectivesList(HorillaListView):
         archive_param = self.request.GET.get("archive")
 
         qs = super().get_queryset(queryset, filtered, *args, **kwargs)
+        # The tabs show every objective with this permission too.
+        if not self.request.user.has_perm("pms.view_employeeobjective"):
+            qs = visible_queryset(self.request.user, Objective, qs)
 
         if not self.template_only:
             qs = qs.exclude(is_template=True)
@@ -502,6 +505,17 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
             self.form_class.verbose_name = _("Update Employee Objective")
         return context
 
+    def may_use_objective(self, form):
+        """An edit keeps the objective, unless the user may write the other one too."""
+        user = self.request.user
+        objective = form.cleaned_data.get("objective_id")
+        return (
+            user.has_perm("pms.change_employeeobjective")
+            or user.has_perm("pms.change_objective")
+            or objective is None
+            or _is_objective_manager(user, objective)
+        )
+
     def form_valid(self, form: EmployeeObjectiveCreateForm) -> HttpResponse:
         if form.is_valid():
             if not self.request.user.has_perm(
@@ -516,6 +530,8 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
                 if not own_reports:
                     return _deny(self.request)
             if form.instance.pk:
+                if not self.may_use_objective(form):
+                    return _deny(self.request)
                 message = _("Employee objective Updated successfully")
                 form.save()
             else:
@@ -839,17 +855,16 @@ class CreateEmployeeKeyResultFormView(HorillaFormView):
 
         return can_edit_employee_key_result(self.request.user, self.emp_objective)
 
-    def get_form_kwargs(self):
-        kwargs = super().get_form_kwargs()
-        emp_obj_id = self.kwargs.get("emp_obj_id")
-        kwargs["emp_objective"] = EmployeeObjective.objects.get(id=emp_obj_id)
-        return kwargs
+    def init_form(self, *args, **kwargs):
+        form = super().init_form(*args, **kwargs)
+        # The objective comes from the record of the address, not from the form.
+        form.instance.employee_objective_id = self.emp_objective
+        return form
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if not self.form.instance.pk:
             employee = self.emp_objective.employee_id
-            self.form.fields["employee_objective_id"].initial = self.emp_objective.pk
             self.form_class.verbose_name = _(f"Create Key result for {employee}")
         if self.form.instance.pk:
             self.form_class.verbose_name = _(

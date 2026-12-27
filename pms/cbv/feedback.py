@@ -34,7 +34,13 @@ from horilla_views.generic.cbv.views import (
     TemplateView,
 )
 from notifications.signals import notify
-from pms.access import can_archive_anonymous_feedback, can_archive_feedback, can_view
+from pms.access import (
+    can_archive_anonymous_feedback,
+    can_archive_feedback,
+    can_view,
+    listed_anonymous_feedback,
+    visible_queryset,
+)
 from pms.filters import AnonymousFilter, FeedbackFilter
 from pms.forms import AnonymousFeedbackForm, FeedbackForm
 from pms.models import AnonymousFeedback, Answer, EmployeeKeyResult, Feedback
@@ -64,6 +70,7 @@ class FeedbackListView(HorillaListView):
         archive_param = self.request.GET.get("archive")
 
         qs = super().get_queryset(queryset, filtered, *args, **kwargs)
+        qs = visible_queryset(self.request.user, Feedback, qs)
 
         if archive_param in ["true", "True", "1"]:
             # only archived
@@ -237,14 +244,8 @@ class FeedbackGenericTabView(HorillaTabView):
             ),
         ).qs.count()
 
-        if self.request.user.has_perm("pms.view_feedback"):
-            anonymous_feedback_qs = AnonymousFeedback.objects.all()
-        else:
-            anonymous_feedback_qs = AnonymousFeedback.objects.filter(
-                employee_id=employee
-            )
         anonymous_feedback_count = AnonymousFilter(
-            self.request.GET, queryset=anonymous_feedback_qs
+            self.request.GET, queryset=listed_anonymous_feedback(self.request.user)
         ).qs.count()
 
         tabs = [
@@ -392,18 +393,7 @@ class AnonymousFeedbackTab(HorillaListView):
         elif archive_param in ["false", "False", "0", "unknown"]:
             qs = qs.filter(Q(archive=False) | Q(archive__isnull=True))
 
-        employee = self.request.user.employee_get
-        if not self.request.user.has_perm("pms.view_feedback"):
-            qs = qs.filter(employee_id=employee)
-
-        return qs
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        querys = self.get_queryset()
-        anonymous_feedback_ids = querys.values_list("anonymous_feedback_id", flat=True)
-        context["created_user"] = anonymous_feedback_ids
-        return context
+        return listed_anonymous_feedback(self.request.user, qs)
 
     model = AnonymousFeedback
     filter_class = AnonymousFilter
@@ -812,21 +802,9 @@ class FeedbackUpdateFormView(HorillaFormView):
     def form_valid(self, form: FeedbackForm) -> HttpResponse:
         if form.is_valid():
             if form.instance.pk:
-                employees = form.data.getlist("subordinate_id")
-                if key_result_ids := self.request.POST.getlist(
-                    "employee_key_results_id"
-                ):
-                    for key_result_id in key_result_ids:
-                        key_result = EmployeeKeyResult.objects.filter(
-                            id=key_result_id
-                        ).first()
-                        feedback_form = form.save()
-                        feedback_form.employee_key_results_id.add(key_result)
-                instance = form.save()
-                instance.subordinate_id.set(employees)
-                form = form.save()
+                feedback = form.save()
                 message = _("Feedback updated successfully!")
-                send_feedback_notifications(self.request, form)
+                send_feedback_notifications(self.request, feedback)
             # form.save()
 
             messages.success(self.request, message)

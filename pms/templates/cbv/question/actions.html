@@ -1,8 +1,8 @@
 {% load i18n %}
 {% load basefilters %}
-{% if perms.pms.change_question or perms.pms.delete_question or request.user|filtersubordinates %}
+{% if perms.pms.change_question or perms.pms.delete_question %}
     <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
-        {% if perms.pms.change_question or request.user|filtersubordinates %}
+        {% if perms.pms.change_question %}
             <a
                 class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
                 data-toggle="oh-modal-toggle"
@@ -19,7 +19,7 @@
                 ></ion-icon>
             </a>
         {% endif %}
-        {% if perms.pms.delete_question or request.user|filtersubordinates %}
+        {% if perms.pms.delete_question %}
             <a
                 class="oh-btn oh-btn--danger oh-btn--sq-sm"
                 title="{% trans 'Delete' %}"

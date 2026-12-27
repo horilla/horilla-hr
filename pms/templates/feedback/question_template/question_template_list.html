@@ -14,7 +14,7 @@
                     <div class="oh-sticky-table__th">{% trans "Title" %}</div>
                     <div class="oh-sticky-table__th">{% trans "Total Question" %}</div>
                     <div class="oh-sticky-table__th">{% trans "Company" %}</div>
-                    {% if perms.pms.change_questiontemplate or perms.pms.delete_questiontemplate or request.user|filtersubordinates %}
+                    {% if perms.pms.change_questiontemplate or perms.pms.delete_questiontemplate %}
                         <div class="oh-sticky-table__th">{% trans "Actions" %}</div>
                     {% endif %}
                 </div>
@@ -59,10 +59,10 @@
                             {% endfor %}
                         </a>
 
-                        {% if perms.pms.change_questiontemplate or perms.pms.delete_questiontemplate or request.user|filtersubordinates %}
+                        {% if perms.pms.change_questiontemplate or perms.pms.delete_questiontemplate %}
                             <div class="oh-sticky-table__td">
                                 <div class="oh-btn-group">
-                                    {% if perms.pms.change_questiontemplate or request.user|filtersubordinates %}
+                                    {% if perms.pms.change_questiontemplate %}
                                         <a
                                             class="oh-btn oh-btn--light-bkg w-100"
                                             data-toggle="oh-modal-toggle"
@@ -79,7 +79,7 @@
                                             ></ion-icon>
                                         </a>
                                     {% endif %}
-                                    {% if perms.pms.delete_questiontemplate or request.user|filtersubordinates %}
+                                    {% if perms.pms.delete_questiontemplate %}
                                         <a
                                             class="oh-btn oh-btn--danger w-100"
                                             title="{% trans 'Delete' %}"
