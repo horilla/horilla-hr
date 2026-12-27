@@ -1060,7 +1060,7 @@ class SavedSecretFormTests(SecurityProofCase):
         from horilla_ldap.forms import LDAPSettingsForm
         from horilla_ldap.models import LDAPSettings
 
-        row = LDAPSettings.objects.create(bind_password=SECRET)
+        row = LDAPSettings.objects.create(ldap_server="ldap://h", bind_password=SECRET)
         self._assert_masked_and_kept(
             LDAPSettingsForm,
             row,
