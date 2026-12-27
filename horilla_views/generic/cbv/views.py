@@ -73,6 +73,12 @@ from horilla_views.cbv_methods import (  # update_initial_cache,
     unauthenticated_response,
     update_saved_filter_cache,
 )
+from horilla_views.declared_fields import (
+    NAV_VIEW_CLASSES,
+    DeclaredGroupsMixin,
+    view_export_fields,
+    view_sort_fields,
+)
 from horilla_views.forms import DynamicBulkUpdateForm, ToggleColumnForm
 from horilla_views.related_link_registry import RELATED_VIEW_PARAM, register_detail_view
 from horilla_views.templatetags.generic_template_filters import getattribute
@@ -153,6 +159,11 @@ def find_list_view(key: str, registry: dict = LIST_VIEW_REGISTRY):
             continue
         view_class = registry.get(key)
     return view_class
+
+
+def listed_models() -> set:
+    """The models that a list view of this installation shows."""
+    return {view_class.model for view_class in list(LIST_VIEW_REGISTRY.values())}
 
 
 def session_route_key(request) -> str:
@@ -243,6 +254,32 @@ def list_view_route(request, handler: str, token: str):
 _EXPORT_SCOPE_SALT = "horilla_views.list-view-export"
 
 
+def _export_scope_state(request, token, model):
+    """The signed note of an export link, or None if it is not this user's or not for ``model``."""
+    if not token or not request.user.is_authenticated:
+        return None, None
+    try:
+        state = signing.loads(token, salt=_EXPORT_SCOPE_SALT, serializer=_RouteJSON)
+        if state.get("u") != request.user.pk:
+            return None, None
+        view_class = find_list_view(state["view"])
+    except (signing.BadSignature, KeyError, TypeError, AttributeError):
+        return None, None
+    if view_class is None or getattr(view_class, "model", None) is not model:
+        return None, None
+    return state, view_class
+
+
+def export_scope_columns(request, token, model):
+    """
+    The columns the list view that issued ``token`` declares, or None.
+
+    None means the token is missing, not this user's or for another model.
+    """
+    state, view_class = _export_scope_state(request, token, model)
+    return None if state is None else set(state.get("columns") or ())
+
+
 def export_scope_queryset(request, token, model):
     """
     The rows the list view that issued ``token`` shows ``request.user``, or None.
@@ -254,16 +291,8 @@ def export_scope_queryset(request, token, model):
     this user's, for another model, or the view could not be rebuilt: the caller
     must then fall back to its permission rules.
     """
-    if not token or not request.user.is_authenticated:
-        return None
-    try:
-        state = signing.loads(token, salt=_EXPORT_SCOPE_SALT, serializer=_RouteJSON)
-        if state.get("u") != request.user.pk:
-            return None
-        view_class = find_list_view(state["view"])
-    except (signing.BadSignature, KeyError, TypeError, AttributeError):
-        return None
-    if view_class is None or getattr(view_class, "model", None) is not model:
+    state, view_class = _export_scope_state(request, token, model)
+    if state is None:
         return None
     try:
         view = view_class()
@@ -312,7 +341,7 @@ _VIEW_ID_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}")
 
 
 @method_decorator(hx_request_required, name="dispatch")
-class HorillaListView(ListView):
+class HorillaListView(DeclaredGroupsMixin, ListView):
     """
     HorillaListView
     """
@@ -450,8 +479,8 @@ class HorillaListView(ListView):
         """
         Signed note of this view class and the user the page was drawn for, carried
         by the quick export link so the export keeps to the rows this view lists for
-        that user (see export_scope_queryset). None for a class that cannot be found
-        by name.
+        that user (see export_scope_queryset) and to the columns it declares (see
+        export_scope_columns). None for a class that cannot be found by name.
         """
         if LIST_VIEW_REGISTRY.get(list_view_key(type(self))) is not type(self):
             return None
@@ -462,6 +491,7 @@ class HorillaListView(ListView):
             "view": list_view_key(type(self)),
             "kwargs": dict(getattr(self, "kwargs", None) or {}),
             "u": user.pk,
+            "columns": sorted(view_export_fields(self)),
         }
         return signing.dumps(
             state, salt=_EXPORT_SCOPE_SALT, serializer=_RouteJSON, compress=True
@@ -477,6 +507,7 @@ class HorillaListView(ListView):
             self.kwargs = kwargs
             return self.dispatch(request, *args, **kwargs)
 
+        view.view_class = cls
         return view
 
     def __init__(self, **kwargs: Any) -> None:
@@ -773,11 +804,7 @@ class HorillaListView(ListView):
                 queryset,
                 self.sortby_key,
                 is_first_sort=is_first_sort,
-                declared={
-                    column[1]
-                    for column in self.columns
-                    if isinstance(column, (list, tuple)) and len(column) > 1
-                },
+                declared=view_sort_fields(self),
             )
 
         nested_fields = list(
@@ -847,6 +874,7 @@ class HorillaListView(ListView):
                     self._saved_filters.get("page"),
                     "page",
                     records_per_page=10,
+                    declared=(field,),
                 )
             except Exception:
                 self.template_name = "generic/horilla_list_table.html"
@@ -2068,7 +2096,7 @@ class HorillaTabContentShell(TemplateView):
 
 
 @method_decorator(hx_request_required, name="dispatch")
-class HorillaCardView(ListView):
+class HorillaCardView(DeclaredGroupsMixin, ListView):
     """
     HorillaCardView
     """
@@ -2234,6 +2262,7 @@ class HorillaCardView(ListView):
                     self._saved_filters.get("page"),
                     "page",
                     records_per_page=self.records_per_page,
+                    declared=(field,),
                 )
                 context["queryset"] = queryset[:0]  # empty — groups has the data
                 context["saved_filters"] = dedupe_single_value_params(
@@ -2260,6 +2289,7 @@ class HorillaCardView(ListView):
             self.kwargs = kwargs
             return self.dispatch(request, *args, **kwargs)
 
+        view.view_class = cls
         return view
 
 
@@ -2726,6 +2756,10 @@ class HorillaNavView(TemplateView):
     default_nested_group_by: list = []
     # Opt-in redesign of the Filter dropdown's accordion sections (see horilla_nav.html's .oh-filter-modern styles).
     modern_filter: bool = False
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        NAV_VIEW_CLASSES.append(cls)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

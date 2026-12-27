@@ -49,17 +49,21 @@ from horilla.signals import post_generic_delete, pre_generic_delete
 from horilla_views.delete_rules import delete_refusal
 from horilla_views import models
 from horilla_views.cbv_methods import (
+    RecordAccessMixin,
     get_nested_field,
     get_short_uuid,
     hx_request_required,
     login_required,
     referrer_path,
 )
+from horilla_views.declared_fields import export_fields_of
 from horilla_views.forms import SavedFilterForm
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
     HorillaListView,
+    export_scope_columns,
     export_scope_queryset,
+    listed_models,
 )
 from horilla_views.templatetags.generic_template_filters import getattribute
 
@@ -190,7 +194,6 @@ class ReloadField(View):
         if not onchange:
             onchange = ""
 
-        model: models.HorillaModel = dynamic_cache["model"]
         value = dynamic_cache.get("value", "")
 
         cache_field = dynamic_cache["dynamic_field"]
@@ -198,7 +201,6 @@ class ReloadField(View):
             cache_field = reload_field
         field = parent_form.fields[cache_field]
 
-        queryset = model.objects.all()
         queryset = field.queryset
         choices = [(instance.id, instance) for instance in queryset]
         choices.insert(0, ("", "Select option"))
@@ -295,14 +297,20 @@ class ActiveGroup(View):
         return JsonResponse({"message": "Success"})
 
 
+def own_saved_filter(user, saved_filter):
+    """Whether ``user`` saved this filter."""
+    return saved_filter.created_by_id == user.pk
+
+
 @method_decorator(login_required, name="dispatch")
-class SavedFilter(HorillaFormView):
+class SavedFilter(RecordAccessMixin, HorillaFormView):
     """
     SavedFilter
     """
 
     # A saved filter belongs to the user who saves it.
     write_rule = "own saved filter"
+    record_rule = staticmethod(own_saved_filter)
     model = models.SavedFilter
     form_class = SavedFilterForm
     new_display_title = "Save Applied Filter"
@@ -907,6 +915,29 @@ def _export_part_allowed(user, part):
     return True
 
 
+def _export_columns_offered(request, model, columns):
+    """
+    The posted export columns this caller is offered, as a set of names.
+
+    A list view's export link names, in its signed scope, the columns the view
+    declares. Without it (an old page, or a request built by hand) a column must be
+    one of the model itself, one that a list view of the model declares, or a pay or
+    bank field, which asks for its own permission (see _export_part_allowed).
+    """
+    names = {field for _label, field in columns if field}
+    declared = export_scope_columns(request, request.GET.get("scope"), model)
+    if declared is not None:
+        return names & declared
+    offered = export_fields_of(model)
+    return {
+        name
+        for name in names
+        if "__" not in name
+        or name in offered
+        or any(part in _EXPORT_SENSITIVE_PARTS for part in name.split("__"))
+    }
+
+
 def _export_row_scope(request, model):
     """
     The rows of ``model`` the quick export may read for this user.
@@ -1194,6 +1225,7 @@ def export_data(request, *args, **kwargs):
     select_sql = [f"{base_table}.id"]
     method_columns = {}
     select_index = 1
+    offered = _export_columns_offered(request, model, columns)
 
     for label, field in columns:
         headers.append(label)
@@ -1208,8 +1240,10 @@ def export_data(request, *args, **kwargs):
         # Check every segment up front so plain model columns (which are
         # selected straight from SQL and never reach the traversal loop)
         # are covered by the same rules as related paths.
-        if not export_column_allowed(model, field) or not all(
-            _export_part_allowed(request.user, p) for p in parts
+        if (
+            field not in offered
+            or not export_column_allowed(model, field)
+            or not all(_export_part_allowed(request.user, p) for p in parts)
         ):
             select_sql.append("''")
             select_index += 1
@@ -1316,6 +1350,10 @@ def export_data(request, *args, **kwargs):
     return render_export_file(request, export_format, file_name, headers, final_rows)
 
 
+# Models with a selectable list that is an older template, not a list view.
+_OLDER_LIST_MODELS = frozenset({"biometric.biometricemployees"})
+
+
 @func_login_required
 @require_POST
 def existing_ids(request):
@@ -1325,20 +1363,21 @@ def existing_ids(request):
     List views keep their selection in the browser (data-ids on the selection
     store), so once records are deleted the store still holds their ids and the
     "Unselect (N)" / "Update (N)" counts stay too high. The list asks this after
-    it reloads and drops the ids that are gone.
+    it reloads and drops the ids that are gone. It answers for models that a list
+    view shows, and for the records of the selected company.
     """
     label = request.POST.get("model", "")
     try:
         model = apps.get_model(label)
         ids = json.loads(request.POST.get("ids", "[]"))
-        if not isinstance(ids, list):
+        if not isinstance(ids, list) or not (
+            model in listed_models() or model._meta.label_lower in _OLDER_LIST_MODELS
+        ):
             raise ValueError
     except (LookupError, ValueError):
         return JsonResponse({"ids": []}, status=400)
     try:
-        existing = list(
-            model._base_manager.filter(pk__in=ids).values_list("pk", flat=True)
-        )
+        existing = list(model.objects.filter(pk__in=ids).values_list("pk", flat=True))
     except (ValueError, TypeError):
         return JsonResponse({"ids": []}, status=400)
     return JsonResponse({"ids": [str(pk) for pk in existing]})

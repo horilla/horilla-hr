@@ -523,11 +523,16 @@ class HorillaFilterSet(FilterSet):
     @staticmethod
     def _is_safe_search_path(model, path):
         """
-        True when ``path`` ("a__b__c") walks model fields/relations only, with
-        an optional plain (non-callable) property as the last segment, and no
-        segment is a credential or a financial field the user can't view.
+        True when ``path`` ("a__b__c") is a "search in" option of the model's
+        nav bars, walks model fields/relations only, with an optional plain
+        (non-callable) property as the last segment, and no segment is a
+        credential or a financial field the user can't view.
         """
+        from horilla_views.declared_fields import search_fields_of
         from horilla_views.views import _export_part_allowed
+
+        if path not in search_fields_of(model):
+            return False
 
         request = getattr(_thread_locals, "request", None)
         user = getattr(request, "user", None)
@@ -559,15 +564,18 @@ class HorillaFilterSet(FilterSet):
         """
         search = self.data.get("search", "")
         search_field = self.data.get("search_field")
-        # `search_field` is client-supplied. Only honour it when it is a
-        # plain field/relation path on this model that doesn't touch
-        # credentials or financial data; otherwise use the filter's own
-        # default field. Without this, the match count is a blind oracle
-        # for any attribute reachable from the model (password hashes,
-        # bank details, is_superuser, ...).
+        # `search_field` is client-supplied. Only honour it when it is an
+        # option the nav bar offers for this model; otherwise search as if it
+        # was not sent. Any other column would answer, by listing the row or
+        # not, whether it contains the text.
         if not search_field or not self._is_safe_search_path(
             queryset.model, search_field
         ):
+            default = self.filters.get("search")
+            if name == "search_field" and default is not None:
+                self.data = self.data.copy()
+                self.data.pop("search_field", None)
+                return default.filter(queryset, search)
             search_field = self.filters[name].field_name
 
         def _icontains(instance):

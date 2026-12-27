@@ -47,6 +47,7 @@ from employee.models import Employee, EmployeeWorkInformation
 from horilla.export_safety import export_column_allowed, safe_cell
 from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
+from horilla_views.declared_fields import OLDER_SORT_FIELDS
 
 CHART_CONFIG = {
     "offline_employees": {
@@ -506,9 +507,12 @@ def sortby(request, queryset, key):
         orderingList.append(ordering)
     sortby = request.GET.get(key)
     sort_count = request.GET.getlist(key).count(sortby)
-    if sortby and not is_valid_field_path(queryset.model, sortby):
-        # Ordering by a field the caller may not read would leak it through the
-        # order of the rows, so an unacceptable key is ignored.
+    if sortby and not (
+        sortby in OLDER_SORT_FIELDS
+        and is_valid_field_path(queryset.model, sortby, user=request.user)
+    ):
+        # The order of the rows tells about the field they are sorted by, so only
+        # the sort links of the pages are followed.
         sortby = None
     order = None
     if sortby is not None and sortby != "":

@@ -338,11 +338,18 @@ class SortTests(TestCase):
         result = self._sort(f"{USER}__password")
         self.assertEqual({e.pk for e in result}, {e.pk for e in Employee.objects.all()})
 
-    def test_a_plain_field_still_sorts(self):
-        names = [e.employee_first_name for e in self._sort("employee_first_name")]
+    def test_a_declared_plain_field_sorts(self):
+        names = [
+            e.employee_first_name
+            for e in self._sort("employee_first_name", declared={"employee_first_name"})
+        ]
         ordered = sorted(names, key=str.lower)
         self.assertIn(names, (ordered, ordered[::-1]))
         self.assertEqual(len(names), 3)
+
+    def test_a_field_the_list_does_not_declare_is_ignored(self):
+        plain = [e.pk for e in Employee.objects.all()]
+        self.assertEqual([e.pk for e in self._sort("employee_first_name")], plain)
 
     def test_a_declared_method_column_is_still_trusted(self):
         result = self._sort("get_full_name", declared={"get_full_name"})
