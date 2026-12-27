@@ -186,11 +186,15 @@ class EmployeePickerTests(PeopleCase):
         ):
             params = {"search_field": field, "search": search}
             with self.subTest(field=field):
+                # no search box offers these fields, so none of them is searched
                 self.assertFalse(both & self.ids("employee", **params))
-                self.assertEqual(
-                    both & self.ids("manager_of_one", **params), {self.report.pk}
+                self.assertNotIn(
+                    self.colleague.pk, self.ids("manager_of_one", **params)
                 )
-                self.assertLessEqual(both, self.ids("hr_manager", **params))
+                self.assertEqual(
+                    self.ids("hr_manager", **params),
+                    self.ids("hr_manager", search=search),
+                )
 
     def test_the_fields_of_the_directory_search_stay_open(self):
         nav = self.client_as("employee").get(reverse("employees-nav"), **self.HTMX)
