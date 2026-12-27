@@ -737,7 +737,8 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
                 )
             )
         ):
-            col = format_html("""
+            col = format_html(
+                """
                 <input
                     id = "{}"
                     type="number" class="oh-input p-1"
@@ -747,7 +748,10 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
                     name="current_value"
                     onchange="delayedProgress(this)"
                 />
-            """, self.id, self.current_value)
+            """,
+                self.id,
+                self.current_value,
+            )
             return col
         return self.current_value
 
@@ -755,9 +759,12 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
         """
         For progress column
         """
-        col = format_html("""
+        col = format_html(
+            """
         <span class="progressPercentage"> {}%</span>
-        """, self.progress_percentage)
+        """,
+            self.progress_percentage,
+        )
         return col
 
     def status_col(self):
@@ -790,7 +797,8 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
                 ),
             )
 
-            col = format_html("""
+            col = format_html(
+                """
                 <select
                     id="keyResultStatus" name="key_result_status"
                     hx-post="{}"
@@ -800,7 +808,10 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
                 >
                         {}
                 </select>
-            """, update_url, options)
+            """,
+                update_url,
+                options,
+            )
             return col
         return self.get_status_display()
 

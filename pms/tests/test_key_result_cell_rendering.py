@@ -10,9 +10,7 @@ from pms.models import EmployeeKeyResult
 
 class KeyResultCellRenderingTests(SimpleTestCase):
     def setUp(self):
-        request = SimpleNamespace(
-            user=SimpleNamespace(has_perm=lambda perm: True)
-        )
+        request = SimpleNamespace(user=SimpleNamespace(has_perm=lambda perm: True))
         patcher = patch(
             "pms.models._thread_locals",
             SimpleNamespace(request=request),
@@ -47,13 +45,12 @@ class KeyResultCellRenderingTests(SimpleTestCase):
         self.assertIn("<select", html)
         self.assertIn('hx-post="/test/status/"', html)
         self.assertIn(
-            format_html('<option value="{}" selected>{}</option>',
-                        key, label),
+            format_html('<option value="{}" selected>{}</option>', key, label),
             html,
         )
 
     def test_dynamic_values_are_escaped(self):
-        self.key_result.current_value = '<img src=x onerror=alert(1)>'
+        self.key_result.current_value = "<img src=x onerror=alert(1)>"
         html = render_cell(self.key_result.get_current_value_col())
 
         self.assertNotIn("<img", html)
