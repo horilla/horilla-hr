@@ -249,6 +249,22 @@ class WhatsAppWebhook(SecurityProofCase):
     def test_an_unknown_number_gets_the_refusal_and_no_server_error(self):
         self.assertOnlyTheRefusal(number="9000000000")
 
+    def test_a_number_of_two_active_employees_is_served_to_neither(self):
+        from whatsapp.utils import SHARED_NUMBER
+
+        Employee._base_manager.filter(pk=self.colleague.pk).update(phone=self.NUMBER)
+        for kind, message in self.messages().items():
+            with self.subTest(kind=kind):
+                status, sent = self.deliver(message)
+                self.assertEqual(status, 200)
+                self.assertEqual(
+                    sent, [("send_text_message", (self.NUMBER, str(SHARED_NUMBER)))]
+                )
+        # Somebody who left does not count.
+        Employee._base_manager.filter(pk=self.colleague.pk).update(is_active=False)
+        _status, sent = self.deliver(self.messages()["flow"])
+        self.assertIn("shift_create", [name for name, _args in sent])
+
     def test_an_active_employee_is_served_as_before(self):
         expected = {
             "keyword": "send_flow_message",

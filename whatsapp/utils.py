@@ -12,6 +12,7 @@ from django.http import QueryDict
 from django.middleware.csrf import get_token
 from django.test import RequestFactory
 from django.utils.datastructures import MultiValueDict
+from django.utils.translation import gettext_lazy as _
 
 from asset.models import AssetCategory
 from base.models import Company, EmployeeShift, WorkType
@@ -54,17 +55,30 @@ def get_meta_url(id, service):
 
 
 NOT_AN_ACTIVE_EMPLOYEE = "This number does not belong to an active employee."
+SHARED_NUMBER = _(
+    "This number is saved for more than one employee. Ask HR to correct it."
+)
 
 
 def employee_for_number(number):
     """
     The employee who may act through WhatsApp from `number`: an active
     employee whose login is active. Nobody else: somebody who can no longer
-    sign in on the web must not file requests from a phone either.
+    sign in on the web must not file requests from a phone either. A number
+    that several active employees carry names nobody.
     """
-    return Employee.objects.filter(
-        phone=number, is_active=True, employee_user_id__is_active=True
-    ).first()
+    matches = Employee.objects.filter(phone=number, is_active=True)[:2]
+    if len(matches) != 1:
+        return None
+    account = matches[0].employee_user_id
+    return matches[0] if account and account.is_active else None
+
+
+def refusal_for_number(number):
+    """What a sender is told for whom `employee_for_number` finds nobody."""
+    if Employee.objects.filter(phone=number, is_active=True).count() > 1:
+        return str(SHARED_NUMBER)
+    return NOT_AN_ACTIVE_EMPLOYEE
 
 
 def get_meta_details_from_number(number):
@@ -403,7 +417,7 @@ def send_flow_message(to, template_name):
 
     employee = employee_for_number(to)
     if employee is None:
-        return send_text_message(to, NOT_AN_ACTIVE_EMPLOYEE)
+        return send_text_message(to, refusal_for_number(to))
     data = get_meta_details_from_number(to)
     headers = {
         "Authorization": f'Bearer {data.get("token","")}',
