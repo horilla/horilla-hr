@@ -7,8 +7,9 @@ from django.contrib.auth.context_processors import PermWrapper
 
 from accessibility.methods import check_is_accessible
 from accessibility.models import DefaultAccessibility
+from base.auth_backends import company_scoped_active, get_allowed_company_ids
 from base.methods import check_manager, own_people_ids
-from employee.models import Employee
+from employee.models import Employee, EmployeeWorkInformation
 from horilla.methods import get_accessibility_cache_key
 from horilla.privilege import holds_permission_over
 from horilla_audit.models import AccountBlockUnblock
@@ -33,10 +34,31 @@ def may_read_employee(user, employee) -> bool:
     )
 
 
+def works_in_reach(user, employee) -> bool:
+    """
+    The employee works in a company the user may work in: the user's own, and
+    with company roles switched on every company they may select. Somebody
+    without a company is shown in every company, as Employee.objects does.
+    """
+    company_id = (
+        EmployeeWorkInformation._base_manager.filter(employee_id=employee)
+        .values_list("company_id", flat=True)
+        .first()
+    )
+    if company_id is None:
+        return True
+    if company_scoped_active():
+        return company_id in get_allowed_company_ids(user)
+    return EmployeeWorkInformation._base_manager.filter(
+        employee_id__employee_user_id=user, company_id=company_id
+    ).exists()
+
+
 def may_open_profile(user, employee) -> bool:
     """
     May the user open the profile page of this employee: those who may read the
-    personal data, and those the "Default Employee Detailed View" setting names.
+    personal data, and those the "Default Employee Detailed View" setting names,
+    the latter for the companies they may work in only.
     The page shows the latter no contact data (EmployeeProfileView).
     """
     if may_read_employee(user, employee):
@@ -50,6 +72,7 @@ def may_open_profile(user, employee) -> bool:
         and setting
         and not setting.exclude_all
         and setting.employees.filter(pk=viewer.pk).exists()
+        and works_in_reach(user, employee)
     )
 
 
@@ -69,7 +92,8 @@ def may_browse_directory(request) -> bool:
 
 def directory_employees(request, queryset):
     """Limit a queryset of Employee to the rows the caller may list: the
-    directory where it is open to them, else themselves and their reports."""
+    directory where it is open to them, else themselves and their reports.
+    The queryset must come from Employee.objects, which keeps to the company."""
     if may_browse_directory(request):
         return queryset
     return queryset.filter(pk__in=own_people_ids(request))

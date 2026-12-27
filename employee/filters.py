@@ -754,6 +754,22 @@ class EmployeeFilter(HorillaFilterSet):
     # The same for the rows of the Advanced section; the additional fields are
     # personal data as well.
     PRIVATE_CUSTOM_FIELDS = ("phone", "country", "gender", "date_joining")
+    # What the search box may look in for everybody: the columns of the
+    # directory. A search in any other field is a private filter.
+    DIRECTORY_SEARCH_FIELDS = frozenset(
+        {
+            "employee_first_name",
+            "employee_last_name",
+            "badge_id",
+            "employee_work_info__reporting_manager_id",
+            "employee_work_info__department_id",
+            "employee_work_info__job_position_id",
+            "employee_work_info__job_role_id",
+            "employee_work_info__shift_id",
+            "employee_work_info__work_type_id",
+            "employee_work_info__company_id",
+        }
+    )
 
     def _limit_private_filters(self, queryset, request):
         """
@@ -776,6 +792,8 @@ class EmployeeFilter(HorillaFilterSet):
                 for entry in self.custom_filter_fields
             )
         ):
+            needed.append(self._PERSONAL)
+        if set(self.data.getlist("search_field")) - self.DIRECTORY_SEARCH_FIELDS - {""}:
             needed.append(self._PERSONAL)
         if all(any(map(request.user.has_perm, perms)) for perms in needed):
             return queryset

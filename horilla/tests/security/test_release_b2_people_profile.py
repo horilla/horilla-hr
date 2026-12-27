@@ -10,8 +10,10 @@ from django.core.cache import cache
 from django.urls import reverse
 
 from accessibility.models import DefaultAccessibility
+from employee.cbv.accessibility import may_open_profile
 from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.testkit.factories import make_shift
 from horilla.tests.security.test_release_b2_people_records import PeopleCase
 
 PHONE = "5550147321"
@@ -65,6 +67,42 @@ class ProfilePageTests(PeopleCase):
                 self.assertNotLeaked(response, PHONE, LOGIN, self.colleague.email)
         for url in self.pages(self.colleague):
             self.assertDenied(self.client_as("manager_of_one").get(url, **self.HTMX))
+
+    def test_the_setting_reaches_the_companies_of_the_viewer_only(self):
+        from django.contrib.auth.models import Group
+
+        from base.models import CompanyGroupAssignment
+
+        self.grant(self.employee)
+        company_b = self.other.employee_work_info.company_id
+        self.assertNotEqual(company_b, self.employee.employee_work_info.company_id)
+        for scoped in (False, True):
+            with self.settings(COMPANY_SCOPED_PERMISSIONS=scoped):
+                for url in self.pages(self.other):
+                    with self.subTest(scoped=scoped, url=url):
+                        response = self.client_as("employee").get(url, **self.HTMX)
+                        self.assertDenied(response)
+                        self.assertNotLeaked(response, "OtherCo")
+                for url in self.pages(self.colleague):
+                    with self.subTest(scoped=scoped, url=url):
+                        response = self.client_as("employee").get(url, **self.HTMX)
+                        self.assertContains(response, "Colleague Proof")
+        CompanyGroupAssignment.objects.create(
+            user=self.users["employee"],
+            company=company_b,
+            group=Group.objects.create(name="B2 role elsewhere"),
+        )
+        with self.settings(COMPANY_SCOPED_PERMISSIONS=True):
+            self.assertTrue(may_open_profile(self.users["employee"], self.other))
+        with self.settings(COMPANY_SCOPED_PERMISSIONS=False):
+            self.assertFalse(may_open_profile(self.users["employee"], self.other))
+
+    def test_the_setting_reaches_an_employee_without_a_company(self):
+        self.grant(self.employee)
+        EmployeeWorkInformation.objects.filter(employee_id=self.colleague).update(
+            company_id=None
+        )
+        self.assertTrue(may_open_profile(self.users["employee"], self.colleague))
 
     def test_owner_manager_and_hr_see_the_contact_data(self):
         for persona in ("report", "manager_of_one", "hr_manager"):
@@ -125,6 +163,52 @@ class EmployeePickerTests(PeopleCase):
             "country": {"country": "wonder"},
             "joined": {"joined_from": "2019-03-01", "joined_till": "2019-03-31"},
         }
+
+    def test_the_search_field_is_a_directory_field(self):
+        Employee.objects.filter(pk__in=[self.colleague.pk, self.report.pk]).update(
+            address="12 Hidden Lane",
+            dob=date(1991, 2, 3),
+            emergency_contact="5550999",
+        )
+        EmployeeWorkInformation.objects.filter(
+            employee_id__in=[self.colleague, self.report]
+        ).update(email="hidden.box@corp.test", location="Hidden Site")
+        both = {self.colleague.pk, self.report.pk}
+        for field, search in (
+            ("phone", PHONE[:6]),
+            ("address", "hidden"),
+            ("dob", "1991"),
+            ("emergency_contact", "5550"),
+            ("email", "@"),
+            ("employee_work_info__email", "hidden"),
+            ("employee_work_info__location", "hidden"),
+            ("employee_work_info__reporting_manager_id__email", "@"),
+        ):
+            params = {"search_field": field, "search": search}
+            with self.subTest(field=field):
+                self.assertFalse(both & self.ids("employee", **params))
+                self.assertEqual(
+                    both & self.ids("manager_of_one", **params), {self.report.pk}
+                )
+                self.assertLessEqual(both, self.ids("hr_manager", **params))
+
+    def test_the_fields_of_the_directory_search_stay_open(self):
+        nav = self.client_as("employee").get(reverse("employees-nav"), **self.HTMX)
+        offered = {field for field, _label in nav.context["search_in"]}
+        self.assertIn("badge_id", offered)
+        self.assertLessEqual(offered, EmployeeFilter.DIRECTORY_SEARCH_FIELDS)
+        shift = make_shift("Lantern")
+        EmployeeWorkInformation.objects.filter(employee_id=self.colleague).update(
+            shift_id=shift
+        )
+        Employee.objects.filter(pk=self.colleague.pk).update(badge_id="LANTERN7")
+        for field in ("employee_work_info__shift_id", "badge_id"):
+            with self.subTest(field=field):
+                self.assertEqual(
+                    self.ids("employee", search_field=field, search="lantern"),
+                    {self.colleague.pk},
+                )
+        self.assertIn(self.colleague.pk, self.ids("employee", search="colleague"))
 
     def test_a_private_filter_answers_about_own_people_only(self):
         for name, params in self.private_filters().items():
