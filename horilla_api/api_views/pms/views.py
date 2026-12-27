@@ -33,7 +33,7 @@ from horilla_api.api_serializers.pms.serializers import (
     QuestionTemplateSerializer,
     anonymous_feedback_serializer_for,
 )
-from pms.access import scope_writes, visible_object
+from pms.access import scope_writes, visible_anonymous_feedback, visible_object
 from pms.filters import (
     ActualKeyResultFilter,
     ActualObjectiveFilter,
@@ -1437,29 +1437,6 @@ class BonusPointSettingGetUpdateDeleteAPIView(APIView):
 
 
 # AnonymousFeedback Views
-def visible_anonymous_feedback(user):
-    """Anonymous feedback ``user`` may read: everything with the view
-    permission, otherwise what they wrote plus what is addressed to them, their
-    department or their job position (the web list's rule)."""
-    if not user.is_authenticated:
-        return AnonymousFeedback.objects.none()
-    if user.has_perm("pms.view_anonymousfeedback"):
-        return AnonymousFeedback.objects.all()
-    employee = getattr(user, "employee_get", None)
-    visible = Q(anonymous_feedback_id=str(user.id))
-    if employee is not None:
-        visible |= Q(employee_id=employee)
-        # Skipped when unset: filtering on None would match every feedback
-        # that is not department- (or position-) based, colleagues' included.
-        department = employee.get_department()
-        if department is not None:
-            visible |= Q(department_id=department)
-        job_position = employee.get_job_position()
-        if job_position is not None:
-            visible |= Q(job_position_id=job_position)
-    return AnonymousFeedback.objects.filter(visible)
-
-
 class AnonymousFeedbackGetCreateAPIView(APIView):
     permission_classes = [IsAuthenticated]
     filter_backends = [DjangoFilterBackend]

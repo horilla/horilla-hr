@@ -35,6 +35,7 @@ from base.models import Department, JobPosition
 from base.widgets import RichTextEditor
 from employee.forms import MultipleFileField
 from employee.models import Employee
+from helpdesk.methods import clean_raised_on
 from helpdesk.models import (
     FAQ,
     Attachment,
@@ -126,7 +127,39 @@ class FAQForm(ModelForm):
         self.fields["tags"].choices.append(("create_new_tag", "Create new tag"))
 
 
-class TicketForm(ModelForm):
+class RaisedOnMixin:
+    """The department, job position or employee a ticket is forwarded to must exist."""
+
+    def clean(self, *args, **kwargs):
+        cleaned_data = super().clean(*args, **kwargs)
+        if cleaned_data is None:
+            cleaned_data = self.cleaned_data
+        if cleaned_data.get("assigning_type") and cleaned_data.get("raised_on"):
+            raised_on = clean_raised_on(
+                cleaned_data["assigning_type"],
+                cleaned_data["raised_on"],
+                ticket=self.stored_ticket,
+            )
+            if raised_on is None:
+                self.add_error(
+                    "raised_on",
+                    _(
+                        "Select a valid choice. That choice is not one of the"
+                        " available choices."
+                    ),
+                )
+            else:
+                cleaned_data["raised_on"] = raised_on
+        return cleaned_data
+
+    @property
+    def stored_ticket(self):
+        """The ticket as saved; the form's own instance already holds the new values."""
+        pk = getattr(self.instance, "pk", None)
+        return Ticket.objects.filter(pk=pk).first() if pk else None
+
+
+class TicketForm(RaisedOnMixin, ModelForm):
 
     cols = {"description": 12, "tags": 12}
 
@@ -261,7 +294,7 @@ class TicketTagForm(ModelForm):
             self.fields["tags"].choices.append(("create_new_tag", "Create new tag"))
 
 
-class TicketRaisedOnForm(ModelForm):
+class TicketRaisedOnForm(RaisedOnMixin, ModelForm):
     class Meta:
         model = Ticket
         fields = ["assigning_type", "raised_on"]
@@ -359,3 +392,17 @@ class DepartmentManagerCreateForm(ModelForm):
             self.fields["manager"].queryset = Employee.objects.filter(
                 employee_work_info__department_id=self.data.get("department")
             )
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if not self.instance.pk:
+            # A removed manager keeps the row: adding the person again switches it on.
+            removed = DepartmentManager.objects.filter(
+                department=cleaned_data.get("department"),
+                manager=cleaned_data.get("manager"),
+                is_active=False,
+            ).first()
+            if removed:
+                self.instance = removed
+                self.instance.is_active = True
+        return cleaned_data

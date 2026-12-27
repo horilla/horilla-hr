@@ -464,3 +464,13 @@ class TaskTimeSheetForm(ModelForm):
         )
 
         self.fields["stage"].widget.attrs.update({"id": "project_stage"})
+
+        # Managers and members come from the company of the project
+        project = self.initial.get("project")
+        if not isinstance(project, Project):
+            project = Project.objects.filter(
+                pk=(self.data.get("project") if self.data else None) or 0
+            ).first()
+        employees = employees_for_project(project)
+        self.fields["task_managers"].queryset = employees
+        self.fields["task_members"].queryset = employees

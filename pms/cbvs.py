@@ -17,7 +17,7 @@ from employee.models import Employee
 from horilla import horilla_middlewares
 from horilla.decorators import login_required, owner_can_enter, permission_required
 from horilla.methods import handle_no_permission
-from horilla_views.cbv_methods import RecordAccessMixin
+from horilla_views.cbv_methods import AddOrChangePermissionMixin, RecordAccessMixin
 from horilla_views.generic.cbv import views
 from pms import models
 from pms.access import can_share_feedback
@@ -77,11 +77,12 @@ class BonusPointSettingNavView(views.HorillaNavView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(permission_required("pms.add_bonuspointsetting"), name="dispatch")
-class BonusPointSettingFormView(views.HorillaFormView):
+class BonusPointSettingFormView(AddOrChangePermissionMixin, views.HorillaFormView):
     """
     BonusPointSettingForm View
     """
 
+    change_perm = "pms.change_bonuspointsetting"
     form_class = BonusPointSettingForm
     model = models.BonusPointSetting
     new_display_title = _("Create Bonus Point Setting")
