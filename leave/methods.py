@@ -203,6 +203,38 @@ def attendance_days(employee, attendances):
     return attendance_days
 
 
+LEAVE_BALANCE_PERMS = (
+    "leave.view_availableleave",
+    "leave.add_leaverequest",
+    "leave.change_leaverequest",
+)
+
+
+def may_see_leave_balance(request, employee_id):
+    """
+    Who is shown the leave balance and the leave types of an employee.
+
+    The employee, the people they report to, whoever may see balances or fill in
+    a leave request for everybody, and a manager a multiple-approval condition
+    named for a request of this employee.
+    """
+    from base.methods import employees_in_scope
+    from leave.models import LeaveRequestConditionApproval
+
+    if any(request.user.has_perm(perm) for perm in LEAVE_BALANCE_PERMS):
+        return True
+    if not str(employee_id or "").isdigit():
+        return False
+    if employees_in_scope(
+        request, [employee_id], LEAVE_BALANCE_PERMS[0], include_self=True
+    ):
+        return True
+    return LeaveRequestConditionApproval.objects.filter(
+        manager_id__employee_user_id=request.user,
+        leave_request_id__employee_id=employee_id,
+    ).exists()
+
+
 def filter_conditional_leave_request(request):
     """
     Filters and returns LeaveRequest objects that have been conditionally approved by the previous sequence of approvals.

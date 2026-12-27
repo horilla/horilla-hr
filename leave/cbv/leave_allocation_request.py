@@ -61,6 +61,14 @@ class LeaveAllocationRequestList(HorillaListView):
         self.search_url = reverse("leave-allocation-request-filter")
         self.view_id = "view-container"
 
+    def get_queryset(self, *args, **kwargs):
+        # The caller's own requests and their reports'; all with the permission.
+        return filtersubordinates(
+            self.request,
+            super().get_queryset(*args, **kwargs),
+            "leave.view_leaveallocationrequest",
+        )
+
     columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
         (_("Leave Type"), "leave_type_id"),
