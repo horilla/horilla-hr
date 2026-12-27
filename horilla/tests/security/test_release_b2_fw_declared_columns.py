@@ -132,8 +132,7 @@ class SortingTests(Directory):
 
     def order(self, text):
         names = {
-            employee.employee_first_name: employee.pk
-            for employee in Employee.objects.all()
+            employee.get_full_name(): employee.pk for employee in Employee.objects.all()
         }
         found = re.findall("|".join(re.escape(name) for name in names), text)
         return [names[name] for name in dict.fromkeys(found)]
