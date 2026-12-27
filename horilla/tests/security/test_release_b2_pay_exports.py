@@ -166,8 +166,8 @@ class ExportSettingTests(PayrollDataCase):
         )
 
     PERIOD = {
-        "start": FIRST.isoformat(),
-        "end": (TODAY + datetime.timedelta(days=31)).isoformat(),
+        "from_date": FIRST.isoformat(),
+        "to_date": (TODAY + datetime.timedelta(days=31)).isoformat(),
     }
     DOWNLOADS = {
         "payslip-info-export": "payroll.export_payslip",
