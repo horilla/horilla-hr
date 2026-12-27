@@ -601,6 +601,33 @@ class PipelineTests(RecruitCase):
             contains=NAME,
         )
 
+    def test_every_search_option_of_the_pipeline_finds_the_candidate(self):
+        manager = self.recruitment.recruitment_managers.first()
+        found = {
+            "title": self.recruitment.title,
+            "candidate": NAME,
+            "stage": self.candidate.stage_id.stage,
+            "job_position_id": self.candidate.job_position_id.job_position,
+            "company_id": self.company_a.company,
+            "recruitment_managers": manager.employee_first_name,
+        }
+        page = self.get("hr_manager", "cbv-pipeline-nav").context_data
+        self.assertEqual({name for name, _label in page["search_in"]}, set(found))
+        for option, text in found.items():
+            # These two choose the recruitment, not its candidates.
+            other = option in ("title", "company_id")
+            for search, shown in ((text, True), ("Nothing like it", other)):
+                query = {"search": search.lower(), "search_field": option}
+                with self.subTest(option=option, search=search):
+                    rows = self.get(
+                        "hr_manager",
+                        "candidate-lists-cbv",
+                        self.candidate.stage_id_id,
+                        self.recruitment.pk,
+                        query=query,
+                    ).content.decode()
+                    self.assertEqual(NAME in rows, shown)
+
 
 class PublicFlowTests(RecruitCase):
     """Applicants have no account; their pages stay open to them."""

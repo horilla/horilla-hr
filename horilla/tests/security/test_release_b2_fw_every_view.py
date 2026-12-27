@@ -44,9 +44,7 @@ OPEN_BY_DESIGN = {
 
 # View classes that still show a record they should not. Each one is waiting for the fix
 # in its own app: take it out of the list when the fix is in. Never add a new page here.
-NOT_YET_FIXED = {
-    "recruitment.cbv.recruitment_survey.RecruitmentSurveyDetailView",
-}
+NOT_YET_FIXED: set[str] = set()
 
 # How many stored records the administrator sees at least, in all pages of the kind.
 PROVEN = {"list": 95, "detail": 50}
