@@ -14,7 +14,11 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.decorators import hx_request_required
 from horilla.http.response import HorillaRedirect
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -26,6 +30,7 @@ from horilla_views.generic.cbv.views import (
 )
 from recruitment.filters import SurveyFilter, SurveyTemplateFilter
 from recruitment.forms import QuestionForm, TemplateForm
+from recruitment.methods import visible_survey_questions, visible_survey_templates
 from recruitment.models import RecruitmentSurvey, SurveyTemplate
 
 
@@ -201,10 +206,16 @@ class SurveyTemplateDuplicateFormView(SurveyTemplateFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-class RecruitmentSurveyDetailView(HorillaDetailedView):
+class RecruitmentSurveyDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view of the page
     """
+
+    @staticmethod
+    def record_rule(user, question):
+        return visible_survey_questions(
+            user, RecruitmentSurvey.objects.filter(pk=question.pk)
+        ).exists()
 
     model = RecruitmentSurvey
     title = _("Details")
@@ -323,22 +334,6 @@ class SurveyQuestionNavView(HorillaNavView):
     modern_filter = True
 
 
-def _recruitment_survey_queryset_for(request):
-    """
-    Same access rule used across this feature: full queryset for users with
-    view_recruitmentsurvey, otherwise only questions belonging to
-    recruitments the user manages.
-    """
-    queryset = RecruitmentSurvey.objects.all()
-    if not request.user.has_perm("recruitment.view_recruitmentsurvey"):
-        queryset = queryset.filter(
-            template_id__recruitment__recruitment_managers=getattr(
-                request.user, "employee_get", None
-            )
-        ).distinct()
-    return queryset
-
-
 @method_decorator(login_required, name="dispatch")
 class SurveyTemplateQuestionsTab(HorillaTabView):
     """
@@ -352,12 +347,12 @@ class SurveyTemplateQuestionsTab(HorillaTabView):
             {
                 "title": _("Templates"),
                 "url": f"{reverse('survey-template-tab-shell')}",
-                "badge": SurveyTemplate.objects.count(),
+                "badge": visible_survey_templates(self.request.user).count(),
             },
             {
                 "title": _("Questions"),
                 "url": f"{reverse('survey-question-tab-shell')}",
-                "badge": _recruitment_survey_queryset_for(self.request).count(),
+                "badge": visible_survey_questions(self.request.user).count(),
             },
         ]
 
@@ -377,6 +372,9 @@ class SurveyTemplateList(HorillaListView):
         self.search_url = reverse("list-survey-templates")
         self.view_id = "survey-templates-container"
 
+    def get_queryset(self):
+        return visible_survey_templates(self.request.user, super().get_queryset())
+
 
 @method_decorator(login_required, name="dispatch")
 class SurveyQuestionList(HorillaListView):
@@ -394,14 +392,7 @@ class SurveyQuestionList(HorillaListView):
         self.view_id = "survey-questions-container"
 
     def get_queryset(self):
-        queryset = super().get_queryset()
-        if not self.request.user.has_perm("recruitment.view_recruitmentsurvey"):
-            queryset = queryset.filter(
-                template_id__recruitment__recruitment_managers=(
-                    self.request.user.employee_get
-                )
-            ).distinct()
-        return queryset
+        return visible_survey_questions(self.request.user, super().get_queryset())
 
 
 class SurveyTemplateTabShell(HorillaTabContentShell):
