@@ -14,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from base.context_processors import white_labelling_company
 from employee.models import Employee
 from horilla.urls import urlpatterns
+from horilla_crumbs.record_names import record_name
 
 logger = logging.getLogger(__name__)
 
@@ -551,8 +552,7 @@ def breadcrumbs_legacy(request):
 
                 if model_value:
                     try:
-                        obj = model_value.objects.get(id=item)  # completed
-                        new_dict["name"] = str(obj)
+                        new_dict["name"] = record_name(request, model_value, item)
                     except:
                         pass
 
@@ -732,13 +732,7 @@ def build_breadcrumbs(request):
             model_value = url_kwargs.get("model")
             if model_value:
                 try:
-                    obj = model_value.objects.get(id=item)
-                    # A model can name its own crumb when its str() is too long for one.
-                    crumb["name"] = str(
-                        obj.breadcrumb_name()
-                        if hasattr(obj, "breadcrumb_name")
-                        else obj
-                    ).strip()
+                    crumb["name"] = record_name(request, model_value, item)
                     # A URL can say it is an action on the record ("Edit"), so
                     # the page is its own crumb after the record's.
                     label = url_kwargs.get("crumb_label")
