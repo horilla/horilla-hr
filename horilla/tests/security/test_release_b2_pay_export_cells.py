@@ -12,12 +12,12 @@ from django.urls import reverse
 from openpyxl import load_workbook
 
 from horilla.export_safety import FORMULA_TRIGGERS, safe_text_cell
-from horilla.tests.security.test_release_b1_wp8b_reports import (
-    ALL_TIME,
-    ReportDataCase,
+from horilla.tests.security.test_release_b1_wp8b_reports import ALL_TIME, ReportDataCase
+from horilla.tests.security.test_release_b2_pay_reads import (
+    FIRST,
+    TODAY,
+    PayrollDataCase,
 )
-from horilla.tests.security.test_release_b2_pay_reads import FIRST, TODAY
-from horilla.tests.security.test_release_b2_pay_reads import PayrollDataCase
 
 MARK = "B2CELL"
 TEXTS = [f"{sign}1+2 {MARK}" for sign in "=+-@"]

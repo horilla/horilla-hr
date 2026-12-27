@@ -27,14 +27,6 @@ NOT_EXPORTS = {
 }
 PRINTED_PAYSLIP = "payroll/payslip-download/"
 
-# Exports of other modules that do not ask the export setting yet. Take a name
-# out when its route does; do not add one.
-NOT_YET = {
-    "work-record-export",
-    "attendance-monthly-summary-export",
-    "survey-export",
-}
-
 FILE_TYPES = ("spreadsheet", "ms-excel", "csv", "pdf")
 
 
@@ -111,4 +103,4 @@ class ExportWalkTests(PayrollDataCase):
             open_routes,
         )
         export_setting(False)
-        self.assertEqual(self.handed_out() - NOT_YET, set())
+        self.assertEqual(self.handed_out(), set())

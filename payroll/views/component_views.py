@@ -57,6 +57,7 @@ from horilla.export_safety import safe_frame, safe_text_cell
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
+from horilla.write_rules import own_write_rule
 
 # from leave.models import AvailableLeave
 from notifications.signals import notify
@@ -88,7 +89,6 @@ from payroll.models.models import (
     SalaryStructure,
 )
 from payroll.threadings.mail import MailSendThread
-from horilla.write_rules import own_write_rule
 
 # from asset.models import Asset
 

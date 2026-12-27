@@ -2,10 +2,12 @@
 horilla_api/api_serializers/helpdesk/serializers.py
 """
 
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from base.models import Tags
 from employee.models import Employee
+from helpdesk.methods import clean_raised_on
 from helpdesk.models import (
     FAQ,
     Attachment,
@@ -166,7 +168,7 @@ class ClaimRequestSerializer(serializers.ModelSerializer):
 
         model = ClaimRequest
         fields = "__all__"
-        read_only_fields = ("is_approved",)
+        read_only_fields = ("is_approved", "is_rejected")
 
     def get_ticket_id(self, obj):
         """Return the related ticket's id and title."""
@@ -235,6 +237,29 @@ class TicketSerializer(serializers.ModelSerializer):
             "tags": {"read_only": True},
             "status": {"read_only": True},
         }
+
+    def validate(self, attrs):
+        """The department, job position or employee the ticket is forwarded to must exist."""
+        attrs = super().validate(attrs)
+        if "assigning_type" in attrs or "raised_on" in attrs:
+            raised_on = clean_raised_on(
+                attrs.get(
+                    "assigning_type", getattr(self.instance, "assigning_type", None)
+                ),
+                attrs.get("raised_on", getattr(self.instance, "raised_on", None)),
+                ticket=self.instance,
+            )
+            if raised_on is None:
+                raise serializers.ValidationError(
+                    {
+                        "raised_on": _(
+                            "Select a valid choice. That choice is not one of the"
+                            " available choices."
+                        )
+                    }
+                )
+            attrs["raised_on"] = raised_on
+        return attrs
 
     def get_employee_id(self, obj):
         """Return the related employee's id and name details."""

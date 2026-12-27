@@ -13,8 +13,8 @@ from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
 
 from base.backends import ConfiguredEmailBackend
-from base.models import Department
 from employee.models import EmployeeWorkInformation
+from helpdesk.methods import department_manager_to_tell
 from helpdesk.models import Ticket
 from horilla.base_address import mail_base_address
 
@@ -35,11 +35,7 @@ class TicketSendThread(Thread):
         address = mail_base_address(request)
         self.host = address.host
         self.protocol = address.protocol
-        raised_on = ticket.get_raised_on_object()
-        self.department_manager = None
-        if isinstance(raised_on, Department):
-            if raised_on.dept_manager.all():
-                self.department_manager = raised_on.dept_manager.all().first().manager
+        self.department_manager = department_manager_to_tell(ticket)
 
     def send_email(self, subject, content, recipients, ticket_id="#"):
         host = self.host

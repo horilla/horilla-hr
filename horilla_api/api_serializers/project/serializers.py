@@ -2,6 +2,7 @@
 horilla_api/api_serializers/project/serializers.py
 """
 
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from base.models import Company
@@ -117,6 +118,17 @@ class TaskSerializer(serializers.ModelSerializer):
             "task_managers": {"read_only": True},
             "task_members": {"read_only": True},
         }
+
+    def validate(self, attrs):
+        # A task only sits in a stage of its own project
+        attrs = super().validate(attrs)
+        project = attrs.get("project") or getattr(self.instance, "project", None)
+        stage = attrs.get("stage")
+        if stage and project and stage.project_id != project.pk:
+            raise serializers.ValidationError(
+                {"stage_id": _("The stage does not belong to the project.")}
+            )
+        return attrs
 
     def get_project(self, obj):
         if obj.project:

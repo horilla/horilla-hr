@@ -47,7 +47,6 @@ from horilla.export_safety import (
 from horilla.http.response import HorillaRedirect
 from horilla.readable_rows import readable_rows
 from horilla.signals import post_generic_delete, pre_generic_delete
-from horilla_views.delete_rules import delete_refusal
 from horilla_views import models
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
@@ -58,6 +57,7 @@ from horilla_views.cbv_methods import (
     referrer_path,
 )
 from horilla_views.declared_fields import export_fields_of
+from horilla_views.delete_rules import delete_refusal
 from horilla_views.forms import SavedFilterForm
 from horilla_views.generic.cbv.views import (
     HorillaFormView,

@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.forms import TagsForm
 from base.methods import (
@@ -51,7 +51,19 @@ from helpdesk.forms import (
     TicketTagForm,
     TicketTypeForm,
 )
-from helpdesk.methods import is_department_manager
+from helpdesk.methods import (
+    can_change_comment,
+    can_change_ticket,
+    can_delete_attachment,
+    can_delete_comment,
+    can_delete_ticket,
+    can_view_ticket,
+    department_manager_to_tell,
+    is_department_manager,
+    is_ticket_allocated_to,
+    is_ticket_status,
+    ticket_of_attachment,
+)
 from helpdesk.models import (
     FAQ,
     TICKET_STATUS,
@@ -71,12 +83,12 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
-from horilla.http.values import request_values
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
+from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
-from notifications.signals import notify
 from horilla.write_rules import own_write_rule
+from notifications.signals import notify
 
 BLOCKED_EXTENSIONS = {
     ".html",
@@ -526,12 +538,9 @@ def ticket_create(request):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,
@@ -563,12 +572,7 @@ def ticket_update(request, ticket_id):
     """
 
     ticket = Ticket.objects.get(id=ticket_id)
-    if (
-        request.user.has_perm("helpdesk.change_ticket")
-        or is_department_manager(request, ticket)
-        or request.user.employee_get == ticket.employee_id
-        or request.user.employee_get in ticket.assigned_to.all()
-    ):
+    if can_change_ticket(request, ticket):
         form = TicketForm(instance=ticket)
         if request.method == "POST":
             form = TicketForm(request.POST, request.FILES, instance=ticket)
@@ -633,13 +637,18 @@ def ticket_archive(request, ticket_id):
 
 @require_POST
 @login_required
-@ticket_owner_can_enter(perm="helpdesk.change_ticket", model=Ticket)
 def ticket_status_change(request, ticket_id):
-    if request.method != "POST":
-        messages.error(request, _("Invalid request method."))
-        return HttpResponse("error")
-    ticket = Ticket.objects.get(id=ticket_id)
+    ticket = Ticket.find(ticket_id)
+    if not ticket:
+        return HorillaRedirect(
+            request, message=_("No Ticket found matching the query.")
+        )
+    if not can_change_ticket(request, ticket):
+        return handle_no_permission(request)
     status = request.POST.get("status")
+    if not is_ticket_status(status):
+        messages.error(request, _("Invalid status"))
+        return HttpResponse("error")
     ticket.status = status
     if ticket.status == "resolved":
         ticket.resolved_date = datetime.today()
@@ -648,10 +657,9 @@ def ticket_status_change(request, ticket_id):
     employees = ticket.assigned_to.all()
     assignees = [employee.employee_user_id for employee in employees]
     assignees.append(ticket.employee_id.employee_user_id)
-    if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-        if ticket.get_raised_on_object().dept_manager.all():
-            manager = ticket.get_raised_on_object().dept_manager.all().first().manager
-            assignees.append(manager.employee_user_id)
+    manager = department_manager_to_tell(ticket)
+    if manager:
+        assignees.append(manager.employee_user_id)
     notify.send(
         request.user.employee_get,
         recipient=assignees,
@@ -673,7 +681,6 @@ def ticket_status_change(request, ticket_id):
 @require_POST
 @login_required
 @hx_request_required
-# @ticket_owner_can_enter(perm="helpdesk.change_ticket", model=Ticket)
 def change_ticket_status(request, ticket_id):
     """
     This function is responsible for changing the Ticket status.
@@ -696,12 +703,10 @@ def change_ticket_status(request, ticket_id):
     pre_status = ticket.get_status_display()
     status = request.POST.get("status")
     user = request.user.employee_get
-    if (
-        user == ticket.employee_id
-        or user in ticket.assigned_to.all()
-        or request.user.has_perm("helpdesk.change_ticket")
-    ):
-        if ticket.status != status:
+    if can_change_ticket(request, ticket):
+        if not is_ticket_status(status):
+            response = {"type": "danger", "message": _("Invalid status")}
+        elif ticket.status != status:
             ticket.status = status
             if ticket.status == "resolved":
                 ticket.resolved_date = datetime.today()
@@ -719,12 +724,9 @@ def change_ticket_status(request, ticket_id):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,
@@ -754,7 +756,6 @@ def change_ticket_status(request, ticket_id):
 
 @require_POST
 @login_required
-@ticket_owner_can_enter(perm="helpdesk.delete_ticket", model=Ticket)
 def ticket_delete(request, ticket_id):
     """
     This function is responsible for deleting the Ticket.
@@ -766,8 +767,14 @@ def ticket_delete(request, ticket_id):
     Returns:
     return Ticket view
     """
+    ticket = Ticket.find(ticket_id)
+    if not ticket:
+        return HorillaRedirect(
+            request, message=_("No Ticket found matching the query.")
+        )
+    if not can_delete_ticket(request, ticket):
+        return handle_no_permission(request)
     try:
-        ticket = Ticket.objects.get(id=ticket_id)
         if ticket.status == "new":
             mail_thread = TicketSendThread(
                 request,
@@ -778,12 +785,9 @@ def ticket_delete(request, ticket_id):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,
@@ -930,38 +934,6 @@ def ticket_filter(request):
     return render(request, template, context)
 
 
-def can_view_ticket(request, ticket):
-    """Whether the requester may see this ticket.
-
-    The ticket owner, the owner's reporting manager, the department manager,
-    anyone assigned to it, or a holder of the model permission. Shared by the
-    views that render a ticket.
-    """
-    return bool(
-        request.user.has_perm("helpdesk.view_ticket")
-        or ticket.employee_id.get_reporting_manager() == request.user.employee_get
-        or is_department_manager(request, ticket)
-        or request.user.employee_get == ticket.employee_id
-        or request.user.employee_get in ticket.assigned_to.all()
-    )
-
-
-def is_ticket_allocated_to(employee, ticket):
-    """Whether the ticket was raised on this employee's department, job position
-    or the employee personally: the people the ticket list offers it to."""
-    work_info = getattr(employee, "employee_work_info", None)
-    target = str(ticket.raised_on)
-    if ticket.assigning_type == "individual":
-        return target == str(employee.pk)
-    if not work_info:
-        return False
-    if ticket.assigning_type == "department":
-        return target == str(work_info.department_id_id)
-    if ticket.assigning_type == "job_position":
-        return target == str(work_info.job_position_id_id)
-    return False
-
-
 @login_required
 def ticket_detail(request, ticket_id, **kwargs):
     ticket = Ticket.find(ticket_id)
@@ -1092,16 +1064,12 @@ def ticket_update_tag(request):
             request, message=_("No Ticket found matching the query.")
         )
 
-    if (
-        request.user.has_perm("helpdesk.view_ticket")
-        or request.user.employee_get == ticket.employee_id
-        or is_department_manager(request, ticket)
-    ):
-        tagids = data.getlist("selectedValues[]")
-        ticket.tags.clear()
-        for tagId in tagids:
-            tag = Tags.objects.get(id=tagId)
-            ticket.tags.add(tag)
+    if can_change_ticket(request, ticket):
+        # The list also holds the "create new tag" entry, which is not a tag.
+        tag_ids = [
+            i for i in data.getlist("selectedValues[]") if i.isascii() and i.isdigit()
+        ]
+        ticket.tags.set(Tags.objects.filter(id__in=tag_ids))
         response = {
             "type": "success",
             "message": _("The Ticket tag updated successfully."),
@@ -1227,6 +1195,8 @@ def remove_tag(request):
     tag_id = data.get("tag_id")
     try:
         ticket = Ticket.objects.get(id=ticket_id)
+        if not can_change_ticket(request, ticket):
+            return handle_no_permission(request)
         tag = Tags.objects.get(id=tag_id)
         ticket.tags.remove(tag)
         # message = messages.success(request,_("Success"))
@@ -1239,23 +1209,6 @@ def remove_tag(request):
         type = "failed"
 
     return JsonResponse({"message": message, "type": type})
-
-
-def can_access_ticket(request, ticket):
-    """
-    Check if the current user is authorized to access the given ticket.
-    """
-    if ticket is None:
-        return False
-    employee = request.user.employee_get
-    return (
-        request.user.has_perm("helpdesk.view_ticket")
-        or request.user.has_perm("helpdesk.change_ticket")
-        or employee == ticket.employee_id
-        or employee in ticket.assigned_to.all()
-        or ticket.employee_id.get_reporting_manager() == employee
-        or is_department_manager(request, ticket)
-    )
 
 
 @login_required
@@ -1277,10 +1230,7 @@ def view_ticket_document(request, doc_id):
             request, message=_("No Attachment found matching the query.")
         )
 
-    ticket = document_obj.ticket or (
-        document_obj.comment.ticket if document_obj.comment else None
-    )
-    if not can_access_ticket(request, ticket):
+    if not can_view_ticket(request, ticket_of_attachment(document_obj)):
         return HorillaRedirect(
             request, message=_("You do not have permission to view the documents.")
         )
@@ -1324,10 +1274,7 @@ def delete_ticket_document(request, doc_id):
             request, message=_("No Attachment found matching the query.")
         )
 
-    ticket = document_obj.ticket or (
-        document_obj.comment.ticket if document_obj.comment else None
-    )
-    if not can_access_ticket(request, ticket):
+    if not can_delete_attachment(request, document_obj):
         return HorillaRedirect(
             request, message=_("You do not have permission to delete the documents.")
         )
@@ -1400,26 +1347,17 @@ def comment_create(request, ticket_id):
 @require_POST
 @login_required
 @hx_request_required
-@ticket_owner_can_enter(perm="helpdesk.change_comment", model=Comment)
 def comment_edit(request):
-    comment_id = request_values(request).get("comment_id")
+    comment = Comment.find(request_values(request).get("comment_id"))
     new_comment = request.POST.get("new_comment")
+    if not comment:
+        return HorillaRedirect(
+            request, message=_("No Comment found matching the query.")
+        )
+    if not can_change_comment(request, comment):
+        return handle_no_permission(request)
 
     if new_comment and len(new_comment) > 1:
-        comment = Comment.objects.get(id=comment_id)
-
-        if not (
-            request.user.has_perm("helpdesk.change_claimrequest")
-            or request.user.has_perm("helpdesk.change_ticket")
-            or request.user.has_perm("helpdesk.change_comment")
-            or comment.employee_id == request.user.employee_get
-            or comment.ticket.employee_id == request.user.employee_get
-            or is_department_manager(request, comment.ticket)
-        ):
-            return HttpResponse(
-                "<script>$('.reload-record').click();$('#reloadMessagesButton').click();</script>"
-            )
-
         comment.comment = new_comment
         comment.save()
         messages.success(request, _("The comment updated successfully."))
@@ -1437,7 +1375,6 @@ def comment_edit(request):
 
 @require_POST
 @login_required
-@ticket_owner_can_enter(perm="helpdesk.delete_comment", model=Comment)
 def comment_delete(request, comment_id):
     comment = Comment.find(comment_id)
     if not comment:
@@ -1445,8 +1382,7 @@ def comment_delete(request, comment_id):
             request, message=_("No Comment found matching the query.")
         )
 
-    # Whoever may delete it must also be able to see its ticket.
-    if not can_view_ticket(request, comment.ticket):
+    if not can_delete_comment(request, comment):
         return handle_no_permission(request)
 
     employee = comment.employee_id
@@ -1549,7 +1485,6 @@ def claim_ticket(request, id):
 
 @require_POST
 @login_required
-@ticket_owner_can_enter(perm="helpdesk.change_ticket", model=ClaimRequest)
 def approve_claim_request(request, req_id):
     """
     Function for approve claim request and send notifications to the responsibles.
@@ -1745,12 +1680,9 @@ def tickets_bulk_delete(request):
             employees = ticket.assigned_to.all()
             assignees = [employee.employee_user_id for employee in employees]
             assignees.append(ticket.employee_id.employee_user_id)
-            if hasattr(ticket.get_raised_on_object(), "dept_manager"):
-                if ticket.get_raised_on_object().dept_manager.all():
-                    manager = (
-                        ticket.get_raised_on_object().dept_manager.all().first().manager
-                    )
-                    assignees.append(manager.employee_user_id)
+            manager = department_manager_to_tell(ticket)
+            if manager:
+                assignees.append(manager.employee_user_id)
             notify.send(
                 request.user.employee_get,
                 recipient=assignees,

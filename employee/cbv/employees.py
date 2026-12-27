@@ -25,13 +25,13 @@ from accessibility.cbv_decorators import enter_if_accessible
 from accessibility.models import DefaultAccessibility
 from base.context_processors import enable_profile_edit
 from base.methods import has_export_access, is_reportingmanager
-from employee.cbv.accessibility import may_read_work_information
 from employee.bulk_update import (
     bulk_update_employees,
     clean_values,
     offered_fields,
     report_bulk_exceptions,
 )
+from employee.cbv.accessibility import may_read_work_information
 from employee.filters import EmployeeFilter
 from employee.forms import (
     BULK_UPDATE_FIELDS,

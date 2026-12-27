@@ -17,7 +17,7 @@ from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaListView
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
 from project.filters import ProjectFilter
-from project.methods import can_view_project
+from project.methods import can_view_project, visible_projects
 from project.models import Project
 
 
@@ -37,12 +37,7 @@ class ProjectsDueInMonth(HorillaListView):
     def get_queryset(self):
         queryset = super().get_queryset()
         if not self.request.user.has_perm("project.view_project"):
-            employee = self.request.user.employee_get
-            task_filter = queryset.filter(
-                Q(task__task_members=employee) | Q(task__task_manager=employee)
-            )
-            project_filter = queryset.filter(Q(manager=employee))
-            queryset = task_filter | project_filter
+            queryset = visible_projects(self.request.user, queryset)
             today = datetime.date.today()
             first_day = today.replace(day=1)
             last_day = calendar.monthrange(today.year, today.month)[1]

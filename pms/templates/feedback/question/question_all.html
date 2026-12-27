@@ -110,7 +110,7 @@
                                         </div>
                                     </div>
                                 </div>
-                                {% if perms.pms.change_question or request.user|filtersubordinates %}
+                                {% if perms.pms.change_question %}
                                     <a
                                         href="#"
                                         class="oh-btn oh-btn--light oh-btn--section-edit position-absolute"
@@ -125,7 +125,7 @@
                                 <div class="oh-list__actions d-none">
                                     <!-- delete object form  -->
                                     {% csrf_token %}
-                                    {% if perms.pms.delete_question or request.user|filtersubordinates %}
+                                    {% if perms.pms.delete_question %}
                                         <a
                                             hx-confirm="{% trans 'Do you want to delete the question?' %}"
                                             hx-post="{% url 'question-delete' id=form.instance.id %}"

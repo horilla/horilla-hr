@@ -485,6 +485,7 @@ class TaskTimeSheet(RecordAccessMixin, TimeSheetList):
 
     row_attrs = ""
     row_status_indications = False
+    show_filter_tags = False
     show_quick_date_filters = False
     bulk_select_option = False
 
@@ -511,26 +512,9 @@ class TaskTimeSheet(RecordAccessMixin, TimeSheetList):
         return context
 
     def get_queryset(self):
-        queryset = HorillaListView.get_queryset(self)
-        task_id = self.kwargs.get("task_id")
-        task = Task.objects.filter(id=task_id).first()
-        queryset = TimeSheet.objects.filter(task_id=task_id)
-        employee_id = self.request.GET.get("employee_id")
-        if employee_id and employee_id.isdigit():
-            employee = Employee.objects.filter(id=employee_id).first()
-            if not task:
-                return queryset.none()
-            if (
-                employee
-                and not employee in task.task_managers.all()
-                and not employee in task.project.managers.all()
-                and not employee.employee_user_id.is_superuser
-            ):
-                queryset = queryset.filter(employee_id=employee_id)
-        else:
-            return queryset.none()
-
-        return queryset
+        # The rows follow the signed-in user, as in the list of all time sheets:
+        # everything for a manager of the task or project, else the own entries.
+        return super().get_queryset().filter(task_id=self.kwargs.get("task_id"))
 
 
 @method_decorator(login_required, name="dispatch")
@@ -558,6 +542,11 @@ class TimeSheetFormView(HorillaFormView):
             if timesheet is not None and not can_change_timesheet(
                 request.user, timesheet
             ):
+                return handle_no_permission(request)
+        task_id = kwargs.get("task_id")
+        if task_id and not request.user.has_perm("project.add_timesheet"):
+            task = Task.objects.filter(pk=task_id).first()
+            if task is not None and not can_view_task(request.user, task):
                 return handle_no_permission(request)
         if request.method == "POST" and not self._may_log(request, pk):
             return handle_no_permission(request)

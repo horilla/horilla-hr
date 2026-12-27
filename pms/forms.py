@@ -389,6 +389,8 @@ class EmployeeObjectiveCreateForm(BaseForm):
 class EmployeeKeyResultForm(BaseForm):
     """
     A form to create or update instances of the EmployeeKeyResult, model.
+
+    The view sets the employee objective on the instance; it is no field here.
     """
 
     key_result_id = forms.ModelChoiceField(
@@ -409,7 +411,6 @@ class EmployeeKeyResultForm(BaseForm):
 
         model = EmployeeKeyResult
         fields = [
-            "employee_objective_id",
             "key_result_id",
             "start_value",
             "current_value",
@@ -418,7 +419,6 @@ class EmployeeKeyResultForm(BaseForm):
             "end_date",
         ]
         widgets = {
-            "employee_objective_id": forms.HiddenInput(),
             "start_date": forms.DateInput(
                 attrs={
                     "class": "oh-input w-100",
@@ -445,20 +445,8 @@ class EmployeeKeyResultForm(BaseForm):
         for field_name in ("start_value", "current_value"):
             self.fields[field_name].widget.attrs.pop("min", None)
         request = getattr(horilla_middlewares._thread_locals, "request", None)
-        if self.initial.get("employee_objective_id"):
-            if (
-                type(self.initial.get("employee_objective_id")) is int
-                or type(self.initial.get("employee_objective_id")) is str
-            ):
-                self.verbose_name = str(
-                    EmployeeObjective.objects.get(
-                        id=int(self.initial.get("employee_objective_id"))
-                    ).employee_id
-                )
-            else:
-                self.verbose_name = str(
-                    self.initial.get("employee_objective_id").employee_id
-                )
+        if self.instance.employee_objective_id:
+            self.verbose_name = str(self.instance.employee_objective_id.employee_id)
         if request.user.has_perm("pms.add_keyresult") or is_reportingmanager(request):
             self.fields["key_result_id"].choices = list(
                 self.fields["key_result_id"].choices
@@ -794,16 +782,22 @@ class FeedbackForm(HorillaModelForm):
         self.fields["employee_id"].widget.attrs["onchange"] = "get_collegues($(this))"
 
         reload_queryset(self.fields)
-        selected_employee_id = self.data.get("employee_id") if self.data else None
-        if not selected_employee_id and self.instance and self.instance.pk:
-            selected_employee_id = self.instance.employee_id_id
-
+        # The choices follow the person the review is about: their key results
+        # and the people who report to them.
+        reviewed = self._reviewed_employee()
         self.fields["employee_key_results_id"].queryset = (
             EmployeeKeyResult.objects.filter(
-                employee_objective_id__employee_id=selected_employee_id
+                employee_objective_id__employee_id=reviewed
             )
-            if selected_employee_id
+            if reviewed
             else EmployeeKeyResult.objects.none()
+        )
+        self.fields["subordinate_id"].queryset = (
+            Employee.objects.filter(
+                is_active=True, employee_work_info__reporting_manager_id=reviewed
+            )
+            if reviewed
+            else Employee.objects.none()
         )
 
         if self.instance and self.instance.pk:
@@ -814,9 +808,6 @@ class FeedbackForm(HorillaModelForm):
                 and hasattr(employee, "employee_work_info")
                 and employee.employee_work_info
                 else None
-            )
-            subordinates = Employee.objects.filter(
-                is_active=True, employee_work_info__reporting_manager_id=employee
             )
             department = employee.get_department()
 
@@ -829,7 +820,6 @@ class FeedbackForm(HorillaModelForm):
             ).exclude(id__in=exclude_ids)
 
             self.fields["colleague_id"].queryset = colleagues
-            self.fields["subordinate_id"].queryset = subordinates
             self.fields["manager_id"].queryset = (
                 Employee.objects.filter(id=reporting_manager.id)
                 if reporting_manager
@@ -850,19 +840,26 @@ class FeedbackForm(HorillaModelForm):
         #     label=_("Subordinates"),
         # )
 
+    def _reviewed_employee(self):
+        """The person the review is about: the stored one, else the chosen one."""
+        if self.instance and self.instance.pk:
+            return self.instance.employee_id
+        chosen = self.data.get("employee_id") if self.data else None
+        if not chosen or isinstance(chosen, Employee):
+            return chosen or None
+        try:
+            return Employee.objects.filter(pk=chosen).first()
+        except (TypeError, ValueError):
+            return None
+
     def clean(self):
         """
         Cleans and validates the feedback form data.
         Ensures that the start date is before the end date and validates the start date.
         """
-        super().clean()
-        self.errors.pop("subordinate_id", None)
         cleaned_data = super().clean()
         start_date = cleaned_data.get("start_date")
         end_date = cleaned_data.get("end_date")
-
-        if "employee_key_results_id" in self.errors:
-            del self.errors["employee_key_results_id"]
 
         validate_date(start_date, end_date)
         return cleaned_data

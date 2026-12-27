@@ -12,7 +12,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.decorators import manager_can_enter
 from base.methods import is_reportingmanager
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import AddOrChangePermissionMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaFormView,
@@ -129,11 +129,13 @@ class PeriodDetailView(HorillaDetailedView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("pms.add_period"), name="dispatch")
-class PeriodFormView(HorillaFormView):
+class PeriodFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     Create and edit form
     """
 
+    # Managers create periods; changing one of the company needs the permission.
+    change_perm = "pms.change_period"
     model = Period
     form_class = PeriodForm
     new_display_title = _("Create Period")

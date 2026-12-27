@@ -26,12 +26,7 @@ from django import forms
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import (
-    authenticate,
-    login,
-    logout,
-    update_session_auth_hash,
-)
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
@@ -225,6 +220,7 @@ from horilla.methods import (
 )
 from horilla.rate_limit import within_limit
 from horilla.startup_secrets import setup_password_problem
+from horilla.write_rules import own_write_rule
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
 from horilla_audit.forms import HistoryTrackingFieldsForm
@@ -232,7 +228,6 @@ from horilla_audit.models import AccountBlockUnblock, AuditTag, HistoryTrackingF
 from horilla_auth.models import HorillaUser
 from notifications.models import Notification
 from notifications.signals import notify
-from horilla.write_rules import own_write_rule
 
 CHARTS = [
     ("employee_work_info", _("Employee Work Info")),

@@ -154,6 +154,7 @@ from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_per
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_employee_account
 from horilla.week import week_start
+from horilla.write_rules import own_write_rule
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
 from horilla_auth.methods import generate_random_password
 from horilla_auth.models import HorillaUser
@@ -166,7 +167,6 @@ from horilla_documents.forms import (
 )
 from horilla_documents.models import Document, DocumentRequest
 from notifications.signals import notify
-from horilla.write_rules import own_write_rule
 
 
 def return_none(a, b):
