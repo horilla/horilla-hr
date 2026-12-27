@@ -107,7 +107,9 @@ class DashboardOnBreak(HorillaListView):
         queryset = queryset.filter(
             type="early_out", attendance_id__attendance_date=today
         )
-        return queryset
+        return filtersubordinates(
+            self.request, queryset, "attendance.view_attendancelatecomeearlyout"
+        )
 
     columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),

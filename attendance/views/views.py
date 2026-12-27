@@ -116,6 +116,7 @@ from base.methods import (
     get_key_instances,
     get_pagination,
     get_session_company,
+    get_subordinate_employee_ids,
     parse_id_list,
 )
 from base.models import (
@@ -1814,6 +1815,25 @@ def attendance_add_to_batch(request):
     )
 
 
+def _limit_employee_choices(request, form):
+    """
+    Offer in the employee field of an attendance form only the caller and the
+    people who report to them, unless they may add or change attendance.
+    """
+    if not any(
+        request.user.has_perm(perm)
+        for perm in ("attendance.add_attendance", "attendance.change_attendance")
+    ):
+        field = form.fields["employee_id"]
+        field.queryset = field.queryset.filter(
+            id__in=[
+                *get_subordinate_employee_ids(request),
+                request.user.employee_get.id,
+            ]
+        )
+    return form
+
+
 @login_required
 @hx_request_required
 def update_fields_based_shift(request):
@@ -1908,6 +1928,7 @@ def update_fields_based_shift(request):
             else AttendanceForm(initial=initial_data)
         )
     )
+    form = _limit_employee_choices(request, form)
     return render(
         request,
         "attendance/attendance/update_hx_form.html",
@@ -2009,6 +2030,7 @@ def update_worked_hour_field(request):
     worked_hours_str = f"{int(hours):02}:{int(minutes // 60):02}"
 
     form = AttendanceForm(initial={"attendance_worked_hour": worked_hours_str})
+    form = _limit_employee_choices(request, form)
     return render(
         request,
         "attendance/attendance/update_hx_form.html",
@@ -3560,7 +3582,12 @@ def attendance_rule_settings_view(request):
     toggle endpoint; this view only gathers the current state of each.
     IP Restriction and Geofencing have their own pages.
     """
+    from attendance.sidebar import attendance_rule_accessibility
     from base.models import BiometricAttendance
+
+    # Whoever finds the page in the settings menu may open it.
+    if not attendance_rule_accessibility(request, None, None):
+        return handle_no_permission(request)
 
     company = get_session_company(request)
 
