@@ -7,10 +7,11 @@ Tests for Employee Master Data & Configuration REST API endpoints:
 - /api/v1/employee/employee-general-settings/ (GET/PATCH + permissions)
 """
 
+from django.contrib.auth.models import Permission
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from employee.models import Employee, EmployeeBankDetails, EmployeeTag
+from employee.models import Employee, EmployeeBankDetails, EmployeeNote, EmployeeTag
 from horilla.testkit import make_company, make_employee, make_user
 
 
@@ -146,3 +147,120 @@ class EmployeeMasterDataAPITests(TestCase):
             ).status_code,
             200,
         )
+
+    def test_employee_note_subject_cannot_read_edit_or_delete_own_notes(self):
+        note = EmployeeNote.objects.create(
+            employee_id=self.plain_emp,
+            description="Performance warning",
+            updated_by=self.admin_emp,
+        )
+
+        # Subject of the note cannot list, retrieve, edit, or delete it
+        api = APIClient()
+        api.force_authenticate(user=self.plain)
+        list_res = api.get("/api/v1/employee/employee-notes/")
+        self.assertEqual(list_res.status_code, 200)
+        self.assertEqual(list_res.json()["results"], [])
+
+        self.assertEqual(
+            api.get(f"/api/v1/employee/employee-notes/{note.pk}/").status_code, 404
+        )
+        self.assertEqual(
+            api.patch(
+                f"/api/v1/employee/employee-notes/{note.pk}/",
+                {"description": "Rewritten by subject"},
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            api.put(
+                f"/api/v1/employee/employee-notes/{note.pk}/",
+                {"employee_id": self.plain_emp.pk, "description": "Rewritten"},
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            api.delete(f"/api/v1/employee/employee-notes/{note.pk}/").status_code, 403
+        )
+        note.refresh_from_db()
+        self.assertEqual(note.description, "Performance warning")
+
+        # Even a non-superuser user with note permissions cannot view/edit/delete
+        # notes written about themselves (matching web UI note_accessibility).
+        hr_user = make_user("hr_note_user", password="x", is_superuser=False)
+        hr_emp = make_employee(
+            company=self.company, email="hr_note@master.test", user=hr_user
+        )
+        perms = Permission.objects.filter(
+            content_type__app_label="employee",
+            codename__in=[
+                "view_employeenote",
+                "change_employeenote",
+                "delete_employeenote",
+            ],
+        )
+        hr_user.user_permissions.add(*perms)
+        own_note = EmployeeNote.objects.create(
+            employee_id=hr_emp,
+            description="Private HR review",
+            updated_by=self.admin_emp,
+        )
+        api.force_authenticate(user=hr_user)
+        hr_list = api.get("/api/v1/employee/employee-notes/").json()["results"]
+        self.assertNotIn(own_note.pk, [item["id"] for item in hr_list])
+        self.assertEqual(
+            api.get(f"/api/v1/employee/employee-notes/{own_note.pk}/").status_code,
+            404,
+        )
+        self.assertEqual(
+            api.patch(
+                f"/api/v1/employee/employee-notes/{own_note.pk}/",
+                {"description": "Tampered"},
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            api.delete(f"/api/v1/employee/employee-notes/{own_note.pk}/").status_code,
+            403,
+        )
+
+    def test_employee_note_updated_by_always_set_from_request_user(self):
+        # Set up reporting manager for plain_emp
+        manager_user = make_user("note_manager", password="x", is_superuser=False)
+        manager_emp = make_employee(
+            company=self.company, email="mgr@master.test", user=manager_user
+        )
+        wi = self.plain_emp.employee_work_info
+        wi.reporting_manager_id = manager_emp
+        wi.save()
+
+        api = APIClient()
+        api.force_authenticate(user=self.admin)
+
+        # Client tries to spoof updated_by as plain_emp; server must override with admin_emp
+        res = api.post(
+            "/api/v1/employee/employee-notes/",
+            {
+                "employee_id": self.plain_emp.pk,
+                "description": "Created by admin",
+                "updated_by": self.plain_emp.pk,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 201)
+        note = EmployeeNote.objects.get(pk=res.json()["id"])
+        self.assertEqual(note.updated_by_id, self.admin_emp.pk)
+
+        # Manager updates note and tries to spoof updated_by; server sets manager_emp
+        api.force_authenticate(user=manager_user)
+        patch_res = api.patch(
+            f"/api/v1/employee/employee-notes/{note.pk}/",
+            {"description": "Updated by manager", "updated_by": self.plain_emp.pk},
+            format="json",
+        )
+        self.assertEqual(patch_res.status_code, 200)
+        note.refresh_from_db()
+        self.assertEqual(note.updated_by_id, manager_emp.pk)

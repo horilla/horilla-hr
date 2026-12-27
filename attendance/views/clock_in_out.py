@@ -208,6 +208,10 @@ def clock_in_attendance_and_activity(
         attendance = attendance[0]
         attendance.attendance_clock_out = None
         attendance.attendance_clock_out_date = None
+        attendance.check_out_latitude = None
+        attendance.check_out_longitude = None
+        attendance.check_out_address = None
+        attendance.check_out_location_timestamp = None
         # Only populate check-in location if not already recorded; never overwrite initial check-in location.
         if (
             location_data
@@ -409,11 +413,18 @@ def clock_out_attendance_and_activity(
         attendance_activity.clock_out = out_datetime
         attendance_activity.clock_out_date = date_today
         attendance_activity.out_datetime = out_datetime
-        if location_data:
-            attendance_activity.check_out_latitude = location_data["latitude"]
-            attendance_activity.check_out_longitude = location_data["longitude"]
-            attendance_activity.check_out_address = location_data["address"]
-            attendance_activity.check_out_location_timestamp = location_data["timestamp"]
+        attendance_activity.check_out_latitude = (
+            location_data["latitude"] if location_data else None
+        )
+        attendance_activity.check_out_longitude = (
+            location_data["longitude"] if location_data else None
+        )
+        attendance_activity.check_out_address = (
+            location_data["address"] if location_data else None
+        )
+        attendance_activity.check_out_location_timestamp = (
+            location_data["timestamp"] if location_data else None
+        )
         attendance_activity.save()
 
         attendance_activities = attendance_activities.filter(
@@ -442,11 +453,18 @@ def clock_out_attendance_and_activity(
 
         # Validate the attendance as per the condition
         attendance.attendance_validated = attendance_validate(attendance)
-        if location_data:
-            attendance.check_out_latitude = location_data["latitude"]
-            attendance.check_out_longitude = location_data["longitude"]
-            attendance.check_out_address = location_data["address"]
-            attendance.check_out_location_timestamp = location_data["timestamp"]
+        attendance.check_out_latitude = (
+            location_data["latitude"] if location_data else None
+        )
+        attendance.check_out_longitude = (
+            location_data["longitude"] if location_data else None
+        )
+        attendance.check_out_address = (
+            location_data["address"] if location_data else None
+        )
+        attendance.check_out_location_timestamp = (
+            location_data["timestamp"] if location_data else None
+        )
         attendance.save()
 
         if location_data and not location_data.get("address"):

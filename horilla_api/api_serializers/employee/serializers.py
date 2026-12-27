@@ -234,6 +234,7 @@ class EmployeeNoteSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmployeeNote
         fields = "__all__"
+        read_only_fields = ("updated_by",)
 
 
 class EmployeeGeneralSettingSerializer(serializers.ModelSerializer):

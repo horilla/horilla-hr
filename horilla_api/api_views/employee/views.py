@@ -1267,13 +1267,15 @@ class EmployeeNoteAPIView(APIView):
 
     def _scoped_queryset(self, user):
         qs = EmployeeNote.objects.all().order_by("-id")
+        emp = getattr(user, "employee_get", None)
+        if emp is not None and not user.is_superuser:
+            qs = qs.exclude(employee_id=emp)
         if user.has_perm("employee.view_employeenote"):
             return qs
-        emp = getattr(user, "employee_get", None)
         if emp is None:
             return qs.none()
         sub_ids = list(emp.get_subordinate_employees().values_list("id", flat=True))
-        return qs.filter(employee_id_id__in=[emp.id, *sub_ids])
+        return qs.filter(employee_id_id__in=sub_ids)
 
     def get(self, request, pk=None):
         qs = self._scoped_queryset(request.user)
@@ -1288,25 +1290,43 @@ class EmployeeNoteAPIView(APIView):
 
     @manager_or_perm_for_target("employee.add_employeenote")
     def post(self, request):
-        data = request.data.copy()
-        if not data.get("updated_by") and getattr(request.user, "employee_get", None):
-            data["updated_by"] = request.user.employee_get.pk
-        serializer = EmployeeNoteSerializer(data=data)
+        emp = getattr(request.user, "employee_get", None)
+        if emp is None:
+            return Response(
+                {
+                    "updated_by": [
+                        _("An employee profile is required to create notes.")
+                    ]
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = EmployeeNoteSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(updated_by=emp)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @manager_or_owner_permission_required(
-        EmployeeNote, "employee.change_employeenote"
+        EmployeeNote, "employee.change_employeenote", allow_owner=False
     )
     def put(self, request, pk):
         note = get_object_or_404(EmployeeNote, pk=pk)
+        emp = getattr(request.user, "employee_get", None)
+        if (
+            not request.user.is_superuser
+            and emp is not None
+            and note.employee_id_id == emp.pk
+        ):
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         serializer = EmployeeNoteSerializer(
             note, data=request.data, partial=(request.method == "PATCH")
         )
         if serializer.is_valid():
-            serializer.save()
+            save_kwargs = {"updated_by": emp} if emp is not None else {}
+            serializer.save(**save_kwargs)
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1314,10 +1334,20 @@ class EmployeeNoteAPIView(APIView):
         return self.put(request, pk)
 
     @manager_or_owner_permission_required(
-        EmployeeNote, "employee.delete_employeenote"
+        EmployeeNote, "employee.delete_employeenote", allow_owner=False
     )
     def delete(self, request, pk):
         note = get_object_or_404(EmployeeNote, pk=pk)
+        emp = getattr(request.user, "employee_get", None)
+        if (
+            not request.user.is_superuser
+            and emp is not None
+            and note.employee_id_id == emp.pk
+        ):
+            return Response(
+                {"error": _("You do not have permission to perform this action.")},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         note.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
 

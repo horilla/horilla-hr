@@ -94,7 +94,7 @@ class Migration(migrations.Migration):
         migrations.AddField(
             model_name='attendancegeneralsetting',
             name='enable_gps_tracking',
-            field=models.BooleanField(default=True, help_text="Capture employees' GPS coordinates and address during check-in and check-out.", verbose_name='Enable GPS Location Tracking'),
+            field=models.BooleanField(default=False, help_text="Capture employees' GPS coordinates and address during check-in and check-out.", verbose_name='Enable GPS Location Tracking'),
         ),
         migrations.AddField(
             model_name='attendancegeneralsetting',

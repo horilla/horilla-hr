@@ -18,6 +18,7 @@ from django.db import models, transaction
 from django.db.models import F, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 from django.utils.translation import gettext_lazy as _
 
 from attendance.methods.utils import (
@@ -233,7 +234,7 @@ class AttendanceActivity(HorillaModel):
     def check_in_address_col(self):
         """Return concise check-in address or coordinates for table rows."""
         if self.check_in_address:
-            return self.check_in_address
+            return escape(self.check_in_address)
         if self.check_in_latitude is not None and self.check_in_longitude is not None:
             return f"{self.check_in_latitude:.5f}, {self.check_in_longitude:.5f}"
         return "—"
@@ -241,7 +242,7 @@ class AttendanceActivity(HorillaModel):
     def check_out_address_col(self):
         """Return concise check-out address or coordinates for table rows."""
         if self.check_out_address:
-            return self.check_out_address
+            return escape(self.check_out_address)
         if self.check_out_latitude is not None and self.check_out_longitude is not None:
             return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
         return "—"
@@ -690,7 +691,7 @@ class Attendance(HorillaModel):
     def check_in_address_col(self):
         """Return concise check-in address or coordinates for table rows."""
         if self.check_in_address:
-            return self.check_in_address
+            return escape(self.check_in_address)
         if self.check_in_latitude is not None and self.check_in_longitude is not None:
             return f"{self.check_in_latitude:.5f}, {self.check_in_longitude:.5f}"
         return "—"
@@ -698,7 +699,7 @@ class Attendance(HorillaModel):
     def check_out_address_col(self):
         """Return concise check-out address or coordinates for table rows."""
         if self.check_out_address:
-            return self.check_out_address
+            return escape(self.check_out_address)
         if self.check_out_latitude is not None and self.check_out_longitude is not None:
             return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
         return "—"
@@ -2121,7 +2122,7 @@ class AttendanceGeneralSetting(HorillaModel):
         ),
     )
     enable_gps_tracking = models.BooleanField(
-        default=True,
+        default=False,
         verbose_name=_("Enable GPS Location Tracking"),
         help_text=_(
             "Capture employees' GPS coordinates and address during check-in and check-out."

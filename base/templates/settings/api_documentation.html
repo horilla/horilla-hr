@@ -59,16 +59,13 @@
 
     <div class="border border-[#ebebeb] rounded-md overflow-hidden mr-3">
         <h5 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333]">
-            {% trans "Key Employee Master Data & Attendance GPS Endpoints" %}
+            {% trans "Key REST API Endpoints" %}
         </h5>
         <div class="p-4 text-xs text-gray-700 space-y-1.5 font-mono">
-            <div><span class="font-semibold">GET / POST</span> /api/v1/employee/employees/</div>
-            <div><span class="font-semibold">GET / PUT / PATCH / DELETE</span> /api/v1/employee/employees/&lt;id&gt;/</div>
+            <div><span class="font-semibold">GET</span> /api/v1/employee/list/employees/</div>
+            <div><span class="font-semibold">GET / PUT / DELETE</span> /api/v1/employee/employees/&lt;id&gt;/</div>
             <div><span class="font-semibold">GET / POST</span> /api/v1/employee/employee-work-information/</div>
-            <div><span class="font-semibold">GET / POST</span> /api/v1/employee/employee-bank-details/</div>
-            <div><span class="font-semibold">GET / POST / PATCH / DELETE</span> /api/v1/employee/employee-tags/</div>
-            <div><span class="font-semibold">GET / POST / PATCH / DELETE</span> /api/v1/employee/employee-notes/</div>
-            <div><span class="font-semibold">GET / PATCH</span> /api/v1/employee/employee-general-settings/</div>
+            <div><span class="font-semibold">GET / PUT / DELETE</span> /api/v1/employee/employee-bank-details/&lt;id&gt;/</div>
             <div><span class="font-semibold">POST</span> /api/v1/attendance/clock-in/ &nbsp;&amp;&nbsp; /api/v1/attendance/clock-out/</div>
         </div>
     </div>

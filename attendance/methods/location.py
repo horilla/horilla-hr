@@ -120,24 +120,31 @@ def schedule_reverse_geocode(
 def get_gps_settings(company):
     """
     Return (enable_gps_tracking, require_gps_location) for ``company``,
-    falling back to the global setting (company_id=None) or (True, False).
+    falling back to the global setting (company_id=None) or (False, False).
     """
     from attendance.models import AttendanceGeneralSetting
 
     setting = None
     if company is not None:
-        setting = AttendanceGeneralSetting.objects.filter(company_id=company).first()
+        setting = AttendanceGeneralSetting.objects.entire().filter(
+            company_id=company
+        ).first()
     if setting is None:
-        setting = AttendanceGeneralSetting.objects.filter(company_id=None).first()
+        setting = AttendanceGeneralSetting.objects.entire().filter(
+            company_id=None
+        ).first()
     if setting is None:
-        return True, False
+        return False, False
     return bool(setting.enable_gps_tracking), bool(setting.require_gps_location)
 
 
 def extract_location_from_data(data, company=None, resolve_address=True):
     """
-    Extract and validate GPS coordinates and optional/cached address from request data.
-    Returns a dict with latitude, longitude, address, timestamp, or None when no coordinates are present.
+    Extract and validate GPS coordinates from request data and derive the address
+    server-side (from cache or Nominatim when ``resolve_address`` is True).
+    Client-supplied addresses are ignored to prevent spoofing and HTML injection.
+    Returns a dict with latitude, longitude, address, timestamp, or None when no
+    coordinates are present.
     Raises ValueError when coordinates are provided but invalid.
     """
     enable_gps, _require_gps = get_gps_settings(company)
@@ -150,10 +157,7 @@ def extract_location_from_data(data, company=None, resolve_address=True):
     if lat is None or lon is None:
         return None
 
-    raw_address = data.get("address")
-    address = str(raw_address).strip() if raw_address else ""
-    if not address:
-        address = cache.get(_geo_cache_key(lat, lon)) or ""
+    address = cache.get(_geo_cache_key(lat, lon)) or ""
     if not address and resolve_address:
         address = reverse_geocode_coordinates(lat, lon) or ""
 

@@ -399,39 +399,26 @@
                                 accuracy: Math.round(pos.coords.accuracy),
                             });
                         };
-                        // reuse a recent high-accuracy fix (<15s, <=10m accuracy)
-                        if (fix && Date.now() - fix.at < 15000 && fix.pos.coords.accuracy <= 10) { send(fix.pos); return; }
+                        // the position read ahead of the click, when there is a recent one: no waiting
+                        if (fix && Date.now() - fix.at < FRESH_MS) { send(fix.pos); return; }
                         var failed = function (err) {
                             var why = { 1: "denied", 2: "unavailable", 3: "timeout" }[err && err.code] || "unavailable";
                             go({ geo_error: why });
                         };
                         var ask = function () {
-                            // Watch GPS until accuracy <= 10m (or send the best fix obtained within 8s)
-                            var best = null, lastErr = null, wid = null, done = false;
-                            var finish = function (pos, err) {
-                                if (done) return;
-                                done = true;
-                                if (wid !== null) navigator.geolocation.clearWatch(wid);
-                                clearTimeout(timer);
-                                if (pos) { keep(pos); send(pos); } else { failed(err); }
-                            };
-                            var timer = setTimeout(function () {
-                                finish(best, lastErr || { code: 3 });
-                            }, 8000);
-                            wid = navigator.geolocation.watchPosition(
-                                function (pos) {
-                                    if (!best || pos.coords.accuracy < best.coords.accuracy) {
-                                        best = pos;
-                                    }
-                                    if (pos.coords.accuracy <= 10) {
-                                        finish(pos, null);
-                                    }
-                                },
+                            // the quick (network) fix first, which most desktops give in well under a second; only a
+                            // device that cannot give one goes on to wait for the precise one
+                            navigator.geolocation.getCurrentPosition(
+                                function (pos) { keep(pos); send(pos); },
                                 function (err) {
-                                    lastErr = err;
-                                    if (err && err.code === 1) finish(null, err);
+                                    if (err && err.code === 1) return failed(err);
+                                    navigator.geolocation.getCurrentPosition(
+                                        function (pos) { keep(pos); send(pos); },
+                                        failed,
+                                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+                                    );
                                 },
-                                { enableHighAccuracy: true, timeout: 8000, maximumAge: 0 }
+                                { enableHighAccuracy: false, timeout: 3000, maximumAge: FRESH_MS }
                             );
                         };
                         // a precise read that was started a moment ago is worth a short wait; not more

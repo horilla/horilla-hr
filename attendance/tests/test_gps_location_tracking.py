@@ -11,11 +11,12 @@ Comprehensive tests for GPS-based Check-In / Check-Out Location Tracking:
 from datetime import date, time
 from unittest.mock import patch
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
 from rest_framework.test import APIClient
 
-from attendance.methods.location import parse_and_validate_coordinates
+from attendance.methods.location import get_gps_settings, parse_and_validate_coordinates
 from attendance.models import Attendance, AttendanceActivity, AttendanceGeneralSetting
 from base.models import EmployeeShift, EmployeeShiftDay, EmployeeType, WorkType
 from horilla.testkit import make_company, make_employee, make_user
@@ -63,6 +64,8 @@ class GPSLocationTrackingTests(TestCase):
         self.setting.require_gps_location = False
         self.setting.save()
         HorillaUser.objects.update(is_new_employee=False)
+        self.admin_user.refresh_from_db()
+        self.emp_user.refresh_from_db()
 
     def _select_company(self, company):
         session = self.client.session
@@ -264,3 +267,164 @@ class GPSLocationTrackingTests(TestCase):
         self.setting.refresh_from_db()
         self.assertTrue(self.setting.enable_gps_tracking)
         self.assertTrue(self.setting.require_gps_location)
+
+    def test_gps_tracking_defaults_to_false(self):
+        other_company = make_company("Default Off Co")
+        AttendanceGeneralSetting.objects.entire().filter(
+            company_id=other_company
+        ).delete()
+        AttendanceGeneralSetting.objects.entire().filter(company_id=None).delete()
+        self.assertEqual(get_gps_settings(other_company), (False, False))
+
+        fresh = AttendanceGeneralSetting.objects.create(company_id=other_company)
+        self.assertFalse(fresh.enable_gps_tracking)
+        self.assertFalse(fresh.require_gps_location)
+
+        self.client.force_login(self.admin_user)
+        other_company2 = make_company("No Row Co")
+        AttendanceGeneralSetting.objects.entire().filter(
+            company_id=other_company2
+        ).delete()
+        self._select_company(other_company2)
+        res = self.client.get(reverse("gps-location-settings"))
+        self.assertEqual(res.status_code, 200)
+        self.assertFalse(res.context["enable_gps_tracking"])
+        self.assertFalse(res.context["require_gps_location"])
+
+    def test_gps_toggle_and_save_copy_global_setting_values(self):
+        # Remove company-specific setting and configure global row with check-in disabled
+        self.setting.delete()
+        AttendanceGeneralSetting.objects.entire().filter(company_id=None).delete()
+        AttendanceGeneralSetting.objects.create(
+            company_id=None,
+            enable_check_in=False,
+            time_runner=False,
+            enable_gps_tracking=False,
+            require_gps_location=False,
+        )
+
+        self.client.force_login(self.admin_user)
+        self._select_company(self.company)
+
+        toggle_res = self.client.post(reverse("gps-location-toggle"), **HX)
+        self.assertEqual(toggle_res.status_code, 200)
+
+        company_setting = AttendanceGeneralSetting.objects.get(company_id=self.company)
+        self.assertTrue(company_setting.enable_gps_tracking)
+        self.assertFalse(company_setting.enable_check_in)
+        self.assertFalse(company_setting.time_runner)
+
+        # Verify gps_location_settings_save also copies global defaults for a new company row
+        other_company = make_company("Save Copy Co")
+        AttendanceGeneralSetting.objects.entire().filter(
+            company_id=other_company
+        ).delete()
+        self._select_company(other_company)
+        save_res = self.client.post(
+            reverse("gps-location-settings-save"),
+            {"gps_form_submit": "1", "enable_gps_tracking": "on"},
+        )
+        self.assertEqual(save_res.status_code, 302)
+        other_setting = AttendanceGeneralSetting.objects.get(company_id=other_company)
+        self.assertTrue(other_setting.enable_gps_tracking)
+        self.assertFalse(other_setting.enable_check_in)
+        self.assertFalse(other_setting.time_runner)
+
+    @patch(
+        "attendance.methods.location.reverse_geocode_coordinates",
+        return_value="Server Derived Address",
+    )
+    def test_client_address_ignored_html_escaped_and_validation_error_returns_400(
+        self, _mock_geo
+    ):
+        api = APIClient()
+        api.force_authenticate(user=self.emp_user)
+
+        spoofed = '<a href="https://example.invalid/login">Session expired</a>'
+        res = api.post(
+            "/api/v1/attendance/clock-in/",
+            {
+                "latitude": 12.9352,
+                "longitude": 77.6245,
+                "address": spoofed,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        att = Attendance.objects.get(employee_id=self.emp)
+        act = AttendanceActivity.objects.get(employee_id=self.emp)
+        self.assertEqual(att.check_in_address, "Server Derived Address")
+        self.assertEqual(act.check_in_address, "Server Derived Address")
+
+        # Defense-in-depth: table column helpers escape HTML markup
+        att.check_in_address = spoofed
+        act.check_in_address = spoofed
+        self.assertNotIn("<a ", att.check_in_address_col())
+        self.assertIn("&lt;a ", att.check_in_address_col())
+        self.assertNotIn("<a ", act.check_in_address_col())
+        self.assertIn("&lt;a ", act.check_in_address_col())
+
+        # ValidationError during clock-out returns 400 rather than 500
+        with patch(
+            "horilla_api.api_views.attendance.views.clock_out",
+            side_effect=ValidationError("Potential XSS content detected."),
+        ):
+            err_res = api.post(
+                "/api/v1/attendance/clock-out/",
+                {"latitude": 12.9352, "longitude": 77.6245},
+                format="json",
+            )
+            self.assertEqual(err_res.status_code, 400)
+
+    @patch(
+        "attendance.methods.location.reverse_geocode_coordinates",
+        return_value="First Checkout Address",
+    )
+    def test_stale_checkout_location_cleared_on_checkin_and_overwritten_on_checkout(
+        self, _mock_geo
+    ):
+        api = APIClient()
+        api.force_authenticate(user=self.emp_user)
+
+        # 1. Check in with GPS, then check out with GPS (location B)
+        self.assertEqual(
+            api.post(
+                "/api/v1/attendance/clock-in/",
+                {"latitude": 12.9716, "longitude": 77.5946},
+                format="json",
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            api.post(
+                "/api/v1/attendance/clock-out/",
+                {"latitude": 12.9784, "longitude": 77.6408},
+                format="json",
+            ).status_code,
+            200,
+        )
+        att = Attendance.objects.get(employee_id=self.emp)
+        self.assertAlmostEqual(att.check_out_latitude, 12.9784)
+        self.assertEqual(att.check_out_address, "First Checkout Address")
+
+        # 2. Check in again without GPS: previous check_out_* location must be cleared
+        self.assertEqual(
+            api.post("/api/v1/attendance/clock-in/", {}, format="json").status_code,
+            200,
+        )
+        att.refresh_from_db()
+        self.assertIsNone(att.check_out_latitude)
+        self.assertIsNone(att.check_out_longitude)
+        self.assertIsNone(att.check_out_address)
+        self.assertIsNone(att.check_out_location_timestamp)
+
+        # 3. Check out without GPS: check_out_* remains empty (never keeps stale location)
+        self.assertEqual(
+            api.post("/api/v1/attendance/clock-out/", {}, format="json").status_code,
+            200,
+        )
+        att.refresh_from_db()
+        self.assertIsNone(att.check_out_latitude)
+        self.assertIsNone(att.check_out_longitude)
+        self.assertIsNone(att.check_out_address)
+        self.assertIsNone(att.check_out_location_timestamp)
