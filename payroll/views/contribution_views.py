@@ -13,8 +13,11 @@ import datetime
 
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
+from django.utils.translation import gettext_lazy as _
 
+from base.methods import has_export_access
 from horilla.decorators import login_required, permission_required
+from horilla.http.response import HorillaRedirect
 from payroll.methods import contributions
 from payroll.models.models import Deduction, PayPeriodSettings, Payslip
 
@@ -96,6 +99,7 @@ def contribution_list(request):
             "statuses": STATUSES,
             "status": request.GET.get("status") or "",
             "payslip_count": payslips.count(),
+            "can_export": has_export_access(request, Payslip),
         },
     )
 
@@ -140,6 +144,11 @@ def contribution_export(request):
     Per employee rather than the summary: a remittance return is filed per
     member, and a total on its own cannot be filed or queried.
     """
+    if not has_export_access(request, Payslip):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
+
     start, end = _period(request)
     payslips = _payslips(request, start, end)
     rows, _totals = contributions.summarise(payslips)

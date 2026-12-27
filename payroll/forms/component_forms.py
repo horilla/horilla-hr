@@ -1541,6 +1541,21 @@ excel_columns = [
 ]
 
 
+BANK_COLUMN_PREFIX = "employee_id__employee_bank_details__"
+
+
+def payslip_export_columns(user):
+    """The payslip export columns this user may choose: the bank columns are
+    for holders of the bank details permission."""
+    if user is not None and user.has_perm("employee.view_employeebankdetails"):
+        return list(excel_columns)
+    return [
+        column
+        for column in excel_columns
+        if not column[0].startswith(BANK_COLUMN_PREFIX)
+    ]
+
+
 class PayslipExportColumnForm(forms.Form):
     """Form to choose the columns included in the payslip export."""
 
@@ -1559,6 +1574,10 @@ class PayslipExportColumnForm(forms.Form):
             "status",
         ],
     )
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["selected_fields"].choices = payslip_export_columns(user)
 
 
 exclude_fields = ["id", "contract_document", "is_active", "note", "note", "created_at"]
