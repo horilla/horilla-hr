@@ -99,7 +99,9 @@ def object_delete(cls, pk):
         return {"error": str(e)}, 400
 
 
-def individual_permssion_check(request):
+def individual_permssion_check(request, perm):
+    """The employee named in the query is the caller or their report, or the
+    caller holds ``perm``, the view permission of the records listed."""
     employee_id = request.GET.get("employee_id")
     employee = Employee.objects.filter(id=employee_id).first()
     if employee is None:
@@ -113,7 +115,7 @@ def individual_permssion_check(request):
         == request.user.employee_get
     ):
         return True
-    elif request.user.has_perm("base.view_rotatingworktypeassign"):
+    elif request.user.has_perm(perm):
         return True
     return False
 
@@ -608,7 +610,7 @@ class IndividualRotatingWorktypesView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        if individual_permssion_check(request) == False:
+        if not individual_permssion_check(request, "base.view_rotatingworktypeassign"):
             return Response({"error": _("you have no permission to view")}, status=400)
         if pk:
             rotating_work_type_assign = scoped_object(
@@ -728,7 +730,7 @@ class IndividualWorkTypeRequestView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        if individual_permssion_check(request) == False:
+        if not individual_permssion_check(request, "base.view_worktyperequest"):
             return Response({"error": _("you have no permission to view")}, status=400)
 
         # individual object workflow
@@ -906,7 +908,7 @@ class IndividualRotatingShiftView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        if individual_permssion_check(request) == False:
+        if not individual_permssion_check(request, "base.view_rotatingshiftassign"):
             return Response({"error": _("you have no permission to view")}, status=400)
 
         if pk:
@@ -1011,7 +1013,7 @@ class IndividualShiftRequestView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk=None):
-        if individual_permssion_check(request) == False:
+        if not individual_permssion_check(request, "base.view_shiftrequest"):
             return Response({"error": _("you have no permission to view")}, status=400)
 
         if pk:

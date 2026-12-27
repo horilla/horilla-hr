@@ -562,12 +562,14 @@
             </button>
             <div class="oh-dropdown__menu oh-dropdown__menu--right" x-show="open" style="display:none;">
               <ul class="oh-dropdown__items">
+                {% if can_export %}
                 <li class="oh-dropdown__item">
                   <a id="export-btn" class="oh-dropdown__link"
                      href="{% url 'attendance-monthly-summary-export' %}?{{ pd }}">
                     <span id="export-btn-label">{% trans "Export XLSX" %}</span>
                   </a>
                 </li>
+                {% endif %}
                 <li class="oh-dropdown__item">
                   <a href="#" class="oh-dropdown__link"
                      data-toggle="oh-modal-toggle" data-target="#msRangeModal"
@@ -1139,8 +1141,10 @@ function msSyncExportLink() {
   } else if (label) {
     label.textContent = "{% trans 'Export XLSX'|escapejs %}";
   }
+  {% if can_export %}
   document.getElementById('export-btn').href =
     "{% url 'attendance-monthly-summary-export' %}?" + params.toString();
+  {% endif %}
   msSyncTemplateLink(params, selectedIds);
 }
 

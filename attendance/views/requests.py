@@ -37,6 +37,7 @@ from attendance.views.clock_in_out import early_out, late_come
 from base.methods import (
     choosesubordinates,
     closest_numbers,
+    employees_in_scope,
     eval_validate,
     filtersubordinates,
     get_key_instances,
@@ -1001,13 +1002,17 @@ def get_employee_shift(request):
 
     employee_id = request.GET.get("employee_id")
     shift = None
-    if employee_id:
-        employee = Employee.objects.get(id=employee_id)
-        shift = employee.get_shift()
+    # The people the attendance forms offer this caller.
+    if employee_id and any(
+        employees_in_scope(request, [employee_id], perm, include_self=True)
+        for perm in ("attendance.add_attendance", "attendance.change_attendance")
+    ):
+        employee = Employee.objects.filter(id=employee_id).first()
+        shift = employee.get_shift() if employee else None
         try:
             day = datetime.strptime(request.GET.get("date", ""), "%Y-%m-%d").date()
         except ValueError:
             day = None
-        if day:
+        if employee and day:
             shift = Roster.day_info(employee, day).shift or shift
     return JsonResponse({"shift_id": shift.id if shift else ""})

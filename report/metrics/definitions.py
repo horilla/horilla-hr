@@ -408,7 +408,7 @@ def _load():
                 "Prefer ReportAccess matrix for production tenants."
             ),
             query_fn=compliance.audit_activity,
-            export_model=None,
+            export_model="horilla_audit.AuditTag",
             required_apps=(),
             filter_fields=("company_id",),
         )

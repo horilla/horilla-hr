@@ -5,7 +5,6 @@ This page is handling the cbv methods of mail log tab in employee individual pag
 from typing import Any
 
 from django.contrib import messages
-from django.db.models import Q
 from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
@@ -30,13 +29,17 @@ def _can_view_mail_log(request, employee):
     )
 
 
-def _employee_for_log(log):
-    if not log or not log.to:
-        return None
-    addresses = [a.strip().lower() for a in str(log.to).split(",") if a.strip()]
-    return Employee.objects.filter(
-        Q(email__in=addresses) | Q(employee_work_info__email__in=addresses)
-    ).first()
+def _can_view_log(request, log):
+    """The log of the person it was sent to. A row that names nobody (older ones)
+    is for the view permission, and only while its address is one employee's."""
+    if not log:
+        return False
+    if log.employee:
+        return _can_view_mail_log(request, log.employee)
+    return (
+        request.user.has_perm("employee.view_employee")
+        and EmailLog.employee_for_address(log.to) is not None
+    )
 
 
 @method_decorator(login_required, name="dispatch")
@@ -75,17 +78,12 @@ class MailLogTabList(HorillaListView):
         return super().dispatch(request, *args, **kwargs)
 
     def get_queryset(self):
-        queryset = super().get_queryset()
-        pk = self.kwargs.get("pk")
-        employee = Employee.objects.get(id=pk)
-        work_info = getattr(employee, "employee_work_info", None)
-        addresses = [employee.email, getattr(work_info, "email", None)]
-        query_filter = Q()
-        for address in filter(None, addresses):
-            query_filter |= Q(to__iexact=address)
-        if not query_filter:
-            return queryset.none()
-        return queryset.filter(query_filter).order_by("-created_at")
+        employee = Employee.objects.get(id=self.kwargs.get("pk"))
+        rows = EmailLog.rows_of(
+            employee,
+            by_address=self.request.user.has_perm("employee.view_employee"),
+        )
+        return super().get_queryset(rows).order_by("-created_at")
 
     columns = [
         (_("Subject"), "subject_display"),
@@ -117,10 +115,13 @@ class MailLogDetailView(HorillaDetailedView):
 
     def dispatch(self, request, *args, **kwargs):
         log = EmailLog.objects.filter(id=kwargs.get("pk")).first()
-        if not _can_view_mail_log(request, _employee_for_log(log)):
+        if not _can_view_log(request, log):
             messages.info(request, _("You don't have access to the feature"))
             return HorillaRedirect(request)
         return super().dispatch(request, *args, **kwargs)
+
+    def get_queryset(self):
+        return EmailLog.objects.filter(id=self.kwargs.get("pk"))
 
     def get_context_data(self, **kwargs: Any):
         context = super().get_context_data(**kwargs)

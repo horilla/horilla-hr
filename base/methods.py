@@ -426,6 +426,23 @@ def get_subordinate_employee_ids(
         return direct_sub_ids
 
 
+def own_people_ids(request):
+    """Ids of the caller and of the people who report to them; empty for an
+    account without an employee."""
+    employee = getattr(request.user, "employee_get", None)
+    if employee is None:
+        return []
+    return [employee.id, *get_subordinate_employee_ids(request)]
+
+
+def managed_employees(request, queryset, perm="employee.view_employee"):
+    """The rows of an Employee queryset for figures and lists about staff: all
+    with the view permission, else the people who report to the caller."""
+    if request.user.has_perm(perm):
+        return queryset
+    return queryset.filter(pk__in=get_subordinate_employee_ids(request))
+
+
 def can_view_shift_request(user, shift_request):
     """The requester, the employee asked to take the shift, a holder of the
     view permission, or the reporting manager of either."""
@@ -940,7 +957,15 @@ def has_export_access(request, model):
     """
     if model._meta.app_label not in _EXPORTABLE_APP_LABELS:
         return False
+    return export_access_granted(request, model)
 
+
+def export_access_granted(request, model):
+    """
+    The "Default Export Access" setting and the export permission of
+    ``has_export_access``, for an export that always writes the same model. A
+    model whose app the generic export may not serve asks this directly.
+    """
     user = request.user
     if user.is_superuser:
         return True

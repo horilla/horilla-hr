@@ -124,7 +124,7 @@ ended is not here, however they were assigned.
 
 <div class="ss-emp">
   {% if employee_rows %}
-    {% if warned_count %}
+    {% if show_pay and warned_count %}
       <div class="ss-emp__warn">
         <ion-icon name="warning-outline"></ion-icon>
         <span>
@@ -133,7 +133,7 @@ ended is not here, however they were assigned.
       </div>
     {% endif %}
 
-    {% if instance.has_hourly_employees %}
+    {% if show_pay and instance.has_hourly_employees %}
       {% comment %}
       Shown only when someone here is actually paid by the hour. Two things it
       has to say, because neither is guessable from the table: what the figure
@@ -151,6 +151,7 @@ ended is not here, however they were assigned.
       </div>
     {% endif %}
 
+    {% if show_pay %}
     <div class="ss-emp__intro">
       {% if instance.structure_mode == "ctc_down" %}
         {% blocktrans %}This structure divides each contract's Monthly CTC. Where none is set, the wage is divided instead.{% endblocktrans %}
@@ -158,6 +159,8 @@ ended is not here, however they were assigned.
         {% blocktrans %}This structure reads each contract's wage as basic pay, and builds gross up from it.{% endblocktrans %}
       {% endif %}
     </div>
+
+    {% endif %}
 
     <table class="ss-emp__table">
       <thead>
@@ -172,6 +175,7 @@ ended is not here, however they were assigned.
           is the basic pay, which has its own column, and a CTC is only a target
           to reconcile against, so neither is repeated here.
           {% endcomment %}
+          {% if show_pay %}
           {% if instance.structure_mode == "ctc_down" %}
             <th style="text-align:right;" class="ss-emp__th--right">
               <button type="button" class="ss-emp__sort" data-emp-sort="pay">
@@ -194,16 +198,19 @@ ended is not here, however they were assigned.
             </button>
           </th>
           <th>{% trans "Income tax" %}</th>
+          {% endif %}
         </tr>
       </thead>
       <tbody>
         {% for row in employee_rows %}
-          <tr class="{% if row.no_basic %}is-warned{% endif %}"
+          <tr class="{% if show_pay and row.no_basic %}is-warned{% endif %}"
               data-emp-row
               data-name="{{ row.employee|lower }}"
+              {% if show_pay %}
               data-pay="{% if instance.structure_mode == 'ctc_down' %}{{ row.monthly_ctc|default:row.pay_rate|default:0|stringformat:'f' }}{% else %}{{ row.pay_rate|default:0|stringformat:'f' }}{% endif %}"
               data-other="{% if instance.structure_mode == 'ctc_down' %}{{ row.pay_rate|default:0|stringformat:'f' }}{% else %}{{ row.monthly_ctc|default:0|stringformat:'f' }}{% endif %}"
-              data-basic="{% if row.no_basic %}0{% else %}1{% endif %}">
+              data-basic="{% if row.no_basic %}0{% else %}1{% endif %}"
+              {% endif %}>
             <td>
               {% comment %}
               The name opens the contract, into #relatedObjectModal and not the
@@ -225,6 +232,7 @@ ended is not here, however they were assigned.
               {% endif %}
               {% if row.employee.badge_id %}<div class="ss-emp__badge">{{ row.employee.badge_id }}</div>{% endif %}
             </td>
+            {% if show_pay %}
             {% if instance.structure_mode == "ctc_down" %}
               <td class="ss-emp__amount">
                 {% if row.monthly_ctc %}{{ row.monthly_ctc|floatformat:2 }}
@@ -268,6 +276,7 @@ ended is not here, however they were assigned.
               {% if row.filing_status %}{{ row.filing_status }}
               {% else %}{% trans "None" %}{% endif %}
             </td>
+            {% endif %}
           </tr>
         {% endfor %}
       </tbody>

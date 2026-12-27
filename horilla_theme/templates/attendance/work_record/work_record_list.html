@@ -2,6 +2,7 @@
 
 {% include "filter_tags.html" %}
 <div id="filterTagContainerSectionNav" class="oh-titlebar-container__filters mb-2 mt-0"></div>
+{% if can_export %}
 <button
     onclick="$('#workRecordExportModal').addClass('oh-modal--show')"
     id="workrecordExport"
@@ -88,6 +89,7 @@
         </form>
     </div>
 </div>
+{% endif %}
 
 <ul class="date-list flex justify-end flex-wrap gap-2 md:gap-5 mb-4 mr-3">
     <li>{% trans "Present" %}</li>

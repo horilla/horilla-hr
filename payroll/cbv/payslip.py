@@ -49,14 +49,13 @@ class PayslipView(TemplateView):
         """
         Return context for rendering payslip generation forms.
         """
-        form = forms.GeneratePayslipForm()
-        individual_form = forms.PayslipForm()
-        bulk_form = forms.GeneratePayslipForm()
-        group_name = form["group_name"]
         context = super().get_context_data(**kwargs)
-        context["individual_form"] = individual_form
-        context["group_name"] = group_name
-        context["bulk_form"] = bulk_form
+        # The forms list every employee with a contract.
+        if self.request.user.has_perm("payroll.add_payslip"):
+            bulk_form = forms.GeneratePayslipForm()
+            context["individual_form"] = forms.PayslipForm()
+            context["group_name"] = bulk_form["group_name"]
+            context["bulk_form"] = bulk_form
         return context
 
     template_name = "cbv/payslip/payslip_home.html"
@@ -243,6 +242,10 @@ class PayslipNav(HorillaNavView):
             ("employee_id__employee_work_info__company_id", _("Company")),
         ]
         self.actions = []
+        # Both exports ask for the change permission and follow the export setting.
+        can_export = self.request.user.has_perm(
+            "payroll.change_payslip"
+        ) and has_export_access(self.request, Payslip)
         if self.request.user.has_perm("payroll.add_payslip"):
             # self.create_attrs = f"""
             #     data-target="#genericModal"
@@ -260,8 +263,8 @@ class PayslipNav(HorillaNavView):
                 style="cursor:pointer;"
             """
 
-            self.actions.extend(
-                [
+            if can_export:
+                self.actions.append(
                     {
                         "action": _("Payslip Report"),
                         "attrs": f"""
@@ -271,20 +274,21 @@ class PayslipNav(HorillaNavView):
                             hx-get ="{reverse('payslip-detailed-export')}"
                             style="cursor: pointer;"
                 """,
-                    },
-                    {
-                        "action": _("Send Via Mail"),
-                        "attrs": """
+                    }
+                )
+            self.actions.append(
+                {
+                    "action": _("Send Via Mail"),
+                    "attrs": """
                    onclick="bulkSendViaMail()"
                     style="cursor: pointer;"
                 """,
-                    },
-                ]
+                }
             )
         else:
             self.create_attrs = None
 
-        if has_export_access(self.request, Payslip):
+        if can_export:
             self.actions.append(
                 {
                     "action": _("Export"),
@@ -415,7 +419,7 @@ class PayslipRunNav(PayslipNav):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
-@method_decorator(login_required, name="dispatch")
+@method_decorator(permission_required("payroll.change_payslip"), name="dispatch")
 class PayslipBulkExport(TemplateView):
     """
     bulk export
@@ -439,7 +443,7 @@ class PayslipBulkExport(TemplateView):
             Dict[str, Any]: Updated context dictionary containing export form and filter.
         """
         payslip = Payslip.objects.all()
-        export_column = forms.PayslipExportColumnForm
+        export_column = forms.PayslipExportColumnForm(user=self.request.user)
         export_filter = PayslipFilter(queryset=payslip)
         context = super().get_context_data(**kwargs)
         context["export_column"] = export_column

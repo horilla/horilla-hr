@@ -486,5 +486,8 @@ def widget_filter(request):
     """
     This method is used to return all the ids of the employees
     """
-    ids = AttendanceFilters(request.GET).qs.values_list("id", flat=True)
+    attendances = filtersubordinates(
+        request, AttendanceFilters(request.GET).qs, "attendance.view_attendance"
+    )
+    ids = attendances.values_list("id", flat=True)
     return JsonResponse({"ids": list(ids)})

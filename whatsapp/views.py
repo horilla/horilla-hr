@@ -39,7 +39,6 @@ from whatsapp.flows import (
 )
 from whatsapp.models import WhatsappCredientials
 from whatsapp.utils import (
-    NOT_AN_ACTIVE_EMPLOYEE,
     asset_request_create,
     attendance_request_create,
     bonus_point_create,
@@ -50,6 +49,7 @@ from whatsapp.utils import (
     employee_for_number,
     leave_request_create,
     publish_flow,
+    refusal_for_number,
     reimbursement_create,
     send_document_message,
     send_flow_message,
@@ -213,7 +213,9 @@ def whatsapp(request):
                             # deliver the message again.
                             sender = employee_for_number(from_number)
                             if sender is None:
-                                send_text_message(from_number, NOT_AN_ACTIVE_EMPLOYEE)
+                                send_text_message(
+                                    from_number, refusal_for_number(from_number)
+                                )
                                 return HttpResponse("Message processed", status=200)
                             text = messages.get("text", {}).get("body")
                             type = messages.get("type", {})
@@ -560,7 +562,7 @@ def flow_conversion(number, flow_response_json):
 
     employee = employee_for_number(number)
     if employee is None:
-        return send_text_message(number, NOT_AN_ACTIVE_EMPLOYEE)
+        return send_text_message(number, refusal_for_number(number))
     flow_response = json.loads(flow_response_json)
     message = "Something went wrong ......"
     type = flow_response["type"]

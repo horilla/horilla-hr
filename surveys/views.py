@@ -21,6 +21,8 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_POST
 
 from base.backends import ConfiguredEmailBackend
+from base.email_redaction import mark_personal_link
+from base.methods import export_access_granted
 from horilla.base_address import mail_base_address
 from horilla.decorators import login_required, permission_required
 from horilla.export_safety import safe_cell
@@ -191,7 +193,7 @@ def _send_invitations(request, survey, invitations, *, reminder=False):
                 render_to_string("surveys/mail/invitation.html", context), "text/html"
             )
             try:
-                message.send()
+                mark_personal_link(message).send()
             except Exception:  # the notification is still delivered
                 pass
         field = "reminded_at" if reminder else "sent_at"
@@ -344,6 +346,7 @@ def results_tab(request, pk):
             "results": results,
             "departments": Department.objects.all() if not survey.is_anonymous else [],
             "department": department,
+            "can_export": export_access_granted(request, Survey),
             "chart_data": json.dumps(
                 [
                     {
@@ -365,6 +368,10 @@ def export_results(request, pk):
     survey, denied = _survey_for(request, pk, can_view_results)
     if denied:
         return denied
+    if not export_access_granted(request, Survey):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
     questions = list(survey.questions.all())
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="survey-{survey.pk}.csv"'

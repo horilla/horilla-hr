@@ -58,7 +58,23 @@ def safe_cell(value: Any) -> Any:
     return neutralize_formula(str(value))
 
 
-_PLAIN_NUMBER = re.compile(r"^[+-]?\d+(\.\d+)?$")
+# A signed number, with its thousands separators, unit and change in percent
+# ("-5", "+12.5%", "-1.0 pp", "+40 (+12.5%)"), or a dash that stands for "no
+# value": nothing in it can be evaluated.
+_PLAIN_NUMBER = re.compile(
+    r"^(?:[+−-]?\d[\d,]*(?:\.\d+)?(?: ?(?:%|pp))?(?: \([+-]?\d+(?:\.\d+)?%\))?|[-–—])\Z"
+)
+
+
+def safe_text_cell(value: Any) -> Any:
+    """Guard ``value`` when it is text, and leave every other type alone.
+
+    Text that is just a plain number such as "-5" is a literal in a string cell
+    and stays as it is.
+    """
+    if isinstance(value, str) and not _PLAIN_NUMBER.match(value):
+        return neutralize_formula(value)
+    return value
 
 
 def safe_frame(frame):
@@ -69,11 +85,6 @@ def safe_frame(frame):
     number such as "-5" is a literal in a string cell and stays as it is.
     """
 
-    def guard(value):
-        if isinstance(value, str) and not _PLAIN_NUMBER.match(value):
-            return neutralize_formula(value)
-        return value
-
     if frame is None or not hasattr(frame, "columns"):
         return frame
     import pandas as pd
@@ -81,7 +92,7 @@ def safe_frame(frame):
     frame = frame.copy()
     for position, dtype in enumerate(frame.dtypes):
         if dtype == object or pd.api.types.is_string_dtype(dtype):
-            frame.isetitem(position, frame.iloc[:, position].map(guard))
+            frame.isetitem(position, frame.iloc[:, position].map(safe_text_cell))
     return frame
 
 

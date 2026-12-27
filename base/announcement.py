@@ -6,7 +6,6 @@ import json
 from datetime import datetime, timedelta
 
 from django.contrib import messages
-from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -56,15 +55,8 @@ def announcement_list(request):
     if announcements_to_update:
         Announcement.objects.bulk_update(announcements_to_update, ["expire_date"])
 
-    has_view_permission = request.user.has_perm("base.view_announcement")
     announcements = announcements.filter(expire_date__gte=datetime.today().date())
-    announcement_items = (
-        announcements
-        if has_view_permission
-        else announcements.filter(
-            Q(employees=request.user.employee_get) | Q(employees__isnull=True)
-        )
-    )
+    announcement_items = visible_announcements(request.user, announcements)
 
     filtered_announcements = announcement_items.prefetch_related(
         "announcementview_set"

@@ -4,6 +4,7 @@ This module is used to register django models
 
 import ipaddress
 from datetime import date, datetime, timedelta
+from email.utils import parseaddr
 
 from django.apps import apps
 from django.contrib import messages
@@ -3041,6 +3042,17 @@ class EmailLog(models.Model):
     company_id = models.ForeignKey(
         Company, on_delete=models.CASCADE, null=True, editable=False
     )
+    # The person the mail went to, noted when it is sent. An address can move to
+    # somebody else later; the row stays with this person. Empty for older rows,
+    # for people who are no employees, and for an address two employees share.
+    employee = models.ForeignKey(
+        "employee.Employee",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+    )
     # Was a plain Manager(), so the company_id below was never filtered on and
     # the mail-log views -- which match only on recipient address -- could show
     # one tenant's mail to another. Bodies are redacted on write; see
@@ -3049,6 +3061,38 @@ class EmailLog(models.Model):
 
     def __str__(self) -> str:
         return f"{self.subject} {self.to}"
+
+    @staticmethod
+    def employee_for_address(address):
+        """The one employee who carries this address now, as personal or as work
+        address; None when it is nobody's or more than one person's."""
+        address = parseaddr(address or "")[1]
+        if not address:
+            return None
+        Employee = apps.get_model("employee", "Employee")
+        found = Employee._base_manager.filter(
+            Q(email__iexact=address) | Q(employee_work_info__email__iexact=address)
+        ).distinct()[:2]
+        return found[0] if len(found) == 1 else None
+
+    @classmethod
+    def rows_of(cls, employee, by_address=False):
+        """The mails sent to this employee. ``by_address`` adds the rows without
+        a recipient that went to an address only this employee carries."""
+        rows = Q(employee=employee)
+        if by_address:
+            work_info = getattr(employee, "employee_work_info", None)
+            for address in filter(
+                None, (employee.email, getattr(work_info, "email", ""))
+            ):
+                if cls.employee_for_address(address) == employee:
+                    rows |= Q(employee__isnull=True, to__iexact=address)
+        return cls.objects.filter(rows)
+
+    def save(self, *args, **kwargs):
+        if self._state.adding and self.employee_id is None:
+            self.employee = self.employee_for_address(self.to)
+        return super().save(*args, **kwargs)
 
     def subject_display(self):
         """The subject HTML-escaped, for list cells that render values as safe."""

@@ -24,11 +24,13 @@
           {% endblocktrans %}
         </div>
       </div>
+      {% if can_export %}
       <a href="{% url 'payroll-contribution-export' %}?{{ request.GET.urlencode }}"
          class="oh-btn oh-btn--light">
         <ion-icon name="download-outline" class="me-1"></ion-icon>
         {% trans "Export" %}
       </a>
+      {% endif %}
     </div>
 
     <style>

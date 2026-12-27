@@ -9,6 +9,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from base.methods import has_export_access
+from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -279,6 +280,13 @@ class ContractsExportView(TemplateView):
     """
 
     template_name = "cbv/contracts/export.html"
+
+    def get(self, request, *args, **kwargs):
+        if not has_export_access(request, Contract):
+            return HorillaRedirect(
+                request, message=_("You don't have access to export this data")
+            )
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs: Any):
         """

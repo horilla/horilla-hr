@@ -1,7 +1,8 @@
 from base.forms import ModelForm, forms
 from horilla.secret_fields import KeepSavedSecretsMixin
+from horilla.horilla_middlewares import _thread_locals
 from horilla_meet.models import *
-from recruitment.models import Candidate
+from recruitment.methods import visible_candidates
 
 
 class GoogleCloudCredentialForm(KeepSavedSecretsMixin, ModelForm):
@@ -32,9 +33,22 @@ class GoogleMeetingForm(ModelForm):
             for emp in Employee.objects.all()
             if emp.get_mail()
         ]
-        candidates = [(cand.get_mail(), cand.name) for cand in Candidate.objects.all()]
+        # Candidates are offered to those who may read them; an address that is
+        # already invited stays a valid choice for whoever edits the meeting.
+        request = getattr(_thread_locals, "request", None)
+        candidates = (
+            [(cand.get_mail(), cand.name) for cand in visible_candidates(request.user)]
+            if request
+            else []
+        )
+        offered = {mail for mail, _name in employees + candidates}
+        invited = [
+            (mail, mail)
+            for mail in self.instance.attendees or []
+            if mail not in offered
+        ]
 
         self.fields["attendees"].choices = [
             ("Employees", employees),
-            ("Candidates", candidates),
+            ("Candidates", candidates + invited),
         ]

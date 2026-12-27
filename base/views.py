@@ -6758,13 +6758,34 @@ def _system_preferences_context(request):
     }
 
 
+# The permissions of the sections of the page, as the template asks for them.
+SYSTEM_PREFERENCES_PERMS = (
+    "base.change_announcementexpire",
+    "base.view_dynamicpagination",
+    "employee.change_employeegeneralsetting",
+    "payroll.view_payrollsettings",
+    "base.view_company",
+    "horilla_audit.view_accountblockunblock",
+    "horilla_audit.view_historytrackingfields",
+    "base.view_defaultexportpermission",
+    "base.view_forcepasswordchangesetting",
+    "base.view_companylanguagesetting",
+)
+
+
 @login_required
 def system_preferences_settings_view(request):
     """
     Merged "System Preferences" settings page that groups general defaults,
     formatting/localization, and data access controls under a single header.
+    Everybody may read the version there; the settings are only loaded for
+    those who may see one of its sections.
     """
-    context = _system_preferences_context(request)
+    context = (
+        _system_preferences_context(request)
+        if any(map(request.user.has_perm, SYSTEM_PREFERENCES_PERMS))
+        else {}
+    )
     return render(request, "base/settings/system_preferences.html", context)
 
 
@@ -6794,6 +6815,7 @@ def general_settings(request):
 
 
 @login_required
+@permission_required("payroll.change_encashmentgeneralsettings")
 def encashment_general_settings_view(request):
     """
     Encashment redeem condition settings (moved out of General Settings).
@@ -7357,7 +7379,10 @@ def shift_select_filter(request):
 
     if page_number == "all":
         employee_filter = ShiftRequestFilter(
-            filters, queryset=ShiftRequest.objects.all()
+            filters,
+            queryset=filtersubordinates(
+                request, ShiftRequest.objects.all(), "base.view_shiftrequest"
+            ),
         )
 
         # Get the filtered queryset
@@ -7403,7 +7428,10 @@ def work_type_select_filter(request):
 
     if page_number == "all":
         employee_filter = WorkTypeRequestFilter(
-            filters, queryset=WorkTypeRequest.objects.all()
+            filters,
+            queryset=filtersubordinates(
+                request, WorkTypeRequest.objects.all(), "base.view_worktyperequest"
+            ),
         )
 
         # Get the filtered queryset
@@ -7421,15 +7449,11 @@ def work_type_select_filter(request):
 def rotating_shift_select(request):
     page_number = request.GET.get("page")
 
+    r_shifts = filtersubordinates(
+        request, RotatingShiftAssign.objects.all(), "base.view_rotatingshiftassign"
+    )
     if page_number == "all":
-        if request.user.has_perm("base.view_rotatingshiftassign"):
-            r_shifts = RotatingShiftAssign.objects.filter(is_active=True)
-        else:
-            r_shifts = RotatingShiftAssign.objects.filter(
-                employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-            )
-    else:
-        r_shifts = RotatingShiftAssign.objects.all()
+        r_shifts = r_shifts.filter(is_active=True)
 
     r_shift_ids = [str(r_shift.id) for r_shift in r_shifts]
     total_count = r_shifts.count()
@@ -7448,7 +7472,12 @@ def rotating_shift_select_filter(request):
 
     if page_number == "all":
         employee_filter = RotatingShiftAssignFilters(
-            filters, queryset=RotatingShiftAssign.objects.all()
+            filters,
+            queryset=filtersubordinates(
+                request,
+                RotatingShiftAssign.objects.all(),
+                "base.view_rotatingshiftassign",
+            ),
         )
 
         # Get the filtered queryset
@@ -7466,15 +7495,13 @@ def rotating_shift_select_filter(request):
 def rotating_work_type_select(request):
     page_number = request.GET.get("page")
 
+    r_shifts = filtersubordinates(
+        request,
+        RotatingWorkTypeAssign.objects.all(),
+        "base.view_rotatingworktypeassign",
+    )
     if page_number == "all":
-        if request.user.has_perm("base.view_rotatingworktypeassign"):
-            r_shifts = RotatingWorkTypeAssign.objects.filter(is_active=True)
-        else:
-            r_shifts = RotatingWorkTypeAssign.objects.filter(
-                employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-            )
-    else:
-        r_shifts = RotatingWorkTypeAssign.objects.all()
+        r_shifts = r_shifts.filter(is_active=True)
 
     r_shift_ids = [str(r_shift.id) for r_shift in r_shifts]
     total_count = r_shifts.count()
@@ -7493,7 +7520,12 @@ def rotating_work_type_select_filter(request):
 
     if page_number == "all":
         employee_filter = RotatingWorkTypeAssignFilter(
-            filters, queryset=RotatingWorkTypeAssign.objects.all()
+            filters,
+            queryset=filtersubordinates(
+                request,
+                RotatingWorkTypeAssign.objects.all(),
+                "base.view_rotatingworktypeassign",
+            ),
         )
 
         # Get the filtered queryset

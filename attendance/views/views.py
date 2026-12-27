@@ -116,6 +116,8 @@ from base.methods import (
     get_key_instances,
     get_pagination,
     get_session_company,
+    get_subordinate_employee_ids,
+    has_export_access,
     parse_id_list,
 )
 from base.models import (
@@ -1814,40 +1816,63 @@ def attendance_add_to_batch(request):
     )
 
 
+def _attendance_form_people(request, employees):
+    """
+    The part of ``employees`` an attendance form is about for this caller: the
+    caller and the people who report to them, or everybody for those who may
+    add or change attendance.
+    """
+    if any(
+        request.user.has_perm(perm)
+        for perm in ("attendance.add_attendance", "attendance.change_attendance")
+    ):
+        return employees
+    return employees.filter(
+        id__in=[
+            *get_subordinate_employee_ids(request),
+            request.user.employee_get.id,
+        ]
+    )
+
+
+def _employees_of_request(request):
+    """
+    The employees named in the address of a form helper, without those the form
+    does not offer this caller and without ids that do not exist.
+    """
+    ids = [value for value in request.GET.getlist("employee_id") if value.isdecimal()]
+    if not ids:
+        return Employee.objects.none()
+    return _attendance_form_people(request, Employee.objects.filter(id__in=ids))
+
+
+def _limit_employee_choices(request, form):
+    """
+    Offer in the employee field of an attendance form only the people the form
+    is about for this caller.
+    """
+    field = form.fields["employee_id"]
+    field.queryset = _attendance_form_people(request, field.queryset)
+    return form
+
+
 @login_required
 @hx_request_required
 def update_fields_based_shift(request):
     shift_id = request.GET.get("shift_id")
     hx_target = request.META.get("HTTP_HX_TARGET")
 
-    employee_ids = (
-        request.GET.get("employee_id")
-        if hx_target
-        in [
-            "attendanceUpdate",
-            "attendanceRequest",
-            "attendanceUpdateFormFields",
-            "attendanceFormFields",
-            "attendanceRequestDiv",
-        ]
-        else request.GET.getlist("employee_id")
-    )
-    employee_queryset = (
-        (
-            Employee.objects.get(id=employee_ids)
-            if hx_target
-            in [
-                "attendanceUpdate",
-                "attendanceUpdateFormFields",
-                "attendanceRequest",
-                "attendanceRequestDiv",
-                "attendanceFormFields",
-            ]
-            else Employee.objects.filter(id__in=employee_ids)
-        )
-        if employee_ids
-        else None
-    )
+    employee_queryset = _employees_of_request(request)
+    if hx_target in [
+        "attendanceUpdate",
+        "attendanceUpdateFormFields",
+        "attendanceRequest",
+        "attendanceRequestDiv",
+        "attendanceFormFields",
+    ]:
+        employee_queryset = employee_queryset.first()
+    elif not employee_queryset:
+        employee_queryset = None
     attendance_date_str = request.GET.get("attendance_date")
 
     attendance_date = (
@@ -1908,6 +1933,7 @@ def update_fields_based_shift(request):
             else AttendanceForm(initial=initial_data)
         )
     )
+    form = _limit_employee_choices(request, form)
     return render(
         request,
         "attendance/attendance/update_hx_form.html",
@@ -1921,12 +1947,8 @@ def get_shift_based_fields(request):
     Return the shift driven attendance field values as JSON.
     """
     shift_id = request.GET.get("shift_id")
-    employee_ids = [emp_id for emp_id in request.GET.getlist("employee_id") if emp_id]
-    employee = (
-        Employee.objects.filter(id=employee_ids[0]).first()
-        if len(employee_ids) == 1
-        else None
-    )
+    employees = _employees_of_request(request)
+    employee = employees[0] if len(employees) == 1 else None
     attendance_date_str = request.GET.get("attendance_date")
     attendance_date = (
         datetime.strptime(attendance_date_str, "%Y-%m-%d").date()
@@ -2009,6 +2031,7 @@ def update_worked_hour_field(request):
     worked_hours_str = f"{int(hours):02}:{int(minutes // 60):02}"
 
     form = AttendanceForm(initial={"attendance_worked_hour": worked_hours_str})
+    form = _limit_employee_choices(request, form)
     return render(
         request,
         "attendance/attendance/update_hx_form.html",
@@ -2917,6 +2940,7 @@ def work_records_change_month(request):
         "f": employee_filter_form,
         "month_str": month_str,
         "export_hidden_filter_params": export_hidden_filter_params,
+        "can_export": has_export_access(request, WorkRecords),
         "filter_dict": data_dict,
     }
 
@@ -3011,6 +3035,10 @@ def _build_applied_filters_summary(filterset, request_get):
 @login_required
 @permission_required("attendance.view_workrecords")
 def work_record_export(request):
+    if not has_export_access(request, WorkRecords):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
 
     try:
         month_str = request.GET.get("month")
@@ -3560,7 +3588,12 @@ def attendance_rule_settings_view(request):
     toggle endpoint; this view only gathers the current state of each.
     IP Restriction and Geofencing have their own pages.
     """
+    from attendance.sidebar import attendance_rule_accessibility
     from base.models import BiometricAttendance
+
+    # Whoever finds the page in the settings menu may open it.
+    if not attendance_rule_accessibility(request, None, None):
+        return handle_no_permission(request)
 
     company = get_session_company(request)
 

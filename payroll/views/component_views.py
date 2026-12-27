@@ -53,7 +53,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
-from horilla.export_safety import safe_frame
+from horilla.export_safety import safe_frame, safe_text_cell
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
@@ -1183,7 +1183,7 @@ def view_payslip(request):
         payslips = Payslip.objects.all()
     else:
         payslips = Payslip.objects.filter(employee_id__employee_user_id=request.user)
-    export_column = forms.PayslipExportColumnForm()
+    export_column = forms.PayslipExportColumnForm(user=request.user)
     filter_form = PayslipFilter(request.GET, payslips)
     payslips = filter_form.qs
     bulk_form = forms.GeneratePayslipForm()
@@ -1219,11 +1219,10 @@ def filter_payslip(request):
     if request.user.has_perm("payroll.view_payslip"):
         payslips = PayslipFilter(request.GET).qs
     else:
-        emp_request = request.GET.copy()
-        employee = Employee.objects.filter(employee_user_id=request.user.id).first()
-        employee_id = employee.id
-        emp_request["employee_id"] = str(employee_id)
-        payslips = PayslipFilter(emp_request).qs
+        payslips = PayslipFilter(
+            request.GET,
+            queryset=Payslip.objects.filter(employee_id__employee_user_id=request.user),
+        ).qs
     template = "payroll/payslip/payslip_table.html"
     view = request.GET.get("view")
     if view == "card":
@@ -1272,7 +1271,7 @@ def payslip_export(request):
             request,
             "payroll/payslip/payslip_export_filter.html",
             {
-                "export_column": forms.PayslipExportColumnForm(),
+                "export_column": forms.PayslipExportColumnForm(user=request.user),
                 "export_filter": PayslipFilter(request.GET),
             },
         )
@@ -1289,7 +1288,7 @@ def payslip_export(request):
     today_date = date.today().strftime("%Y-%m-%d")
     file_name = f"Payslip_excel_{today_date}.xlsx"
     selected_fields = request.GET.getlist("selected_fields")
-    form = forms.PayslipExportColumnForm()
+    form = forms.PayslipExportColumnForm(user=request.user)
 
     # Rows selected in the list view take priority over whatever's left in
     # the filter fields - same convention as the other export flows. Guarded
@@ -1311,7 +1310,7 @@ def payslip_export(request):
             id_list = json.loads(ids)
             payslips = Payslip.objects.filter(id__in=id_list)
 
-    excel_columns_map = dict(forms.excel_columns)
+    excel_columns_map = dict(forms.payslip_export_columns(request.user))
     for value in selected_fields:
         if value in excel_columns_map:
             selected_columns.append((value, excel_columns_map[value]))
@@ -2278,7 +2277,7 @@ def payslip_detailed_export_data(request):
     totals = {}
     payslips = PayslipFilter(request.GET).qs
     selected_fields = request.GET.getlist("selected_fields")
-    form = forms.PayslipExportColumnForm()
+    form = forms.PayslipExportColumnForm(user=request.user)
 
     allowances = Allowance.objects.all()
     deductions = Deduction.objects.all()
@@ -2286,7 +2285,7 @@ def payslip_detailed_export_data(request):
     if not selected_fields:
         selected_fields = form.fields["selected_fields"].initial
 
-    excel_columns_map = dict(forms.excel_columns)
+    excel_columns_map = dict(forms.payslip_export_columns(request.user))
     for value in selected_fields:
         if value in excel_columns_map:
             selected_columns.append((value, excel_columns_map[value]))
@@ -2490,13 +2489,17 @@ def payslip_detailed_export(request):
     Returns:
         HttpResponse: A response object with the Excel file as an attachment.
     """
+    if not has_export_access(request, Payslip):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
 
     if request.META.get("HTTP_HX_REQUEST"):
         return render(
             request,
             "payroll/payslip/payslip_export_filter.html",
             {
-                "export_column": forms.PayslipExportColumnForm(),
+                "export_column": forms.PayslipExportColumnForm(user=request.user),
                 "export_filter": PayslipFilter(request.GET),
                 "report": True,
             },
@@ -2576,7 +2579,7 @@ def payslip_detailed_export(request):
     col_num = 1
     for subheader, font in subheaders:
         for header in subheader:
-            cell = ws.cell(row=2, column=col_num, value=str(header))
+            cell = ws.cell(row=2, column=col_num, value=safe_text_cell(str(header)))
             cell.font = font
             cell.alignment = Alignment(horizontal="center")
             cell.border = thin_border
@@ -2585,7 +2588,9 @@ def payslip_detailed_export(request):
     for row_num, payslip_data in enumerate(payslips_data, 3):
         for col_num, header in enumerate(header_row, 1):
             cell = ws.cell(
-                row=row_num, column=col_num, value=payslip_data.get(header, "")
+                row=row_num,
+                column=col_num,
+                value=safe_text_cell(payslip_data.get(header, "")),
             )
             if row_num == last_row:
                 cell.font = Font(bold=True, color="800080")

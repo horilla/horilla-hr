@@ -74,6 +74,7 @@ from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
 from horilla import settings
 from horilla.decorators import (
+    any_permission_required,
     hx_request_required,
     login_required,
     owner_can_enter,
@@ -318,6 +319,9 @@ def asset_item_bulk_edit(request, asset_id):
 
 
 @login_required
+@any_permission_required(
+    perms=["asset.add_assetassignment", "asset.change_assetassignment"]
+)
 @hx_request_required
 def get_asset_items_hx(request):
     """
@@ -953,7 +957,9 @@ def asset_allocate_creation(request):
 @login_required
 @require_http_methods(["POST"])
 @owner_can_enter(
-    "change_assetassignment", AssetAssignment, employee_field="assigned_to_employee_id"
+    "asset.change_assetassignment",
+    AssetAssignment,
+    employee_field="assigned_to_employee_id",
 )
 def asset_allocate_return_request(request, asset_id):
     """
@@ -1843,6 +1849,7 @@ def asset_batch_number_search(request):
 
 
 @login_required
+@permission_required("asset.view_assetcategory")
 @hx_request_required
 def asset_count_update(request):
     """
@@ -2099,7 +2106,8 @@ def asset_history_search(request):
 
 
 @login_required
-@owner_can_enter("asset.view_asset", Employee)
+@owner_can_enter("asset.view_assetassignment", Employee)
+@owner_can_enter("asset.view_assetrequest", Employee)
 def asset_tab(request, pk):
     """
     This function is used to view asset tab of an employee in employee individual view.
@@ -2185,6 +2193,9 @@ def asset_request_tab(request, emp_id):
 
 
 @login_required
+@any_permission_required(
+    perms=["asset.view_assetgeneralsetting", "asset.change_assetgeneralsetting"]
+)
 def asset_rule_settings_view(request):
     """
     "Asset Rule" settings page, gathering company-scoped asset settings.

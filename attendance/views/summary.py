@@ -57,6 +57,7 @@ from base.methods import (
     employees_in_scope,
     filtersubordinatesemployeemodel,
     get_working_days,
+    has_export_access,
     paginator_qry,
     resolve_days,
 )
@@ -74,6 +75,7 @@ from employee.models import Employee, EmployeeTag
 from horilla.date_range import clamp_date_range, range_too_wide
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
 from horilla.export_safety import safe_frame
+from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 
 # ---------------------------------------------------------------------------
@@ -1478,8 +1480,10 @@ def attendance_monthly_summary(request):
         # of the page the server just sent back with no filter applied.
         "search": request.GET.get("search", ""),
         "name_or_badge": request.GET.get("name_or_badge", ""),
-        "selected_employees": Employee.objects.filter(
-            pk__in=request.GET.getlist("employee_id")
+        "selected_employees": filtersubordinatesemployeemodel(
+            request,
+            Employee.objects.filter(pk__in=request.GET.getlist("employee_id")),
+            "attendance.view_attendance",
         ),
         "selected_departments": Department.objects.filter(
             pk__in=request.GET.getlist("department_id")
@@ -1548,6 +1552,7 @@ def attendance_monthly_summary(request):
     ]
     context["nested_selected"] = chosen or [""]
     context["group_max_levels"] = MAX_GROUP_LEVELS
+    context["can_export"] = has_export_access(request, Attendance)
     return render(request, "attendance/monthly_summary/monthly_summary.html", context)
 
 
@@ -2072,6 +2077,10 @@ def attendance_monthly_summary_export(request):
         "HTTP_REFERER"
     ):
         return render(request, "405.html", status=405)
+    if not has_export_access(request, Attendance):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
     default_from, default_to = default_range(request)
     from_date = _parse_date(request.GET.get("from_date"), default_from)
     to_date = _parse_date(request.GET.get("to_date"), default_to)
