@@ -16,6 +16,7 @@ from attendance.models import (
     AttendanceOverTime,
 )
 from base.models import Department
+from base.tests.test_shift_resolver import make_row
 from employee.models import EmployeeWorkInformation
 from horilla.testkit.factories import make_attendance, make_shift
 from horilla.tests.security.base import SecurityProofCase
@@ -176,6 +177,8 @@ class ShiftHelperTests(AttendanceCase):
         self.assertEqual(shift("colleague", self.colleague), self.shift.pk)
         self.assertEqual(shift("manager_of_one", self.report), self.shift.pk)
         self.assertEqual(shift("hr_manager", self.colleague), self.shift.pk)
+        page = self.page("hr_manager", "/attendance/get-employee-shift/", employee_id=0)
+        self.assertEqual(page.json(), {"shift_id": ""})
 
     def test_the_form_fragments_offer_the_people_in_scope(self):
         def offered(persona, url):
@@ -192,6 +195,67 @@ class ShiftHelperTests(AttendanceCase):
                 offered("manager_of_one", url), {self.manager.pk, self.report.pk}, url
             )
             self.assertIn(self.colleague.pk, offered("hr_manager", url), url)
+
+    def test_the_working_day_is_answered_for_people_in_scope_only(self):
+        """
+        The minimum hour is 00:00 on a day the employee does not work. For
+        anybody outside the caller's scope the answer is the one without an
+        employee.
+        """
+        day = TODAY - datetime.timedelta(days=7)
+        for person in (self.report, self.colleague):
+            make_row(person, day, is_off=True)
+
+        def answer(persona, employee=None):
+            params = {"shift_id": self.shift.pk, "attendance_date": day.isoformat()}
+            if employee:
+                params["employee_id"] = getattr(employee, "pk", employee)
+            url = "/attendance/get-shift-based-fields/"
+            values = self.page(persona, url, **params).json()
+            url = "/attendance/update-fields-based-shift/"
+            found = [values]
+            for target in ("attendanceRequest", "attendanceUpdate", "bulk"):
+                page = self.client_as(persona).get(
+                    url, params, HTTP_HX_REQUEST="true", HTTP_HX_TARGET=target
+                )
+                self.assertEqual(page.status_code, 200)
+                initial = page.context["form"].initial
+                person = initial["employee_id"]
+                if person is not None and target == "bulk":
+                    person = set(person.values_list("pk", flat=True))
+                found.append((initial["minimum_hour"], person))
+            return found
+
+        nobody = answer("employee")
+        self.assertEqual(nobody[0]["minimum_hour"], "08:00")
+        self.assertEqual(nobody[1:], [("08:00", None)] * 3)
+        for persona, other in (
+            ("employee", self.colleague),
+            ("manager_of_one", self.colleague),
+            ("employee", 99999999),
+            ("hr_manager", 99999999),
+        ):
+            self.assertEqual(answer(persona, other), nobody, (persona, other))
+        for persona, person in (
+            ("colleague", self.colleague),
+            ("manager_of_one", self.report),
+            ("hr_manager", self.colleague),
+        ):
+            found = answer(persona, person)
+            self.assertEqual(found[0]["minimum_hour"], "00:00", persona)
+            self.assertEqual(found[1:3], [("00:00", person)] * 2, persona)
+            self.assertEqual(found[3][1], {person.pk}, persona)
+
+    def test_the_summary_filter_names_only_people_in_scope(self):
+        def named(persona):
+            page = self.client_as(persona).get(
+                "/attendance/monthly-summary/",
+                {"employee_id": [self.report.pk, self.colleague.pk]},
+            )
+            return set(page.context["selected_employees"])
+
+        self.assertEqual(named("manager_of_one"), {self.report})
+        self.assertEqual(named("hr_manager"), {self.report, self.colleague})
 
     def test_the_request_form_names_only_people_in_scope(self):
         url = "/attendance/request-new-attendance/"

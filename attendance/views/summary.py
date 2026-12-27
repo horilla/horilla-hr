@@ -1478,8 +1478,10 @@ def attendance_monthly_summary(request):
         # of the page the server just sent back with no filter applied.
         "search": request.GET.get("search", ""),
         "name_or_badge": request.GET.get("name_or_badge", ""),
-        "selected_employees": Employee.objects.filter(
-            pk__in=request.GET.getlist("employee_id")
+        "selected_employees": filtersubordinatesemployeemodel(
+            request,
+            Employee.objects.filter(pk__in=request.GET.getlist("employee_id")),
+            "attendance.view_attendance",
         ),
         "selected_departments": Department.objects.filter(
             pk__in=request.GET.getlist("department_id")

@@ -1007,12 +1007,12 @@ def get_employee_shift(request):
         employees_in_scope(request, [employee_id], perm, include_self=True)
         for perm in ("attendance.add_attendance", "attendance.change_attendance")
     ):
-        employee = Employee.objects.get(id=employee_id)
-        shift = employee.get_shift()
+        employee = Employee.objects.filter(id=employee_id).first()
+        shift = employee.get_shift() if employee else None
         try:
             day = datetime.strptime(request.GET.get("date", ""), "%Y-%m-%d").date()
         except ValueError:
             day = None
-        if day:
+        if employee and day:
             shift = Roster.day_info(employee, day).shift or shift
     return JsonResponse({"shift_id": shift.id if shift else ""})
