@@ -4972,19 +4972,10 @@ def employee_get_mail_log(request, pk=None):
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
-    tracked_mails = EmailLog.objects.none()
-    if employee.email:
-        tracked_mails = EmailLog.objects.filter(to__iexact=employee.email)
-    try:
-        if employee.employee_work_info and employee.employee_work_info.email:
-            tracked_mails = tracked_mails | EmailLog.objects.filter(
-                to__iexact=employee.employee_work_info.email
-            )
-        tracked_mails = tracked_mails.order_by("-created_at")
-
-        return render(request, "tabs/mail_log.html", {"tracked_mails": tracked_mails})
-    except ObjectDoesNotExist:
-        return render(request, "tabs/mail_log.html", {"tracked_mails": []})
+    tracked_mails = EmailLog.rows_of(
+        employee, by_address=request.user.has_perm("employee.view_employee")
+    ).order_by("-created_at")
+    return render(request, "tabs/mail_log.html", {"tracked_mails": tracked_mails})
 
 
 @login_required

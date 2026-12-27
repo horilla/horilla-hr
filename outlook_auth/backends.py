@@ -8,6 +8,7 @@ import logging
 from django.core.mail import EmailMessage
 from django.core.mail.backends.smtp import EmailBackend
 
+from base.email_redaction import body_for_log
 from base.models import EmailLog
 from horilla.horilla_middlewares import _thread_locals
 from outlook_auth import models
@@ -171,7 +172,7 @@ def send_mail(self, *args, **kwargs):
             subject=self.subject,
             from_email=self.from_email,
             to=recipient,
-            body=self.body,
+            body=body_for_log(self),
             status="sent" if response else "failed",
         )
 

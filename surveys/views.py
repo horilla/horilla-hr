@@ -21,6 +21,7 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_POST
 
 from base.backends import ConfiguredEmailBackend
+from base.email_redaction import mark_personal_link
 from horilla.base_address import mail_base_address
 from horilla.decorators import login_required, permission_required
 from horilla.export_safety import safe_cell
@@ -191,7 +192,7 @@ def _send_invitations(request, survey, invitations, *, reminder=False):
                 render_to_string("surveys/mail/invitation.html", context), "text/html"
             )
             try:
-                message.send()
+                mark_personal_link(message).send()
             except Exception:  # the notification is still delivered
                 pass
         field = "reminded_at" if reminder else "sent_at"

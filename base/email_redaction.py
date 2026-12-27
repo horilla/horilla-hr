@@ -49,7 +49,23 @@ _INLINE_PATTERNS = (
         r"employee-bank-details)/)([^/\s\"'<>]+)",
         re.IGNORECASE,
     ),
+    # Survey links: whoever holds the token answers as the invited person.
+    re.compile(r"(/surveys/s/)([^/\s\"'<>]+)", re.IGNORECASE),
 )
+
+
+def mark_personal_link(message):
+    """Mark an e-mail whose link or code works for whoever holds it: the mail log
+    then keeps the subject and the recipient, not the text."""
+    message.omit_body_from_log = True
+    return message
+
+
+def body_for_log(message):
+    """The text of an e-mail as the mail log may keep it."""
+    if getattr(message, "omit_body_from_log", False):
+        return REDACTED
+    return redact_credential_body(message.subject, message.body)
 
 
 def redact_credential_body(subject: str, body: str) -> str:
