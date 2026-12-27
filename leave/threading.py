@@ -142,8 +142,10 @@ class LeaveMailSendThread(Thread):
             owner = self.leave_request.employee_id
             reporting_manager = self.leave_request.employee_id.get_reporting_manager()
 
-            content_manager = f"This is to inform you that a new leave request has been submitted by {owner}. Take the necessary actions for the leave request. Should you have any additional information or updates, please feel free to communicate directly with the {owner}."
-            subject_manager = f"Leave request has been submitted by {owner}"
+            content_manager = f"This is to inform you that a new leave request has been submitted by {owner.get_full_name()}. Take the necessary actions for the leave request. Should you have any additional information or updates, please feel free to contact {owner.get_full_name()}."
+            subject_manager = (
+                f"Leave request has been submitted by {owner.get_full_name()}"
+            )
 
             self.send_email(
                 subject_manager,
@@ -152,7 +154,7 @@ class LeaveMailSendThread(Thread):
                 self.leave_request.id,
             )
 
-            content_owner = f"This is to inform you that the leave request you created has been successfully logged into our system. The manager will now take the necessary actions to address leave request. Should you have any additional information or updates, please feel free to communicate directly with the {reporting_manager}."
+            content_owner = f"This is to inform you that the leave request you created has been successfully logged into our system. The manager will now take the necessary actions to address leave request. Should you have any additional information or updates, please feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
             subject_owner = "Leave request created successfully"
 
             self.send_email(
@@ -163,8 +165,8 @@ class LeaveMailSendThread(Thread):
             owner = self.leave_request.employee_id
             reporting_manager = self.leave_request.employee_id.get_reporting_manager()
 
-            subject = "The Leave request has been successfully approved"
-            content = f"This is to inform you that the leave request has been approved. If you have any questions or require further information, feel free to reach out to the {reporting_manager}."
+            subject = "Your leave request has been successfully approved"
+            content = f"This is to inform you that the leave request has been approved. If you have any questions or require further information, feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
 
             self.send_email(subject, content, [owner], self.leave_request.id)
 
@@ -172,8 +174,8 @@ class LeaveMailSendThread(Thread):
             owner = self.leave_request.employee_id
             reporting_manager = self.leave_request.employee_id.get_reporting_manager()
 
-            subject = "The Leave request has been rejected"
-            content = f"This is to inform you that the leave request has been rejected. If you have any questions or require further information, feel free to reach out to the {reporting_manager}."
+            subject = "Your leave request has been rejected"
+            content = f"This is to inform you that the leave request has been rejected. If you have any questions or require further information, feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
 
             self.send_email(subject, content, [owner], self.leave_request.id)
 
@@ -181,7 +183,7 @@ class LeaveMailSendThread(Thread):
             owner = self.leave_request.employee_id
             reporting_manager = self.leave_request.employee_id.get_reporting_manager()
 
-            content_manager = f"This is to inform you that a leave request has been requested to cancel by {owner}. Take the necessary actions for the leave request. Should you have any additional information or updates, please feel free to communicate directly with the {owner}."
+            content_manager = f"This is to inform you that a leave cancellation request has been submitted by {owner.get_full_name()}. Take the necessary actions for the leave request. Should you have any additional information or updates, please feel free to contact {owner.get_full_name()}."
             subject_manager = f"Leave request cancellation"
 
             self.send_email(
@@ -191,7 +193,7 @@ class LeaveMailSendThread(Thread):
                 self.leave_request.id,
             )
 
-            content_owner = f"This is to inform you that a cancellation request created for your leave request has been successfully logged into our system. The manager will now take the necessary actions to address the leave request. Should you have any additional information or updates, please feel free to communicate directly with the {reporting_manager}."
+            content_owner = f"This is to inform you that a cancellation request created for your leave request has been successfully logged into our system. The manager will now take the necessary actions to address the leave request. Should you have any additional information or updates, please feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
             subject_owner = "Leave request cancellation requested"
 
             self.send_email(
@@ -202,8 +204,8 @@ class LeaveMailSendThread(Thread):
             owner = self.leave_request.employee_id
             reporting_manager = owner.get_reporting_manager()
             outcome = "approved" if self.type == "cancel_approve" else "rejected"
-            subject = f"The Leave cancellation request has been {outcome}"
-            content = f"This is to inform you that your leave cancellation request has been {outcome}. If you have any questions or require further information, feel free to reach out to the {reporting_manager}."
+            subject = f"Your leave cancellation request has been {outcome}"
+            content = f"This is to inform you that your leave cancellation request has been {outcome}. If you have any questions or require further information, feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
 
             self.send_email(subject, content, [owner], self.leave_request.id)
 
