@@ -1,8 +1,12 @@
 """Managing the onboarding of one recruitment opens that onboarding, not the
 next one."""
 
+import json
+import re
+
 from django.urls import reverse
 
+from horilla.testkit.factories import make_stage
 from horilla.tests.security.test_release_b2_recruit_candidates import (
     NAME,
     OTHER_NAME,
@@ -297,3 +301,81 @@ class StageMoveTests(OnboardingCase):
             CandidateStage.objects.get(candidate_id=self.candidate).onboarding_stage_id,
             self.papers,
         )
+
+
+class BulkStageTests(OnboardingCase):
+    """A bulk update moves the candidates to the stage that was checked, in
+    their own recruitment."""
+
+    def bulk(self, persona, name, args, query, records, **data):
+        page = self.client_as("hr_manager").get(
+            reverse(name, args=args) + query, **self.HTMX
+        )
+        token = re.search(r"get-bulk-update-([^/\"]+)/", page.content.decode()).group(1)
+        return self.client_as(persona).post(
+            f"/post-bulk-update-{token}/{query}",
+            {"instance_ids": json.dumps([record.pk for record in records]), **data},
+            **self.HTMX,
+        )
+
+    def test_onboarding_stays_in_the_recruitment(self):
+        next_stage = OnboardingStage.objects.create(
+            stage_title="Contract", recruitment_id=self.recruitment
+        )
+        entry = CandidateStage.objects.get(candidate_id=self.candidate)
+        status = {f"bulk_task_status_{self.papers_task.pk}": "done"}
+
+        def move(value, **data):
+            self.bulk(
+                "colleague",
+                "candidate-lists-cbv-onboarding",
+                [],
+                f"?onboarding_stage_id={self.papers.pk}"
+                f"&recruitment_id={self.recruitment.pk}",
+                [entry],
+                onboarding_stage_id=value,
+                **data,
+            )
+            entry.refresh_from_db()
+            return entry.onboarding_stage_id
+
+        foreign = self.other_papers.pk
+        for value in (
+            foreign,
+            f" {foreign}",
+            f"+{foreign}",
+            [foreign, next_stage.pk],
+            "x",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(move(value, **status), self.papers)
+                self.papers_row.refresh_from_db()
+                self.assertEqual(self.papers_row.status, "todo")
+        self.assertEqual(move(f" {next_stage.pk}"), next_stage)
+
+    def test_recruitment_writes_the_stage_it_checked(self):
+        foreign = self.second_candidate.stage_id
+        current = self.candidate.stage_id
+        next_stage = make_stage(recruitment=self.recruitment, stage="Trial")
+
+        def move(value):
+            self.bulk(
+                "recruiter",
+                "candidate-lists-cbv",
+                [current.pk, self.recruitment.pk],
+                "",
+                [self.candidate],
+                stage_id=value,
+            )
+            return Candidate.objects.get(pk=self.candidate.pk).stage_id
+
+        for value in (
+            foreign.pk,
+            f"+{foreign.pk}",
+            [foreign.pk, next_stage.pk],
+            [foreign.pk, ""],
+            "x",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(move(value), current)
+        self.assertEqual(move(f"+{next_stage.pk}"), next_stage)

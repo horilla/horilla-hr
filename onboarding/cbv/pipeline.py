@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 from django.contrib import messages
-from django.core.exceptions import ObjectDoesNotExist
+from django.core.exceptions import ObjectDoesNotExist, ValidationError
 from django.db.models import Count, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404
@@ -20,7 +20,7 @@ from django.views.generic import TemplateView
 
 from base.methods import eval_validate
 from horilla.http.response import HorillaRedirect
-from horilla.methods import handle_no_permission
+from horilla.methods import handle_no_permission, pin_posted_choice
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
     hx_request_required,
@@ -647,6 +647,18 @@ class CandidateList(HorillaListView):
     def handle_bulk_submission(self, request):
         if not self.bulk_update_accessibility():
             return super().handle_bulk_submission(request)
+        # A candidate stays in the recruitment the caller was authorised on.
+        try:
+            _stage, post = pin_posted_choice(
+                request.POST,
+                "onboarding_stage_id",
+                onboarding_models.OnboardingStage.objects.filter(
+                    recruitment_id=request.GET.get("recruitment_id")
+                ),
+            )
+        except ValidationError:
+            messages.error(request, _("Stage not found."))
+            return HorillaFormView.HttpResponse()
         # Only the candidates of the stage the caller was authorised on are
         # touched, whatever ids were posted.
         instance_ids = eval_validate(request.POST.get("instance_ids", "[]"))
@@ -656,7 +668,6 @@ class CandidateList(HorillaListView):
                 onboarding_stage_id=request.GET.get("onboarding_stage_id"),
             ).values_list("pk", flat=True)
         )
-        post = request.POST.copy()
         post["instance_ids"] = json.dumps(instance_ids)
         request.POST = post
         response = super().handle_bulk_submission(request)

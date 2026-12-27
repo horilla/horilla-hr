@@ -7,6 +7,7 @@ from typing import Any
 
 from django.contrib import messages
 from django.core.cache import cache as CACHE
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Count, Q
 from django.http import HttpResponse as DjangoHttpResponse
@@ -18,7 +19,7 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.decorators import hx_request_required
 from horilla.http.response import HorillaRedirect
-from horilla.methods import handle_no_permission
+from horilla.methods import handle_no_permission, pin_posted_choice
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.kanban import HorillaKanbanView
 from horilla_views.generic.cbv.views import (
@@ -694,13 +695,18 @@ class CandidateList(HorillaListView):
         from base.methods import eval_validate
 
         ids = eval_validate(request.POST.get("instance_ids", "[]"))
-        stage = models.Stage.objects.filter(pk=request.POST.get("stage_id")).first()
+        try:
+            stage, post = pin_posted_choice(
+                request.POST, "stage_id", models.Stage.objects.all()
+            )
+        except ValidationError:
+            messages.error(request, _("Stage not found."))
+            return HorillaFormView.HttpResponse()
         allowed = [
             candidate.pk
             for candidate in models.Candidate.objects.filter(pk__in=ids)
             if can_move_candidate(request, candidate, stage)
         ]
-        post = request.POST.copy()
         post["instance_ids"] = json.dumps(allowed)
         request.POST = post
         return super().handle_bulk_submission(request)
@@ -801,9 +807,10 @@ class CandidateList(HorillaListView):
                     "candidates": False,
                 }
             if not cache.get("candidates"):
-                cache["candidates"] = self.filter_class(self.request.GET).qs.filter(
-                    is_active=True
-                )
+                # The class attribute: a bulk update clears the one of the view.
+                cache["candidates"] = CandidateList.filter_class(
+                    self.request.GET
+                ).qs.filter(is_active=True)
             CACHE.set(cache_key, cache, timeout=600)
 
             queryset = (
