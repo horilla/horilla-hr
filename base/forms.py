@@ -810,8 +810,9 @@ class DepartmentForm(ModelForm):
         if self.instance.pk and apps.is_installed("helpdesk"):
             from helpdesk.models import DepartmentManager
 
+            # Removing a manager in the Helpdesk keeps the row, switched off.
             existing = DepartmentManager.objects.filter(
-                department=self.instance
+                department=self.instance, is_active=True
             ).first()
             if existing:
                 self.fields["manager"].initial = existing.manager_id

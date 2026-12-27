@@ -31,6 +31,7 @@ from employee.bulk_update import (
     offered_fields,
     report_bulk_exceptions,
 )
+from employee.cbv.accessibility import may_read_work_information
 from employee.filters import EmployeeFilter
 from employee.forms import (
     BULK_UPDATE_FIELDS,
@@ -44,7 +45,11 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.privilege import can_modify_employee_account
 from horilla.signals import post_generic_delete, post_generic_import
 from horilla_auth.models import HorillaUser
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    hx_request_required,
+    login_required,
+)
 from horilla_views.delete_rules import register_delete_rule
 from horilla_views.forms import DynamicBulkUpdateForm
 from horilla_views.generic.cbv.views import (
@@ -473,17 +478,22 @@ class TabEmployeeWorkList(HorillaListView):
         Get Queryset
         """
 
-        return super().get_queryset().filter(id=self.request.GET.get("pk"))
+        queryset = super().get_queryset().filter(id=self.request.GET.get("pk"))
+        employee = queryset.first()
+        if employee and may_read_work_information(self.request.user, employee):
+            return queryset
+        return queryset.none()
 
 
 @method_decorator(login_required, name="dispatch")
-class EmployeeWorkDetails(HorillaDetailedView):
+class EmployeeWorkDetails(RecordAccessMixin, HorillaDetailedView):
     """
     Employee Detail View
     """
 
     title = _("Work Information")
     model = Employee
+    record_rule = staticmethod(may_read_work_information)
 
     body = [
         (_("Badge ID"), "badge_id"),

@@ -577,12 +577,16 @@ def salary_structure_employees(request, pk):
         )
 
     rows = structure.employee_rows
+    # The pay figures and the tax come from the contracts; without the contract
+    # permission the tab lists the names only.
+    show_pay = request.user.has_perm("payroll.view_contract")
     return render(
         request,
         "cbv/salary_structure/employees_detail_col.html",
         {
             "instance": structure,
             "employee_rows": rows,
+            "show_pay": show_pay,
             # Counted from the resolved rows rather than re-queried, so the
             # banner and the flagged rows can never disagree about how many.
             "warned_count": sum(1 for row in rows if row["no_basic"]),

@@ -978,12 +978,14 @@ class TodayAttendance(APIView):
         week_day = today.strftime("%A").lower()
 
         on_time = find_on_time(request, today=today, week_day=week_day)
-        late_come = find_late_come(start_date=today)
+        late_come = filtersubordinates(
+            request, find_late_come(start_date=today), "attendance.view_attendance"
+        )
         late_come_obj = len(late_come)
 
         marked_attendances = late_come_obj + on_time
 
-        expected_attendances = find_expected_attendances(week_day=week_day)
+        expected_attendances = find_expected_attendances(request, week_day=week_day)
         marked_attendances_ratio = 0
         if expected_attendances != 0:
             marked_attendances_ratio = (
@@ -1006,17 +1008,18 @@ class OfflineEmployeesCountView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        is_manager = (
-            EmployeeWorkInformation.objects.filter(
-                reporting_manager_id=request.user.employee_get
-            )
-            .only("id")
-            .exists()
-        )
+        managed_employee_ids = EmployeeWorkInformation.objects.filter(
+            reporting_manager_id=request.user.employee_get
+        ).values_list("employee_id", flat=True)
+        sees_all = request.user.has_perm("employee.view_employee")
 
-        if request.user.has_perm("employee.view_employee") or is_manager:
+        if sees_all or managed_employee_ids.exists():
+            # The number of people the list below shows this caller.
+            queryset = Employee.objects.all()
+            if not sees_all:
+                queryset = queryset.filter(id__in=managed_employee_ids)
             count = (
-                EmployeeFilter({"not_in_yet": date.today()})
+                EmployeeFilter({"not_in_yet": date.today()}, queryset=queryset)
                 .qs.exclude(employee_work_info__isnull=True)
                 .filter(is_active=True)
                 .count()

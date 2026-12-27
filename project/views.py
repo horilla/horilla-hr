@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.auth_backends import company_scoped_active, get_allowed_company_ids
 from base.import_template_data import import_template_frame, write_import_xlsx
@@ -31,12 +31,13 @@ from base.methods import (
     parse_sequence_map,
 )
 from base.views import generate_error_report
-from horilla.http.values import request_values
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.export_safety import safe_frame
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
+from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
+from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from project.methods import (
     can_change_task,
@@ -68,7 +69,6 @@ from .methods import (
     valid_project_import_headers,
 )
 from .models import *
-from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -115,6 +115,7 @@ def project_status_chart(request):
     """
     This method is used generate project dataset for the dashboard
     """
+    projects = visible_projects(request.user)
     initial_data = []
     data_set = []
     choices = Project.PROJECT_STATUS
@@ -128,7 +129,7 @@ def project_status_chart(request):
         )
 
     for status in choices:
-        count = Project.objects.filter(status=status[0]).count()
+        count = projects.filter(status=status[0]).count()
         data = []
         for index, label in enumerate(initial_data):
             if status[1] == initial_data[index]["label"]:
@@ -149,7 +150,7 @@ def task_status_chart(request):
     """
     This method is used generate project dataset for the dashboard
     """
-    # projects = Project.objects.all()
+    tasks = visible_tasks(request.user)
     initial_data = []
     data_set = []
     choices = Task.TASK_STATUS
@@ -165,7 +166,7 @@ def task_status_chart(request):
     #    count = Project.objects.filter(status=status[0]).count()
 
     for status in choices:
-        count = Task.objects.filter(status=status[0]).count()
+        count = tasks.filter(status=status[0]).count()
         data = []
         for index, label in enumerate(initial_data):
             if status[1] == initial_data[index]["label"]:
@@ -504,7 +505,9 @@ def project_bulk_export(request):
     # list view's export flow - this used to hard-block instead of falling
     # back, so selecting nothing was the only way to get a "no rows" error.
     ids = parse_id_list(request.POST.get("ids"))
-    projects = Project.objects.filter(pk__in=ids) if ids else Project.objects.all()
+    projects = visible_projects(request.user)
+    if ids:
+        projects = projects.filter(pk__in=ids)
     data_list = []
     # Add headers to the worksheet
     headers = [
@@ -545,7 +548,7 @@ def project_bulk_export(request):
     )
     workbook = writer.book
     worksheet = writer.sheets["Project details"]
-    max_columns = len(data)
+    max_columns = len(headers)
     heading_format = workbook.add_format(
         {
             "bg_color": "#ffd0cc",
@@ -577,7 +580,8 @@ def project_bulk_export(request):
     for col_num, value in enumerate(data_frame.columns.values):
         worksheet.write(3, col_num, value, header_format)
         col_letter = chr(65 + col_num)
-        header_width = max(len(value) + 2, len(data_frame[value].astype(str).max()) + 2)
+        longest = "" if data_frame.empty else data_frame[value].astype(str).max()
+        header_width = max(len(value) + 2, len(longest) + 2)
         worksheet.set_column(f"{col_letter}:{col_letter}", header_width)
 
     # worksheet.set_row(4, 30)
@@ -644,13 +648,13 @@ def project_bulk_delete(request):
 
     projects = Project.objects.filter(id__in=ids)
     deletable_projects = []
-    skipped_projects = []
+    skipped = 0
 
     for project in projects:
         if is_project_manager_or_super_user(request, project):
             deletable_projects.append(project)
         else:
-            skipped_projects.append(str(project))
+            skipped += 1
 
     # Delete in bulk
     if deletable_projects:
@@ -662,11 +666,11 @@ def project_bulk_delete(request):
             ),
         )
 
-    if skipped_projects:
+    if skipped:
         messages.warning(
             request,
-            _("Permission denied or skipped for: %(projects)s.")
-            % {"projects": ", ".join(skipped_projects)},
+            _("%(count)s project(s) were not deleted: you do not manage them.")
+            % {"count": skipped},
         )
 
     return HttpResponse("<script>$('#applyFilter').click();</script>")
@@ -1044,7 +1048,8 @@ def task_stage_change(request, task_id):
     if not task:
         return HorillaRedirect(request, message=_("Task not found"))
 
-    stage = ProjectStage.objects.filter(id=stage_id).first()
+    # a task only moves between the stages of its own project
+    stage = ProjectStage.objects.filter(id=stage_id, project=task.project).first()
     if not stage:
         messages.error(request, _("Stage not found"))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
@@ -1188,12 +1193,18 @@ def drag_and_drop_task(request):
         or request.user.employee_get in project.managers.all()
     ):
         if previous_stage_id != updated_stage_id:
-            task.stage = ProjectStage.objects.get(id=updated_stage_id)
+            stage = ProjectStage.objects.filter(
+                id=updated_stage_id, project=project
+            ).first()
+            if stage is None:
+                messages.error(request, _("Stage not found"))
+                return JsonResponse({"error": "Stage not found"}, status=404)
+            task.stage = stage
             task.save()
             change = True
         sequence = parse_sequence_map(request.POST.get("sequence"))
         for key, val in sequence.items():
-            current = Task.objects.filter(id=key).first()
+            current = Task.objects.filter(id=key, project=project).first()
             if current is not None and current.sequence != val:
                 Task.objects.filter(id=key).update(sequence=val)
                 change = True
@@ -1526,6 +1537,9 @@ def get_stages(request):
     form = TaskAllForm()
     form.fields["stage"].choices = []
     if project_id:
+        project = Project.objects.filter(id=project_id).first()
+        if not can_manage_project_content(request.user, project, "project.add_task"):
+            return handle_no_permission(request)
         stages = ProjectStage.objects.filter(project=project_id)
         form.fields["stage"].choices = (
             [("", _("Select Stage"))]
@@ -1556,7 +1570,11 @@ def create_stage_taskall(request):
         if not project_id:
             messages.error(request, _("Missing required parameters: project_id"))
             return JsonResponse({"error": "Missing required parameters: project_id"})
-        project = Project.objects.get(id=project_id)
+        project = Project.objects.filter(id=project_id).first()
+        if not can_manage_project_content(
+            request.user, project, "project.add_projectstage"
+        ):
+            return handle_no_permission(request)
         form = ProjectStageForm(initial={"project": project})
     if request.method == "POST":
         form = ProjectStageForm(request.POST)
@@ -1608,7 +1626,7 @@ def drag_and_drop_stage(request):
         )
     ):
         for key, val in sequence.items():
-            current = ProjectStage.objects.filter(id=key).first()
+            current = ProjectStage.objects.filter(id=key, project=project).first()
             if current is not None and val != current.sequence:
                 change = True
                 ProjectStage.objects.filter(id=key).update(sequence=val)
@@ -1863,7 +1881,9 @@ def time_sheet_task_creation(request):
             return HorillaRedirect(
                 request, message=_("Missing required parameters: project_id")
             )
-        project = Project.objects.get(id=project_id)
+        project = Project.objects.filter(id=project_id).first()
+        if not can_manage_project_content(request.user, project, "project.add_task"):
+            return handle_no_permission(request)
         stages = ProjectStage.objects.filter(project__id=project_id)
         task_form = TaskTimeSheetForm(initial={"project": project})
         task_form.fields["stage"].queryset = stages
@@ -2182,15 +2202,13 @@ def time_sheet_bulk_delete(request):
         messages.error(request, _("No ids provided."))
         return JsonResponse({"error": "No ids provided"}, status=400)
 
+    refused = 0
     for timesheet_id in ids:
         timesheet = TimeSheet.objects.filter(id=timesheet_id).first()
         if timesheet is None:
             continue
         if not can_delete_timesheet(request.user, timesheet):
-            messages.error(
-                request,
-                _("You cannot delete %(timesheet)s.") % {"timesheet": timesheet},
-            )
+            refused += 1
             continue
         try:
             timesheet.delete()
@@ -2203,4 +2221,10 @@ def time_sheet_bulk_delete(request):
                 request,
                 _("You cannot delete %(timesheet)s.") % {"timesheet": timesheet},
             )
+    if refused:
+        messages.warning(
+            request,
+            _("%(count)s time sheet(s) were not deleted: you may not delete them.")
+            % {"count": refused},
+        )
     return JsonResponse({"message": "Success"})

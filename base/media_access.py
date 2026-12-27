@@ -228,9 +228,9 @@ def _asset(user, asset):
 
 
 def _ticket(user, ticket):
-    from helpdesk.views import can_access_ticket
+    from helpdesk.methods import can_view_ticket
 
-    return can_access_ticket(SimpleNamespace(user=_scoped(user, ticket)), ticket)
+    return can_view_ticket(SimpleNamespace(user=_scoped(user, ticket)), ticket)
 
 
 def _ticket_attachment(user, attachment):

@@ -1,29 +1,185 @@
 import logging
 
+from django.core.exceptions import ObjectDoesNotExist
 from django.urls import reverse
 from django.utils.translation import gettext_noop
 
+from base.models import Department, JobPosition
+from employee.models import Employee
+from helpdesk.models import TICKET_STATUS as STATUS_CHOICES
 from helpdesk.models import DepartmentManager
 from notifications.signals import notify
 
 logger = logging.getLogger(__name__)
 
 
+def current_department_managers(department):
+    """The department manager rows that count.
+
+    Removing a department manager keeps the row and switches it off, so only an
+    active row gives access to the tickets of the department or mails about them.
+    """
+    return DepartmentManager.objects.filter(
+        department=department, is_active=True, manager__is_active=True
+    )
+
+
+def department_manager_to_tell(ticket):
+    """The manager of the department the ticket was raised on, or None."""
+    try:
+        target = ticket.get_raised_on_object()
+    except (ObjectDoesNotExist, ValueError):
+        return None  # The department no longer exists.
+    if not isinstance(target, Department):
+        return None
+    row = current_department_managers(target).first()
+    return row.manager if row else None
+
+
+def manages_department_of(employee, ticket):
+    """Whether ``employee`` manages the department the ticket was raised on."""
+    if employee is None or ticket.assigning_type not in ("job_position", "department"):
+        return False
+    try:
+        target = ticket.get_raised_on_object()
+    except (ObjectDoesNotExist, ValueError):
+        return False  # The department or position no longer exists.
+    department = (
+        target.department_id if ticket.assigning_type == "job_position" else target
+    )
+    return current_department_managers(department).filter(manager=employee).exists()
+
+
 def is_department_manager(request, ticket):
     """
     Method used to find the user is a department manger of given ticket
     """
-    user_emp = request.user.employee_get
-    if ticket.assigning_type == "job_position":
-        job_position = ticket.get_raised_on_object()
-        department = job_position.department_id
-    elif ticket.assigning_type == "department":
-        department = ticket.get_raised_on_object()
-    else:
+    return manages_department_of(request.user.employee_get, ticket)
+
+
+def is_ticket_allocated_to(employee, ticket):
+    """Whether the ticket was raised on this employee's department, job position
+    or the employee personally: the people the ticket list offers it to."""
+    work_info = getattr(employee, "employee_work_info", None)
+    target = str(ticket.raised_on)
+    if ticket.assigning_type == "individual":
+        return target == str(employee.pk)
+    if not work_info:
         return False
-    return DepartmentManager.objects.filter(
-        manager=user_emp, department=department
-    ).exists()
+    if ticket.assigning_type == "department":
+        return target == str(work_info.department_id_id)
+    if ticket.assigning_type == "job_position":
+        return target == str(work_info.job_position_id_id)
+    return False
+
+
+def _works_on_ticket(request, ticket):
+    """The owner of the ticket, the people assigned to it and the department manager."""
+    employee = request.user.employee_get
+    return bool(
+        employee == ticket.employee_id
+        or employee in ticket.assigned_to.all()
+        or is_department_manager(request, ticket)
+    )
+
+
+def can_view_ticket(request, ticket):
+    """Who may open a ticket, its comments and its files.
+
+    The people of the ticket, the owner's reporting manager and holders of the
+    view or change permission.
+    """
+    if ticket is None:
+        return False
+    return bool(
+        request.user.has_perm("helpdesk.view_ticket")
+        or request.user.has_perm("helpdesk.change_ticket")
+        or _works_on_ticket(request, ticket)
+        or ticket.employee_id.get_reporting_manager() == request.user.employee_get
+    )
+
+
+def can_change_ticket(request, ticket):
+    """Who may change a ticket (its status and tags): the people of the ticket
+    and holders of the change permission."""
+    return ticket is not None and (
+        request.user.has_perm("helpdesk.change_ticket")
+        or _works_on_ticket(request, ticket)
+    )
+
+
+def can_delete_ticket(request, ticket):
+    """Who may delete a ticket: its owner and holders of the delete permission."""
+    return ticket is not None and (
+        request.user.has_perm("helpdesk.delete_ticket")
+        or ticket.employee_id == request.user.employee_get
+    )
+
+
+def _can_write_comment(request, comment, perm):
+    return can_view_ticket(request, comment.ticket) and (
+        comment.employee_id == request.user.employee_get or request.user.has_perm(perm)
+    )
+
+
+def can_change_comment(request, comment):
+    """Who may change a comment, or add a file to it: its author and holders of the permission."""
+    return _can_write_comment(request, comment, "helpdesk.change_comment")
+
+
+def can_delete_comment(request, comment):
+    """Who may delete a comment: its author and holders of the permission."""
+    return _can_write_comment(request, comment, "helpdesk.delete_comment")
+
+
+def ticket_of_attachment(attachment):
+    """The ticket a file belongs to, directly or through its comment."""
+    return attachment.ticket or (
+        attachment.comment.ticket if attachment.comment else None
+    )
+
+
+def can_delete_attachment(request, attachment):
+    """Who may delete a file: the author of its comment, or for a file of the
+    ticket itself the person who added it, and holders of the permission."""
+    if not can_view_ticket(request, ticket_of_attachment(attachment)):
+        return False
+    if request.user.has_perm("helpdesk.delete_attachment"):
+        return True
+    if attachment.comment:
+        return attachment.comment.employee_id == request.user.employee_get
+    return attachment.created_by_id == request.user.pk
+
+
+def is_ticket_status(value):
+    """Whether ``value`` is one of the statuses a ticket can have."""
+    return value in dict(STATUS_CHOICES)
+
+
+def clean_raised_on(assigning_type, value, ticket=None):
+    """
+    The id a ticket is forwarded to, checked against its type.
+
+    Returns the id as text, or None when no such department, job position or
+    employee exists. The value ``ticket`` already has is accepted as it is.
+    """
+    value = str(value or "").strip()
+    if (
+        ticket is not None
+        and ticket.pk
+        and value
+        and value == str(ticket.raised_on).strip()
+        and assigning_type == ticket.assigning_type
+    ):
+        return value
+    model = {
+        "department": Department,
+        "job_position": JobPosition,
+        "individual": Employee,
+    }.get(assigning_type)
+    if model is None or not (value.isascii() and value.isdigit()):
+        return None
+    return value if model.objects.filter(pk=value).exists() else None
 
 
 def ticket_audience(ticket, exclude=None):
@@ -39,10 +195,7 @@ def ticket_audience(ticket, exclude=None):
         else target
     )
     if department is not None:
-        people += [
-            item.manager
-            for item in DepartmentManager.objects.filter(department=department)
-        ]
+        people += [item.manager for item in current_department_managers(department)]
     users, seen = [], set()
     for person in people:
         user = getattr(person, "employee_user_id", None)

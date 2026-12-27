@@ -2,6 +2,7 @@
 
 <div class="oh-general__tab-target{% if active_tab and active_tab != 'bank' %} d-none{% endif %}" id="bank">
     <div class="bg-white rounded-2xl shadow-card px-6 py-5">
+        {% if bank_form %}
         <form
             method="post"
             hx-post="{% url 'employee-view-update' obj_id %}"
@@ -99,6 +100,9 @@
                 </button>
             </div>
         </form>
+        {% else %}
+        <p class="text-sm text-color-600">{% trans "You don't have permission to view the bank details." %}</p>
+        {% endif %}
     </div>
 </div>
 

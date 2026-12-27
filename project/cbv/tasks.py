@@ -33,7 +33,12 @@ from project.cbv.project_stage import StageDynamicCreateForm
 from project.cbv.projects import DynamicProjectCreationFormView
 from project.filters import TaskAllFilter
 from project.forms import TaskAllForm
-from project.methods import can_view_task, employees_for_project
+from project.methods import (
+    can_change_task,
+    can_manage_project_content,
+    can_view_task,
+    employees_for_project,
+)
 from project.models import Project, ProjectStage, Task
 from project.templatetags.taskfilters import task_crud_perm
 
@@ -359,7 +364,26 @@ class TaskCreateForm(HorillaFormView):
             or project.managers.filter(pk=employee.pk).exists()
         )
 
+    def _may_list(self, request, pk):
+        """The stages and people of the project named in the request are shown
+        to those who may add tasks to it, or who edit a task it already holds."""
+        for key in ("dynamic_project", "project_id"):
+            value = request.GET.get(key)
+            if not value or not str(value).isdigit():
+                continue
+            project = Project.objects.filter(pk=value).first()
+            if project is None or can_manage_project_content(
+                request.user, project, "project.add_task"
+            ):
+                continue
+            task = Task.objects.filter(pk=pk or 0).first()
+            if task is None or task.project_id != project.pk:
+                return False
+        return True
+
     def post(self, request, *args, pk=None, **kwargs):
+        if not self._may_list(request, pk or self.kwargs.get("pk")):
+            return handle_no_permission(request)
         if not self._may_write(request, pk or self.kwargs.get("pk")):
             return handle_no_permission(request)
         return super().post(request, *args, pk=pk, **kwargs)
@@ -371,6 +395,8 @@ class TaskCreateForm(HorillaFormView):
         if not task_id and not Project.objects.exists():
             messages.error(request, _("Please create a project first."))
             return HorillaRedirect(request)
+        if not self._may_list(request, task_id):
+            return handle_no_permission(request)
 
         if project_id:
             project = Project.objects.filter(id=project_id).first()
@@ -401,12 +427,9 @@ class TaskCreateForm(HorillaFormView):
                 ("stage", StageDynamicCreateForm),
             ]
             return super().get(request, *args, pk=pk, **kwargs)
-        elif task_id:
-            if request.user.employee_get in task.task_managers.all():
-                return super().get(request, *args, pk=pk, **kwargs)
-
-        else:
-            return handle_no_permission(request)
+        if task_id and can_change_task(request.user, task):
+            return super().get(request, *args, pk=pk, **kwargs)
+        return handle_no_permission(request)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

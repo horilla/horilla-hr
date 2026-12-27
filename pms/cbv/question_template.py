@@ -14,16 +14,17 @@ from django.utils.translation import gettext_lazy as _
 from base.decorators import manager_can_enter
 from base.methods import is_reportingmanager
 from horilla.http.response import HorillaRedirect
-from horilla_views.cbv_methods import login_required
+from horilla_views.cbv_methods import AddOrChangePermissionMixin, login_required
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
     HorillaListView,
     HorillaNavView,
     TemplateView,
 )
+from pms.access import is_template_in_use
 from pms.filters import QuestionFilter, QuestionTemplateFilter
 from pms.forms import QuestionModalForm, QuestionTemplateForm
-from pms.models import Feedback, Question, QuestionOptions, QuestionTemplate
+from pms.models import Question, QuestionOptions, QuestionTemplate
 
 
 @method_decorator(login_required, name="dispatch")
@@ -106,11 +107,13 @@ class QuestionTemplateNav(HorillaNavView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("pms.add_questiontemplate"), name="dispatch")
-class QuestionTemplateFormView(HorillaFormView):
+class QuestionTemplateFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     Form view
     """
 
+    # Managers create templates; changing one of the company needs the permission.
+    change_perm = "pms.change_questiontemplate"
     model = QuestionTemplate
     form_class = QuestionTemplateForm
 
@@ -236,8 +239,14 @@ class QuestionFormView(HorillaFormView):
 
     def dispatch(self, request, *args, **kwargs):
         pk = kwargs.get("pk")
-        perm = "pms.change_question" if pk else "pms.add_question"
-        if not (request.user.has_perm(perm) or is_reportingmanager(request)):
+        # Managers add questions; changing one of the company needs the permission.
+        if pk:
+            allowed = request.user.has_perm("pms.change_question")
+        else:
+            allowed = request.user.has_perm("pms.add_question") or is_reportingmanager(
+                request
+            )
+        if not allowed:
             messages.info(request, _("You don't have permission."))
             return HorillaRedirect(request)
 
@@ -254,12 +263,7 @@ class QuestionFormView(HorillaFormView):
             messages.error(request, _("Question template does not exist"))
             return HorillaRedirect(request)
 
-        if (
-            not pk
-            and Feedback.objects.filter(
-                question_template_id=self.question_template
-            ).exists()
-        ):
+        if is_template_in_use(self.question_template):
             messages.info(request, _("Question template is used in feedback."))
             return HorillaRedirect(request)
         return super().dispatch(request, *args, **kwargs)

@@ -365,16 +365,9 @@ class Ticket(HorillaModel):
         if self.employee_id and self.employee_id.get_reporting_manager() == employee:
             return True
 
-        if self.assigning_type == "job_position":
-            department = self.get_raised_on_object().department_id
-        elif self.assigning_type == "department":
-            department = self.get_raised_on_object()
-        else:
-            return False
+        from helpdesk.methods import manages_department_of
 
-        return DepartmentManager.objects.filter(
-            manager=employee, department=department
-        ).exists()
+        return manages_department_of(employee, self)
 
     def get_priority_stars(self):
         """

@@ -144,6 +144,9 @@ class EmployeeShiftSheduleList(HorillaListView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(
+    permission_required(perm="base.view_employeeshiftschedule"), name="dispatch"
+)
 class EmployeeShiftSheduleDetailView(HorillaDetailedView):
     """
     detail view of the page

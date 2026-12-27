@@ -527,6 +527,8 @@ class AnonymousFeedbackFilter(django_filters.FilterSet):
 
         model = AnonymousFeedback
         fields = "__all__"
+        # The author stays unknown to the reader, so it is no search criterion.
+        exclude = ["anonymous_feedback_id"]
 
 
 class KeyResultFilter(CustomFilterSet):
@@ -1085,6 +1087,8 @@ class AnonymousFilter(HorillaFilterSet):
 
         model = AnonymousFeedback
         fields = "__all__"
+        # The author stays unknown to the reader, so it is no search criterion.
+        exclude = ["anonymous_feedback_id"]
 
     def search_method(self, queryset, _, value: str):
         """

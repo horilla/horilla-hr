@@ -15,10 +15,12 @@
             </select>
         </div>
         {% endif %}
+        {% if can_export %}
         <a href="{% url 'survey-export' survey.pk %}"
            class="oh-btn oh-btn--light-bkg">
             <ion-icon name="download-outline"></ion-icon>{% trans "Export" %} CSV
         </a>
+        {% endif %}
     </div>
 </div>
 {% if survey.is_anonymous %}<p class="text-xs text-[#666] mb-3">{% trans "Anonymous survey: results cannot be filtered by employee or department." %}</p>{% endif %}

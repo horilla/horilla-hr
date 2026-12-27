@@ -40,7 +40,8 @@ def _attach_department_managers(departments):
         from helpdesk.models import DepartmentManager
 
         assignments = DepartmentManager.objects.filter(
-            department_id__in=[department.pk for department in departments]
+            department_id__in=[department.pk for department in departments],
+            is_active=True,
         ).select_related("manager")
         for assignment in assignments:
             manager_names_by_department.setdefault(assignment.department_id, []).append(

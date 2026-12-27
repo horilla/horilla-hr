@@ -119,7 +119,7 @@ class DashboardOnLeave(HorillaListView):
             start_date__lte=today,
             end_date__gte=today,
         )
-        return queryset
+        return filtersubordinates(self.request, queryset, "leave.view_leaverequest")
 
 
 @method_decorator(login_required, name="dispatch")

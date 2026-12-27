@@ -354,7 +354,10 @@ def get_attachments(request):
     This method is used to view all the attachments inside the policy
     """
     policy = Policy.find(request.GET.get("policy_id"))
-    if not policy:
+    if (
+        not policy
+        or not _visible_policies(request, Policy.objects.filter(pk=policy.pk)).exists()
+    ):
         return HorillaRedirect(
             request, message=_("No Policy found matching the query.")
         )

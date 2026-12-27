@@ -1,7 +1,7 @@
 {% load basefilters i18n %}
 
 <div class="oh-btn-group w-100">
-    {% if perms.pms.change_period or request.user|filtersubordinates %}
+    {% if perms.pms.change_period %}
         <a
             hx-get="{% url 'period-update' instance.id %}"
             hx-target="#genericModalBody"
@@ -14,7 +14,7 @@
         </a>
     {% endif %}
 
-    {% if perms.pms.delete_period or request.user|filtersubordinates %}
+    {% if perms.pms.delete_period %}
         <a
             hx-post="{% url 'period-delete' instance.id %}"
             hx-target="#listContainer"

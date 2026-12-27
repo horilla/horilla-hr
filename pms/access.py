@@ -15,15 +15,21 @@ from django.utils.translation import gettext_lazy as _
 from pms.models import (
     AnonymousFeedback,
     Answer,
+    BonusPointSetting,
     Comment,
     EmployeeBonusPoint,
     EmployeeKeyResult,
     EmployeeObjective,
     Feedback,
+    KeyResult,
     KeyResultFeedback,
     Meetings,
     MeetingsAnswer,
     Objective,
+    Period,
+    Question,
+    QuestionOptions,
+    QuestionTemplate,
 )
 
 REPORTS_TO = "employee_work_info__reporting_manager_id"
@@ -47,12 +53,18 @@ def _feedback_answer_q(employee):
     )
 
 
+def _nobody(employee, user):
+    """Records of the company with no participants of their own."""
+    return Q(pk__in=[])
+
+
 # model -> (view permission, participant filter for the caller)
 RULES = {
     Objective: (
         "pms.view_objective",
         lambda e, user: Q(managers=e)
         | Q(assignees=e)
+        | Q(employee_objective__employee_id=e)
         | Q(**{f"assignees__{REPORTS_TO}": e}),
     ),
     EmployeeObjective: (
@@ -99,15 +111,25 @@ RULES = {
         "pms.view_anonymousfeedback",
         lambda e, user: Q(anonymous_feedback_id=str(user.pk)),
     ),
+    # setup records of the company; a key result is also known to the people
+    # who work with it in an objective
+    KeyResult: (
+        "pms.view_keyresult",
+        lambda e, user: Q(objective__managers=e)
+        | Q(objective__assignees=e)
+        | _employee_objective_q(e, "employee_key_result__employee_objective_id__"),
+    ),
+    Period: ("pms.view_period", _nobody),
+    QuestionTemplate: ("pms.view_questiontemplate", _nobody),
+    Question: ("pms.view_question", _nobody),
+    QuestionOptions: ("pms.view_questionoptions", _nobody),
+    BonusPointSetting: ("pms.view_bonuspointsetting", _nobody),
 }
 
 
 def can_view(user, obj):
     """May ``user`` read ``obj`` through a PMS API detail route?"""
-    rule = RULES.get(type(obj))
-    if rule is None:  # templates and settings: company scope only
-        return True
-    perm, participant_q = rule
+    perm, participant_q = RULES[type(obj)]
     if user.is_superuser or user.has_perm(perm):
         return True
     employee = getattr(user, "employee_get", None)
@@ -125,16 +147,14 @@ def visible_queryset(user, model, queryset=None):
     """``queryset`` (default: every ``model`` row of the company) narrowed to the
     records ``user`` may read, by the same rule ``can_view`` applies to one."""
     queryset = model.objects.all() if queryset is None else queryset
-    rule = RULES.get(model)
-    if rule is None:
-        return queryset
-    perm, participant_q = rule
+    perm, participant_q = RULES[model]
     if user.is_superuser or user.has_perm(perm):
         return queryset
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return queryset.none()
-    return queryset.filter(participant_q(employee, user)).distinct()
+    own = model.objects.filter(participant_q(employee, user))
+    return queryset.filter(pk__in=own.values("pk"))
 
 
 def visible_object(user, model, pk):
@@ -147,6 +167,65 @@ def visible_object(user, model, pk):
     if obj is None or not can_view(user, obj):
         return None
     return obj
+
+
+def visible_anonymous_feedback(user):
+    """Anonymous feedback ``user`` may read: everything with the view
+    permission, otherwise what they wrote plus what is addressed to them, their
+    department or their job position."""
+    if not user.is_authenticated:
+        return AnonymousFeedback.objects.none()
+    if user.has_perm("pms.view_anonymousfeedback"):
+        return AnonymousFeedback.objects.all()
+    employee = getattr(user, "employee_get", None)
+    visible = Q(anonymous_feedback_id=str(user.id))
+    if employee is not None:
+        visible |= Q(employee_id=employee)
+        # Skipped when unset: filtering on None would match every feedback
+        # that is not department- (or position-) based, colleagues' included.
+        department = employee.get_department()
+        if department is not None:
+            visible |= Q(department_id=department)
+        job_position = employee.get_job_position()
+        if job_position is not None:
+            visible |= Q(job_position_id=job_position)
+    return AnonymousFeedback.objects.filter(visible)
+
+
+def listed_anonymous_feedback(user, queryset=None):
+    """The rows of the anonymous feedback tab: everything with the view
+    permission, otherwise what is addressed to the user and what they wrote."""
+    queryset = AnonymousFeedback.objects.all() if queryset is None else queryset
+    if user.has_perm("pms.view_anonymousfeedback"):
+        return queryset
+    return queryset.filter(
+        Q(employee_id=user.employee_get) | Q(anonymous_feedback_id=str(user.pk))
+    )
+
+
+def can_use_key_result(user, key_result):
+    """Who may read the defaults of a key result: whoever may view it, the
+    managers who pick key results for their team, and holders of a permission to
+    write objectives or key results of employees."""
+    if can_view(user, key_result) or any(
+        user.has_perm(perm)
+        for perm in (
+            "pms.add_employeekeyresult",
+            "pms.change_employeekeyresult",
+            "pms.change_employeeobjective",
+            "pms.change_objective",
+        )
+    ):
+        return True
+    employee = getattr(user, "employee_get", None)
+    return employee is not None and (
+        employee.reporting_manager.exists() or employee.objective.exists()
+    )
+
+
+def is_template_in_use(question_template):
+    """Whether a review already uses the template: its questions stay as they are."""
+    return Feedback.objects.filter(question_template_id=question_template).exists()
 
 
 def feedback_participants(feedback):

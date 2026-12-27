@@ -1105,6 +1105,13 @@ class BalanceWidgetTests(ForecastBase):
         super().setUp()
         self.client.force_login(self.admin_user)
 
+    def login_employee(self):
+        """Sign in as the employee the form is about, past the first sign-in page."""
+        user = self.employee.employee_user_id
+        user.is_new_employee = False
+        user.save()
+        self.client.force_login(user)
+
     def widget(self, start, end, **extra):
         params = {
             "leave_type_id": self.leave_type.pk,
@@ -1189,13 +1196,7 @@ class BalanceWidgetTests(ForecastBase):
 
     def test_an_employee_sees_the_mark_but_not_the_table(self):
         self.balance(available=1)
-        user = make_user("plain_forecast", password="secret123")
-        make_employee(
-            company=self.employee.employee_work_info.company_id,
-            email="plain_forecast@test.horilla",
-            user=user,
-        )
-        self.client.force_login(user)
+        self.login_employee()
         response = self.widget(RESET + timedelta(days=1), RESET + timedelta(days=3))
         self.assertContains(response, 'id="forecastedRequestWarning"', count=1)
         self.assertNotContains(response, 'id="forecastReport"')
@@ -1300,14 +1301,8 @@ class BalanceWidgetTests(ForecastBase):
         self.assertEqual(waiting[0]["dates"], other.start_date.strftime("%d %b %Y"))
 
     def test_an_employee_only_sees_the_balance(self):
-        user = make_user("forecast_plain", password="secret123")
-        make_employee(
-            company=self.employee.employee_work_info.company_id,
-            email="forecast_plain@test.horilla",
-            user=user,
-        )
         self.balance(available=1)
-        self.client.force_login(user)
+        self.login_employee()
         response = self.widget(RESET + timedelta(days=1), RESET + timedelta(days=3))
         self.assertFalse(response.context["can_see_forecast"])
         self.assertNotContains(response, 'id="forecastReport"')

@@ -14,6 +14,7 @@ from django.shortcuts import render
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
+from base.methods import filtersubordinates
 from horilla.decorators import login_required, permission_required
 
 
@@ -26,6 +27,51 @@ def _parse_period(request):
     from_date = today.replace(day=1)
     to_date = today.replace(day=calendar.monthrange(today.year, today.month)[1])
     return from_date, to_date
+
+
+def _stock(request):
+    """The assets the figures of the stock count: all with the view permission, else none."""
+    from asset.models import Asset
+
+    if request.user.has_perm("asset.view_asset"):
+        return Asset.objects.all()
+    return Asset.objects.none()
+
+
+def _allocations(request):
+    """Allocations of the caller and their reports, all with the view permission."""
+    from asset.models import AssetAssignment
+
+    return filtersubordinates(
+        request,
+        AssetAssignment.objects.all(),
+        "asset.view_assetassignment",
+        field="assigned_to_employee_id",
+    )
+
+
+def _requests(request):
+    """Asset requests of the caller and their reports, all with the view permission."""
+    from asset.models import AssetRequest
+
+    return filtersubordinates(
+        request,
+        AssetRequest.objects.all(),
+        "asset.view_assetrequest",
+        field="requested_employee_id",
+    )
+
+
+def _service_requests(request):
+    """Service requests by the rule of their list: all for those who handle them."""
+    from asset.models import AssetServiceRequest
+
+    return filtersubordinates(
+        request,
+        AssetServiceRequest.objects.all(),
+        "asset.change_assetassignment",
+        field="requested_employee_id",
+    )
 
 
 @login_required
@@ -43,30 +89,33 @@ def asset_kpi_data(request):
     (total / in-use / available counts, service requests, expiring soon) are
     live snapshots, independent of month.
     """
-    from asset.models import Asset, AssetRequest, AssetServiceRequest
-
     from_date, to_date = _parse_period(request)
+    stock = _stock(request)
 
     # Total assets reflects the full inventory, not the current-month filter
-    total_assets = Asset.objects.count()
-    in_use = Asset.objects.filter(asset_status="In use").count()
-    available = Asset.objects.filter(asset_status="Available").count()
-    not_available = Asset.objects.filter(asset_status="Not-Available").count()
+    total_assets = stock.count()
+    in_use = stock.filter(asset_status="In use").count()
+    available = stock.filter(asset_status="Available").count()
+    not_available = stock.filter(asset_status="Not-Available").count()
 
     # Pending requests raised this month, via asset_request_date (the actual
     # request date), not created_at
-    pending_requests = AssetRequest.objects.filter(
-        asset_request_status="Requested",
-        requested_employee_id__is_active=True,
-        asset_request_date__gte=from_date,
-        asset_request_date__lte=to_date,
-    ).count()
+    pending_requests = (
+        _requests(request)
+        .filter(
+            asset_request_status="Requested",
+            requested_employee_id__is_active=True,
+            asset_request_date__gte=from_date,
+            asset_request_date__lte=to_date,
+        )
+        .count()
+    )
 
     # Expiring soon (next 30 days) — forward-looking, independent of month
     today = timezone.now().date()
     expiring_soon_from_date = today
     expiring_soon_to_date = today + timedelta(days=30)
-    expiring_soon = Asset.objects.filter(
+    expiring_soon = stock.filter(
         expiry_date__gte=expiring_soon_from_date,
         expiry_date__lte=expiring_soon_to_date,
     ).count()
@@ -74,9 +123,11 @@ def asset_kpi_data(request):
     # Requests raised by active employees only: the Service Request list the
     # tile links to leaves out inactive employees' requests, so the count must
     # too or the tile and the list disagree.
-    service_requests = AssetServiceRequest.objects.filter(
-        status="Requested", requested_employee_id__is_active=True
-    ).count()
+    service_requests = (
+        _service_requests(request)
+        .filter(status="Requested", requested_employee_id__is_active=True)
+        .count()
+    )
 
     return JsonResponse(
         {
@@ -102,23 +153,22 @@ def asset_kpi_data(request):
 @login_required
 def asset_status_distribution(request):
     """Asset count by status."""
-    from asset.models import Asset
-
+    stock = _stock(request)
     statuses = [
         {
             "status": "In use",
             "label": _("In Use"),
-            "count": Asset.objects.filter(asset_status="In use").count(),
+            "count": stock.filter(asset_status="In use").count(),
         },
         {
             "status": "Available",
             "label": _("Available"),
-            "count": Asset.objects.filter(asset_status="Available").count(),
+            "count": stock.filter(asset_status="Available").count(),
         },
         {
             "status": "Not-Available",
             "label": _("Not Available"),
-            "count": Asset.objects.filter(asset_status="Not-Available").count(),
+            "count": stock.filter(asset_status="Not-Available").count(),
         },
     ]
 
@@ -128,15 +178,12 @@ def asset_status_distribution(request):
 @login_required
 def asset_by_category(request):
     """Asset count by category with in-use breakdown, across all assets."""
-    from asset.models import Asset
-
     categories = []
 
     try:
         data = (
-            Asset.objects.values(
-                "asset_category_id", "asset_category_id__asset_category_name"
-            )
+            _stock(request)
+            .values("asset_category_id", "asset_category_id__asset_category_name")
             .annotate(
                 total=Count("id"),
                 in_use=Count("id", filter=Q(asset_status="In use")),
@@ -171,9 +218,7 @@ def asset_by_category(request):
 @login_required
 def asset_request_status(request):
     """Asset request status breakdown across all requests."""
-    from asset.models import AssetRequest
-
-    requests_qs = AssetRequest.objects.all()
+    requests_qs = _requests(request)
     statuses = [
         {
             "status": "Requested",
@@ -198,15 +243,12 @@ def asset_request_status(request):
 @login_required
 def asset_value_by_category(request):
     """Total asset value by category, across all assets."""
-    from asset.models import Asset
-
     categories = []
 
     try:
         data = (
-            Asset.objects.values(
-                "asset_category_id", "asset_category_id__asset_category_name"
-            )
+            _stock(request)
+            .values("asset_category_id", "asset_category_id__asset_category_name")
             .annotate(
                 total_value=Coalesce(
                     Sum("asset_purchase_cost"), 0, output_field=DecimalField()
@@ -243,15 +285,13 @@ def asset_expiring_soon(request):
     show already-expired assets as "expiring soon" or hide genuinely upcoming
     expiries depending on where in the month today falls.
     """
-    from asset.models import Asset
-
     today = timezone.now().date()
     from_date, to_date = today, today + timedelta(days=30)
     assets = []
     total = 0
 
     try:
-        expiring = Asset.objects.filter(
+        expiring = _stock(request).filter(
             expiry_date__gte=from_date,
             expiry_date__lte=to_date,
         )
@@ -284,14 +324,12 @@ def asset_expiring_soon(request):
 @login_required
 def asset_recent_allocations(request):
     """Recently allocated assets within the current month."""
-    from asset.models import AssetAssignment
-
     from_date, to_date = _parse_period(request)
     allocations = []
     total = 0
 
     try:
-        recent = AssetAssignment.objects.filter(
+        recent = _allocations(request).filter(
             return_status__isnull=True,
             assigned_to_employee_id__is_active=True,
             assigned_date__gte=from_date,
@@ -337,13 +375,12 @@ def asset_department_distribution(request):
     happened to be recorded outside the current month, understating each
     department's real current holdings.
     """
-    from asset.models import AssetAssignment
-
     departments = []
 
     try:
         data = (
-            AssetAssignment.objects.filter(
+            _allocations(request)
+            .filter(
                 return_status__isnull=True,
                 assigned_to_employee_id__is_active=True,
             )
@@ -377,8 +414,6 @@ def asset_department_distribution(request):
 @login_required
 def asset_age_distribution(request):
     """Age distribution of the entire current asset fleet."""
-    from asset.models import Asset
-
     today = timezone.now().date()
     brackets = []
     try:
@@ -389,7 +424,7 @@ def asset_age_distribution(request):
             "3–5 years": 0,
             "5+ years": 0,
         }
-        for a in Asset.objects.filter(asset_purchase_date__isnull=False):
+        for a in _stock(request).filter(asset_purchase_date__isnull=False):
             age_years = (today - a.asset_purchase_date).days / 365.25
             if age_years < 1:
                 bracket_map["< 1 year"] += 1

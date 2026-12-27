@@ -80,6 +80,7 @@ from leave.methods import (
     decide_leave_cancellation,
     effective_requested_days,
     filter_conditional_leave_request,
+    may_see_leave_balance,
     parse_excel_date,
     request_leave_cancellation,
     reset_available_leave,
@@ -448,6 +449,8 @@ def leave_type_delete(request, obj_id):
 @manager_can_enter("leave.add_leaverequest")
 def get_employee_leave_types(request):
     employee_id = request.GET.get("employee_id")
+    if employee_id and not may_see_leave_balance(request, employee_id):
+        return handle_no_permission(request)
     form = (
         LeaveRequestUpdationForm()
         if request.GET.get("form")
@@ -3689,7 +3692,11 @@ def employee_leave(request):
     Returns:
     GET : return Json response of employee
     """
-    leaves = LeaveRequest.employees_on_leave_today(status=LEAVE_IN_EFFECT_STATUSES)
+    leaves = filtersubordinates(
+        request,
+        LeaveRequest.employees_on_leave_today(status=LEAVE_IN_EFFECT_STATUSES),
+        "leave.view_leaverequest",
+    )
     requests_ids = list(leaves.values_list("id", flat=True))
     today_holidays = Holidays.today_holidays().filter(is_specific=False)
     return render(
@@ -4003,6 +4010,12 @@ def leave_type_chart(request):
     Returns:
     GET : return Json response of labels, dataset.
     """
+    # Totals of the whole company: the same rule as the charts next to it.
+    if not (
+        request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
+    ):
+        return JsonResponse({"no_permission": True})
+
     day = date.today()
     if request.GET.get("date"):
         day = request.GET.get("date")
@@ -4308,6 +4321,8 @@ def employee_leave_details(request):
     employee = request.POST.get("employee_id")
     if not employee:
         return HorillaRedirect(request, message=_("No leave found matching the query."))
+    if not may_see_leave_balance(request, employee):
+        return handle_no_permission(request)
     date = request.POST.get("date", "")
     if request.POST["leave_type"] and request.POST["employee_id"]:
         leave_type_id = request.POST["leave_type"]
@@ -4459,6 +4474,13 @@ def leave_allocation_request_create(request):
     POST : return leave allocation request view
     """
     employee = request.user.employee_get
+    if request.method == "POST" and not employees_in_scope(
+        request,
+        request.POST.getlist("employee_id"),
+        "leave.add_leaveallocationrequest",
+        include_self=True,
+    ):
+        return handle_no_permission(request)
     form = LeaveAllocationRequestForm(initial={"employee_id": employee})
     form = choosesubordinates(request, form, "leave.add_leaveallocationrequest")
     form.fields["employee_id"].queryset = form.fields[
@@ -4593,6 +4615,13 @@ def leave_allocation_request_update(request, req_id):
     POST : return leave allocation request view
     """
     leave_allocation_request = LeaveAllocationRequest.objects.get(id=req_id)
+    if request.method == "POST" and not employees_in_scope(
+        request,
+        request.POST.getlist("employee_id"),
+        "leave.change_leaveallocationrequest",
+        include_self=True,
+    ):
+        return handle_no_permission(request)
     form = LeaveAllocationRequestForm(instance=leave_allocation_request)
     form = choosesubordinates(request, form, "leave.add_leaveallocationrequest")
     form.fields["employee_id"].queryset = form.fields[
@@ -5319,6 +5348,8 @@ def employee_available_leave_count(request):
         else None
     )
     referer = request.headers.get("Referer") or ""
+    if employee_id and not may_see_leave_balance(request, employee_id):
+        return handle_no_permission(request)
 
     if not employee_id and "user-request-view" in referer:
         employee_id = request.user.employee_get
@@ -5902,6 +5933,8 @@ def view_clashes(request, leave_request_id):
     This method is used to filter or view the leave clashes
     """
     record = get_object_or_404(LeaveRequest, id=leave_request_id)
+    if not _may_act_on_leave_request(request, record, "leave.view_leaverequest"):
+        return handle_no_permission(request)
 
     if record.status == "rejected" or record.status == "cancelled":
         overlapping_requests = LeaveRequest.objects.none()
@@ -6180,7 +6213,27 @@ if apps.is_installed("attendance"):
         GET : return attendance dates
         """
         if request.GET.get("employee_id"):
-            employee = Employee.objects.get(id=request.GET.get("employee_id"))
+            # The people the compensatory leave form offers this caller.
+            if not any(
+                employees_in_scope(
+                    request,
+                    [request.GET.get("employee_id")],
+                    perm,
+                    include_self=True,
+                )
+                for perm in (
+                    "leave.add_compensatoryleaverequest",
+                    "leave.change_compensatoryleaverequest",
+                )
+            ):
+                return handle_no_permission(request)
+            employee = Employee.objects.filter(
+                id=request.GET.get("employee_id")
+            ).first()
+            if employee is None:
+                return HorillaRedirect(
+                    request, message=_("No attendance found matching the query.")
+                )
             holiday_attendance = get_leave_day_attendance(employee)
             # Get a list of tuples containing (id, attendance_date)
             attendance_dates = list(
@@ -6337,7 +6390,7 @@ if apps.is_installed("attendance"):
             request.GET, my_comp_leave_requests_filtered
         ).qs
         comp_leave_requests_filtered = filtersubordinates(
-            request, comp_leave_requests_filtered, "leave.view_leaveallocationrequest"
+            request, comp_leave_requests_filtered, "leave.view_compensatoryleaverequest"
         )
 
         # Sort compensatory leave requests if requested
@@ -6814,31 +6867,28 @@ if apps.is_installed("recruitment"):
 
     @login_required
     def check_interview_conflicts(request):
+        """
+        How many interviews the employee holds on the days of a leave request.
+        """
         start_date = request.GET.get("start_date")
         end_date = request.GET.get("end_date")
         employee_id = request.GET.get("employee_id")
+        if not may_see_leave_balance(request, employee_id):
+            return handle_no_permission(request)
 
         try:
             start_date_obj = datetime.strptime(start_date, "%Y-%m-%d")
             end_date_obj = datetime.strptime(end_date, "%Y-%m-%d")
-            delta = start_date_obj - end_date_obj
-            date_list = [
-                start_date_obj + timedelta(days=i) for i in range(delta.days + 1)
-            ]
             InterviewSchedule = get_horilla_model_class(
                 app_label="recruitment", model="interviewschedule"
             )
 
             interviews = InterviewSchedule.objects.filter(
-                employee_id=employee_id, interview_date__in=date_list
+                employee_id=employee_id,
+                interview_date__range=(start_date_obj.date(), end_date_obj.date()),
             )
 
-            response = {
-                "interviews": list(
-                    interviews.values_list("candidate_id__name", flat=True)
-                ),
-            }
-            return JsonResponse(response)
+            return JsonResponse({"interviews": interviews.count()})
         except Exception as e:
             logger.error(e)
             return HorillaRedirect(

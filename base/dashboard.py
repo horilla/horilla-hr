@@ -15,6 +15,7 @@ from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
+from base.methods import managed_employees
 from horilla.date_range import clamp_date_range
 from horilla.decorators import login_required
 
@@ -715,7 +716,7 @@ def dashboard_department_headcount(request):
         from employee.models import Employee
 
         data = (
-            Employee.objects.filter(is_active=True)
+            managed_employees(request, Employee.objects.filter(is_active=True))
             .values("employee_work_info__department_id__department")
             .annotate(count=Count("id"))
             .order_by("-count")
@@ -772,7 +773,7 @@ def dashboard_gender_split(request):
             # "group" (count always 1) instead of aggregating by
             # department+gender.
             rows = (
-                Employee.objects.filter(is_active=True)
+                managed_employees(request, Employee.objects.filter(is_active=True))
                 .values(
                     "employee_work_info__department_id",
                     "employee_work_info__department_id__department",
@@ -815,7 +816,7 @@ def dashboard_gender_split(request):
             # (same fix as above) -- without it this would hit the same
             # one-row-per-employee GROUP BY bug.
             data = (
-                Employee.objects.filter(is_active=True)
+                managed_employees(request, Employee.objects.filter(is_active=True))
                 .values("gender")
                 .annotate(count=Count("id"))
                 .order_by("-count")
@@ -927,14 +928,18 @@ def dashboard_birthdays_anniversaries(request):
         # month), so the 10-item cap below keeps the most relevant entries.
         birthdays.sort(key=lambda x: abs(x["days_away"]))
 
-        # Work anniversaries — same current-month rule as birthdays.
-        for wi in (
-            EmployeeWorkInformation.objects.filter(
-                employee_id__is_active=True,
-                date_joining__month=today.month,
+        # Work anniversaries — same current-month rule as birthdays. Where the
+        # birthday setting is closed to the caller: their own people.
+        joined = EmployeeWorkInformation.objects.filter(
+            employee_id__is_active=True,
+            date_joining__month=today.month,
+        )
+        if birthdays_restricted:
+            joined = joined.filter(
+                employee_id__in=managed_employees(request, Employee.objects.all())
             )
-            .exclude(date_joining__isnull=True)
-            .select_related("employee_id")
+        for wi in joined.exclude(date_joining__isnull=True).select_related(
+            "employee_id"
         ):
             join = wi.date_joining
             this_year_ann = _this_month_date(join)

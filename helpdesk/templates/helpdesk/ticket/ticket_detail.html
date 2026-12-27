@@ -254,12 +254,14 @@
                                                     {{ item.comment.comment|sanitize_html }}
                                                 </div>
                                                 <div class="oh-btn-group" style="border: none">
-                                                    {% if request.user.employee_get|is_department_manager:ticket or perms.helpdesk.change_comment or request.user.employee_get == item.comment.employee_id %}
+                                                    {% ticket_allows 'change_comment' item.comment as can_change_comment %}
+                                                    {% if can_change_comment %}
                                                         <a class="oh-btn p-3 edit_comment" title="{% trans 'Edit' %}">
                                                             <ion-icon name="pencil-outline"></ion-icon>
                                                         </a>
                                                     {% endif %}
-                                                    {% if perms.helpdesk.delete_comment %}
+                                                    {% ticket_allows 'delete_comment' item.comment as can_delete_comment %}
+                                                    {% if can_delete_comment %}
                                                         <a
                                                             href="#" hx-post="{% url 'comment-delete' item.comment.id %}" hx-swap="none" hx-on::after-request="if(event.detail.successful){window.location.reload();}"
                                                             type="button"
@@ -503,7 +505,8 @@
                             </ul>
                             <div class="helpdesk__card-footer">
                                 <span class="helpdesk__card-label">{% trans "Tags:" %}</span>
-                                {% if perms.helpdesk.change_ticket or request.user.employee_get == ticket.employee_id or request.user.employee_get|is_department_manager:ticket %}
+                                {% ticket_allows 'change_ticket' ticket as can_change_ticket %}
+                                {% if can_change_ticket %}
                                     <div class="oh-helpdesk-selectbox">
                                         {{ tag_form.tags }}
                                     </div>
@@ -677,19 +680,22 @@
                                                 </div>
 
                                                 <!-- Cross mark for delete action (absolute positioned) -->
-                                                <span
-                                                    class="position-absolute"
-                                                    style="top: -6px; right: 0px; color: red; font-size: 16px; cursor: pointer"
-                                                    title="{% trans 'Delete attachment' %}"
-                                                    hx-post="{% url 'delete-ticket-document' attachment.id %}"
-                                                    hx-confirm="{% trans 'Are you sure you want to delete this file?' %}"
-                                                    hx-swap="none"
-                                                    hx-trigger="click"
-                                                    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
-                                                    onclick="deleteFile(event)"
-                                                >
-                                                    &times;
-                                                </span>
+                                                {% ticket_allows 'delete_attachment' attachment as can_delete_file %}
+                                                {% if can_delete_file %}
+                                                    <span
+                                                        class="position-absolute"
+                                                        style="top: -6px; right: 0px; color: red; font-size: 16px; cursor: pointer"
+                                                        title="{% trans 'Delete attachment' %}"
+                                                        hx-post="{% url 'delete-ticket-document' attachment.id %}"
+                                                        hx-confirm="{% trans 'Are you sure you want to delete this file?' %}"
+                                                        hx-swap="none"
+                                                        hx-trigger="click"
+                                                        hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
+                                                        onclick="deleteFile(event)"
+                                                    >
+                                                        &times;
+                                                    </span>
+                                                {% endif %}
                                             </a>
                                         {% endwith %}
                                     {% endfor %}

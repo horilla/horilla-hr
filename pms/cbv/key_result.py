@@ -17,7 +17,12 @@ from django.views import View
 from base.methods import closest_numbers
 from horilla.decorators import manager_can_enter
 from horilla.http.response import HorillaRedirect
-from horilla_views.cbv_methods import login_required, permission_required
+from horilla_audit.revert import can_revert
+from horilla_views.cbv_methods import (
+    AddOrChangePermissionMixin,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.history import HorillaHistoryView
 from horilla_views.generic.cbv.views import (
     HorillaCardView,
@@ -27,7 +32,6 @@ from horilla_views.generic.cbv.views import (
     HorillaNavView,
     TemplateView,
 )
-from horilla_audit.revert import can_revert
 from pms.filters import ActualKeyResultFilter
 from pms.forms import KRForm
 from pms.models import EmployeeKeyResult, KeyResult
@@ -177,6 +181,14 @@ class KeyResultCardView(HorillaCardView):
         super().__init__(**kwargs)
         self.search_url = reverse("key-result-card-view")
         self.view_id = "key-result-container"
+        user = self.request.user
+        self.actions = [
+            action
+            for action, perm in zip(
+                self.actions, ("pms.change_keyresult", "pms.delete_keyresult")
+            )
+            if user.has_perm(perm)
+        ]
 
     # def get_context_data(self, **kwargs):
     #     context =  super().get_context_data(**kwargs)
@@ -262,11 +274,13 @@ class KeyResultsDetailedView(HorillaDetailedView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter(perm="pms.add_keyresult"), name="dispatch")
-class KeyResultFormView(HorillaFormView):
+class KeyResultFormView(AddOrChangePermissionMixin, HorillaFormView):
     """
     form view for create and update key results
     """
 
+    # Managers create key results; changing one of the company needs the permission.
+    change_perm = "pms.change_keyresult"
     model = KeyResult
     form_class = KRForm
     new_display_title = _("Create Key result")
@@ -308,9 +322,7 @@ class KeyResultFormView(HorillaFormView):
 
 
 @method_decorator(login_required, name="dispatch")
-@method_decorator(
-    permission_required(perm="employee.delete_actiontype"), name="dispatch"
-)
+@method_decorator(permission_required(perm="pms.delete_keyresult"), name="dispatch")
 class DeleteKeyResults(View):
     """
     Handle deletion of key results.

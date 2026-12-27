@@ -25,7 +25,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.methods import (
     closest_numbers,
@@ -51,10 +51,11 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
-from horilla.http.values import request_values
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
+from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
+from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_automations.methods.methods import generate_choices
 from horilla_automations.methods.serialize import serialize_form
@@ -68,11 +69,15 @@ from pms.access import (
     can_comment_on_objective,
     can_delete_employee_objective,
     can_delete_feedback,
+    can_edit_employee_key_result,
     can_read_meeting_answers,
     can_respond_to_meeting,
     can_update_key_result_progress,
+    can_use_key_result,
     can_view,
     feedback_participants,
+    is_template_in_use,
+    visible_anonymous_feedback,
     visible_queryset,
 )
 from pms.filters import (
@@ -105,7 +110,6 @@ from pms.forms import (
 from pms.methods import (
     check_duplication,
     check_permission_feedback_detailed_view,
-    get_anonymous_feedbacks,
     pms_owner_and_manager_can_enter,
 )
 from pms.models import (
@@ -127,7 +131,6 @@ from pms.models import (
     QuestionOptions,
     QuestionTemplate,
 )
-from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -1461,8 +1464,35 @@ def key_result_view(request):
     return render(request, "okr/key_result/kr_dashboard_view.html", context=context)
 
 
+def may_add_key_result(user, employee_objective):
+    """The add permission, or the rule for editing key results of the objective."""
+    return user.has_perm("pms.add_employeekeyresult") or can_edit_employee_key_result(
+        user, employee_objective
+    )
+
+
+def _named_employee_objectives(obj_id, obj_type):
+    """The employee objectives named in the address: one id, or a list of ids.
+
+    Empty unless every item is a whole number and names an existing record.
+    """
+    try:
+        items = json.loads(obj_id)
+    except ValueError:
+        return []
+    if obj_type != "multiple":
+        items = [items]
+    if not isinstance(items, list) or not all(
+        str(item).isascii() and str(item).isdigit() for item in items
+    ):
+        return []
+    ids = parse_id_list(items)
+    objectives = list(EmployeeObjective.objects.filter(id__in=ids).order_by("id"))
+    return objectives if len(objectives) == len(ids) else []
+
+
 @login_required
-@manager_can_enter(perm="pms.add_employeekeyresult")
+@own_write_rule("manager of the objective")
 def key_result_creation(request, obj_id, obj_type):
     """
     This view is used to create key result,
@@ -1474,24 +1504,19 @@ def key_result_creation(request, obj_id, obj_type):
     """
 
     employee = request.user.employee_get
-    if obj_type == "individual":
-        objective = EmployeeObjective.objects.filter(id=int(obj_id))
-        start_date = None
-        end_date = None
-        for obj in objective:
-            start_date = obj.start_date
-            end_date = obj.end_date
+    # The same records are checked, shown and written below.
+    objectives = _named_employee_objectives(obj_id, obj_type)
+    if not objectives or not all(
+        may_add_key_result(request.user, objective) for objective in objectives
+    ):
+        return handle_no_permission(request)
+    if obj_type in ("individual", "multiple"):
         key_result_form = KeyResultForm(
-            employee=employee, initial={"start_date": start_date, "end_date": end_date}
-        )
-    elif obj_type == "multiple":
-        objective_ids = json.loads(obj_id)
-        for objective_id in objective_ids:
-            objective = EmployeeObjective.objects.filter(id=objective_id).first()
-            start_date = objective.start_date
-            end_date = objective.end_date
-        key_result_form = KeyResultForm(
-            employee=employee, initial={"start_date": start_date, "end_date": end_date}
+            employee=employee,
+            initial={
+                "start_date": objectives[-1].start_date,
+                "end_date": objectives[-1].end_date,
+            },
         )
     else:
         return HorillaRedirect(request, message=_("Invalid parameters"))
@@ -1506,7 +1531,7 @@ def key_result_creation(request, obj_id, obj_type):
         context["objective_ids"] = value
     if request.method == "POST":
         if obj_type == "individual":
-            employee_objective_id = EmployeeObjective.objects.get(id=int(obj_id))
+            employee_objective_id = objectives[0]
             form_key_result = KeyResultForm(
                 request.POST, initial={"employee_objective_id": employee_objective_id}
             )
@@ -1516,16 +1541,14 @@ def key_result_creation(request, obj_id, obj_type):
                 form.employee_objective_id = employee_objective_id
                 form.save()
                 messages.success(request, _("Key result created"))
-                return redirect(objective_detailed_view, obj_id)
+                return redirect(objective_detailed_view, employee_objective_id.pk)
             else:
                 context["key_result_form"] = form_key_result
 
         elif obj_type == "multiple":
             # If the objective is for job postion or department
             # The id will be list of objective id
-            objective_ids = json.loads(obj_id)
-            for objective_id in objective_ids:
-                objective = EmployeeObjective.objects.filter(id=objective_id).first()
+            for objective in objectives:
                 form_key_result = KeyResultForm(
                     request.POST, initial={"employee_objective_id": objective}
                 )
@@ -1541,13 +1564,13 @@ def key_result_creation(request, obj_id, obj_type):
                         request, "okr/key_result/key_result_creation.html", context
                     )
             messages.success(request, _("Key results created"))
-            return redirect(objective_list_view)
+            return redirect("objective-list-view")
     return render(request, "okr/key_result/key_result_creation.html", context)
 
 
 @login_required
 @hx_request_required
-@manager_can_enter(perm="pms.add_employeekeyresult")
+@own_write_rule("manager of the objective")
 def key_result_creation_htmx(request, id):
     """
     This view is used to create key result in objective detailed view,  using htmx
@@ -1570,6 +1593,8 @@ def key_result_creation_htmx(request, id):
     objective = EmployeeObjective.objects.filter(id=id).first()
     if not objective:
         return HttpResponse()
+    if not may_add_key_result(request.user, objective):
+        return handle_no_permission(request)
     if request.method == "POST":
         initial_data = {"employee_objective_id": objective}
         form_key_result = KeyResultForm(request.POST, initial=initial_data)
@@ -1586,7 +1611,7 @@ def key_result_creation_htmx(request, id):
 
 @login_required
 @hx_request_required
-@manager_can_enter(perm="pms.update_employeekeyresult")
+@own_write_rule("manager of the objective")
 def key_result_update(request, id):
     """
     This view is used to update key result, using htmx
@@ -1599,17 +1624,7 @@ def key_result_update(request, id):
     key_result = EmployeeKeyResult.objects.filter(id=id).first()
     if not key_result:
         return HttpResponse()
-    emp_objective = key_result.employee_objective_id
-    if not (
-        request.user.has_perm("pms.update_employeekeyresult")
-        or (
-            emp_objective
-            and (
-                request.user.employee_get in emp_objective.objective_id.managers.all()
-                or request.user.employee_get == emp_objective.employee_id
-            )
-        )
-    ):
+    if not can_edit_employee_key_result(request.user, key_result):
         messages.info(request, _("You don't have permission."))
         return HttpResponse()
     key_result_form = KeyResultForm(instance=key_result)
@@ -1669,16 +1684,7 @@ def feedback_creation(request):
         form = FeedbackForm(request.POST)
         form.fields["manager_id"].required = False
         if form.is_valid():
-            employees = form.data.getlist("subordinate_id")
-            if key_result_ids := request.POST.getlist("employee_key_results_id"):
-                for key_result_id in key_result_ids:
-                    key_result = EmployeeKeyResult.objects.filter(
-                        id=key_result_id
-                    ).first()
-                    feedback_form = form.save()
-                    feedback_form.employee_key_results_id.add(key_result)
             instance = form.save()
-            instance.subordinate_id.set(employees)
 
             messages.success(request, _("Feedback created successfully."))
             send_feedback_notifications(request, feedback=instance)
@@ -1765,16 +1771,7 @@ def feedback_update(request, id):
     if request.method == "POST":
         form = FeedbackForm(request.POST, instance=feedback)
         if form.is_valid():
-            employees = form.data.getlist("subordinate_id")
-            if key_result_ids := request.POST.getlist("employee_key_results_id"):
-                for key_result_id in key_result_ids:
-                    key_result = EmployeeKeyResult.objects.filter(
-                        id=key_result_id
-                    ).first()
-                    feedback_form = form.save()
-                    feedback_form.employee_key_results_id.add(key_result)
-            instance = form.save()
-            instance.subordinate_id.set(employees)
+            form.save()
             other_employees = check_duplication(
                 form.instance, form.instance.others_id.all()
             )
@@ -1889,15 +1886,7 @@ def feedback_list_search(request):
             review_cycle__icontains=feedback
         )
     # Anonymous feedbacks
-    anonymous_feedback = (
-        AnonymousFeedback.objects.filter(
-            anonymous_feedback_id=request.user.id, archive=False
-        )
-        if not request.user.has_perm("pms.view_feedback")
-        else AnonymousFeedback.objects.filter(archive=False)
-    )
-    related_anonymous_feedbacks = get_anonymous_feedbacks(employee_id)
-    anonymous_feedback = (related_anonymous_feedbacks | anonymous_feedback).distinct()
+    anonymous_feedback = visible_anonymous_feedback(request.user)
 
     context = filter_pagination_feedback(
         request, self_feedback, requested_feedback, all_feedback, anonymous_feedback
@@ -1936,17 +1925,7 @@ def feedback_list_view(request):
         # feedbacks to review if employee is a manager
         feedback_all = Feedback.objects.filter(manager_id=employee, archive=False)
     # Anonymous feedbacks
-    anonymous_feedback = (
-        AnonymousFeedback.objects.filter(
-            anonymous_feedback_id=request.user.id, archive=False
-        )
-        if not request.user.has_perm("pms.view_feedback")
-        else AnonymousFeedback.objects.filter(archive=False)
-    )
-    related_anonymous_feedbacks = get_anonymous_feedbacks(employee)
-    anonymous_feedback = (
-        related_anonymous_feedbacks.filter(archive=False) | anonymous_feedback
-    ).distinct()
+    anonymous_feedback = visible_anonymous_feedback(request.user).filter(archive=False)
     context = filter_pagination_feedback(
         request, feedback_own, feedback_requested, feedback_all, anonymous_feedback
     )
@@ -2238,6 +2217,8 @@ def feedback_answer_view(request, id, **kwargs):
         return HorillaRedirect(
             request, message=_("No Feedback found matching the query.")
         )
+    if not can_view(request.user, feedback):
+        return handle_no_permission(request)
 
     user = request.user
     employee = Employee.objects.filter(employee_user_id=user).first()
@@ -2351,6 +2332,9 @@ def feedback_detailed_view_status(request, id):
     ):
         messages.info(request, _("You don't have permission."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    if status not in dict(Feedback.STATUS_CHOICES):
+        messages.error(request, _("Invalid status."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     answer = Answer.objects.filter(feedback_id=feedback)
     if status == "Not Started" and answer:
         messages.warning(request, _("Feedback is already started"))
@@ -2453,7 +2437,6 @@ def get_feedback_overview(request, obj_id):
 
 @require_POST
 @login_required
-@manager_can_enter(perm="pms.delete_feedback")
 def feedback_archive(request, id):
     """
     this function is used to archive the feedback for employee
@@ -2466,6 +2449,8 @@ def feedback_archive(request, id):
         return HorillaRedirect(
             request, message=_("No Feedback found matching the query.")
         )
+    if not can_archive_feedback(request.user, feedback):
+        return handle_no_permission(request)
 
     if feedback.archive:
         feedback.archive = False
@@ -2507,8 +2492,14 @@ def get_collegues(request):
                 employees_queryset = EmployeeKeyResult.objects.filter(
                     employee_objective_id__employee_id=employee
                 )
-        else:
-            if employee and employee.employee_work_info:
+        elif employee and (
+            # the people the review form offers for this user
+            request.user.has_perm("pms.change_feedback")
+            or can_act_on_employee(
+                request.user, employee, "pms.add_feedback", allow_self=True
+            )
+        ):
+            if employee.employee_work_info:
                 if request.GET.get("data") == "colleagues":
                     department = employee.get_department()
                     # employee ids to exclude from collegue list
@@ -2591,10 +2582,7 @@ def question_creation(request, id):
     if request.method == "POST":
         form = QuestionForm(request.POST)
         question_template = QuestionTemplate.objects.get(id=id)
-        feedback_ongoing = Feedback.objects.filter(
-            question_template_id=question_template
-        ).first()
-        if feedback_ongoing:
+        if is_template_in_use(question_template):
             messages.info(request, _("Question template is used in feedback."))
             return redirect(question_template_detailed_view, id)
         if form.is_valid():
@@ -2625,6 +2613,7 @@ def question_creation(request, id):
 
 
 @login_required
+@manager_can_enter(perm="pms.view_questiontemplate")
 def question_view(request, id):
     """
     This view is used to  view  question object.
@@ -2664,7 +2653,7 @@ def question_view(request, id):
 
 
 @login_required
-@manager_can_enter(perm="pms.change_question")
+@permission_required("pms.change_question")
 @require_http_methods(["POST"])
 def question_update(request, temp_id, q_id):
     """
@@ -2677,7 +2666,10 @@ def question_update(request, temp_id, q_id):
 
     """
     if request.method == "POST":
-        question = Question.objects.get(id=q_id)
+        question = get_object_or_404(Question, id=q_id, template_id=temp_id)
+        if is_template_in_use(question.template_id):
+            messages.info(request, _("Question template is used in feedback."))
+            return redirect(question_template_detailed_view, temp_id)
         form = QuestionForm(request.POST, instance=question)
         if form.is_valid():
             question_type = form.cleaned_data["question_type"]
@@ -2722,7 +2714,7 @@ def question_update(request, temp_id, q_id):
 
 @require_POST
 @login_required
-@manager_can_enter(perm="pms.delete_question")
+@permission_required("pms.delete_question")
 def question_delete(request, id):
     """
     This view is used to  delete  question object.
@@ -2734,8 +2726,11 @@ def question_delete(request, id):
 
     try:
         # Code that may trigger the FOREIGN KEY constraint failed error
-        question = Question.objects.filter(id=id).first()
-        temp_id = question.template_id.id
+        question = Question.objects.get(id=id)
+        if is_template_in_use(question.template_id):
+            return HorillaRedirect(
+                request, message=_("Question template is used in feedback.")
+            )
         QuestionOptions.objects.filter(question_id=question).delete()
         question.delete()
         messages.success(request, _("Question deleted successfully!"))
@@ -2859,7 +2854,7 @@ def question_template_related_view(request, template_id, **kwargs):
 
 @login_required
 @hx_request_required
-@manager_can_enter(perm="pms.change_questiontemplate")
+@permission_required("pms.change_questiontemplate")
 def question_template_update(request, template_id):
     """
     This view is used to  update  question template object.
@@ -2885,7 +2880,7 @@ def question_template_update(request, template_id):
 
 @require_POST
 @login_required
-@manager_can_enter(perm="pms.delete_questiontemplate")
+@permission_required("pms.delete_questiontemplate")
 def question_template_delete(request, template_id):
     """
     This view is used to  delete  question template object.
@@ -2967,7 +2962,7 @@ def period_create(request):
 
 
 @login_required
-@manager_can_enter(perm="pms.change_period")
+@permission_required("pms.change_period")
 def period_update(request, period_id):
     """
     This view is used to update period objects.
@@ -2992,7 +2987,7 @@ def period_update(request, period_id):
 
 @require_POST
 @login_required
-@manager_can_enter(perm="pms.delete_period")
+@permission_required("pms.delete_period")
 def period_delete(request, period_id):
     """
     This view is used to delete period objects.
@@ -3559,17 +3554,12 @@ def edit_anonymous_feedback(request, obj_id):
     """
     feedback = AnonymousFeedback.objects.get(id=obj_id)
     # checking feedback owner
-    if str(request.user.id) == feedback.anonymous_feedback_id or request.user.has_perm(
-        "pms.change_anonymousfeedback"
-    ):
+    if can_archive_anonymous_feedback(request.user, feedback):
         form = AnonymousFeedbackForm(instance=feedback)
-        anonymous_id = request.user.id
         if request.method == "POST":
             form = AnonymousFeedbackForm(request.POST, instance=feedback)
             if form.is_valid():
-                feedback = form.save(commit=False)
-                feedback.anonymous_feedback_id = anonymous_id
-                feedback.save()
+                form.save()  # the author stays the one who wrote it
                 return HorillaRedirect(request)
         context = {"form": form, "create": False}
         return render(request, "anonymous/anonymous_feedback_form.html", context)
@@ -3594,9 +3584,7 @@ def archive_anonymous_feedback(request, obj_id):
         )
 
     # checking feedback owner
-    if str(request.user.id) == feedback.anonymous_feedback_id or request.user.has_perm(
-        "pms.anonymousfeedback"
-    ):
+    if can_archive_anonymous_feedback(request.user, feedback):
         if feedback.archive:
             feedback.archive = False
             feedback.save()
@@ -3657,7 +3645,7 @@ def view_single_anonymous_feedback(request, obj_id):
     Returns:
     Renders the 'anonymous/single_view.html' template with the details of the specified anonymous feedback.
     """
-    feedback = AnonymousFeedback.objects.get(id=obj_id)
+    feedback = get_object_or_404(visible_anonymous_feedback(request.user), id=obj_id)
     return render(request, "anonymous/single_view.html", {"feedback": feedback})
 
 
@@ -3684,11 +3672,14 @@ def employee_keyresult_creation(request, emp_obj_id):
         cleaned_data = {
             key: value if len(value) > 1 else value[0] for key, value in data.lists()
         }
-        if not cleaned_data.get("employee_objective_id"):
-            cleaned_data["employee_objective_id"] = emp_obj_id
-        emp_key_result = EmployeeKeyResultForm(initial=cleaned_data)
+        new_key_result = EmployeeKeyResult(employee_objective_id=emp_objective)
+        emp_key_result = EmployeeKeyResultForm(
+            initial=cleaned_data, instance=new_key_result
+        )
         if request.method == "POST":
-            emp_key_result = EmployeeKeyResultForm(request.POST)
+            emp_key_result = EmployeeKeyResultForm(
+                request.POST, instance=new_key_result
+            )
             if emp_key_result.is_valid():
                 emp_key_result.save()
                 emp_objective.update_objective_progress()
@@ -3722,7 +3713,7 @@ def employee_keyresult_creation(request, emp_obj_id):
 
 @login_required
 @hx_request_required
-@manager_can_enter(perm="pms.add_employeekeyresult")
+@own_write_rule("manager of the objective")
 def employee_keyresult_update(request, kr_id):
     """
     This function is for update employee keyresult, and returns a employee keyresult form.
@@ -3733,6 +3724,8 @@ def employee_keyresult_update(request, kr_id):
             employee keyresult updated, and returnes to employee objective details view
     """
     emp_kr = EmployeeKeyResult.objects.get(id=kr_id)
+    if not can_edit_employee_key_result(request.user, emp_kr):
+        return handle_no_permission(request)
     employee = emp_kr.employee_objective_id.employee_id
     data = request.GET.copy()
     if len(data) > 1:
@@ -3833,6 +3826,9 @@ def employee_keyresult_update_status(request, kr_id):
         )
     ):
         status = request.POST.get("key_result_status")
+        if status not in dict(EmployeeKeyResult.STATUS_CHOICES):
+            messages.error(request, _("Invalid status."))
+            return HorillaRedirect(request)
         emp_kr.status = status
         emp_kr.save()
         messages.success(request, _("Key result status changed to {}.").format(status))
@@ -3851,9 +3847,10 @@ def key_result_current_value_update(request):
     This method is used to update keyresult current value
     """
     try:
-        current_value = eval_validate(request.POST.get("current_value"))
-        emp_kr_id = eval_validate(request.POST.get("emp_key_result_id"))
-        emp_kr = EmployeeKeyResult.objects.get(id=emp_kr_id)
+        current_value = int(request.POST.get("current_value"))
+        emp_kr = EmployeeKeyResult.objects.get(
+            id=int(request.POST.get("emp_key_result_id"))
+        )
         if (
             request.user.has_perm("pms.change_objective")
             or request.user.has_perm("pms.change_employeeobjective")
@@ -3877,6 +3874,7 @@ def key_result_current_value_update(request):
             messages.info(
                 request, _("You don't have permission to update the current value")
             )
+            return JsonResponse({"type": "error"}, status=403)
         # Return JSON response with updated progress
         return JsonResponse(
             {
@@ -3886,8 +3884,7 @@ def key_result_current_value_update(request):
                 "pk": emp_kr.employee_objective_id.pk,
             }
         )
-    except Exception as e:
-        print(e)
+    except (TypeError, ValueError, EmployeeKeyResult.DoesNotExist):
         return JsonResponse({"type": "error"})
 
 
@@ -3901,6 +3898,8 @@ def get_keyresult_data(request):
         request.GET.get("key_result_id") if request.GET.get("key_result_id") else None
     )
     key_result = KeyResult.objects.filter(id=key_id).first()
+    if key_result and not can_use_key_result(request.user, key_result):
+        return handle_no_permission(request)
     if key_result:
         if request.GET.get("data-update") == "target_value":
             return HttpResponse(

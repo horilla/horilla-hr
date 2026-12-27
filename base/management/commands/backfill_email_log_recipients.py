@@ -8,8 +8,8 @@ a single-address EmailField, so the column holds the stringified list, e.g.
 Finds rows whose `to` parses as a Python list literal, fixes the first
 address in place and, for a list with more than one address, creates one
 additional row per extra address (copying the other fields, with created_at
-restored to the original row's timestamp). Prints what it would do unless
---apply is given.
+restored to the original row's timestamp, and without a recipient). Prints
+what it would do unless --apply is given.
 """
 
 import ast
@@ -82,8 +82,10 @@ class Command(BaseCommand):
                         status=log.status,
                         company_id=log.company_id,
                     )
+                    # An old mail: who carries the address today says nothing
+                    # about who received it, so the row names no recipient.
                     EmailLog.objects.filter(pk=new_log.pk).update(
-                        created_at=log.created_at
+                        created_at=log.created_at, employee=None
                     )
         verb = "Done" if apply else "Dry run"
         self.stdout.write(

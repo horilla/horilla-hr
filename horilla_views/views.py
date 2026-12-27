@@ -46,7 +46,6 @@ from horilla.export_safety import (
 )
 from horilla.http.response import HorillaRedirect
 from horilla.signals import post_generic_delete, pre_generic_delete
-from horilla_views.delete_rules import delete_refusal
 from horilla_views import models
 from horilla_views.cbv_methods import (
     get_nested_field,
@@ -55,6 +54,7 @@ from horilla_views.cbv_methods import (
     login_required,
     referrer_path,
 )
+from horilla_views.delete_rules import delete_refusal
 from horilla_views.forms import SavedFilterForm
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
@@ -953,7 +953,7 @@ def _plain_xlsx(file_name, headers, rows):
     widths = [len(str(header)) for header in headers]
     for col, header in enumerate(headers, start=1):
         cell = ws.cell(row=1, column=col)
-        cell.value = header
+        cell.value = safe_cell(header)
         cell.fill = fill
         cell.font = Font(bold=True)
         cell.border = border
@@ -1045,12 +1045,12 @@ def render_export_file(
             ws.add_image(img, "A1")
 
         ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=total_columns)
-        ws.cell(row=1, column=1).value = company_name
+        ws.cell(row=1, column=1).value = safe_cell(company_name)
         ws.cell(row=1, column=1).font = Font(size=14, bold=True)
         ws.cell(row=1, column=1).alignment = center
 
         ws.merge_cells(start_row=2, start_column=1, end_row=3, end_column=total_columns)
-        ws.cell(row=2, column=1).value = file_name
+        ws.cell(row=2, column=1).value = safe_cell(file_name)
         ws.cell(row=2, column=1).font = Font(size=14, bold=True, color="FF0000")
         ws.cell(row=2, column=1).alignment = center
 
@@ -1062,7 +1062,7 @@ def render_export_file(
 
         for col, header in enumerate(headers, start=1):
             cell = ws.cell(row=HEADER_ROW, column=col)
-            cell.value = header
+            cell.value = safe_cell(header)
             cell.fill = header_fill
             cell.font = header_font
             cell.border = border

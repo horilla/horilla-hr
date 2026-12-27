@@ -19,6 +19,7 @@ from base.cbv.work_shift_tab import WorkAndShiftTabView
 from base.context_processors import enable_profile_edit
 from base.forms import AddToUserGroupForm
 from employee import views
+from employee.cbv.accessibility import may_open_profile, may_read_employee
 from employee.cbv.document_request import DocumentIndividualTabShell
 from employee.filters import EmployeeFilter
 from employee.history import (
@@ -30,6 +31,7 @@ from employee.history import (
 from employee.models import Employee
 from horilla import settings
 from horilla.http.response import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaProfileView
 from horilla_views.history_access import NO_SALARY
@@ -49,6 +51,7 @@ class EmployeeProfileView(HorillaProfileView):
     filter_class = EmployeeFilter
     push_url = "employee-view-individual"
     key_name = "obj_id"
+    record_rule = staticmethod(may_open_profile)
 
     def get_queryset(self):
         return Employee.objects.entire()
@@ -63,10 +66,13 @@ class EmployeeProfileView(HorillaProfileView):
             return redirect("login")
 
         obj_id = kwargs.get("pk")
-        if not Employee.objects.entire().filter(id=obj_id).exists():
+        profile = Employee.objects.entire().filter(id=obj_id).first()
+        if profile is None:
             return HorillaRedirect(
                 request, message=_("No employee found matching the query.")
             )
+        if not self.record_rule(request.user, profile):
+            return handle_no_permission(request)
 
         employee = request.user.employee_get
         pk = obj_id
@@ -238,6 +244,10 @@ class EmployeeProfileView(HorillaProfileView):
         context = super().get_context_data(**kwargs)
         context["send_mail_url"] = reverse(
             "send-mail-employee", args=[self.kwargs.get("pk")]
+        )
+        # Somebody who may only look at the page sees no contact data on it
+        context["hide_contact"] = not may_read_employee(
+            self.request.user, context["object"]
         )
         return context
 

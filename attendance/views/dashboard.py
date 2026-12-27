@@ -29,7 +29,7 @@ from attendance.models import (
     AttendanceValidationCondition,
 )
 from attendance.views.views import strtime_seconds
-from base.methods import filtersubordinates, paginator_qry
+from base.methods import filtersubordinates, get_subordinate_employee_ids, paginator_qry
 from base.models import Department
 from base.templatetags.basefilters import is_reportingmanager
 from employee.models import Employee
@@ -63,6 +63,14 @@ def find_expected_attendances(request, week_day):
     This method is used to find count of expected attendances for the week day
     """
     employees = Employee.objects.filter(is_active=True)
+    if not request.user.has_perm("attendance.view_attendance"):
+        # The people whose attendance the caller sees, as in the counts above.
+        employees = employees.filter(
+            id__in=[
+                *get_subordinate_employee_ids(request),
+                request.user.employee_get.id,
+            ]
+        )
     if apps.is_installed("leave"):
         LeaveRequest = get_horilla_model_class(app_label="leave", model="leaverequest")
         on_leave = LeaveRequest.objects.filter(status="Approved")
@@ -127,6 +135,9 @@ def on_break_employees(request):
     today = datetime.today()
     early_outs = AttendanceLateComeEarlyOut.objects.filter(
         type="early_out", attendance_id__attendance_date=today
+    )
+    early_outs = filtersubordinates(
+        request, early_outs, "attendance.view_attendancelatecomeearlyout"
     )
     context = {
         "on_break": early_outs,
@@ -407,7 +418,11 @@ def pending_hours(request):
     """
     pending hours chart dashboard view
     """
-    records = AttendanceOverTimeFilter(request.GET).qs
+    records = filtersubordinates(
+        request,
+        AttendanceOverTimeFilter(request.GET).qs,
+        "attendance.view_attendanceovertime",
+    )
     labels = list(Department.objects.values_list("department", flat=True))
     data = {
         "labels": labels,

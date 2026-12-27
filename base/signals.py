@@ -586,7 +586,8 @@ def _sync_export_permissions():
     from django.contrib.contenttypes.models import ContentType
 
     no_permission_models = settings.NO_PERMISSION_MODALS
-    for app_label in _ALL_HRMS_APP_LABELS:
+    # Surveys are in the permission matrix too, but in no default group.
+    for app_label in (*_ALL_HRMS_APP_LABELS, "surveys"):
         if not _is_app_available(app_label):
             continue
         for content_type in ContentType.objects.filter(app_label=app_label):

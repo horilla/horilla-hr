@@ -13,8 +13,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accessibility.methods import can_edit_own_profile, check_is_accessible
+from accessibility.methods import can_edit_own_profile
 from employee.bulk_update import bulk_update_employees
+from employee.cbv.accessibility import may_browse_directory
 from employee.filters import (
     DisciplinaryActionFilter,
     DocumentRequestFilter,
@@ -34,7 +35,6 @@ from employee.models import (
 from employee.policies import _visible_policies
 from employee.views import can_access_document, work_info_export, work_info_import
 from horilla.decorators import check_manager
-from horilla.methods import get_accessibility_cache_key
 from horilla.privilege import can_modify_employee_account
 from horilla_api.api_decorators.base.decorators import permission_required
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
@@ -44,6 +44,7 @@ from notifications.signals import notify
 
 from ...api_decorators.base.decorators import (
     _moves_record_to_other_employee,
+    _payload_employee_ids,
     approver_permission_required,
     manager_or_owner_permission_required,
     manager_or_perm_for_target,
@@ -286,12 +287,7 @@ def directory_is_accessible(request):
     new exposure relative to what this endpoint returned before, and it is
     worth deciding deliberately rather than inheriting.
     """
-    employee = getattr(request.user, "employee_get", None)
-    if not employee:
-        return False
-    return check_is_accessible(
-        "employee_view", get_accessibility_cache_key(request), employee
-    )
+    return may_browse_directory(request)
 
 
 class EmployeeListAPIView(APIView):
@@ -322,7 +318,7 @@ class EmployeeListAPIView(APIView):
         #
         # Honouring the same grant, additively: everything that resolved
         # before still resolves, this only adds the accessibility path.
-        if user.has_perm("employee.view_employee") or directory_is_accessible(request):
+        if directory_is_accessible(request):
             pass  # employees_queryset is already all employees
         else:
             subordinate_qs = user.employee_get.get_subordinate_employees()
@@ -369,6 +365,22 @@ class EmployeeBankDetailsAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    def own_details_closed(self, request, employee_id, perm):
+        """
+        The own bank details follow the profile edit switch, as the own profile
+        does (``EmployeeAPIView.put``). None when the caller may go on.
+        """
+        if (
+            str(employee_id) != str(request.user.employee_get.pk)
+            or request.user.has_perm(perm)
+            or can_edit_own_profile(request.user)
+        ):
+            return None
+        return Response(
+            {"error": _("Profile editing is disabled.")},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     def get_queryset(self):
         # Handle schema generation for DRF-YASG
         if getattr(self, "swagger_fake_view", False):
@@ -401,6 +413,13 @@ class EmployeeBankDetailsAPIView(APIView):
         EmployeeBankDetails, "employee.add_employeebankdetails"
     )
     def post(self, request):
+        closed = self.own_details_closed(
+            request,
+            request.data.get("employee_id"),
+            "employee.add_employeebankdetails",
+        )
+        if closed is not None:
+            return closed
         serializer = EmployeeBankDetailsSerializer(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -419,6 +438,11 @@ class EmployeeBankDetailsAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
 
+        closed = self.own_details_closed(
+            request, bank_detail.employee_id_id, "employee.change_employeebankdetails"
+        )
+        if closed is not None:
+            return closed
         serializer = EmployeeBankDetailsSerializer(bank_detail, data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -433,6 +457,13 @@ class EmployeeBankDetailsAPIView(APIView):
     def delete(self, request, pk):
         try:
             bank_detail = EmployeeBankDetails.objects.get(pk=pk)
+            closed = self.own_details_closed(
+                request,
+                bank_detail.employee_id_id,
+                "employee.change_employeebankdetails",
+            )
+            if closed is not None:
+                return closed
             bank_detail.delete()
         except EmployeeBankDetails.DoesNotExist:
             return Response(
@@ -923,16 +954,30 @@ class DocumentRequestAPIView(APIView):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
-    @manager_permission_required("horilla_documents.change_documentrequests")
+    @manager_permission_required("horilla_documents.change_documentrequest")
     def put(self, request, pk):
         document_request = self.get_object(pk)
         # A request can be addressed to multiple employees, so editing it requires the
-        # permission or managing all addressees, not just one (GHSA-97wm-28fj-g4pj).
-        if not request.user.has_perm("horilla_documents.change_documentrequests"):
+        # permission or managing all addressees, not just one (GHSA-97wm-28fj-g4pj),
+        # the present ones and the ones the body names.
+        if not request.user.has_perm("horilla_documents.change_documentrequest"):
             employee = request.user.employee_get
-            addressees = document_request.employee_id.all()
-            if not addressees or any(
-                not check_manager(employee, addressee) for addressee in addressees
+            addressees = list(document_request.employee_id.all())
+            named_ids = set(_payload_employee_ids(request))
+            named = [
+                addressee
+                for addressee in Employee.objects.filter(
+                    pk__in=[value for value in named_ids if value.isdecimal()]
+                )
+                if addressee != employee
+            ]
+            if (
+                not addressees
+                or len(named) != len(named_ids)
+                or any(
+                    not check_manager(employee, addressee)
+                    for addressee in [*addressees, *named]
+                )
             ):
                 return Response(
                     {

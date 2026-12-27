@@ -15,8 +15,13 @@ from helpdesk.methods import (
     TICKET_RAISED,
     TICKET_REPLIED,
     TICKET_STATUS,
-    is_department_manager,
+    can_change_comment,
+    can_delete_attachment,
+    can_delete_comment,
+    can_view_ticket,
+    is_ticket_allocated_to,
     notify_ticket,
+    ticket_of_attachment,
 )
 from helpdesk.models import (
     FAQ,
@@ -56,22 +61,6 @@ def object_check(cls, pk):
         return obj
     except cls.DoesNotExist:
         return None
-
-
-def can_access_ticket(request, ticket):
-    """
-    Viewer perm, ticket owner, owner's reporting manager, department
-    manager of the ticket, or an assignee.
-    """
-    user = request.user
-    employee = user.employee_get
-    return bool(
-        user.has_perm("helpdesk.view_ticket")
-        or ticket.employee_id.get_reporting_manager() == employee
-        or is_department_manager(request, ticket)
-        or ticket.employee_id == employee
-        or employee in ticket.assigned_to.all()
-    )
 
 
 CLOSING_STATUSES = ("resolved", "canceled")
@@ -520,7 +509,7 @@ class CommentGetCreateAPIView(APIView):
         ticket = object_check(Ticket, ticket_id)
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
-        if not can_access_ticket(request, ticket):
+        if not can_view_ticket(request, ticket):
             return Response({"error": _("Permission denied")}, status=403)
         comments = Comment.objects.filter(ticket_id=ticket_id)
         paginator = HorillaPageNumberPagination()
@@ -535,7 +524,7 @@ class CommentGetCreateAPIView(APIView):
             return Response({"error": _("Ticket not found")}, status=404)
         data = request.data.copy()
         data["ticket_id"] = ticket_id
-        if not can_access_ticket(request, ticket):
+        if not can_view_ticket(request, ticket):
             return Response({"error": _("Permission denied")}, status=403)
         data["employee_id_write"] = request.user.employee_get.id
         serializer = CommentSerializer(data=data)
@@ -558,7 +547,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
         comment = object_check(Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
-        if not can_access_ticket(request, comment.ticket):
+        if not can_view_ticket(request, comment.ticket):
             return Response({"error": _("Permission denied")}, status=403)
         serializer = CommentSerializer(comment)
         return Response(serializer.data, status=200)
@@ -568,10 +557,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
         comment = object_check(Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
-        # Check if user owns the comment
-        if comment.employee_id != request.user.employee_get or not can_access_ticket(
-            request, comment.ticket
-        ):
+        if not can_change_comment(request, comment):
             return Response({"error": _("Permission denied")}, status=403)
         # Only the text of a comment can change: not the ticket it belongs to,
         # nor who wrote it.
@@ -589,11 +575,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
         comment = object_check(Comment, pk)
         if comment is None:
             return Response({"error": _("Comment not found")}, status=404)
-        # Check if user owns the comment or has permission
-        if (
-            comment.employee_id != request.user.employee_get
-            and not request.user.has_perm("helpdesk.delete_comment")
-        ) or not can_access_ticket(request, comment.ticket):
+        if not can_delete_comment(request, comment):
             return Response({"error": _("Permission denied")}, status=403)
         try:
             comment.delete()
@@ -625,7 +607,7 @@ class AttachmentGetCreateAPIView(APIView):
         # ticket may list what is attached to it.
         if ticket is None:
             return Response({"error": _("Ticket not found")}, status=404)
-        if not can_access_ticket(request, ticket):
+        if not can_view_ticket(request, ticket):
             return Response({"error": _("Permission denied")}, status=403)
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(attachments, request)
@@ -636,10 +618,12 @@ class AttachmentGetCreateAPIView(APIView):
         """Create an attachment on the ticket or comment named in the URL or the body."""
         # Not ``.copy()``: a large upload is a temporary file on disk, which cannot be deep-copied.
         data = dict(request.data.items())
+        # The address says where the file goes: a comment brings its own ticket.
         if ticket_id:
             data["ticket_id"] = ticket_id
         if comment_id:
             data["comment_id"] = comment_id
+            data.pop("ticket_id", None)
         upload = request.FILES.get("file")
         if upload is not None and upload.size > MAX_ATTACHMENT_BYTES:
             return Response({"file": [_("The File Is Larger Than 10 MB.")]}, status=400)
@@ -653,7 +637,13 @@ class AttachmentGetCreateAPIView(APIView):
                 return Response(
                     {"error": _("ticket_id or comment_id required")}, status=400
                 )
-            if not can_access_ticket(request, ticket):
+            if not can_view_ticket(request, ticket) or (
+                comment
+                and (
+                    comment.ticket_id != ticket.pk
+                    or not can_change_comment(request, comment)
+                )
+            ):
                 return Response({"error": _("Permission denied")}, status=403)
             attachment = serializer.save()
             return Response(
@@ -672,10 +662,7 @@ class AttachmentGetDeleteAPIView(APIView):
         attachment = object_check(Attachment, pk)
         if attachment is None:
             return Response({"error": _("Attachment not found")}, status=404)
-        ticket = attachment.ticket or (
-            attachment.comment.ticket if attachment.comment else None
-        )
-        if not can_access_ticket(request, ticket):
+        if not can_view_ticket(request, ticket_of_attachment(attachment)):
             return Response({"error": _("Permission denied")}, status=403)
         serializer = AttachmentSerializer(attachment)
         return Response(serializer.data, status=200)
@@ -685,12 +672,7 @@ class AttachmentGetDeleteAPIView(APIView):
         attachment = object_check(Attachment, pk)
         if attachment is None:
             return Response({"error": _("Attachment not found")}, status=404)
-        ticket = attachment.ticket or (
-            attachment.comment.ticket if attachment.comment else None
-        )
-        if not request.user.has_perm("helpdesk.delete_attachment") and not (
-            ticket and can_access_ticket(request, ticket)
-        ):
+        if not can_delete_attachment(request, attachment):
             return Response({"error": _("Permission denied")}, status=403)
         try:
             attachment.delete()
@@ -723,6 +705,14 @@ class ClaimRequestGetCreateAPIView(APIView):
         data["employee_id_write"] = request.user.employee_get.id
         serializer = ClaimRequestSerializer(data=data)
         if serializer.is_valid():
+            # As on the web: the people the ticket was raised on, and those who
+            # may already open it.
+            ticket = serializer.validated_data["ticket_id"]
+            if not (
+                is_ticket_allocated_to(request.user.employee_get, ticket)
+                or can_view_ticket(request, ticket)
+            ):
+                return Response({"error": _("Permission denied")}, status=403)
             claim_request = serializer.save()
             return Response(
                 ClaimRequestSerializer(claim_request).data,
@@ -781,6 +771,7 @@ class DepartmentManagerGetCreateAPIView(APIView):
             return DepartmentManager.objects.none()
         return DepartmentManager.objects.all()
 
+    @permission_required("helpdesk.view_departmentmanager")
     def get(self, request):
         """List department managers."""
         department_managers = self.get_queryset()
@@ -804,6 +795,7 @@ class DepartmentManagerGetUpdateDeleteAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @permission_required("helpdesk.view_departmentmanager")
     def get(self, _request, pk):
         """Retrieve department manager data."""
         department_manager = object_check(DepartmentManager, pk)

@@ -17,10 +17,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
-from base.methods import filtersubordinates
+from base.methods import filtersubordinates, managed_employees
 from base.models import ShiftRequest, WorkTypeRequest
 from employee.models import Employee
 from horilla.decorators import login_required, manager_can_enter
+from horilla_documents.access import visible_documents
 from horilla_documents.models import Document
 
 EMPLOYEE_PERM = "employee.view_employee"
@@ -53,9 +54,10 @@ def _period_bounds(request):
     return from_date, to_date
 
 
-def _active_employees():
-    """Active employees in the selected company, as the employee list shows."""
-    return Employee.objects.filter(is_active=True)
+def _active_employees(request):
+    """Active employees in the selected company, as the employee list shows; a
+    reporting manager without the view permission gets their own people."""
+    return managed_employees(request, Employee.objects.filter(is_active=True))
 
 
 def _can_view_documents(request):
@@ -124,10 +126,13 @@ def employee_kpi_data(request):
     return JsonResponse(
         {
             "document_requests": (
-                Document.objects.filter(
-                    status="requested",
-                    employee_id__is_active=True,
-                    document_request_id__isnull=False,
+                visible_documents(
+                    request,
+                    Document.objects.filter(
+                        status="requested",
+                        employee_id__is_active=True,
+                        document_request_id__isnull=False,
+                    ),
                 ).count()
                 if show_documents
                 else None
@@ -151,7 +156,7 @@ DISTRIBUTION_LABELS = {
 }
 
 
-def _distribution(field):
+def _distribution(request, field):
     """Active employee headcount grouped by a work-information relation.
 
     Employees with no value land in an "unassigned" bucket (id None) so the
@@ -160,7 +165,7 @@ def _distribution(field):
     key_id = f"employee_work_info__{field}_id"
     key_label = f"{key_id}__{DISTRIBUTION_LABELS[field]}"
     rows = (
-        _active_employees()
+        _active_employees(request)
         .values(key_id, key_label)
         .annotate(count=Count("id"))
         .order_by("-count")
@@ -179,21 +184,21 @@ def _distribution(field):
 @manager_can_enter(EMPLOYEE_PERM)
 def employee_by_work_type(request):
     """Active employees by work type."""
-    return JsonResponse({"items": _distribution("work_type")})
+    return JsonResponse({"items": _distribution(request, "work_type")})
 
 
 @login_required
 @manager_can_enter(EMPLOYEE_PERM)
 def employee_by_shift(request):
     """Active employees by assigned shift."""
-    return JsonResponse({"items": _distribution("shift")})
+    return JsonResponse({"items": _distribution(request, "shift")})
 
 
 @login_required
 @manager_can_enter(EMPLOYEE_PERM)
 def employee_by_department(request):
     """Active employees by department."""
-    return JsonResponse({"items": _distribution("department")})
+    return JsonResponse({"items": _distribution(request, "department")})
 
 
 REPORTING_MANAGER_LIMIT = 10
@@ -210,7 +215,7 @@ def employee_department_positions(request):
     key_dept = "employee_work_info__department_id"
     key_pos = "employee_work_info__job_position_id"
     rows = list(
-        _active_employees()
+        _active_employees(request)
         .filter(**{f"{key_pos}__isnull": False})
         .values(
             key_dept,
@@ -223,7 +228,7 @@ def employee_department_positions(request):
     # Employees with no position still count toward their department total
     no_position = {
         row[key_dept]: row["count"]
-        for row in _active_employees()
+        for row in _active_employees(request)
         .filter(**{f"{key_pos}__isnull": True})
         .values(key_dept)
         .annotate(count=Count("id"))
@@ -261,7 +266,7 @@ def employee_department_positions(request):
         dept["total"] += row["count"]
     if no_position:
         names = dict(
-            _active_employees()
+            _active_employees(request)
             .filter(**{f"{key_dept}__in": [k for k in no_position if k]})
             .values_list(key_dept, f"{key_dept}__department")
             .distinct()
@@ -287,7 +292,7 @@ def employee_by_reporting_manager(request):
     """Active employees per reporting manager (direct reports), top 10."""
     key = "employee_work_info__reporting_manager_id"
     rows = list(
-        _active_employees()
+        _active_employees(request)
         .filter(**{f"{key}__isnull": False})
         .values(key)
         .annotate(count=Count("id"))
@@ -321,7 +326,7 @@ def employee_new_joiners(request):
     """
     to_date = timezone.localdate()
     from_date = to_date - timedelta(days=NEW_EMPLOYEES_DAYS)
-    joined = _active_employees().filter(
+    joined = _active_employees(request).filter(
         employee_work_info__date_joining__gte=from_date,
         employee_work_info__date_joining__lte=to_date,
     )
@@ -371,11 +376,14 @@ def employee_expired_documents(request):
     if not _can_view_documents(request):
         return JsonResponse({"documents": [], "total": 0})
     today = timezone.now().date()
-    expired = Document.objects.filter(
-        status="approved",
-        employee_id__is_active=True,
-        expiry_date__gte=today,
-        expiry_date__lte=today + timedelta(days=EXPIRING_DOCUMENTS_DAYS),
+    expired = visible_documents(
+        request,
+        Document.objects.filter(
+            status="approved",
+            employee_id__is_active=True,
+            expiry_date__gte=today,
+            expiry_date__lte=today + timedelta(days=EXPIRING_DOCUMENTS_DAYS),
+        ),
     )
     rows = expired.select_related("employee_id").order_by("expiry_date", "id")[
         :EXPIRED_DOCUMENTS_LIMIT

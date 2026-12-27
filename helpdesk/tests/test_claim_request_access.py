@@ -70,12 +70,7 @@ class ClaimRequestAccessControlTests(TestCase):
         self.url = reverse("approve-claim-request", kwargs={"req_id": self.claim.pk})
 
     def test_unrelated_caller_cannot_approve_a_claim_request(self):
-        """Someone with no relationship to the ticket must be refused.
-
-        This is refused by the ``ticket_owner_can_enter`` decorator rather
-        than by the view's own check, so it passes even with that check
-        broken; it is here to pin the outer guard in place.
-        """
+        """Someone with no relationship to the ticket must be refused."""
         self.client.force_login(self.outsider_user)
 
         self.client.post(self.url, {"approve": "True"})
@@ -87,14 +82,11 @@ class ClaimRequestAccessControlTests(TestCase):
         )
 
     def test_ticket_owner_without_helpdesk_permission_cannot_approve(self):
-        """The reachable case the view's own check exists to decide.
+        """The raiser of the ticket does not decide on its claims.
 
-        The ticket's own raiser satisfies ``ticket_owner_can_enter`` (it
-        admits ``request.user.employee_get == ticket.employee_id``), so the
-        decorator lets them in and the view's permission check is the only
-        thing left standing between them and approving a claim. They hold no
-        helpdesk permission and are not a department manager, so it must
-        refuse -- approving adds the claimant to ``ticket.assigned_to``.
+        They hold no helpdesk permission and are not a department manager, so
+        the view must refuse -- approving adds the claimant to
+        ``ticket.assigned_to``.
         """
         self.client.force_login(self.owner_user)
 
