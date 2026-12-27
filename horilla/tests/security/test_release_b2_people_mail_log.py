@@ -6,10 +6,12 @@ it was sent to, not to whoever carries the address later.
 """
 
 from importlib import import_module
+from io import StringIO
 from unittest import mock
 
 from django.apps import apps
 from django.core.mail import EmailMessage
+from django.core.management import call_command
 from django.db import connection
 from django.test import override_settings
 from django.urls import reverse
@@ -190,6 +192,32 @@ class RecipientTests(MailLogCase):
             email=self.report.email
         )
         self.assertEqual(self.reads("hr_manager", self.report, log), (False, False))
+
+    def test_an_older_row_split_by_address_names_nobody(self):
+        def split(addressee):
+            EmailLog.objects.all().delete()
+            log = self.write(str(["first@test.horilla", self.report.email]))
+            EmailLog.objects.filter(pk=log.pk).update(employee=addressee)
+            call_command("backfill_email_log_recipients", "--apply", stdout=StringIO())
+            return EmailLog.objects.get(pk=log.pk), EmailLog.objects.exclude(
+                pk=log.pk
+            ).get(to=self.report.email)
+
+        first, second = split(None)
+        self.assertEqual(first.to, "first@test.horilla")
+        self.assertIsNone(first.employee)
+        self.assertIsNone(second.employee)
+        self.assertEqual(second.created_at, first.created_at)
+        for persona in ("report", "manager_of_one"):
+            with self.subTest(persona=persona):
+                self.assertEqual(
+                    self.reads(persona, self.report, second), (False, False)
+                )
+        self.assertEqual(self.reads("hr_manager", self.report, second), (True, True))
+
+        first, second = split(self.colleague)
+        self.assertEqual(first.employee, self.colleague)
+        self.assertIsNone(second.employee)
 
     def test_mail_to_somebody_who_is_no_employee(self):
         log = self.write("candidate@test.horilla")
