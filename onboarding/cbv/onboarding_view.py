@@ -159,8 +159,14 @@ class TaskCreateForm(HorillaFormView):
     def form_valid(self, form: OnboardingTaskForm) -> HttpResponse:
         if form.is_valid():
             message = _("New Task Created Successfully")
-            candidates = self.form.cleaned_data["candidates"]
             stage_id = self.form.cleaned_data["stage_id"]
+            if not manages_stage(
+                self.request.user, stage_id, "onboarding.add_onboardingtask"
+            ):
+                return handle_no_permission(self.request)
+            candidates = self.form.cleaned_data["candidates"].filter(
+                recruitment_id=stage_id.recruitment_id
+            )
             managers = self.request.POST.getlist("managers")
             title = self.form.cleaned_data["task_title"]
             is_required = self.form.cleaned_data["is_required"]

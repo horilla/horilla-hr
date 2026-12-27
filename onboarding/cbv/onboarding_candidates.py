@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.models import HorillaMailTemplate
 from employee.cbv.employee_profile import EmployeeProfileView
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -23,6 +24,7 @@ from horilla_views.generic.cbv.views import (
     HorillaNavView,
     TemplateView,
 )
+from onboarding.access import can_view_onboarding_tasks
 from onboarding.filters import CandidateTaskFilter
 from onboarding.models import CandidateTask
 from recruitment.cbv.candidate_profile import CandidateProfileView
@@ -290,8 +292,14 @@ class CandidateProfileTasks(HorillaListView):
     show_toggle_form = False
 
     def dispatch(self, request, *args, **kwargs):
-        if not Candidate.objects.filter(id=kwargs.get("pk")).exists():
+        candidate = Candidate.objects.filter(id=kwargs.get("pk")).first()
+        if candidate is None:
             return HttpResponse()
+        if not (
+            request.user.has_perm("onboarding.view_onboardingtask")
+            or can_view_onboarding_tasks(request.user, candidate)
+        ):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def bulk_update_accessibility(self):

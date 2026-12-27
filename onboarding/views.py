@@ -60,10 +60,13 @@ from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
 from onboarding.access import (
+    can_view_onboarding_candidate,
+    can_view_onboarding_recruitment,
     manages_candidate,
     manages_recruitment,
     manages_stage,
     manages_task,
+    visible_onboarding_recruitments,
 )
 from onboarding.decorators import (
     all_manager_can_enter,
@@ -96,6 +99,7 @@ from onboarding.portal import (
 )
 from recruitment.filters import CandidateFilter, CandidateReGroup, RecruitmentFilter
 from recruitment.forms import RejectedCandidateForm
+from recruitment.methods import visible_candidates
 from recruitment.models import Candidate, Recruitment, RejectedCandidate
 from recruitment.pipeline_grouper import group_by_queryset
 from horilla.write_rules import own_write_rule
@@ -308,13 +312,23 @@ def task_creation(request):
     stage = OnboardingStage.objects.filter(id=stage_id).first()
     if not stage:
         return HttpResponse()
+    if not manages_stage(request.user, stage, "onboarding.add_onboardingtask"):
+        return handle_no_permission(request)
     form = OnboardingViewTaskForm(initial={"stage_id": stage})
 
     if request.method == "POST":
         form_data = OnboardingViewTaskForm(request.POST, initial={"stage_id": stage})
         if form_data.is_valid():
-            candidates = form_data.cleaned_data["candidates"]
             stage_id = form_data.cleaned_data["stage_id"]
+            if not manages_stage(
+                request.user, stage_id, "onboarding.add_onboardingtask"
+            ):
+                return handle_no_permission(request)
+            candidates = [
+                candidate
+                for candidate in form_data.cleaned_data["candidates"]
+                if candidate.recruitment_id_id == stage_id.recruitment_id_id
+            ]
             managers = form_data.cleaned_data["managers"]
             title = form_data.cleaned_data["task_title"]
             is_required = form_data.cleaned_data["is_required"]
@@ -1098,7 +1112,9 @@ def onboarding_view(request):
     if not status:
         recruitments = recruitments.filter(closed=False)
 
-    onboarding_stages = OnboardingStage.objects.all()
+    onboarding_stages = OnboardingStage.objects.filter(
+        recruitment_id__in=recruitments.values("pk")
+    )
     choices = CandidateTask.choice
     previous_data = request.GET.urlencode()
     paginator = Paginator(recruitments.order_by("id"), 4)
@@ -1154,7 +1170,9 @@ def kanban_view(request):
     if not status:
         recruitments = recruitments.filter(closed=False)
 
-    onboarding_stages = OnboardingStage.objects.all()
+    onboarding_stages = OnboardingStage.objects.filter(
+        recruitment_id__in=recruitments.values("pk")
+    )
     choices = CandidateTask.choice
     stage_form = OnboardingViewStageForm()
 
@@ -1622,6 +1640,10 @@ def get_status(request, task_id):
     ).first()
     if not cand_stage_obj or not onboarding_task or not candidate or not candidate_task:
         return HorillaRedirect(request, message=_("Object not found."))
+    if cand_stage_obj.candidate_id_id != candidate.pk or not (
+        can_view_onboarding_candidate(request.user, candidate)
+    ):
+        return handle_no_permission(request)
     status = candidate_task.status
 
     return render(
@@ -1717,14 +1739,18 @@ def candidate_stage_update(request, candidate_id, recruitment_id):
     recruitments = Recruitment.objects.filter(id=recruitment_id)
     stage = OnboardingStage.objects.get(id=stage_id)
     candidate = Candidate.objects.get(id=candidate_id)
-    if stage.recruitment_id_id != candidate.recruitment_id_id or not manages_candidate(
-        request.user, candidate, "onboarding.change_candidatestage"
+    if (
+        stage.recruitment_id_id != candidate.recruitment_id_id
+        or recruitment_id != candidate.recruitment_id_id
+        or not manages_candidate(
+            request.user, candidate, "onboarding.change_candidatestage"
+        )
     ):
         return handle_no_permission(request)
     candidate_stage = CandidateStage.objects.get(candidate_id=candidate)
     candidate_stage.onboarding_stage_id = stage
     candidate_stage.save()
-    onboarding_stages = OnboardingStage.objects.all()
+    onboarding_stages = OnboardingStage.objects.filter(recruitment_id__in=recruitments)
     choices = CandidateTask.choice
     users = [
         employee.employee_user_id
@@ -1769,8 +1795,10 @@ def candidate_stage_bulk_update(request):
     recrutment_id = request.POST["recruitment"]
     candidate_id_list = json.loads(candiate_ids)
     stage = request.POST["stage"]
-    onboarding_stages = OnboardingStage.objects.all()
     recruitments = Recruitment.objects.filter(id=int(recrutment_id))
+    if not can_view_onboarding_recruitment(request.user, recruitments.first()):
+        return handle_no_permission(request)
+    onboarding_stages = OnboardingStage.objects.filter(recruitment_id__in=recruitments)
 
     choices = CandidateTask.choice
 
@@ -1852,6 +1880,8 @@ def onboard_candidate_chart(request):
     background_color = []
     border_color = []
     recruitments = Recruitment.objects.filter(closed=False, is_active=True)
+    if not request.user.has_perm("recruitment.view_candidate"):
+        recruitments = visible_onboarding_recruitments(request.user, recruitments)
     for recruitment in recruitments:
         red = random.randint(0, 255)
         green = random.randint(0, 255)
@@ -2222,7 +2252,7 @@ def is_own_onboarding_task(request, candidate_task):
 def change_task_status(request):
     """
     function used to update the status of a candidate task, allowed for the
-    task's own employee and for onboarding managers.
+    task's own employee and for the managers of the task.
 
     Parameters:
     request (HttpRequest): The HTTP request object.
@@ -2233,6 +2263,12 @@ def change_task_status(request):
     candidate_task = CandidateTask.find(request.GET.get("task_id"))
     if candidate_task and is_own_onboarding_task(request, candidate_task):
         return apply_task_status(request)
+    if candidate_task and not manages_task(
+        request.user,
+        candidate_task.onboarding_task_id,
+        "onboarding.change_candidatetask",
+    ):
+        return handle_no_permission(request)
     return all_manager_can_enter("onboarding.change_candidatetask")(apply_task_status)(
         request
     )
@@ -2361,10 +2397,13 @@ def candidate_select(request):
     """
     page_number = request.GET.get("page")
 
-    employees = queryset = Candidate.objects.filter(
-        hired=True,
-        recruitment_id__closed=False,
-        is_active=True,
+    employees = visible_candidates(
+        request.user,
+        Candidate.objects.filter(
+            hired=True,
+            recruitment_id__closed=False,
+            is_active=True,
+        ),
     )
 
     employee_ids = [str(emp.id) for emp in employees]

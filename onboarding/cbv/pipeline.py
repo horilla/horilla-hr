@@ -42,15 +42,26 @@ from onboarding import forms
 from onboarding import models as onboarding_models
 from onboarding.access import (
     can_view_onboarding_candidate,
+    can_view_onboarding_recruitment,
     manages_candidate,
     manages_stage,
     manages_task,
     visible_onboarding_candidates,
+    visible_onboarding_recruitments,
 )
 from onboarding.cbv_decorators import all_manager_can_enter, stage_manager_can_enter
 from onboarding.templatetags.onboardingfilters import stage_manages
 from recruitment import models as recruitment_models
 from recruitment.methods import recruitment_manages
+
+
+class OnboardingRecruitmentMixin(RecordAccessMixin):
+    """The onboarding pages of one recruitment, for the people who may read it."""
+
+    record_model = recruitment_models.Recruitment
+    record_kwarg = "rec_id"
+    record_rule = staticmethod(can_view_onboarding_recruitment)
+    refuse_missing = True
 
 
 def onboarding_view_type(request):
@@ -205,8 +216,11 @@ class RecruitmentTabView(HorillaTabView):
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
-        recruitments = onboarding_filters.RecruitmentFilter(self.request.GET).qs.filter(
-            is_active=True
+        recruitments = visible_onboarding_recruitments(
+            self.request.user,
+            onboarding_filters.RecruitmentFilter(self.request.GET).qs.filter(
+                is_active=True
+            ),
         )
         view_type = onboarding_view_type(self.request)
         self.tabs = []
@@ -244,7 +258,7 @@ class RecruitmentTabView(HorillaTabView):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class RecruitmentCandidateNav(HorillaNavView):
+class RecruitmentCandidateNav(OnboardingRecruitmentMixin, HorillaNavView):
     """
     Bar of a recruitment's onboarding tab with the recruitment actions.
     """
@@ -266,13 +280,15 @@ class RecruitmentCandidateNav(HorillaNavView):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class RecruitmentPipelineContentShell(TemplateView):
+class RecruitmentPipelineContentShell(OnboardingRecruitmentMixin, TemplateView):
     """
     Shell rendered for a single recruitment's onboarding pipeline tab: its
     own bar (RecruitmentCandidateNav) and an htmx-loaded list/kanban board.
     """
 
     template_name = "cbv/pipeline/onboarding/recruitment_pipeline_shell.html"
+
+    refuse_missing = False  # get_context_data answers for an unknown id
 
     def dispatch(self, request, *args, **kwargs):
         try:
@@ -303,10 +319,12 @@ class RecruitmentPipelineContentShell(TemplateView):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class CandidatePipeline(Pipeline):
+class CandidatePipeline(OnboardingRecruitmentMixin, Pipeline):
     """
     CandidatePipeline
     """
+
+    record_kwarg = "recruitment_id"
 
     model = onboarding_models.CandidateStage
     filter_class = onboarding_filters.OnboardingCandidateFilter
@@ -701,6 +719,11 @@ class CandidateList(HorillaListView):
             return HorillaRedirect(
                 request, message=_("No stage found matching the query.")
             )
+        stage = onboarding_models.OnboardingStage.find(stage_id)
+        if stage and not can_view_onboarding_recruitment(
+            request.user, stage.recruitment_id
+        ):
+            return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -810,10 +833,12 @@ class CandidateList(HorillaListView):
 @method_decorator(
     all_manager_can_enter(perm="recruitment.view_recruitment"), name="dispatch"
 )
-class CandidateKanbanView(HorillaKanbanView):
+class CandidateKanbanView(OnboardingRecruitmentMixin, HorillaKanbanView):
     """
     CandidateKanbanView
     """
+
+    record_kwarg = "pk"
 
     model = onboarding_models.OnboardingCandidate
     group_key = "onboarding_stage__onboarding_stage_id"
