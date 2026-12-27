@@ -45,13 +45,6 @@ OPEN_BY_DESIGN = {
 # View classes that still show a record they should not. Each one is waiting for the fix
 # in its own app: take it out of the list when the fix is in. Never add a new page here.
 NOT_YET_FIXED = {
-    "asset.cbv.request_and_allocation.AllocationList",
-    "attendance.cbv.dashboard_offline_online.DashboardOfflineEmployees",
-    "employee.cbv.document_request.DocumentListView",
-    "employee.cbv.employee_profile.EmployeeProfileView",
-    "employee.cbv.employee_profile.UserProfileView",
-    "employee.cbv.employees.EmployeeWorkDetails",
-    "leave.cbv.leave_allocation_request.LeaveAllocationRequestList",
     "pms.cbv.feedback.FeedbackListView",
     "recruitment.cbv.recruitment_survey.RecruitmentSurveyDetailView",
 }

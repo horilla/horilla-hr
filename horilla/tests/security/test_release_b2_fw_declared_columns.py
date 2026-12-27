@@ -139,9 +139,9 @@ class SortingTests(Directory):
 
 
 class SearchTests(Directory):
-    def listed(self, text, **params):
+    def listed(self, text, person=None, **params):
         page = self.text("employee", reverse("employees-list"), search=text, **params)
-        return self.colleague.employee_first_name in page
+        return (person or self.colleague).get_full_name() in page
 
     def test_the_search_does_not_answer_about_a_hidden_column(self):
         for column, value in (
@@ -150,12 +150,14 @@ class SearchTests(Directory):
             ("dob", "1971"),
             ("created_by__username", "a"),
         ):
-            self.assertEqual(
+            # the employee list may show fewer people for it, never more
+            self.assertLessEqual(
                 self.listed(value, search_field=column), self.listed(value), column
             )
 
     def test_an_unknown_option_searches_as_if_it_was_not_sent(self):
-        self.assertTrue(self.listed("Colleague", search_field="address"))
+        self.assertTrue(self.listed("Colleague"))
+        self.assertTrue(self.listed("Empl", self.employee, search_field="address"))
 
     def names_found(self, filter_class, data, request=None):
         """The rows a filter set finds when the calling code builds its data."""

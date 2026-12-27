@@ -39,9 +39,9 @@ SHARED_MODELS = frozenset(
 
 def _people(request, employee):
     """The caller and everybody who reports to the caller."""
-    from base.methods import get_subordinate_employee_ids
+    from base.methods import own_people_ids
 
-    return {employee.pk, *get_subordinate_employee_ids(request)}
+    return own_people_ids(request)
 
 
 def _own(request, employee, queryset):
@@ -53,8 +53,14 @@ def _own_and_reports(request, employee, queryset):
 
 
 def _employees(request, employee, queryset):
-    """Colleagues by name; a person who has left only for their own manager."""
-    return queryset.filter(Q(is_active=True) | Q(pk__in=_people(request, employee)))
+    """The people the caller may list in the directory, by name: colleagues while the
+    "Default Employee View" setting leaves it open, else the caller's own people. A
+    person who has left is named to their own manager only."""
+    from employee.cbv.accessibility import directory_employees
+
+    return directory_employees(request, queryset).filter(
+        Q(is_active=True) | Q(pk__in=_people(request, employee))
+    )
 
 
 def _groups(request, employee, queryset):

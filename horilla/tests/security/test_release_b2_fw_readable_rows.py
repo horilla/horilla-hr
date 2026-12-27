@@ -6,6 +6,7 @@ from django.apps import apps
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
+from accessibility.models import DefaultAccessibility
 from base.methods import get_key_instances
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
@@ -150,6 +151,45 @@ class SelectTests(RecordsCase):
                 by_permission.add(label)
         # these are for the holders of the view permission only
         self.assertEqual(by_permission, {"asset.assetlot"})
+
+
+class ClosedDirectoryTests(RecordsCase):
+    """The "Default Employee View" setting closes the directory for everybody."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        DefaultAccessibility.objects.create(
+            feature="employee_view", filter={}, is_enabled=True, exclude_all=True
+        )
+
+    def people(self, persona):
+        """The employees any select of employees offers ``persona``."""
+        names = {
+            employee.get_full_name(): employee.employee_first_name
+            for employee in Employee.objects.all()
+        }
+        return {
+            short
+            for rows in self.answers(persona).values()
+            for text in rows
+            for name, short in names.items()
+            if name in text
+        }
+
+    def test_the_selects_offer_own_people_only(self):
+        self.assertEqual(self.people("employee"), {"Employee"})
+        self.assertEqual(self.people("manager_of_one"), {"Manager Of One", "Report"})
+        self.assertIn("Colleague", self.people("hr_manager"))
+
+    def test_a_shift_swap_still_offers_the_colleagues(self):
+        """The field of a form has its own choices, not those of the filters."""
+        page = self.client_as("employee").get(
+            reverse("shift-request-reallocate"), **self.HTMX
+        )
+        self.assertEqual(page.status_code, 200)
+        options = page.context["form"].fields["reallocate_to"].queryset
+        self.assertIn(self.colleague, options)
 
 
 class FilterTagTests(RecordsCase):
