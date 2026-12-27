@@ -3,6 +3,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_POST
 
 from horilla.decorators import login_required
+from horilla.readable_rows import readable_rows
 from horilla_widgets.filters import EmployeePickerFilter
 from horilla_widgets.generic_ajax import (
     build_ajax_choices_response,
@@ -27,9 +28,10 @@ def ajax_select_choices(request, field_key):
     from FilterSet class bodies at import time, via
     HorillaFilterSet.__init_subclass__ -- never from client input), so a
     client can't point this at an arbitrary model/field by guessing a
-    different key. An unregistered key, or a registered one whose
-    optional `permission` this user lacks, both just return an empty
-    result set rather than erroring, same as Select2 finding no matches.
+    different key. horilla.readable_rows decides which rows this
+    user may pick from. An unregistered key, or one without such rows, both
+    just return an empty result set rather than erroring, same as Select2
+    finding no matches.
 
     Not htmx-triggered (Select2's own $.ajax call won't carry the
     HX-Request header), so no @hx_request_required here.
@@ -37,9 +39,9 @@ def ajax_select_choices(request, field_key):
     config = get_ajax_field_config(field_key)
     if config is None:
         return JsonResponse({"results": []})
-    if config["permission"] and not request.user.has_perm(config["permission"]):
-        return JsonResponse({"results": []})
-    queryset = config["queryset_fn"](request)
+    queryset = readable_rows(
+        request, config["queryset_fn"](request), config["permission"]
+    )
     return build_ajax_choices_response(
         request,
         queryset,

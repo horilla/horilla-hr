@@ -17,6 +17,7 @@ from django_filters.filterset import FILTER_FOR_DBFIELD_DEFAULTS
 
 from base.methods import reload_queryset
 from horilla.horilla_middlewares import _thread_locals
+from horilla.readable_rows import readable_in_this_request
 from horilla_views.templatetags.generic_template_filters import getattribute
 from horilla_widgets.generic_ajax import register_ajax_field
 from horilla_widgets.widgets.select_widgets import HorillaAjaxSelectWidget
@@ -208,7 +209,9 @@ class HorillaFilterSet(FilterSet):
                     "display_fn": lambda obj: str(obj),
                     "search_fields": ["name", "code"],
                     "placeholder": _("Search..."),
-                    "permission": "app.view_somemodel",  # optional
+                    # optional: decides instead of the rule of the model
+                    # (see horilla.readable_rows)
+                    "permission": "app.view_somemodel",
                 },
             }
 
@@ -380,6 +383,12 @@ class HorillaFilterSet(FilterSet):
             )
             if selected_values:
                 field.queryset = field.queryset.filter(pk__in=selected_values)
+                # The filter applies as asked; a name is shown only for a row the
+                # caller could have picked.
+                field.widget.choices = [
+                    (row.pk, field.label_from_instance(row))
+                    for row in readable_in_this_request(field.queryset)
+                ]
             else:
                 field.queryset = field.queryset.none()
 

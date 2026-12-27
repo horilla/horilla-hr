@@ -45,6 +45,7 @@ from horilla.export_safety import (
     safe_cell,
 )
 from horilla.http.response import HorillaRedirect
+from horilla.readable_rows import readable_rows
 from horilla.signals import post_generic_delete, pre_generic_delete
 from horilla_views.delete_rules import delete_refusal
 from horilla_views import models
@@ -202,6 +203,9 @@ class ReloadField(View):
         field = parent_form.fields[cache_field]
 
         queryset = field.queryset
+        meta = queryset.model._meta
+        if not request.user.has_perm(f"{meta.app_label}.add_{meta.model_name}"):
+            queryset = readable_rows(request, queryset)
         choices = [(instance.id, instance) for instance in queryset]
         choices.insert(0, ("", "Select option"))
         choices.append(

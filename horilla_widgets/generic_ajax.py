@@ -41,8 +41,8 @@ def register_ajax_field(key, queryset_fn, display_fn, search_fields, permission=
       filtered subordinates, etc.) the same way any other view would.
     - display_fn / search_fields: forwarded to build_ajax_choices_response.
     - permission: an "app_label.codename" string checked via
-      request.user.has_perm before the search runs; None means any
-      authenticated user (the endpoint itself still requires login).
+      request.user.has_perm before the search runs; None means the rule of
+      the model decides (see horilla.readable_rows).
     """
     _AJAX_FIELD_REGISTRY[key] = {
         "queryset_fn": queryset_fn,
