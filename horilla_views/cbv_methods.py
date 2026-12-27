@@ -301,12 +301,16 @@ class RecordAccessMixin:
     record_model = None
     record_kwarg = "pk"
     record_rule = None
+    # Refuse an id that is not among the caller's records (company) as well.
+    refuse_missing = False
 
     def dispatch(self, request, *args, **kwargs):
         pk = kwargs.get(self.record_kwarg)
         if pk is not None:
             model = self.record_model or self.model
             obj = model.objects.filter(pk=pk).first()
+            if obj is None and self.refuse_missing:
+                return handle_no_permission(request)
             if obj is not None and not type(self).record_rule(request.user, obj):
                 return handle_no_permission(request)
             if obj is not None:
