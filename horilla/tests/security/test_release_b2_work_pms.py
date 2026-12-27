@@ -580,6 +580,82 @@ class EmployeeKeyResultTests(WorkPmsCase):
             ).exists()
         )
 
+    def create_for(self, persona, named, kind="multiple"):
+        from pms.models import EmployeeKeyResult
+
+        before = EmployeeKeyResult.objects.count()
+        response = self.post(
+            persona,
+            "key-result-creation",
+            self.data(
+                key_result="Made up",
+                key_result_description="d",
+                progress_type="%",
+                progress_percentage=0,
+            ),
+            obj_id=named,
+            obj_type=kind,
+        )
+        self.assertLess(response.status_code, 500)
+        return EmployeeKeyResult.objects.count() - before
+
+    def test_every_objective_named_in_the_list_is_checked(self):
+        from pms.models import EmployeeObjective
+
+        def assign(objective, employee, **kwargs):
+            return EmployeeObjective.objects.create(
+                objective_id=objective,
+                employee_id=employee,
+                start_date=TODAY,
+                end_date=LATER,
+                **kwargs,
+            ).pk
+
+        own = assign(self.own.objective_id, self.report)
+        foreign = assign(self.foreign.objective_id, self.hr)
+        # ``true`` stands for the number 1 when it reaches the database.
+        EmployeeObjective.objects.filter(pk=1).delete()
+        assign(self.foreign.objective_id, self.payroll, pk=1)
+        for named in (
+            f"[{own}, {foreign}]",
+            f"[{own}, {foreign}.0]",
+            f'[{own}, "{foreign}.0"]',
+            f"[{own}, true]",
+            f"[{foreign}.0, true]",
+            "[true]",
+            f"[[{foreign}]]",
+            f"[{own}, 99999]",
+            "[]",
+            "{}",
+            "null",
+            "abc",
+            str(foreign),
+        ):
+            with self.subTest(named=named):
+                self.assertEqual(self.create_for("manager_of_one", named), 0)
+        for named in ("true", f"{foreign}.0", f"[{foreign}]", "abc"):
+            with self.subTest(named=named, kind="individual"):
+                self.assertEqual(
+                    self.create_for("manager_of_one", named, "individual"), 0
+                )
+
+    def test_objectives_of_the_own_team_get_their_key_result(self):
+        from pms.models import EmployeeObjective
+
+        second = EmployeeObjective.objects.create(
+            objective_id=self.own.objective_id,
+            employee_id=self.report,
+            start_date=TODAY,
+            end_date=LATER,
+        )
+        own = self.own.pk
+        self.assertEqual(
+            self.create_for("manager_of_one", f"[{own}, {second.pk}, {own}]"), 2
+        )
+        self.assertEqual(self.own.employee_key_result.count(), 1)
+        self.assertEqual(second.employee_key_result.count(), 1)
+        self.assertEqual(self.create_for("manager_of_one", str(own), "individual"), 1)
+
     def test_an_employee_objective_is_not_moved_to_a_foreign_objective(self):
         from employee.models import EmployeeWorkInformation
 

@@ -1471,6 +1471,26 @@ def may_add_key_result(user, employee_objective):
     )
 
 
+def _named_employee_objectives(obj_id, obj_type):
+    """The employee objectives named in the address: one id, or a list of ids.
+
+    Empty unless every item is a whole number and names an existing record.
+    """
+    try:
+        items = json.loads(obj_id)
+    except ValueError:
+        return []
+    if obj_type != "multiple":
+        items = [items]
+    if not isinstance(items, list) or not all(
+        str(item).isascii() and str(item).isdigit() for item in items
+    ):
+        return []
+    ids = parse_id_list(items)
+    objectives = list(EmployeeObjective.objects.filter(id__in=ids).order_by("id"))
+    return objectives if len(objectives) == len(ids) else []
+
+
 @login_required
 @own_write_rule("manager of the objective")
 def key_result_creation(request, obj_id, obj_type):
@@ -1484,32 +1504,19 @@ def key_result_creation(request, obj_id, obj_type):
     """
 
     employee = request.user.employee_get
-    named = parse_id_list(obj_id) if obj_type == "multiple" else [obj_id]
-    objectives = EmployeeObjective.objects.filter(
-        id__in=[pk for pk in named if str(pk).isdigit()]
-    )
-    if len(objectives) != len(named) or not all(
+    # The same records are checked, shown and written below.
+    objectives = _named_employee_objectives(obj_id, obj_type)
+    if not objectives or not all(
         may_add_key_result(request.user, objective) for objective in objectives
     ):
         return handle_no_permission(request)
-    if obj_type == "individual":
-        objective = EmployeeObjective.objects.filter(id=int(obj_id))
-        start_date = None
-        end_date = None
-        for obj in objective:
-            start_date = obj.start_date
-            end_date = obj.end_date
+    if obj_type in ("individual", "multiple"):
         key_result_form = KeyResultForm(
-            employee=employee, initial={"start_date": start_date, "end_date": end_date}
-        )
-    elif obj_type == "multiple":
-        objective_ids = json.loads(obj_id)
-        for objective_id in objective_ids:
-            objective = EmployeeObjective.objects.filter(id=objective_id).first()
-            start_date = objective.start_date
-            end_date = objective.end_date
-        key_result_form = KeyResultForm(
-            employee=employee, initial={"start_date": start_date, "end_date": end_date}
+            employee=employee,
+            initial={
+                "start_date": objectives[-1].start_date,
+                "end_date": objectives[-1].end_date,
+            },
         )
     else:
         return HorillaRedirect(request, message=_("Invalid parameters"))
@@ -1524,7 +1531,7 @@ def key_result_creation(request, obj_id, obj_type):
         context["objective_ids"] = value
     if request.method == "POST":
         if obj_type == "individual":
-            employee_objective_id = EmployeeObjective.objects.get(id=int(obj_id))
+            employee_objective_id = objectives[0]
             form_key_result = KeyResultForm(
                 request.POST, initial={"employee_objective_id": employee_objective_id}
             )
@@ -1534,16 +1541,14 @@ def key_result_creation(request, obj_id, obj_type):
                 form.employee_objective_id = employee_objective_id
                 form.save()
                 messages.success(request, _("Key result created"))
-                return redirect(objective_detailed_view, obj_id)
+                return redirect(objective_detailed_view, employee_objective_id.pk)
             else:
                 context["key_result_form"] = form_key_result
 
         elif obj_type == "multiple":
             # If the objective is for job postion or department
             # The id will be list of objective id
-            objective_ids = json.loads(obj_id)
-            for objective_id in objective_ids:
-                objective = EmployeeObjective.objects.filter(id=objective_id).first()
+            for objective in objectives:
                 form_key_result = KeyResultForm(
                     request.POST, initial={"employee_objective_id": objective}
                 )
@@ -1559,7 +1564,7 @@ def key_result_creation(request, obj_id, obj_type):
                         request, "okr/key_result/key_result_creation.html", context
                     )
             messages.success(request, _("Key results created"))
-            return redirect(objective_list_view)
+            return redirect("objective-list-view")
     return render(request, "okr/key_result/key_result_creation.html", context)
 
 
