@@ -18,7 +18,12 @@ functions here narrow each action to the offboarding it touches:
 from django.db.models import Q
 
 from horilla.privilege import can_modify_employee_account
-from offboarding.models import Offboarding, OffboardingStage, OffboardingTask
+from offboarding.models import (
+    Offboarding,
+    OffboardingEmployee,
+    OffboardingStage,
+    OffboardingTask,
+)
 
 ADD_PERM = "offboarding.add_offboardingemployee"
 CHANGE_PERM = "offboarding.change_offboarding"
@@ -60,6 +65,54 @@ def managed_offboarding_ids(user):
     return ids
 
 
+def manages_offboarding(user, offboarding, perm):
+    """May ``user`` change the set-up of ``offboarding`` (its stages and their
+    order)? The permission ``perm``, or being one of its managers."""
+    if user.has_perm(perm):
+        return True
+    employee = _employee(user)
+    return employee is not None and offboarding.managers.filter(pk=employee.pk).exists()
+
+
+def _readable_offboarding_ids(user):
+    """Ids of the offboardings ``user`` manages directly, through a stage or
+    through a task."""
+    ids = managed_offboarding_ids(user)
+    ids.update(
+        OffboardingTask.objects.filter(
+            managers=_employee(user), stage_id__isnull=False
+        ).values_list("stage_id__offboarding_id", flat=True)
+    )
+    return ids
+
+
+def visible_offboardings(user, queryset=None):
+    """The part of ``queryset`` (Offboarding) ``user`` may open: all of it with
+    the view permission, otherwise the ones they manage (directly, through a
+    stage or a task) and the one they are leaving through."""
+    if queryset is None:
+        queryset = Offboarding.objects.all()
+    if user.has_perm("offboarding.view_offboarding"):
+        return queryset
+    employee = _employee(user)
+    if employee is None:
+        return queryset.none()
+    ids = _readable_offboarding_ids(user)
+    ids.update(
+        OffboardingEmployee.objects.filter(employee_id=employee).values_list(
+            "stage_id__offboarding_id", flat=True
+        )
+    )
+    return queryset.filter(pk__in=ids)
+
+
+def can_view_offboarding(user, offboarding):
+    """May ``user`` open the board of ``offboarding``?"""
+    return visible_offboardings(
+        user, Offboarding.objects.filter(pk=offboarding.pk)
+    ).exists()
+
+
 def scope_stage_move(user, employees, stage):
     """The part of ``employees`` (OffboardingEmployee queryset) that ``user``
     may move into ``stage``. Returns (queryset, refused_any)."""
@@ -87,14 +140,9 @@ def visible_offboarding_employees(user, queryset):
     employee = _employee(user)
     if employee is None:
         return queryset.none()
-    ids = managed_offboarding_ids(user)
-    ids.update(
-        OffboardingTask.objects.filter(managers=employee).values_list(
-            "stage_id__offboarding_id", flat=True
-        )
-    )
     return queryset.filter(
-        Q(stage_id__offboarding_id__in=ids) | Q(employee_id=employee)
+        Q(stage_id__offboarding_id__in=_readable_offboarding_ids(user))
+        | Q(employee_id=employee)
     )
 
 
@@ -148,6 +196,21 @@ def can_manage_offboarding_employee(user, offboarding_employee, perm):
     )
 
 
+def manages_offboarding_task(user, task):
+    """Is ``user`` a manager of the task, of its stage or of its offboarding?"""
+    employee = _employee(user)
+    if employee is None:
+        return False
+    stage = task.stage_id
+    return task.managers.filter(pk=employee.pk).exists() or (
+        stage is not None
+        and (
+            stage.managers.filter(pk=employee.pk).exists()
+            or stage.offboarding_id.managers.filter(pk=employee.pk).exists()
+        )
+    )
+
+
 def can_update_employee_task(user, employee_task):
     """May ``user`` change the status of one assigned task? The permission, the
     leaver the task is assigned to, or a manager of the task, its stage or its
@@ -160,12 +223,4 @@ def can_update_employee_task(user, employee_task):
     leaver = employee_task.employee_id
     if leaver is not None and leaver.employee_id_id == employee.pk:
         return True
-    task = employee_task.task_id
-    stage = task.stage_id
-    return task.managers.filter(pk=employee.pk).exists() or (
-        stage is not None
-        and (
-            stage.managers.filter(pk=employee.pk).exists()
-            or stage.offboarding_id.managers.filter(pk=employee.pk).exists()
-        )
-    )
+    return manages_offboarding_task(user, employee_task.task_id)

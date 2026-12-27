@@ -83,23 +83,16 @@ from offboarding.scope import (
     CHANGE_PERM,
     can_manage_offboarding_employee,
     can_update_employee_task,
+    managed_offboarding_ids,
+    manages_offboarding,
+    manages_offboarding_task,
     scope_stage_move,
+    visible_offboarding_employees,
+    visible_offboardings,
 )
 from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
-
-
-def any_manager(employee: Employee):
-    """
-    This method is used to check the employee is in managers
-    employee: Employee model instance
-    """
-    return (
-        Offboarding.objects.filter(managers=employee).exists()
-        | OffboardingStage.objects.filter(managers=employee).exists()
-        | OffboardingTask.objects.filter(managers=employee).exists()
-    )
 
 
 def pipeline_grouper(filters={}, offboardings=[]):
@@ -119,12 +112,9 @@ def pipeline_grouper(filters={}, offboardings=[]):
                 OffboardingEmployee.objects.filter(stage_id=stage),
             ).qs.order_by("stage_id__id")
 
-            if request and not (
-                request.user.has_perm("offboarding.view_offboarding")
-                or any_manager(request.user.employee_get)
-            ):
-                stage_employees = stage_employees.filter(
-                    employee_id=request.user.employee_get
+            if request:
+                stage_employees = visible_offboarding_employees(
+                    request.user, stage_employees
                 )
 
             page_name = "page" + stage.title + str(offboarding.id)
@@ -134,9 +124,7 @@ def pipeline_grouper(filters={}, offboardings=[]):
                 filters.get(page_name),
                 page_name,
             ).object_list
-            employees = employees + [
-                employee.id for employee in stage.offboardingemployee_set.all()
-            ]
+            employees = employees + list(stage_employees.values_list("id", flat=True))
             data["stages"] = data["stages"] + employee_grouper
 
         ordered_data = []
@@ -222,7 +210,7 @@ def filter_pipeline(request):
     """
     This method is used filter offboarding process
     """
-    offboardings = PipelineFilter(request.GET).qs
+    offboardings = visible_offboardings(request.user, PipelineFilter(request.GET).qs)
     paginated_offboardings = paginator_qry_offboarding_limited(
         offboardings, request.GET.get("page")
     )
@@ -344,6 +332,10 @@ def update_stage_order(request, pk):
     offboarding = Offboarding.find(pk)
     if not offboarding:
         return HorillaRedirect(request, message=_("Offboarding not found"))
+    if not manages_offboarding(
+        request.user, offboarding, "offboarding.change_offboardingstage"
+    ):
+        return handle_no_permission(request)
 
     if request.method == "POST":
         try:
@@ -928,10 +920,19 @@ def task_assign(request):
     """
     employee_ids = request_values(request).getlist("employee_ids")
     task_id = request_values(request).get("task_id")
-    employees = OffboardingEmployee.objects.filter(id__in=employee_ids)
     task = OffboardingTask.find(task_id)
-    if not task:
+    if not task or not task.stage_id:
         return HorillaRedirect(request, message=_("Task not found"))
+    if not (
+        request.user.has_perm("offboarding.add_employeetask")
+        or manages_offboarding_task(request.user, task)
+    ):
+        return handle_no_permission(request)
+    # A task is given to the leavers of its own offboarding.
+    employees = OffboardingEmployee.objects.filter(
+        id__in=employee_ids,
+        stage_id__offboarding_id=task.stage_id.offboarding_id,
+    )
     failed = []
     for employee in employees:
         try:
@@ -954,7 +955,7 @@ def task_assign(request):
             _("Task could not be assigned to %(count)s employee(s).")
             % {"count": len(failed)},
         )
-    offboarding = employees.first().stage_id.offboarding_id
+    offboarding = task.stage_id.offboarding_id
     stage_forms = {}
     stage_forms[str(offboarding.id)] = StageSelectForm(offboarding=offboarding)
     groups = pipeline_grouper({}, [task.stage_id.offboarding_id])
@@ -981,6 +982,10 @@ def delete_task(request):
     """
     task_ids = request_values(request).getlist("task_ids")
     tasks = OffboardingTask.objects.filter(id__in=task_ids)
+    if not request.user.has_perm("offboarding.delete_offboardingtask"):
+        tasks = tasks.filter(
+            stage_id__offboarding_id__in=managed_offboarding_ids(request.user)
+        )
     if tasks:
         tasks.delete()
         messages.success(request, _("Task deleted"))
@@ -1713,7 +1718,9 @@ def dashboard_task_table(request):
     This method is used to render the employee task table page in the dashboard.
     """
 
-    employees = OffboardingEmployee.objects.entire()
+    employees = visible_offboarding_employees(
+        request.user, OffboardingEmployee.objects.all()
+    )
     return render(
         request,
         "offboarding/dashboard/employee_task_table.html",
@@ -1736,10 +1743,10 @@ if apps.is_installed("asset"):
             app_label="asset", model="assetassignment"
         )
 
-        offboarding_employees = OffboardingEmployee.objects.entire().values_list(
-            "employee_id__id", flat=True
-        )
-        assets = AssetAssignment.objects.entire().filter(
+        offboarding_employees = visible_offboarding_employees(
+            request.user, OffboardingEmployee.objects.all()
+        ).values("employee_id")
+        assets = AssetAssignment.objects.filter(
             return_status__isnull=True,
             assigned_to_employee_id__in=offboarding_employees,
         )
@@ -1762,20 +1769,12 @@ if apps.is_installed("pms"):
 
         Feedback = get_horilla_model_class(app_label="pms", model="feedback")
 
-        offboarding_employees = OffboardingEmployee.objects.entire().values_list(
-            "employee_id__id", "notice_period_starts"
+        offboarding_employees = visible_offboarding_employees(
+            request.user, OffboardingEmployee.objects.all()
         )
-
-        if offboarding_employees:
-            id_list, date_list = map(list, zip(*offboarding_employees))
-        else:
-            id_list, date_list = [], []
-
-        feedbacks = (
-            Feedback.objects.entire()
-            .filter(employee_id__in=id_list)
-            .exclude(status="Closed")
-        )
+        feedbacks = Feedback.objects.filter(
+            employee_id__in=offboarding_employees.values("employee_id")
+        ).exclude(status="Closed")
         return render(
             request,
             "offboarding/dashboard/employee_feedback_table.html",
@@ -1791,7 +1790,9 @@ def department_job_postion_chart(request):
     """
 
     departments = Department.objects.all()
-    offboarding_employees = OffboardingEmployee.objects.entire()
+    offboarding_employees = visible_offboarding_employees(
+        request.user, OffboardingEmployee.objects.all()
+    )
 
     selected_departments = [
         dept
