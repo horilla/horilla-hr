@@ -3,7 +3,6 @@ of the recruitments the reader works on."""
 
 from datetime import date, timedelta
 
-
 from horilla.testkit.factories import make_candidate, make_stage
 from horilla.tests.security.test_release_b2_recruit_candidates import RecruitCase
 from onboarding.models import CandidateStage, OnboardingStage, OnboardingTask
