@@ -221,3 +221,16 @@ class AddedAgainTests(DepartmentManagerCase):
         self.assertLess(response.status_code, 400)
         self.assertEqual(self.rows().get().is_active, True)
         self.assertAbilities(True)
+
+    def test_department_page_and_form_leave_out_a_removed_manager(self):
+        from base.cbv.department import _attach_department_managers
+        from base.forms import DepartmentForm
+
+        def shown():
+            (row,) = _attach_department_managers([self.department])
+            form = DepartmentForm(instance=self.department)
+            return row.manager_names, form.fields["manager"].initial
+
+        self.assertEqual(shown(), (self.payroll.get_full_name(), self.payroll.pk))
+        self.remove()
+        self.assertEqual(shown(), ("-", None))

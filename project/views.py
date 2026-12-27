@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.auth_backends import company_scoped_active, get_allowed_company_ids
 from base.import_template_data import import_template_frame, write_import_xlsx
@@ -31,12 +31,13 @@ from base.methods import (
     parse_sequence_map,
 )
 from base.views import generate_error_report
-from horilla.http.values import request_values
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.export_safety import safe_frame
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
+from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
+from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from project.methods import (
     can_change_task,
@@ -68,7 +69,6 @@ from .methods import (
     valid_project_import_headers,
 )
 from .models import *
-from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 

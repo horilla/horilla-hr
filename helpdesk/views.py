@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.forms import TagsForm
 from base.methods import (
@@ -83,12 +83,12 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
-from horilla.http.values import request_values
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
+from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
-from notifications.signals import notify
 from horilla.write_rules import own_write_rule
+from notifications.signals import notify
 
 BLOCKED_EXTENSIONS = {
     ".html",

@@ -17,6 +17,7 @@ from django.views import View
 from base.methods import closest_numbers
 from horilla.decorators import manager_can_enter
 from horilla.http.response import HorillaRedirect
+from horilla_audit.revert import can_revert
 from horilla_views.cbv_methods import (
     AddOrChangePermissionMixin,
     login_required,
@@ -31,7 +32,6 @@ from horilla_views.generic.cbv.views import (
     HorillaNavView,
     TemplateView,
 )
-from horilla_audit.revert import can_revert
 from pms.filters import ActualKeyResultFilter
 from pms.forms import KRForm
 from pms.models import EmployeeKeyResult, KeyResult
