@@ -942,7 +942,15 @@ def has_export_access(request, model):
     """
     if model._meta.app_label not in _EXPORTABLE_APP_LABELS:
         return False
+    return export_access_granted(request, model)
 
+
+def export_access_granted(request, model):
+    """
+    The "Default Export Access" setting and the export permission of
+    ``has_export_access``, for an export that always writes the same model. A
+    model whose app the generic export may not serve asks this directly.
+    """
     user = request.user
     if user.is_superuser:
         return True
