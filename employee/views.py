@@ -1873,10 +1873,21 @@ def employee_view_update(request, obj_id, **kwargs):
                 employee_id=employee
             ).first()
         )
-        bank_form = EmployeeBankDetailsForm(
-            instance=EmployeeBankDetails.objects.filter(employee_id=employee).first()
+        # The bank details have their own permissions; without them the tab
+        # says so instead of showing the form.
+        may_change_bank = employees_in_scope(
+            request, [employee.id], "employee.change_employeebankdetails"
         )
         additional_form = None
+        bank_form = None
+        if may_change_bank or request.user.has_perm(
+            "employee.view_employeebankdetails"
+        ):
+            bank_form = EmployeeBankDetailsForm(
+                instance=EmployeeBankDetails.objects.filter(
+                    employee_id=employee
+                ).first()
+            )
         account = employee.employee_user_id
         may_change_login = account is not None and may_change_login_address(
             request.user, account
@@ -1928,6 +1939,8 @@ def employee_view_update(request, obj_id, **kwargs):
                 # )
             elif request.POST.get("form") == "bank":
                 instance = EmployeeBankDetails.objects.filter(
+                if not may_change_bank:
+                    return handle_no_permission(request)
                     employee_id=employee
                 ).first()
                 bank_form = EmployeeBankDetailsUpdateForm(
@@ -2431,7 +2444,9 @@ def employee_update(request, obj_id):
         return HorillaRedirect(request)
     form = EmployeeForm(instance=employee)
     work_info = EmployeeWorkInformation.objects.filter(employee_id=employee).first()
-    bank_info = EmployeeBankDetails.objects.filter(employee_id=employee).first()
+    bank_info = None
+    if employees_in_scope(request, [obj_id], "employee.view_employeebankdetails"):
+        bank_info = EmployeeBankDetails.objects.filter(employee_id=employee).first()
     work_form = EmployeeWorkInformationForm()
     bank_form = EmployeeBankDetailsUpdateForm()
     if work_info is not None:
