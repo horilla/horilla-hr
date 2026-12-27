@@ -15,7 +15,7 @@ from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 from recruitment.cbv_decorators import all_manager_can_enter
-from recruitment.methods import can_view_candidate
+from recruitment.methods import can_view_candidate, candidate_mail_log
 from recruitment.models import Candidate
 
 
@@ -52,7 +52,9 @@ class CandidateMailLogTabList(MailLogTabList):
             return HorillaListView.get_queryset(self).none()
         return (
             HorillaListView.get_queryset(self)
-            .filter(to__iexact=candidate_obj.email)
+            .filter(
+                pk__in=candidate_mail_log(self.request.user, candidate_obj).values("pk")
+            )
             .order_by("-created_at")
         )
 

@@ -1570,10 +1570,16 @@ class Candidate(HorillaModel):
     @cached_property
     def get_last_sent_mail(self):
         """
-        This method is used to get last send mail
+        This method is used to get last send mail. In a request it is the last
+        one the user may read.
         """
         from base.models import EmailLog
+        from recruitment.methods import candidate_mail_log
 
+        request = getattr(_thread_locals, "request", None)
+        user = getattr(request, "user", None)
+        if user is not None:
+            return candidate_mail_log(user, self).first()
         return (
             EmailLog.objects.filter(to__iexact=self.email)
             .order_by("-created_at")
@@ -2205,7 +2211,10 @@ class SkillZone(HorillaModel):
         return url
 
     def candidate_count_display(self):
-        count = self.skillzonecandidate_set.count()
+        # a list annotates the number of candidates its reader may count
+        count = getattr(self, "counted", None)
+        if count is None:
+            count = self.skillzonecandidate_set.count()
         if count != 1:
             return f"{count} { _('Candidates') }"
         else:
