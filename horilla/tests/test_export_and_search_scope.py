@@ -7,6 +7,7 @@ from the browser. Both go through ``_export_part_allowed``.
 import json
 
 from django.contrib.auth.models import Permission
+from django.contrib.sessions.backends.db import SessionStore
 from django.test import Client, RequestFactory, TestCase
 from django.urls import reverse
 
@@ -93,6 +94,7 @@ class ExportAndSearchScopeTests(TestCase):
     def _safe(self, path):
         request = RequestFactory().get("/")
         request.user = type(self.user).objects.get(pk=self.user.pk)
+        request.session = SessionStore()  # the nav bars are built for this request
         _thread_locals.request = request
         try:
             return HorillaFilterSet._is_safe_search_path(Employee, path)
@@ -107,6 +109,8 @@ class ExportAndSearchScopeTests(TestCase):
         ):
             self.assertFalse(self._safe(path), path)
 
-    def test_search_field_allows_plain_field_paths(self):
-        for path in ("employee_first_name", "employee_work_info__email"):
+    def test_search_field_allows_the_options_of_the_nav_bar_only(self):
+        for path in ("badge_id", "employee_work_info__department_id"):
             self.assertTrue(self._safe(path), path)
+        for path in ("address", "dob", "employee_work_info__email"):
+            self.assertFalse(self._safe(path), path)

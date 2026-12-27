@@ -1,12 +1,13 @@
 from collections import Counter
 
-from django.db.models import Q
+from django.db.models import BooleanField, Q
 from django.http import QueryDict
 from rest_framework.exceptions import ValidationError
 from rest_framework.pagination import PageNumberPagination
 
 from employee.models import EmployeeWorkInformation
 from horilla.field_paths import FieldPathError, validate_field_path
+from horilla_views.declared_fields import group_fields_of
 
 
 def get_filter_url(current_url, request):
@@ -17,9 +18,31 @@ def get_filter_url(current_url, request):
     return base_url + "?" + query_params.urlencode()
 
 
+def check_api_group(model, field_name):
+    """
+    A list is grouped by a group-by option of the model's pages, or by a relation,
+    a choice or a yes/no field of the model itself. Free text and dates that the
+    pages do not offer are refused.
+    """
+    if field_name in group_fields_of(model):
+        return
+    if "__" not in field_name and field_name != "pk":
+        field = model._meta.get_field(field_name)
+        if (
+            field.is_relation
+            or getattr(field, "choices", None)
+            or isinstance(field, BooleanField)
+        ):
+            return
+    raise FieldPathError("This list cannot be grouped by that field.")
+
+
 def groupby_queryset(request, url, field_name, queryset):
     try:
-        validate_field_path(queryset.model, field_name)
+        validate_field_path(
+            queryset.model, field_name, user=getattr(request, "user", None)
+        )
+        check_api_group(queryset.model, field_name)
     except FieldPathError as error:
         raise ValidationError(
             {"groupby_field": "This field cannot be grouped by."}

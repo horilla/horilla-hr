@@ -31,7 +31,10 @@ from employee.bulk_update import (
     offered_fields,
     report_bulk_exceptions,
 )
-from employee.cbv.accessibility import may_read_work_information
+from employee.cbv.accessibility import (
+    may_read_work_information,
+    without_former_colleagues,
+)
 from employee.filters import EmployeeFilter
 from employee.forms import (
     BULK_UPDATE_FIELDS,
@@ -342,10 +345,12 @@ class EmployeesList(HorillaListView):
         super().__init__(**kwargs)
         self.search_url = reverse("employees-list")
 
-    def get_queryset(self, *args, **kwargs):
+    def get_queryset(self, queryset=None, *args, **kwargs):
+        if self.queryset is None and queryset is None:
+            queryset = without_former_colleagues(self.request, Employee.objects.all())
         return (
             super()
-            .get_queryset(*args, **kwargs)
+            .get_queryset(queryset, *args, **kwargs)
             .select_related(
                 "employee_work_info",
                 "employee_work_info__department_id",
@@ -809,6 +814,9 @@ class EmployeeCard(HorillaCardView):
 
     model = Employee
     filter_class = EmployeeFilter
+
+    def get_queryset(self):
+        return without_former_colleagues(self.request, super().get_queryset())
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

@@ -1244,6 +1244,13 @@ class ProfileTabAccessTests(SecurityProofCase):
 
     def test_payroll_tab_hr_with_permission(self):
         self.assertAllowed(self.tab("hr_manager", "Payroll"))
+        # A tab opens only for a person who may open the profile itself.
+        self.assertDenied(self.tab("payroll_manager", "Payroll"))
+        self.payroll_user.user_permissions.add(
+            Permission.objects.get(
+                codename="view_employee", content_type__app_label="employee"
+            )
+        )
         self.assertAllowed(self.tab("payroll_manager", "Payroll"))
         self.assertAllowed(self.tab("superuser", "Payroll"))
 

@@ -128,14 +128,14 @@ def nested_group_by_queryset(
         raise ValueError("nested_group_by_queryset requires at least 1 group_field")
 
     model = queryset.model
+    request = getattr(_thread_locals, "request", None)
     for group_field in group_fields:
-        validate_field_path(model, group_field)
+        validate_field_path(model, group_field, user=getattr(request, "user", None))
 
     from base.methods import get_pagination
 
     if not records_per_page:
         records_per_page = get_pagination(default=10)
-    request = getattr(_thread_locals, "request", None)
 
     # One SQL GROUP BY query for every combination that actually occurs.
     combos = list(

@@ -103,6 +103,7 @@ class WeekdaySortbyTests(TestCase):
             {"sortby": "day"},
             EmployeeShiftDay.objects.filter(day__in=NAMES),
             "sortby",
+            declared={"day"},
         )
         return tuple(day.day for day in days)
 

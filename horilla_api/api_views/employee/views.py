@@ -15,7 +15,7 @@ from rest_framework.views import APIView
 
 from accessibility.methods import can_edit_own_profile
 from employee.bulk_update import bulk_update_employees
-from employee.cbv.accessibility import may_browse_directory
+from employee.cbv.accessibility import may_browse_directory, without_former_colleagues
 from employee.filters import (
     DisciplinaryActionFilter,
     DocumentRequestFilter,
@@ -319,7 +319,7 @@ class EmployeeListAPIView(APIView):
         # Honouring the same grant, additively: everything that resolved
         # before still resolves, this only adds the accessibility path.
         if directory_is_accessible(request):
-            pass  # employees_queryset is already all employees
+            employees_queryset = without_former_colleagues(request, employees_queryset)
         else:
             subordinate_qs = user.employee_get.get_subordinate_employees()
             if subordinate_qs.exists():

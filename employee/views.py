@@ -83,7 +83,7 @@ from employee.bulk_update import (
     offered_fields,
     report_bulk_exceptions,
 )
-from employee.cbv.accessibility import directory_employees
+from employee.cbv.accessibility import directory_employees, without_former_colleagues
 from employee.cbv.document_request import htmx_refresh_document_request_container
 from employee.filters import DocumentRequestFilter, EmployeeFilter, EmployeeReGroup
 from employee.forms import (
@@ -1412,7 +1412,7 @@ def employee_view(request):
     page_number = request.GET.get("page")
     error_message = request.session.pop("error_message", None)
 
-    queryset = Employee.objects.filter()
+    queryset = without_former_colleagues(request, Employee.objects.filter())
     filter_obj = EmployeeFilter(request.GET, queryset=queryset).qs
     if request.GET.get("is_active") != "False":
         filter_obj = filter_obj.filter(is_active=True)
@@ -1420,7 +1420,7 @@ def employee_view(request):
     update_fields = BulkUpdateFieldForm(offered=offered_fields(request.user))
     data_dict = parse_qs(previous_data)
     get_key_instances(Employee, data_dict)
-    emp = Employee.objects.filter()
+    emp = queryset
 
     # Store the employees in the session
     request.session["filtered_employees"] = [employee.id for employee in queryset]
@@ -2310,7 +2310,7 @@ def employee_filter_view(request):
     """
     previous_data = request.GET.urlencode()
     field = request.GET.get("field")
-    queryset = Employee.objects.filter()
+    queryset = without_former_colleagues(request, Employee.objects.filter())
     selected_company = request.session.get("selected_company")
     employees = EmployeeFilter(request.GET, queryset=queryset).qs
     if request.GET.get("is_active") != "False":
