@@ -66,6 +66,7 @@
         })();
     </script>
 
+    {% if perms.payroll.add_payslip %}
     <div
         class="oh-modal"
         id="individualPayslipModal"
@@ -114,6 +115,7 @@
         </div>
     </div>
 
+    {% endif %}
     <div
         class="oh-modal"
         id="payslipExport"

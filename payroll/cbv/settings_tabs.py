@@ -9,13 +9,30 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
-from horilla_views.cbv_methods import hx_request_required, login_required
+from horilla.decorators import any_permission_required
+from horilla_views.cbv_methods import (
+    hx_request_required,
+    login_required,
+    permission_required,
+)
 from horilla_views.generic.cbv.views import HorillaTabView, TemplateView
 from payroll.cbv.allowances import AllowanceListView
 from payroll.cbv.deduction import DeductionListView
 from payroll.cbv.pay_adjustments import PayAdjustmentListView
 from payroll.cbv.payslip_automation import PaySlipAutomationListView
 from payroll.cbv.salary_structure import SalaryStructureListView
+
+
+# The settings page opens for whoever may view at least one of its tabs.
+SETTINGS_PERMISSIONS = (
+    "payroll.view_salarystructure",
+    "payroll.view_allowance",
+    "payroll.view_deduction",
+    "payroll.view_payadjustment",
+    "payroll.view_payslipautogenerate",
+)
+# The standard pay items are allowances and deductions in one list.
+STANDARD_ITEM_PERMISSIONS = ("payroll.view_allowance", "payroll.view_deduction")
 
 
 def always_applied_rows(kind):
@@ -64,6 +81,15 @@ def all_always_applied_rows():
     return always_applied_rows("allowance") + always_applied_rows("deduction")
 
 
+def viewable_always_applied_rows(user):
+    """The standard pay items of the kinds this user may view."""
+    return [
+        row
+        for row in all_always_applied_rows()
+        if user.has_perm(f"payroll.view_{row['kind']}")
+    ]
+
+
 def _payroll_settings_tab_badge_count(request, view_cls):
     """Same queryset rules as the tab's HorillaListView (filters, permissions)."""
     view = view_cls()
@@ -75,6 +101,7 @@ def _payroll_settings_tab_badge_count(request, view_cls):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(any_permission_required(SETTINGS_PERMISSIONS), name="dispatch")
 class PayrollSettingsView(TemplateView):
     """
     page for payroll settings (Payslip Auto Generation tab)
@@ -84,6 +111,7 @@ class PayrollSettingsView(TemplateView):
 
 
 @method_decorator(login_required, name="dispatch")
+@method_decorator(any_permission_required(SETTINGS_PERMISSIONS), name="dispatch")
 class PayrollSettingsTabView(HorillaTabView):
     """
     tab view for payroll settings, shows payslip auto generation as a tab
@@ -91,31 +119,59 @@ class PayrollSettingsTabView(HorillaTabView):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+
+        def entry(title, url_name, view_class, *permissions):
+            return {
+                "title": title,
+                "url": reverse(url_name),
+                "view_class": view_class,
+                "permissions": permissions,
+            }
+
+        user = self.request.user
+        # Only the tabs the user may open. view_class is the list the badge
+        # counts; the System Defaults tab is not a list, its count is its rows.
         self.tabs = [
-            {
-                "title": _("Salary Structures"),
-                "url": f"{reverse('payroll-settings-salary-structure-tab')}",
-            },
-            {
-                "title": _("Allowances"),
-                "url": f"{reverse('payroll-settings-allowance-tab')}",
-            },
-            {
-                "title": _("Deductions"),
-                "url": f"{reverse('payroll-settings-deduction-tab')}",
-            },
-            {
-                "title": _("System Defaults"),
-                "url": f"{reverse('payroll-settings-always-applied-tab')}",
-            },
-            {
-                "title": _("Arrears & Recovery"),
-                "url": f"{reverse('payroll-settings-pay-adjustment-tab')}",
-            },
-            {
-                "title": _("Payslip Auto Generation"),
-                "url": f"{reverse('payroll-settings-auto-payslip-tab')}",
-            },
+            tab
+            for tab in (
+                entry(
+                    _("Salary Structures"),
+                    "payroll-settings-salary-structure-tab",
+                    SalaryStructureListView,
+                    "payroll.view_salarystructure",
+                ),
+                entry(
+                    _("Allowances"),
+                    "payroll-settings-allowance-tab",
+                    AllowanceListView,
+                    "payroll.view_allowance",
+                ),
+                entry(
+                    _("Deductions"),
+                    "payroll-settings-deduction-tab",
+                    DeductionListView,
+                    "payroll.view_deduction",
+                ),
+                entry(
+                    _("System Defaults"),
+                    "payroll-settings-always-applied-tab",
+                    None,
+                    *STANDARD_ITEM_PERMISSIONS,
+                ),
+                entry(
+                    _("Arrears & Recovery"),
+                    "payroll-settings-pay-adjustment-tab",
+                    PayAdjustmentListView,
+                    "payroll.view_payadjustment",
+                ),
+                entry(
+                    _("Payslip Auto Generation"),
+                    "payroll-settings-auto-payslip-tab",
+                    PaySlipAutomationListView,
+                    "payroll.view_payslipautogenerate",
+                ),
+            )
+            if any(user.has_perm(permission) for permission in tab["permissions"])
         ]
 
     def get_context_data(self, **kwargs: Any):
@@ -124,34 +180,21 @@ class PayrollSettingsTabView(HorillaTabView):
         right number on first load — lazy-loaded (non-active) tabs don't run
         the count-updating script embedded in their list template until the
         user actually clicks them, so without this they'd sit at "0".
-
-        view_classes lines up with self.tabs position for position (Salary
-        Structures, Allowances, Deductions, Payslip Auto Generation). It used
-        to start one entry short of self.tabs, which shifted every pairing by
-        one: Salary Structures showed Allowances' count, Allowances showed
-        Deductions', Deductions showed Payslip Auto Generation's, and that
-        last tab was left with no count at all.
         """
         context = super().get_context_data(**kwargs)
-        # None: the Always Applied tab is not a list; its count is its rows.
-        view_classes = [
-            SalaryStructureListView,
-            AllowanceListView,
-            DeductionListView,
-            None,
-            PayAdjustmentListView,
-            PaySlipAutomationListView,
-        ]
-        for tab, view_cls in zip(self.tabs, view_classes):
-            if view_cls is None:
-                tab["badge"] = len(all_always_applied_rows())
+        for tab in self.tabs:
+            if tab["view_class"] is None:
+                tab["badge"] = len(viewable_always_applied_rows(self.request.user))
             else:
-                tab["badge"] = _payroll_settings_tab_badge_count(self.request, view_cls)
+                tab["badge"] = _payroll_settings_tab_badge_count(
+                    self.request, tab["view_class"]
+                )
         return context
 
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
+@method_decorator(permission_required("payroll.view_salarystructure"), name="dispatch")
 class PayrollSettingsSalaryStructureTab(TemplateView):
     """
     salary structure tab content, embeds the nav + list
@@ -162,6 +205,7 @@ class PayrollSettingsSalaryStructureTab(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
+@method_decorator(permission_required("payroll.view_allowance"), name="dispatch")
 class PayrollSettingsAllowanceTab(TemplateView):
     """
     payslip auto generation tab content, embeds the existing nav + list
@@ -172,6 +216,7 @@ class PayrollSettingsAllowanceTab(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
+@method_decorator(permission_required("payroll.view_deduction"), name="dispatch")
 class PayrollSettingsDeductionTab(TemplateView):
     """
     payslip auto generation tab content, embeds the existing nav + list
@@ -182,6 +227,7 @@ class PayrollSettingsDeductionTab(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
+@method_decorator(any_permission_required(STANDARD_ITEM_PERMISSIONS), name="dispatch")
 class PayrollSettingsAlwaysAppliedTab(TemplateView):
     """
     The standard pay items, earnings and deductions together: on for everybody, whenever the
@@ -192,13 +238,14 @@ class PayrollSettingsAlwaysAppliedTab(TemplateView):
 
     def get_context_data(self, **kwargs: Any):
         context = super().get_context_data(**kwargs)
-        context["rows"] = all_always_applied_rows()
+        context["rows"] = viewable_always_applied_rows(self.request.user)
         context["headings"] = [_("Component"), _("Type"), _("Tax"), _("Applies")]
         return context
 
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
+@method_decorator(permission_required("payroll.view_payadjustment"), name="dispatch")
 class PayrollSettingsPayAdjustmentTab(TemplateView):
     """
     The arrears and recovery tab: embeds the nav, which loads the list.
@@ -209,6 +256,9 @@ class PayrollSettingsPayAdjustmentTab(TemplateView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(hx_request_required, name="dispatch")
+@method_decorator(
+    permission_required("payroll.view_payslipautogenerate"), name="dispatch"
+)
 class PayrollSettingsAutoPayslipTab(TemplateView):
     """
     payslip auto generation tab content, embeds the existing nav + list

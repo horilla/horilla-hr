@@ -24,6 +24,7 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 
 from base.methods import (
+    has_export_access,
     closest_numbers,
     eval_validate,
     export_data,
@@ -1003,6 +1004,10 @@ def payslip_export(request):
     - contract_id (int): The ID of the contract to view.
 
     """
+    if not has_export_access(request, Payslip):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
 
     start_date = request.POST.get("start_date")
     end_date = request.POST.get("end_date")
@@ -1089,7 +1094,7 @@ def payslip_export(request):
             if employer_contribution > 0:
                 table5_data.append(
                     {
-                        "Employee": Employee.objects.get(id=employ),
+                        "Employee": str(Employee.objects.get(id=employ)),
                         "Employer Contribution": employer_contribution,
                         "Employee Contribution": employee_contribution,
                     }
@@ -1187,13 +1192,12 @@ def payslip_export(request):
         else:
             contract_end = contract_end.filter(contract_end_date__gte=start_date)
 
-    table3_data = {"contract_ending": []}
-
-    for contract in contract_end:
-        table3_data["contract_ending"].append(contract.contract_name)
-
-    if not contract_end:
-        table3_data["contract_ending"].append("None")
+    # The contracts are listed for a user who may view contracts.
+    table3_data = {}
+    if request.user.has_perm("payroll.view_contract"):
+        table3_data["contract_ending"] = [
+            contract.contract_name for contract in contract_end
+        ] or ["None"]
 
     for employee in employee_payslip_list:
         total_amount += round(employee.net_pay, 2)
@@ -1443,6 +1447,10 @@ def slip_group_name_update(request):
 @permission_required("payroll.add_contract")
 def contract_export(request):
     """Show the contract export form (HTMX) or return the exported contract file."""
+    if not has_export_access(request, Contract):
+        return HorillaRedirect(
+            request, message=_("You don't have access to export this data")
+        )
     hx_request = request.META.get("HTTP_HX_REQUEST")
     if hx_request:
         export_filter = ContractFilter()

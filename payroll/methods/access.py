@@ -1,4 +1,4 @@
-"""Who may open a stored payroll claim for editing."""
+"""Who may open a stored payroll record."""
 
 
 def can_edit_reimbursement(user, instance):
@@ -30,4 +30,30 @@ def can_view_reimbursement(user, instance):
         return False
     return can_act_on_employee(
         user, instance.employee_id, "payroll.view_reimbursement", allow_self=True
+    )
+
+
+def can_view_component(user, component):
+    """The details of an allowance or deduction are seen by holders of its view
+    permission, and by the employee it was given to by name or whose own payslip
+    carries it."""
+    from payroll.models.models import Payslip
+
+    kind = component._meta.model_name  # "allowance" or "deduction"
+    if user.has_perm(f"payroll.view_{kind}"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    if employee is None:
+        return False
+    if component.specific_employees.filter(pk=employee.pk).exists():
+        return True
+    return any(
+        isinstance(line, dict) and line.get(f"{kind}_id") == component.pk
+        for pay_head in Payslip.objects.filter(employee_id=employee).values_list(
+            "pay_head_data", flat=True
+        )
+        if isinstance(pay_head, dict)
+        for lines in pay_head.values()
+        if isinstance(lines, list)
+        for line in lines
     )
