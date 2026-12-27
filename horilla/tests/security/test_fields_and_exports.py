@@ -367,11 +367,18 @@ class SortTests(TestCase):
         result = self._sort(f"{USER}__password")
         self.assertEqual({e.pk for e in result}, {e.pk for e in Employee.objects.all()})
 
-    def test_a_plain_field_still_sorts(self):
-        names = [e.employee_first_name for e in self._sort("employee_first_name")]
+    def test_a_declared_plain_field_sorts(self):
+        names = [
+            e.employee_first_name
+            for e in self._sort("employee_first_name", declared={"employee_first_name"})
+        ]
         ordered = sorted(names, key=str.lower)
         self.assertIn(names, (ordered, ordered[::-1]))
         self.assertEqual(len(names), 3)
+
+    def test_a_field_the_list_does_not_declare_is_ignored(self):
+        plain = [e.pk for e in Employee.objects.all()]
+        self.assertEqual([e.pk for e in self._sort("employee_first_name")], plain)
 
     def test_a_declared_method_column_is_still_trusted(self):
         result = self._sort("get_full_name", declared={"get_full_name"})
@@ -686,13 +693,6 @@ class ExportAccessTests(SecurityProofCase):
             end_date=date(2026, 11, 10),
             status="requested",
         )
-        leave_model = type(cls.own_leave)
-        leave_model.objects.filter(pk=cls.own_leave.pk).update(
-            description="OWN-LEAVE-SENTINEL"
-        )
-        leave_model.objects.filter(pk=cls.colleague_leave.pk).update(
-            description="COLLEAGUE-LEAVE-SENTINEL"
-        )
         cls.recruitment = make_recruitment(company=cls.company_a)
         cls.candidate = make_candidate(
             recruitment=cls.recruitment,
@@ -744,12 +744,12 @@ class ExportAccessTests(SecurityProofCase):
             client,
             link,
             [self.own_leave.pk, self.colleague_leave.pk],
-            [["Description", "description"]],
+            [["Start Date", "start_date"]],
         )
         self.assertEqual(r.status_code, 200)
         text = self._text(r)
-        self.assertIn("OWN-LEAVE-SENTINEL", text)
-        self.assertNotIn("COLLEAGUE-LEAVE-SENTINEL", text)
+        self.assertIn("2026-11-09", text)
+        self.assertNotIn("2026-11-10", text)
 
     def test_hr_exports_everyones_leave_requests(self):
         client = self.client_as("hr_manager")
@@ -758,11 +758,11 @@ class ExportAccessTests(SecurityProofCase):
             client,
             link,
             [self.own_leave.pk, self.colleague_leave.pk],
-            [["Description", "description"]],
+            [["Start Date", "start_date"]],
         )
         text = self._text(r)
-        self.assertIn("OWN-LEAVE-SENTINEL", text)
-        self.assertIn("COLLEAGUE-LEAVE-SENTINEL", text)
+        self.assertIn("2026-11-09", text)
+        self.assertIn("2026-11-10", text)
 
     def test_hr_exports_the_employee_list(self):
         client = self.client_as("hr_manager")
@@ -771,7 +771,7 @@ class ExportAccessTests(SecurityProofCase):
             client,
             link,
             [self.employee.pk, self.colleague.pk],
-            [["First name", "employee_first_name"], ["Email", "email"]],
+            [["Name", "employee_name_with_badge_id"], ["Email", "get_email"]],
         )
         self.assertEqual(r.status_code, 200)
         text = self._text(r)
@@ -804,9 +804,9 @@ class ExportAccessTests(SecurityProofCase):
             self.client_as("employee"),
             hr_link,
             [self.colleague_leave.pk],
-            [["Description", "description"]],
+            [["Start Date", "start_date"]],
         )
-        self.assertNotIn("COLLEAGUE-LEAVE-SENTINEL", self._text(r))
+        self.assertNotIn("2026-11-10", self._text(r))
 
     def test_scope_for_another_model_is_not_honoured(self):
         client = self.client_as("employee")

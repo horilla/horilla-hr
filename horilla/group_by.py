@@ -3,7 +3,7 @@ from collections import defaultdict
 from django.core.paginator import Paginator
 from django.db.models.fields.related_descriptors import ForwardManyToOneDescriptor
 
-from horilla.field_paths import validate_field_path
+from horilla.field_paths import FieldPathError, validate_field_path
 from horilla.horilla_middlewares import _thread_locals
 
 
@@ -142,13 +142,43 @@ def _resolve_fk_groupers(model, ids):
     return [by_id[i] for i in ids if i in by_id]
 
 
+def check_requested_group(request, model, group_field):
+    """
+    Refuse a group-by column that comes from the address and that no page of
+    ``model`` offers. A column chosen by the calling code is not limited.
+    """
+    from horilla_views.declared_fields import group_fields_of
+
+    requested = request is not None and any(
+        group_field in values for _key, values in request.GET.lists()
+    )
+    if requested and group_field not in group_fields_of(model):
+        raise FieldPathError("This list cannot be grouped by that field.")
+
+
 def group_by_queryset(
-    queryset, group_field, page=None, page_name="page", records_per_page=None
+    queryset,
+    group_field,
+    page=None,
+    page_name="page",
+    records_per_page=None,
+    declared=None,
 ):
     """
     This method is used to make group-by and split groups by nested pagination
+
+    ``declared`` are the columns the calling list declares. Without it, a column
+    that the address names must be a group-by option of the model's pages.
     """
-    validate_field_path(queryset.model, group_field)
+    # getting request from the thread locals
+    request = getattr(_thread_locals, "request", None)
+    if declared is None:
+        check_requested_group(request, queryset.model, group_field)
+    elif group_field not in declared:
+        raise FieldPathError("This list cannot be grouped by that field.")
+    validate_field_path(
+        queryset.model, group_field, user=getattr(request, "user", None)
+    )
 
     from base.methods import get_pagination
 
@@ -163,8 +193,6 @@ def group_by_queryset(
     )
     model_copy = model
 
-    # getting request from the thread locals
-    request = getattr(_thread_locals, "request", None)
     if splitted or is_fk_field:
         for field in fields_split:
             field_obj = model_copy._meta.get_field(field)

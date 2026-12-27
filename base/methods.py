@@ -47,6 +47,8 @@ from employee.models import Employee, EmployeeWorkInformation
 from horilla.export_safety import export_column_allowed, safe_cell
 from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
+from horilla.readable_rows import readable_in_this_request
+from horilla_views.declared_fields import OLDER_SORT_FIELDS
 
 CHART_CONFIG = {
     "offline_employees": {
@@ -523,9 +525,12 @@ def sortby(request, queryset, key):
         orderingList.append(ordering)
     sortby = request.GET.get(key)
     sort_count = request.GET.getlist(key).count(sortby)
-    if sortby and not is_valid_field_path(queryset.model, sortby):
-        # Ordering by a field the caller may not read would leak it through the
-        # order of the rows, so an unacceptable key is ignored.
+    if sortby and not (
+        sortby in OLDER_SORT_FIELDS
+        and is_valid_field_path(queryset.model, sortby, user=request.user)
+    ):
+        # The order of the rows tells about the field they are sorted by, so only
+        # the sort links of the pages are followed.
         sortby = None
     order = None
     if sortby is not None and sortby != "":
@@ -630,8 +635,8 @@ def get_key_instances(model, data_dict, filter_class=None):
                     related_id = int(related_id_list[0])
 
                     # Filter instances based on the field and related_id
-                    filtered_instance = related_model.objects.filter(
-                        **{field_name: related_id}
+                    filtered_instance = readable_in_this_request(
+                        related_model.objects.filter(**{field_name: related_id})
                     ).first()
 
                     # Store the filtered instance back in data_dict
@@ -658,7 +663,9 @@ def get_key_instances(model, data_dict, filter_class=None):
             related_model = model._meta.get_field(field_name).remote_field.model
 
             # Get the instances of the related model using the field values
-            related_instances = related_model.objects.filter(id__in=field_values)
+            related_instances = readable_in_this_request(
+                related_model.objects.filter(id__in=field_values)
+            )
 
             # Create a list of string representations of the instances
             related_strings = [str(instance) for instance in related_instances]
@@ -690,7 +697,9 @@ def get_key_instances(model, data_dict, filter_class=None):
             try:
                 field_values = [int(value) for value in data_dict[filter_name]]
                 related_model = field.remote_field.model
-                related_instances = related_model.objects.filter(id__in=field_values)
+                related_instances = readable_in_this_request(
+                    related_model.objects.filter(id__in=field_values)
+                )
                 data_dict[filter_name] = [
                     str(instance) for instance in related_instances
                 ]
@@ -716,7 +725,9 @@ def get_key_instances(model, data_dict, filter_class=None):
             ids = [int(value) for value in data_dict[key]]
             data_dict[key] = [
                 str(instance)
-                for instance in field.remote_field.model.objects.filter(id__in=ids)
+                for instance in readable_in_this_request(
+                    field.remote_field.model.objects.filter(id__in=ids)
+                )
             ]
         except Exception:
             continue
@@ -738,7 +749,9 @@ def get_key_instances(model, data_dict, filter_class=None):
             field_values = [int(value) for value in data_dict[field_name]]
 
             # Filter instances of the related model based on the field values
-            related_instances = related_model.objects.filter(id__in=field_values)
+            related_instances = readable_in_this_request(
+                related_model.objects.filter(id__in=field_values)
+            )
 
             # Update data_dict with the string representations of related instances
             data_dict[field_name] = [str(instance) for instance in related_instances]
@@ -764,7 +777,7 @@ def get_key_instances(model, data_dict, filter_class=None):
 
     if "id" in data_dict:
         id = data_dict["id"][0]
-        object = model.objects.filter(id=id).first()
+        object = readable_in_this_request(model.objects.filter(id=id)).first()
         object = str(object)
         del data_dict["id"]
         data_dict["Object"] = [object]
@@ -816,7 +829,9 @@ def get_nested_instances(model, field_names, field_values):
             except:
                 pass
         object_ids = [int(value) for value in field_values if value != "not_set"]
-        related_instances = related_model.objects.filter(id__in=object_ids)
+        related_instances = readable_in_this_request(
+            related_model.objects.filter(id__in=object_ids)
+        )
         result = [str(instance) for instance in related_instances]
         if "not_set" in field_values:
             result.insert(0, "not_set")

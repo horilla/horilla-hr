@@ -11,8 +11,9 @@ A path is accepted only when every part names a real field of the model reached
 so far (never a method, property or private name), it is at most ``MAX_DEPTH``
 parts long, and it breaks none of these rules:
 
-* no part looks like a secret (password, token, key, ...) or is a known salary
-  or bank-account field;
+* no part looks like a secret (password, token, key, ...);
+* a known salary or bank-account field is accepted only for a ``user`` who holds
+  the permission of ``PAY_PERMISSIONS``;
 * the user model is never read into: a path may end on a relation *to* a user
   (it shows the user's name) but may not go on to a user's own fields;
 * bank-detail and e-mail-configuration models are never entered;
@@ -44,22 +45,21 @@ SECRET_PART = re.compile(
     re.IGNORECASE,
 )
 
-# Pay and bank fields that must never be read through a relation.
-SENSITIVE_PARTS = frozenset(
-    {
-        "basic_salary",
-        "salary_hour",
-        "wage",
-        "contract_wage",
-        "account_number",
-        "bank_name",
-        "bank_code_1",
-        "bank_code_2",
-        "ifsc",
-        "iban",
-        "tax_id",
-    }
-)
+# Pay and bank fields, with the permission that opens each of them.
+PAY_PERMISSIONS = {
+    "basic_salary": "employee.view_employeeworkinformation",
+    "salary_hour": "employee.view_employeeworkinformation",
+    "wage": "payroll.view_contract",
+    "contract_wage": "payroll.view_payslip",
+    "account_number": "employee.view_employeebankdetails",
+    "bank_name": "employee.view_employeebankdetails",
+    "bank_code_1": "employee.view_employeebankdetails",
+    "bank_code_2": "employee.view_employeebankdetails",
+    "ifsc": "employee.view_employeebankdetails",
+    "iban": "employee.view_employeebankdetails",
+    "tax_id": "employee.view_employeebankdetails",
+}
+SENSITIVE_PARTS = frozenset(PAY_PERMISSIONS)
 
 # Models whose rows are never entered from a request-supplied path.
 DENIED_MODELS = frozenset(
@@ -134,8 +134,15 @@ def _label(model):
     return model._meta.label_lower
 
 
-def validate_field_path(model, path, *, max_depth=MAX_DEPTH):
+def _may_read_pay(user, part):
+    return user is not None and user.has_perm(PAY_PERMISSIONS[part])
+
+
+def validate_field_path(model, path, *, max_depth=MAX_DEPTH, user=None):
     """Return ``path`` if it is acceptable for ``model``; raise FieldPathError.
+
+    ``user`` is the person the values are shown to; without one, pay and bank
+    fields are refused.
 
     Never raises anything else for bad input, so callers can catch one type.
     """
@@ -152,7 +159,9 @@ def validate_field_path(model, path, *, max_depth=MAX_DEPTH):
     for index, part in enumerate(parts):
         if not part or part.startswith("_"):
             raise FieldPathError("A field path part is not allowed.")
-        if SECRET_PART.search(part) or (index > 0 and part in SENSITIVE_PARTS):
+        if SECRET_PART.search(part) or (
+            part in SENSITIVE_PARTS and not _may_read_pay(user, part)
+        ):
             raise FieldPathError("A field path names a protected field.")
         if index > 0 and current is user_model:
             raise FieldPathError("A path may not read into the user model.")
