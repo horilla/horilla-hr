@@ -13,6 +13,11 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.decorators import login_required
 from horilla.methods import handle_no_permission
+from onboarding.access import (
+    VIEW_PERMS,
+    visible_onboarding_candidates,
+    visible_onboarding_recruitments,
+)
 
 
 def _has_onboarding_permission(request):
@@ -44,6 +49,16 @@ def _parse_period(request):
     except (ValueError, TypeError):
         to_date = today
     return from_date, to_date
+
+
+def _of_visible_candidates(request, queryset):
+    """The rows (each with a ``candidate_id``) of the candidates the user may
+    read in onboarding."""
+    if any(request.user.has_perm(perm) for perm in VIEW_PERMS):
+        return queryset
+    return queryset.filter(
+        candidate_id__in=visible_onboarding_candidates(request.user).values("pk")
+    )
 
 
 def _onboarding_candidates_in_period(request):
@@ -86,8 +101,8 @@ def onboarding_kpi_data(request):
     # candidates are excluded -- they've left the candidate pipeline for
     # good, same exclusion email_send itself applies before sending a
     # portal link.
-    onboard_stages = CandidateStage.objects.filter(
-        candidate_id__is_active=True
+    onboard_stages = _of_visible_candidates(
+        request, CandidateStage.objects.filter(candidate_id__is_active=True)
     ).exclude(candidate_id__converted_employee_id__isnull=False)
     total_candidates = onboard_stages.count()
     completed_all_time = onboard_stages.filter(
@@ -102,7 +117,9 @@ def onboarding_kpi_data(request):
     # Portal link sent, but the candidate hasn't finished the onboarding
     # portal flow yet (used flips to True only once they reach the very
     # end -- see employee_bank_details_save in onboarding/views.py).
-    portals = OnboardingPortal.objects.filter(candidate_id__is_active=True)
+    portals = _of_visible_candidates(
+        request, OnboardingPortal.objects.filter(candidate_id__is_active=True)
+    )
     portal_sent = portals.count()
     portal_incomplete = portals.filter(used=False).count()
 
@@ -145,7 +162,9 @@ def onboarding_by_job_position(request):
 
     try:
         data = (
-            CandidateStage.objects.filter(candidate_id__is_active=True)
+            _of_visible_candidates(
+                request, CandidateStage.objects.filter(candidate_id__is_active=True)
+            )
             .exclude(candidate_id__converted_employee_id__isnull=False)
             .values(
                 "candidate_id__job_position_id",
@@ -244,8 +263,8 @@ def onboarding_completion_trend(request):
     from onboarding.models import CandidateStage
     from recruitment.models import JobPosition, Recruitment
 
-    active_recruitment_ids = Recruitment.objects.filter(
-        closed=False, is_active=True
+    active_recruitment_ids = visible_onboarding_recruitments(
+        request.user, Recruitment.objects.filter(closed=False, is_active=True)
     ).values("id")
     position_qs = (
         JobPosition.objects.filter(open_positions__in=active_recruitment_ids)
@@ -254,11 +273,14 @@ def onboarding_completion_trend(request):
     )
 
     final_stage_counts = dict(
-        CandidateStage.objects.filter(
-            onboarding_stage_id__is_final_stage=True,
-            candidate_id__is_active=True,
-            candidate_id__recruitment_id__closed=False,
-            candidate_id__recruitment_id__is_active=True,
+        _of_visible_candidates(
+            request,
+            CandidateStage.objects.filter(
+                onboarding_stage_id__is_final_stage=True,
+                candidate_id__is_active=True,
+                candidate_id__recruitment_id__closed=False,
+                candidate_id__recruitment_id__is_active=True,
+            ),
         )
         .exclude(candidate_id__converted_employee_id__isnull=False)
         .values("candidate_id__job_position_id")
