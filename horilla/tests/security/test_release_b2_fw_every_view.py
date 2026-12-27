@@ -45,7 +45,6 @@ OPEN_BY_DESIGN = {
 # View classes that still show a record they should not. Each one is waiting for the fix
 # in its own app: take it out of the list when the fix is in. Never add a new page here.
 NOT_YET_FIXED = {
-    "pms.cbv.feedback.FeedbackListView",
     "recruitment.cbv.recruitment_survey.RecruitmentSurveyDetailView",
 }
 
