@@ -44,7 +44,10 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accessibility.decorators import enter_if_accessible
-from accessibility.methods import update_employee_accessibility_cache
+from accessibility.methods import (
+    can_edit_own_profile,
+    update_employee_accessibility_cache,
+)
 from accessibility.middlewares import ACCESSIBILITY_CACHE_USER_KEYS
 from accessibility.models import DefaultAccessibility
 from base.backends import ConfiguredEmailBackend
@@ -59,6 +62,7 @@ from base.methods import (
     get_pagination,
     get_session_company,
     has_export_access,
+    managed_employees,
     parse_id_list,
     sortby,
 )
@@ -79,6 +83,7 @@ from employee.bulk_update import (
     offered_fields,
     report_bulk_exceptions,
 )
+from employee.cbv.accessibility import directory_employees
 from employee.cbv.document_request import htmx_refresh_document_request_container
 from employee.filters import DocumentRequestFilter, EmployeeFilter, EmployeeReGroup
 from employee.forms import (
@@ -152,6 +157,7 @@ from horilla.week import week_start
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
 from horilla_auth.methods import generate_random_password
 from horilla_auth.models import HorillaUser
+from horilla_documents.access import visible_document_requests, visible_documents
 from horilla_documents.forms import (
     DocumentForm,
     DocumentRejectForm,
@@ -623,12 +629,11 @@ def document_request_view(request):
     """
     previous_data = request.GET.urlencode()
     filter_class = DocumentRequestFilter()
-    document_requests = DocumentRequest.objects.all()
-    documents = Document.objects.filter(document_request_id__isnull=False)
-    documents = filtersubordinates(
-        request=request,
-        perm="horilla_documents.view_documentrequest",
-        queryset=documents,
+    document_requests = visible_document_requests(
+        request, DocumentRequest.objects.all()
+    )
+    documents = visible_documents(
+        request, Document.objects.filter(document_request_id__isnull=False)
     )
     documents = group_by_queryset(
         documents, "document_request_id", request.GET.get("page"), "page"
@@ -652,9 +657,11 @@ def document_filter_view(request):
     """
     This method is used to filter employee.
     """
-    document_requests = DocumentRequest.objects.all()
+    document_requests = visible_document_requests(
+        request, DocumentRequest.objects.all()
+    )
     previous_data = request.GET.urlencode()
-    documents = DocumentRequestFilter(request.GET).qs
+    documents = visible_documents(request, DocumentRequestFilter(request.GET).qs)
     documents = documents.exclude(document_request_id__isnull=True).order_by(
         "-document_request_id"
     )
@@ -1314,6 +1321,20 @@ def document_bulk_reject(request):
     )
 
 
+def may_edit_own_or_report(request, employee_id, perm):
+    """
+    May the caller change the personal or bank details of this employee?
+
+    Yes with ``perm``, and for the caller's reports. The own details follow the
+    profile edit switch, as on every other way to change them.
+    """
+    if request.user.has_perm(perm):
+        return True
+    if str(employee_id) == str(request.user.employee_get.pk):
+        return can_edit_own_profile(request.user)
+    return employees_in_scope(request, [employee_id], perm)
+
+
 @login_required
 @require_http_methods(["POST"])
 @own_write_rule("own bank details")
@@ -1322,6 +1343,10 @@ def employee_profile_bank_details(request):
     This method is used to fill self bank details
     """
     employee = request.user.employee_get
+    if not may_edit_own_or_report(
+        request, employee.pk, "employee.change_employeebankdetails"
+    ):
+        return handle_no_permission(request)
     instance = EmployeeBankDetails.objects.filter(employee_id=employee).first()
     form = EmployeeBankDetailsUpdateForm(request.POST, instance=instance)
     if form.is_valid():
@@ -1849,9 +1874,20 @@ def employee_view_update(request, obj_id, **kwargs):
                 employee_id=employee
             ).first()
         )
-        bank_form = EmployeeBankDetailsForm(
-            instance=EmployeeBankDetails.objects.filter(employee_id=employee).first()
+        # The bank details have their own permissions; without them the tab
+        # says so instead of showing the form.
+        may_change_bank = employees_in_scope(
+            request, [employee.id], "employee.change_employeebankdetails"
         )
+        bank_form = None
+        if may_change_bank or request.user.has_perm(
+            "employee.view_employeebankdetails"
+        ):
+            bank_form = EmployeeBankDetailsForm(
+                instance=EmployeeBankDetails.objects.filter(
+                    employee_id=employee
+                ).first()
+            )
         additional_form = None
         account = employee.employee_user_id
         may_change_login = account is not None and may_change_login_address(
@@ -1903,6 +1939,8 @@ def employee_view_update(request, obj_id, **kwargs):
                 #     ).first()
                 # )
             elif request.POST.get("form") == "bank":
+                if not may_change_bank:
+                    return handle_no_permission(request)
                 instance = EmployeeBankDetails.objects.filter(
                     employee_id=employee
                 ).first()
@@ -2112,9 +2150,7 @@ def employee_create_update_personal_info(request, obj_id=None):
     if obj_id is None:
         if not request.user.has_perm("employee.add_employee"):
             return handle_no_permission(request)
-    elif not employees_in_scope(
-        request, [obj_id], "employee.change_employee", include_self=True
-    ):
+    elif not may_edit_own_or_report(request, obj_id, "employee.change_employee"):
         return handle_no_permission(request)
     employee = Employee.objects.filter(id=obj_id).first()
     form = EmployeeForm(request.POST, request.FILES, instance=employee)
@@ -2230,8 +2266,8 @@ def employee_update_bank_details(request, obj_id=None):
     """
     This method is used to render form to create employee's bank information.
     """
-    if not employees_in_scope(
-        request, [obj_id], "employee.change_employeebankdetails", include_self=True
+    if not may_edit_own_or_report(
+        request, obj_id, "employee.change_employeebankdetails"
     ):
         return handle_no_permission(request)
     employee = Employee.objects.filter(id=obj_id).first()
@@ -2409,7 +2445,9 @@ def employee_update(request, obj_id):
         return HorillaRedirect(request)
     form = EmployeeForm(instance=employee)
     work_info = EmployeeWorkInformation.objects.filter(employee_id=employee).first()
-    bank_info = EmployeeBankDetails.objects.filter(employee_id=employee).first()
+    bank_info = None
+    if employees_in_scope(request, [obj_id], "employee.view_employeebankdetails"):
+        bank_info = EmployeeBankDetails.objects.filter(employee_id=employee).first()
     work_form = EmployeeWorkInformationForm()
     bank_form = EmployeeBankDetailsUpdateForm()
     if work_info is not None:
@@ -3172,9 +3210,7 @@ def employee_bank_details_view_create(request, obj_id):
     args:
         obj_id : employee instance id
     """
-    if not employees_in_scope(
-        request, [obj_id], "employee.add_employeebankdetails", include_self=True
-    ):
+    if not may_edit_own_or_report(request, obj_id, "employee.add_employeebankdetails"):
         return handle_no_permission(request)
     employee = Employee.objects.get(id=obj_id)
     form = EmployeeForm(instance=employee)
@@ -3207,11 +3243,10 @@ def employee_bank_details_view_update(request, obj_id):
     employee_bank_instance = EmployeeBankDetails.objects.get(id=obj_id)
     # The account salary is paid into: the same rule as the API fix for
     # GHSA-39gq-9wwx-p8hx, applied to the web route.
-    if not employees_in_scope(
+    if not may_edit_own_or_report(
         request,
-        [employee_bank_instance.employee_id_id],
+        employee_bank_instance.employee_id_id,
         "employee.change_employeebankdetails",
-        include_self=True,
     ):
         return handle_no_permission(request)
     form = EmployeeForm(instance=employee_bank_instance.employee_id)
@@ -3882,7 +3917,7 @@ def dashboard(request):
 @login_required
 @hx_request_required
 def total_employees_count(request):
-    employees = Employee.objects.all().count()
+    employees = managed_employees(request, Employee.objects.all()).count()
     return HttpResponse(employees)
 
 
@@ -3891,11 +3926,16 @@ def total_employees_count(request):
 def joining_today_count(request):
     newbies_today = 0
     if apps.is_installed("recruitment"):
-        Candidate = get_horilla_model_class(app_label="recruitment", model="candidate")
-        newbies_today = Candidate.objects.filter(
-            joining_date__range=[date.today(), date.today() + timedelta(days=1)],
-            is_active=True,
-        ).count()
+        from recruitment.methods import visible_candidates
+
+        newbies_today = (
+            visible_candidates(request.user)
+            .filter(
+                joining_date__range=[date.today(), date.today() + timedelta(days=1)],
+                is_active=True,
+            )
+            .count()
+        )
     return HttpResponse(newbies_today)
 
 
@@ -3904,15 +3944,20 @@ def joining_today_count(request):
 def joining_week_count(request):
     newbies_week = 0
     if apps.is_installed("recruitment"):
-        Candidate = get_horilla_model_class(app_label="recruitment", model="candidate")
-        newbies_week = Candidate.objects.filter(
-            joining_date__range=[
-                week_start(date.today()),
-                week_start(date.today()) + timedelta(days=6),
-            ],
-            is_active=True,
-            hired=True,
-        ).count()
+        from recruitment.methods import visible_candidates
+
+        newbies_week = (
+            visible_candidates(request.user)
+            .filter(
+                joining_date__range=[
+                    week_start(date.today()),
+                    week_start(date.today()) + timedelta(days=6),
+                ],
+                is_active=True,
+                hired=True,
+            )
+            .count()
+        )
     return HttpResponse(newbies_week)
 
 
@@ -3922,10 +3967,14 @@ def leave_today_count(request):
     leave_today = 0
     if apps.is_installed("leave"):
         LeaveRequest = get_horilla_model_class(app_label="leave", model="leaverequest")
-        leave_today = LeaveRequest.objects.filter(
-            Q(start_date__lte=date.today(), end_date__gte=date.today()),
-            status__in=["approved", "cancel_requested"],
-            is_active=True,
+        leave_today = filtersubordinates(
+            request,
+            LeaveRequest.objects.filter(
+                Q(start_date__lte=date.today(), end_date__gte=date.today()),
+                status__in=["approved", "cancel_requested"],
+                is_active=True,
+            ),
+            "leave.view_leaverequest",
         ).count()
     return HttpResponse(leave_today)
 
@@ -3939,7 +3988,7 @@ def dashboard_employee(request):
         _("Active"),
         _("In-Active"),
     ]
-    employees = Employee.objects.filter()
+    employees = managed_employees(request, Employee.objects.filter())
     response = {
         "dataSet": [
             {
@@ -3965,7 +4014,7 @@ def dashboard_employee_gender(request):
     This method is used to filter out gender vise employees
     """
     labels = [_("Male"), _("Female"), _("Other")]
-    employees = Employee.objects.filter(is_active=True)
+    employees = managed_employees(request, Employee.objects.filter(is_active=True))
 
     response = {
         "dataSet": [
@@ -3990,22 +4039,13 @@ def dashboard_employee_department(request):
     """
     labels = []
     count = []
+    employees = managed_employees(request, Employee.objects.filter(is_active=True))
     departments = Department.objects.all()
     for dept in departments:
-        if len(
-            Employee.objects.filter(
-                employee_work_info__department_id__department=dept, is_active=True
-            )
-        ):
+        total = employees.filter(employee_work_info__department_id=dept).count()
+        if total:
             labels.append(dept.department)
-            count.append(
-                len(
-                    Employee.objects.filter(
-                        employee_work_info__department_id__department=dept,
-                        is_active=True,
-                    )
-                )
-            )
+            count.append(total)
     response = {
         "dataSet": [{"label": "Department", "data": count}],
         "labels": labels,
@@ -4017,14 +4057,18 @@ def dashboard_employee_department(request):
 @login_required
 def widget_filter(request):
     """
-    This method is used to return all the ids of the employees
+    The ids of the employees that match the filter, for the employee picker.
+    Only of employees the caller may list.
     """
     cleaned_get = request.GET.copy()
     for key in list(cleaned_get.keys()):
         # Remove keys with only empty string values
         if all(not v.strip() for v in cleaned_get.getlist(key)):
             del cleaned_get[key]
-    ids = EmployeeFilter(data=cleaned_get).qs.values_list("id", flat=True)
+    employees = directory_employees(request, Employee.objects.all())
+    ids = EmployeeFilter(data=cleaned_get, queryset=employees).qs.values_list(
+        "id", flat=True
+    )
     return JsonResponse({"ids": list(ids)})
 
 
@@ -4034,9 +4078,9 @@ def employee_select(request):
     This method is used to return all the id of the employees to select the employee row
     """
     page_number = request.GET.get("page")
-    employees = Employee.objects.filter()
+    employees = directory_employees(request, Employee.objects.all())
     if page_number == "all":
-        employees = Employee.objects.filter(is_active=True)
+        employees = employees.filter(is_active=True)
 
     employee_ids = [str(emp.id) for emp in employees]
     total_count = employees.count()
@@ -4949,19 +4993,10 @@ def employee_get_mail_log(request, pk=None):
     if not employee:
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
-    tracked_mails = EmailLog.objects.none()
-    if employee.email:
-        tracked_mails = EmailLog.objects.filter(to__iexact=employee.email)
-    try:
-        if employee.employee_work_info and employee.employee_work_info.email:
-            tracked_mails = tracked_mails | EmailLog.objects.filter(
-                to__iexact=employee.employee_work_info.email
-            )
-        tracked_mails = tracked_mails.order_by("-created_at")
-
-        return render(request, "tabs/mail_log.html", {"tracked_mails": tracked_mails})
-    except ObjectDoesNotExist:
-        return render(request, "tabs/mail_log.html", {"tracked_mails": []})
+    tracked_mails = EmailLog.rows_of(
+        employee, by_address=request.user.has_perm("employee.view_employee")
+    ).order_by("-created_at")
+    return render(request, "tabs/mail_log.html", {"tracked_mails": tracked_mails})
 
 
 @login_required

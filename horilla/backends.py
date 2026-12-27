@@ -7,6 +7,7 @@ import ssl
 from django.core.mail.backends.smtp import EmailBackend as SMTPBackend
 
 # import certifi
+from base.email_redaction import body_for_log
 from base.models import EmailLog
 
 
@@ -73,7 +74,7 @@ class ZimbraBackend(SMTPBackend):
                     subject=message.subject,
                     from_email=message.from_email,
                     to=recipient,
-                    body=message.body,
+                    body=body_for_log(message),
                     status="sent" if response else "failed",
                 )
         return response

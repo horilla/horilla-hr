@@ -3,6 +3,7 @@
     <div class="oh-general__tab-target oh-profile-section mb-4{% if not active_tab or active_tab != 'bank' %} d-none{% endif %}" id="bank">
         <div class="oh-profile-section__card">
             {% include 'employee/update_form/edit_form_back_button.html' %}
+            {% if bank_form %}
             <form
                 method="post"
                 hx-post="{% url 'employee-view-update' obj_id %}"
@@ -25,6 +26,9 @@
                 </button>
             </div>
             </form>
+            {% else %}
+            <p>{% trans "You don't have permission to view the bank details." %}</p>
+            {% endif %}
         </div>
     </div>
     </div>

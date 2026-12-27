@@ -162,6 +162,10 @@ def employee_data_export(request, emp_id=None):
                 return HorillaRedirect(
                     request, message=_("No Employee found matching the query.")
                 )
+            if not employees_in_scope(
+                request, [employee.id], "employee.change_employee", include_self=True
+            ):
+                return handle_no_permission(request)
 
         context = {"employee": employee}
 

@@ -42,6 +42,7 @@ from base.models import (
 from employee.models import Employee
 from horilla.date_range import clamp_date_range
 from horilla.decorators import hx_request_required, manager_can_enter
+from horilla.export_safety import safe_cell
 from horilla.filters import filter_name_or_badge_terms
 from horilla.methods import handle_no_permission
 from horilla.week import week_start
@@ -973,7 +974,12 @@ class RosterTemplateDownloadView(View):
             if employees and all((emp.pk, d) in off_days for emp in employees)
         }
 
-        shifts = list(EmployeeShift.objects.values_list("employee_shift", flat=True))
+        # Names are guarded: one that starts like a formula would run as one. The
+        # import knows a shift by its guarded name too.
+        shifts = [
+            safe_cell(name)
+            for name in EmployeeShift.objects.values_list("employee_shift", flat=True)
+        ]
         shift_options = ["OFF"] + list(shifts)
 
         wb = openpyxl.Workbook()
@@ -1024,9 +1030,10 @@ class RosterTemplateDownloadView(View):
         ws.add_data_validation(dv)
 
         for row_i, emp in enumerate(employees, start=2):
-            ws.cell(row_i, 1, emp.employee_name_with_badge_id().strip()).alignment = (
-                left
+            name_cell = ws.cell(
+                row_i, 1, safe_cell(emp.employee_name_with_badge_id().strip())
             )
+            name_cell.alignment = left
             id_cell = ws.cell(row_i, 2, emp.pk)
             id_cell.alignment = center
             id_cell.font = Font(size=10, color="777777")
@@ -1113,6 +1120,8 @@ class RosterImportView(View):
             )
 
         shift_map = {s.employee_shift.lower(): s for s in EmployeeShift.objects.all()}
+        for name, shift in list(shift_map.items()):
+            shift_map.setdefault(safe_cell(name), shift)
         scheduled = {
             (shift_id, WEEKDAY_NAMES.index(day_name))
             for shift_id, day_name in EmployeeShiftSchedule.objects.values_list(

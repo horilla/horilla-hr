@@ -194,12 +194,25 @@ class RotationForecastView(EmployeeScopeMixin, View):
     scope_include_self = False
     template_name = "cbv/rotating_shift/rotation_forecast.html"
 
+    def get_revise(self):
+        """
+        The rotation the forecast starts from, when one is being edited.
+
+        Returns:
+            RotatingShiftAssign or None.
+        """
+        pk = self.request.GET.get("revise", "")
+        if not pk.isdigit():
+            return None
+        return RotatingShiftAssign.objects.filter(pk=pk).first()
+
+    def get_record_employee_ids(self):
+        # The rotation being edited names its member, not the posted form.
+        revise = self.get_revise()
+        return None if revise is None else [revise.employee_id_id]
+
     def post(self, request, *args, **kwargs):
-        revise = None
-        if request.GET.get("revise", "").isdigit():
-            revise = RotatingShiftAssign.objects.filter(
-                pk=request.GET["revise"]
-            ).first()
+        revise = self.get_revise()
         form = _form(request, request.POST, revise=revise, preview=True)
         form.is_valid()
         problems = {

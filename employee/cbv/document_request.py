@@ -31,6 +31,7 @@ from horilla.decorators import manager_can_enter
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.write_rules import declare_write_rule
+from horilla_documents.access import visible_document_requests, visible_documents
 from horilla_documents.forms import DocumentForm
 from horilla_documents.forms import DocumentRejectCbvForm as RejectForm
 from horilla_documents.forms import DocumentRequestForm, DocumentUpdateForm
@@ -471,6 +472,13 @@ class DocumentRequestPipelineView(Pipeline):
         }
     ]
 
+    def get_queryset(self):
+        if self.queryset is None:
+            self.queryset = visible_document_requests(
+                self.request, super().get_queryset()
+            )
+        return self.queryset
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         # Pipeline never builds filter_dict itself (unlike HorillaListView), so build it here
@@ -508,10 +516,12 @@ class DocumentRequestPipelineView(Pipeline):
         context["pd"] = context["groups_preserved_query"]
 
         all_ids = []
+        documents = visible_documents(self.request, Document.objects.all())
         for group in context["groups"]:
             group_ids = list(
                 DocumentRequestFilter(
-                    self.request.GET, queryset=group.document_set.all()
+                    self.request.GET,
+                    queryset=documents.filter(document_request_id=group),
                 ).qs.values_list("pk", flat=True)
             )
             group.filtered_document_count = len(group_ids)
@@ -600,7 +610,7 @@ class DocumentListView(HorillaListView):
 
     def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
         queryset = super().get_queryset(queryset, filtered, *args, **kwargs)
-        queryset = queryset.filter(
+        queryset = visible_documents(self.request, queryset).filter(
             document_request_id__pk=self.request.GET.get("document_request_id")
         )
         return queryset

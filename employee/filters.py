@@ -10,13 +10,14 @@ import django_filters
 from django import forms
 from django.contrib.auth.models import Group, Permission
 from django.db.models import Q
+from django.http import QueryDict
 from django.urls import reverse_lazy
 from django.utils.translation import gettext as _
 from django_filters import CharFilter
 
 # from attendance.models import Attendance
 from accessibility.methods import check_is_accessible
-from base.methods import filtersubordinatesemployeemodel
+from base.methods import filtersubordinatesemployeemodel, own_people_ids
 from base.models import (
     Company,
     Department,
@@ -725,6 +726,79 @@ class EmployeeFilter(HorillaFilterSet):
         "employee_user_id__groups": "employee.view_employee",
     }
 
+    # Filters that answer a question about personal data. The caller asks them
+    # about themselves and their reports; about everybody else with one of these
+    # permissions (see _limit_private_filters).
+    _PERSONAL = ("employee.view_employee",)
+    _ATTENDANCE = ("employee.view_employee", "attendance.view_attendance")
+    PRIVATE_FILTER_PERMS = {
+        "phone": _PERSONAL,
+        "country": _PERSONAL,
+        "gender": _PERSONAL,
+        "joined_from": _PERSONAL,
+        "joined_till": _PERSONAL,
+        "exited_from": _PERSONAL,
+        "exited_till": _PERSONAL,
+        "probation_from": _PERSONAL,
+        "probation_till": _PERSONAL,
+        "not_in_yet": _ATTENDANCE,
+        "not_out_yet": _ATTENDANCE,
+        "present_on": _ATTENDANCE,
+        "present_from": _ATTENDANCE,
+        "present_to": _ATTENDANCE,
+        "not_present_on": _ATTENDANCE,
+        "checked_in_on": _ATTENDANCE,
+        "expected_to_check_in": _ATTENDANCE,
+        "attendance_status": _ATTENDANCE,
+    }
+    # The same for the rows of the Advanced section; the additional fields are
+    # personal data as well.
+    PRIVATE_CUSTOM_FIELDS = ("phone", "country", "gender", "date_joining")
+    # What the search box may look in for everybody: the columns of the
+    # directory. A search in any other field is a private filter.
+    DIRECTORY_SEARCH_FIELDS = frozenset(
+        {
+            "employee_first_name",
+            "employee_last_name",
+            "badge_id",
+            "employee_work_info__reporting_manager_id",
+            "employee_work_info__department_id",
+            "employee_work_info__job_position_id",
+            "employee_work_info__job_role_id",
+            "employee_work_info__shift_id",
+            "employee_work_info__work_type_id",
+            "employee_work_info__company_id",
+        }
+    )
+
+    def _limit_private_filters(self, queryset, request):
+        """
+        ``queryset`` narrowed to the caller and their reports when the request
+        uses a private filter without the permission for it. A filter that code
+        builds from a plain dict (the dashboard cards) is not a request.
+        """
+        if request is None or not isinstance(self.data, QueryDict):
+            return queryset
+        needed = [
+            perms
+            for name, perms in self.PRIVATE_FILTER_PERMS.items()
+            if any(self.data.getlist(name))
+        ]
+        custom = {key for key in self.data.getlist("custom_field") if key}
+        if custom.intersection(self.PRIVATE_CUSTOM_FIELDS) or (
+            custom
+            and any(
+                entry.get("additional_info") and entry["key"] in custom
+                for entry in self.custom_filter_fields
+            )
+        ):
+            needed.append(self._PERSONAL)
+        if set(self.data.getlist("search_field")) - self.DIRECTORY_SEARCH_FIELDS - {""}:
+            needed.append(self._PERSONAL)
+        if all(any(map(request.user.has_perm, perms)) for perms in needed):
+            return queryset
+        return queryset.filter(pk__in=own_people_ids(request))
+
     def filter_queryset(self, queryset):
         """
         Override the default filtering behavior to handle None option and filter queryset for reporting manager.
@@ -737,10 +811,11 @@ class EmployeeFilter(HorillaFilterSet):
             employee = getattr(request.user, "employee_get", None)
             cache_key = get_accessibility_cache_key(request)
             accessible = check_is_accessible("employee_view", cache_key, employee)
-            if not accessible and employee.reporting_manager.exists():
+            if not accessible and employee and employee.reporting_manager.exists():
                 queryset = filtersubordinatesemployeemodel(
                     request=request, queryset=queryset, perm="employee.view_employee"
                 )
+        queryset = self._limit_private_filters(queryset, request)
 
         # Filters that reveal what the list itself does not show (salary,
         # permissions, groups) are ignored for callers who may not read that
