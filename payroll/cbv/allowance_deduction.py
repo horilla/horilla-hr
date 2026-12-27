@@ -15,7 +15,11 @@ from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
 from employee.views import return_none
-from horilla_views.cbv_methods import login_required, record_rule_required
+from horilla_views.cbv_methods import (
+    RecordAccessMixin,
+    login_required,
+    record_rule_required,
+)
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaListView,
@@ -23,6 +27,7 @@ from horilla_views.generic.cbv.views import (
 )
 from payroll.cbv.allowances import AllowanceListView
 from payroll.cbv.deduction import DeductionListView
+from payroll.methods.access import can_view_component
 from payroll.methods.payslip_calc import dynamic_attr
 from payroll.models.models import Allowance, Deduction
 
@@ -138,7 +143,9 @@ class AllowanceTabList(AllowanceListView):
         self.view_id = "allowance_tab_id"
         pk = self.request.resolver_match.kwargs.get("pk")
         self.search_url = reverse("allowance-tab-list", kwargs={"pk": pk})
-        if not self.request.user.has_perm("payroll.add_allowance"):
+        if not self.request.user.has_perms(
+            ["payroll.add_allowance", "payroll.view_allowance"]
+        ):
             self.row_attrs = ""
 
     columns = [
@@ -280,7 +287,9 @@ class DeductionTab(DeductionListView):
         pk = self.request.resolver_match.kwargs.get("pk")
         self.search_url = reverse("deduction-tab-list", kwargs={"pk": pk})
         self.row_status_indications = None
-        if not self.request.user.has_perm("payroll.add_deduction"):
+        if not self.request.user.has_perms(
+            ["payroll.add_deduction", "payroll.view_deduction"]
+        ):
             self.row_attrs = "{diff_cell}"
 
     columns = [
@@ -380,12 +389,13 @@ class DeductionTab(DeductionListView):
 
 
 @method_decorator(login_required, name="dispatch")
-class DeductionDetailView(HorillaDetailedView):
+class DeductionDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     Detail View
     """
 
     model = Deduction
+    record_rule = can_view_component
     title = _("Details")
 
     header = {
@@ -407,12 +417,13 @@ class DeductionDetailView(HorillaDetailedView):
 
 
 @method_decorator(login_required, name="dispatch")
-class AllowanceDetailView(HorillaDetailedView):
+class AllowanceDetailView(RecordAccessMixin, HorillaDetailedView):
     """
     detail view for allowance tab
     """
 
     model = Allowance
+    record_rule = can_view_component
     title = _("Details")
 
     header = {
