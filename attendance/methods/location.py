@@ -11,21 +11,22 @@ import threading
 from django.core.cache import cache
 from django.utils import timezone
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 from geopy.geocoders import Nominatim
 
 logger = logging.getLogger(__name__)
 
 GEO_ERROR_MESSAGES = {
-    "insecure": _(
+    "insecure": gettext_lazy(
         "Location access requires a secure (HTTPS) connection. Please enable HTTPS and try again."
     ),
-    "denied": _(
+    "denied": gettext_lazy(
         "Location permission was denied. Please allow browser/device location access to continue."
     ),
-    "unavailable": _(
+    "unavailable": gettext_lazy(
         "Your device could not determine its GPS location. Please enable GPS/location services and try again."
     ),
-    "timeout": _(
+    "timeout": gettext_lazy(
         "Timed out while reading your GPS location. Please try again."
     ),
 }
@@ -84,12 +85,19 @@ def reverse_geocode_coordinates(latitude, longitude, timeout=3):
             cache.set(key, address, 86400)
             return address
     except Exception as exc:
-        logger.debug("Reverse geocoding failed for (%s, %s): %s", latitude, longitude, exc)
+        logger.debug(
+            "Reverse geocoding failed for (%s, %s): %s", latitude, longitude, exc
+        )
     return None
 
 
 def schedule_reverse_geocode(
-    *, activity_id=None, attendance_id=None, kind="check_in", latitude=None, longitude=None
+    *,
+    activity_id=None,
+    attendance_id=None,
+    kind="check_in",
+    latitude=None,
+    longitude=None,
 ):
     """
     Populate ``<kind>_address`` on AttendanceActivity / Attendance asynchronously
@@ -107,9 +115,13 @@ def schedule_reverse_geocode(
 
         field = f"{kind}_address"
         if activity_id:
-            AttendanceActivity.objects.filter(pk=activity_id, **{f"{field}__isnull": True}).update(**{field: address})
+            AttendanceActivity.objects.filter(
+                pk=activity_id, **{f"{field}__isnull": True}
+            ).update(**{field: address})
         if attendance_id:
-            Attendance.objects.filter(pk=attendance_id, **{f"{field}__isnull": True}).update(**{field: address})
+            Attendance.objects.filter(
+                pk=attendance_id, **{f"{field}__isnull": True}
+            ).update(**{field: address})
 
     if "test" in sys.argv:
         _run()
@@ -126,13 +138,13 @@ def get_gps_settings(company):
 
     setting = None
     if company is not None:
-        setting = AttendanceGeneralSetting.objects.entire().filter(
-            company_id=company
-        ).first()
+        setting = (
+            AttendanceGeneralSetting.objects.entire().filter(company_id=company).first()
+        )
     if setting is None:
-        setting = AttendanceGeneralSetting.objects.entire().filter(
-            company_id=None
-        ).first()
+        setting = (
+            AttendanceGeneralSetting.objects.entire().filter(company_id=None).first()
+        )
     if setting is None:
         return False, False
     return bool(setting.enable_gps_tracking), bool(setting.require_gps_location)
