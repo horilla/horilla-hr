@@ -255,7 +255,7 @@
                             {% if perms.base.change_worktyperequest or request.user|is_reportingmanager %}
                                 <div class="oh-sticky-table__td" onclick="event.stopPropagation()">
                                     <div class="oh-btn-group">
-                                        {% if work_type_request.approved == False and work_type_request.canceled == False %}
+                                        {% if work_type_request.approved == False and work_type_request.canceled == False and request.user|may_decide:work_type_request %}
                                             <a
                                                 title="{% trans 'Approve' %}"
                                                 hx-confirm="{% trans 'Do you want to approve this request?' %}"

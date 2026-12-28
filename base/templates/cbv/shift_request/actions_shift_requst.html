@@ -38,7 +38,7 @@
             {% endif %}
 
             {% if perms.base.change_shiftrequest or can_manage %}
-                {% if instance.approved or instance.canceled %}
+                {% if instance.approved or instance.canceled or not request.user|may_decide:instance %}
                     <a href="#" class="oh-btn oh-btn--success oh-btn--disabled oh-btn--sq-sm" title="{% trans 'Approve' %}">
                         <ion-icon name="checkmark-outline"></ion-icon>
                     </a>

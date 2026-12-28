@@ -299,6 +299,17 @@ def is_manager_of(user, instance, field_name="employee_id"):
     return getattr(target_employee, "id", None) in cache[manager_id]
 
 
+@register.filter(name="may_decide")
+def may_decide(user, record):
+    """
+    Is the approve button of ``record`` for ``user``? Not on an own request, see
+    ``horilla.own_request``; the view decides.
+    """
+    from horilla.own_request import may_decide as rule
+
+    return rule(user, record)
+
+
 @register.filter(name="is_reportingmanager")
 def is_reportingmanager(user):
     """

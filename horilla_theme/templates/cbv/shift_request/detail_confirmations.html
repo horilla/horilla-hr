@@ -7,7 +7,7 @@
 {% is_manager_of request.user instance as can_manage %}
 {% if perms.base.change_shiftrequest or can_manage %}
     <div class="flex items-center justify-center gap-1">
-        {% if instance.approved or instance.canceled %}
+        {% if instance.approved or instance.canceled or not request.user|may_decide:instance %}
             <a
                 href="#"
                 class="h-8 w-24 px-4 py-2 bg-success text-white rounded-md text-xs flex items-center justify-center gap-2 hover:bg-success-dark transition duration-300 oh-btn--disabled"

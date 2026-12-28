@@ -23,7 +23,7 @@
 
     {# Approve (manager only) #}
     {% if can_change or can_manage %}
-        {% if not instance.reallocate_approved and not instance.approved and not instance.reallocate_canceled %}
+        {% if not instance.reallocate_approved and not instance.approved and not instance.reallocate_canceled and request.user|may_decide:instance %}
             <a
                 href="{% url 'shift-allocation-request-approve' instance.id %}" data-post
                 onclick="return confirm(`{% trans 'Are you available for this shift reallocation?'|escapejs %}`)"

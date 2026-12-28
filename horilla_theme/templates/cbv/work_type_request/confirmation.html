@@ -8,7 +8,7 @@
 {% with can_add=perms.base.add_worktyperequest can_change=perms.base.change_worktyperequest can_delete=perms.base.delete_worktyperequest %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     {% if perms.base.change_worktyperequest or can_manage %}
-        {% if instance.approved or instance.canceled %}
+        {% if instance.approved or instance.canceled or not request.user|may_decide:instance %}
             <button class="oh-btn oh-btn--success oh-btn--sq-sm" disabled title="{% trans 'Approve' %}">
                 <ion-icon name="checkmark-outline"></ion-icon>
             </button>

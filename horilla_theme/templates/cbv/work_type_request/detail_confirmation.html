@@ -10,7 +10,7 @@
 
     {# Approve / Reject #}
     {% if perms.base.change_worktyperequest or can_manage %}
-        {% if instance.approved or instance.canceled %}
+        {% if instance.approved or instance.canceled or not request.user|may_decide:instance %}
             <a
                 type="submit"
                 href="#"
