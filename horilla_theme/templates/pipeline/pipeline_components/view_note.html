@@ -253,7 +253,9 @@
                                 class="form-check-input oh-switch__checkbox"
                                 role="switch"
                                 name="enable_block_account"
-                                onchange="$(this).closest('form').find('input[type=submit]').click()"
+                                data-title-visible="{% trans 'Candidate can view this note' %}"
+                                data-title-hidden="{% trans "Candidate can't view this note" %}"
+                                onchange="this.title = this.checked ? this.dataset.titleVisible : this.dataset.titleHidden; $(this).closest('form').find('input[type=submit]').click()"
                                 {% if note.candidate_can_view %}
                                     title="{% trans 'Candidate can view this note' %}"
                                     checked

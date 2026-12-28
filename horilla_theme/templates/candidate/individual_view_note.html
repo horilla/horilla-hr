@@ -186,6 +186,31 @@
                         <div class="flex justify-between items-start gap-2">
                             <span class="text-sm text-[#333] whitespace-pre-wrap break-words min-w-0" style="overflow-wrap: anywhere">{{ note.description }}</span>
                             <div class="flex items-center gap-1 flex-shrink-0">
+                                {% if perms.recruitment.change_candidate or request.user|is_stagemanager %}
+                                    <form
+                                        class="form-check form-switch m-0 oh-switch inline-flex items-center"
+                                        hx-post="{% url 'candidate-can-view-note' note.id %}"
+                                        hx-swap="none"
+                                        hx-on-htmx-after-request="reloadMessage()"
+                                    >
+                                        {% csrf_token %}
+                                        <input
+                                            type="checkbox"
+                                            class="form-check-input oh-switch__checkbox"
+                                            role="switch"
+                                            data-title-visible="{% trans 'Candidate can view this note' %}"
+                                            data-title-hidden="{% trans "Candidate can't view this note" %}"
+                                            onchange="this.title = this.checked ? this.dataset.titleVisible : this.dataset.titleHidden; $(this).closest('form').find('input[type=submit]').click()"
+                                            {% if note.candidate_can_view %}
+                                                title="{% trans 'Candidate can view this note' %}"
+                                                checked
+                                            {% else %}
+                                                title="{% trans "Candidate can't view this note" %}"
+                                            {% endif %}
+                                        >
+                                        <input type="submit" hidden>
+                                    </form>
+                                {% endif %}
                                 <form
                                     hx-post="{% url 'add-more-files-individual' note.id %}"
                                     class="add-files-form inline-flex"
