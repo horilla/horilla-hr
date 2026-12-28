@@ -7,12 +7,19 @@ from django.http import HttpResponse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.decorators import hx_request_required
+from horilla.http import HorillaRedirect
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaFormView, HorillaListView
 from recruitment.cbv_decorators import manager_can_enter
 from recruitment.filters import SkillZoneCandidateFilter
-from recruitment.forms import SkillZoneCandidateForm, SkillZoneCreateForm
-from recruitment.models import Candidate, SkillZone, SkillZoneCandidate
+from recruitment.forms import (
+    SkillZoneCandidateForm,
+    SkillZoneCreateForm,
+    TalentPoolRecruitForm,
+)
+from recruitment.models import Candidate, Recruitment, SkillZone, SkillZoneCandidate
 
 
 @method_decorator(login_required, name="dispatch")
@@ -81,6 +88,82 @@ class SkillZoneCandidateFormView(HorillaFormView):
             form.save(commit=True)
             messages.success(self.request, _(message))
             return self.HttpResponse(script="$('.filterButton').first().click();")
+        return super().form_valid(form)
+
+
+@method_decorator(login_required, name="dispatch")
+@method_decorator(hx_request_required, name="dispatch")
+@method_decorator(
+    manager_can_enter("recruitment.view_skillzonecandidate"), name="dispatch"
+)
+class TalentPoolRecruitFormView(HorillaFormView):
+    """
+    Form view to add a talent pool candidate to a recruitment.
+    """
+
+    form_class = TalentPoolRecruitForm
+    model = SkillZoneCandidate
+    new_display_title = _("Add to Recruitment")
+
+    def dispatch(self, request, *args, **kwargs):
+        """
+        Allow only a talent pool entry the user can see, and a user who can
+        add candidates.
+
+        Parameters:
+            request: the current request.
+
+        Returns:
+            HttpResponse: the form, or a refusal.
+        """
+        self.entry = SkillZoneCandidate.objects.filter(
+            pk=kwargs.get("sz_cand_id")
+        ).first()
+        if self.entry is None:
+            messages.error(request, _("Candidate not found."))
+            return HorillaRedirect(request)
+        self.recruitments = Recruitment.objects.filter(is_active=True, closed=False)
+        if not request.user.has_perm("recruitment.add_candidate"):
+            self.recruitments = self.recruitments.filter(
+                recruitment_managers=request.user.employee_get
+            )
+            if not self.recruitments.exists():
+                return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
+
+    def init_form(self, *args, data=None, files=None, instance=None, **kwargs):
+        """
+        Build the form for the talent pool entry.
+
+        Parameters:
+            data: the posted data.
+            files: the posted files.
+            instance: not used.
+
+        Returns:
+            TalentPoolRecruitForm: the form.
+        """
+        return self.form_class(
+            data,
+            files,
+            candidate=self.entry.candidate_id,
+            recruitments=self.recruitments,
+        )
+
+    def form_valid(self, form: TalentPoolRecruitForm) -> HttpResponse:
+        """
+        Create the candidate and close the modal.
+
+        Parameters:
+            form: the submitted form.
+
+        Returns:
+            HttpResponse: the modal closing script.
+        """
+        if form.is_valid():
+            form.save()
+            messages.success(self.request, _("Candidate added to the recruitment."))
+            return self.HttpResponse()
         return super().form_valid(form)
 
 

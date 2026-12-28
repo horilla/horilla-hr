@@ -1,4 +1,4 @@
-{% load i18n static i18n %}
+{% load i18n static i18n recruitmentfilters %}
 {% if skill_zones %}
     <style>
         #skill_zone_container .oh-tabs__movable-header {
@@ -43,7 +43,7 @@
                     <th class="text-sm font-medium text-left px-1.5 py-1">{% trans "Reason" %}</th>
                     <th class="text-sm font-medium text-left px-1.5 py-1">{% trans "Added on" %}</th>
                     <th class="text-sm font-medium text-center px-1.5 py-1">{% trans "Resume" %}</th>
-                    {% if perms.recruitment.change_skillzonecandidate or perms.recruitment.delete_skillzonecandidate %}
+                    {% if perms.recruitment.change_skillzonecandidate or perms.recruitment.delete_skillzonecandidate or perms.recruitment.add_candidate or request.user|is_recruitmentmanager %}
                         <th class="text-sm font-medium text-center px-1.5 py-1">{% trans "Actions" %}</th>
                     {% endif %}
                 </tr>
@@ -274,7 +274,10 @@
                                                         >{{ sz_candidate.candidate_id.get_full_name }}</span>
                                                     </div>
                                                 </td>
-                                                <td class="text-sm text-left px-1.5 py-0.5 text-[#666] h-[24px]">
+                                                <td
+                                                    class="text-sm text-left px-1.5 py-0.5 text-[#666] h-[24px]"
+                                                    style="white-space: normal; overflow-wrap: anywhere;"
+                                                >
                                                     {{ sz_candidate.reason }}
                                                 </td>
                                                 <td class="text-sm text-left px-1.5 py-0.5 text-[#666] h-[24px]">
@@ -294,9 +297,21 @@
                                                         </a>
                                                     </div>
                                                 </td>
-                                                {% if perms.recruitment.change_skillzonecandidate or perms.recruitment.delete_skillzonecandidate %}
+                                                {% if perms.recruitment.change_skillzonecandidate or perms.recruitment.delete_skillzonecandidate or perms.recruitment.add_candidate or request.user|is_recruitmentmanager %}
                                                     <td class="h-[24px] py-0.5" onclick="event.stopPropagation()">
                                                         <div class="flex items-center justify-center gap-1">
+                                                            {% if perms.recruitment.add_candidate or request.user|is_recruitmentmanager %}
+                                                                <button
+                                                                    class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
+                                                                    title="{% trans 'Add to Recruitment' %}"
+                                                                    data-toggle="oh-modal-toggle"
+                                                                    data-target="#genericModal"
+                                                                    hx-get="{% url 'skill-zone-cand-recruit' sz_candidate.id %}"
+                                                                    hx-target="#genericModalBody"
+                                                                >
+                                                                    <ion-icon name="person-add-outline"></ion-icon>
+                                                                </button>
+                                                            {% endif %}
                                                             {% if perms.recruitment.change_skillzonecandidate %}
                                                                 <button
                                                                     class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
