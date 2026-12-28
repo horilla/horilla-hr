@@ -1083,7 +1083,12 @@ if app_installed("asset"):
         asset_id = kwargs["asset_id"]
         if request.method == "POST":
             try:
-                asset_allocate_return(request, asset_id)
+                # The same assignment the form was shown for, not the one that
+                # happens to have the number of the asset.
+                assignment = AssetAssignment.objects.filter(
+                    asset_id=asset_id, return_status__isnull=True
+                ).first()
+                asset_allocate_return(request, assignment.pk)
             except:
                 messages.error(request, _("An error occurred"))
             return HttpResponse(

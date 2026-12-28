@@ -6,6 +6,7 @@ from datetime import timedelta
 from typing import Any
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpRequest, HttpResponse, QueryDict
 from django.shortcuts import render
 from django.urls import reverse
@@ -16,6 +17,7 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 from django.views.generic.edit import DeleteView
 
+from asset import decisions
 from asset.events import log_event
 from asset.filters import (
     AssetAllocationFilter,
@@ -1048,6 +1050,9 @@ class AssetRequestCreateForm(HorillaFormView):
                 if not (is_owner or has_perm):
                     messages.error(request, _("You don't have permission."))
                     return HorillaRedirect(request)
+                if asset_request.asset_request_status == "Approved":
+                    messages.error(request, decisions.ALREADY_DECIDED)
+                    return HorillaRedirect(request)
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -1162,17 +1167,26 @@ class AssetAllocationFormView(HorillaFormView):
         if form.is_valid():
             message = _("Asset allocated Successfully")
             previous_item_id = form.initial.get("asset_item_id")
-            instance = form.save()
+            try:
+                with transaction.atomic():
+                    if not form.instance.pk:
+                        decisions.free_unit(
+                            form.cleaned_data["asset_id"],
+                            form.cleaned_data.get("asset_item_id"),
+                        )
+                    instance = form.save()
+                    if instance.asset_item_id_id:
+                        instance.asset_item_id.status = "In use"
+                        instance.asset_item_id.save()
+            except decisions.Refused as refused:
+                messages.error(self.request, refused.message)
+                return self.HttpResponse()
             asset = instance.asset_id
             if previous_item_id and previous_item_id != instance.asset_item_id_id:
                 previous_item = AssetItem.objects.filter(pk=previous_item_id).first()
                 if previous_item:
                     previous_item.status = "Available"
                     previous_item.save()
-            if instance.asset_item_id_id:
-                asset_item = instance.asset_item_id
-                asset_item.status = "In use"
-                asset_item.save()
             active_count = AssetAssignment.objects.filter(
                 asset_id=asset, return_date__isnull=True
             ).count()
@@ -1244,20 +1258,19 @@ class AssetApproveFormView(HorillaFormView):
             messages.error(self.request, _("Asset request not found."))
             return self.HttpResponse()
         if form.is_valid():
-            instance = form.save()
-            asset = instance.asset_id
-            if instance.asset_item_id_id:
-                asset_item = instance.asset_item_id
-                asset_item.status = "In use"
-                asset_item.save()
-            active_count = AssetAssignment.objects.filter(
-                asset_id=asset, return_date__isnull=True
-            ).count()
-            if active_count >= asset.quantity:
-                asset.asset_status = "In use"
-                asset.save()
-            asset_request.asset_request_status = "Approved"
-            asset_request.save()
+            data = form.cleaned_data
+            try:
+                instance = decisions.approve_request(
+                    self.request.user,
+                    asset_request,
+                    data["asset_id"],
+                    data.get("asset_item_id"),
+                    data.get("assigned_by_employee_id"),
+                )
+            except decisions.Refused as refused:
+                messages.error(self.request, refused.message)
+                return self.HttpResponse(targets_to_reload=["#applyFilter"])
+            asset_request.refresh_from_db()
             request = getattr(_thread_locals, "request", None)
             files = request.FILES.getlist("assign_images")
             attachments = []
@@ -1267,7 +1280,7 @@ class AssetApproveFormView(HorillaFormView):
                     attachment.image = file
                     attachment.save()
                     attachments.append(attachment)
-                form.instance.assign_images.add(*attachments)
+                instance.assign_images.add(*attachments)
             messages.success(self.request, _("Asset request approved successfully!."))
             notify.send(
                 self.request.user.employee_get,

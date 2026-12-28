@@ -1,7 +1,7 @@
-{% load i18n %}
+{% load i18n basefilters %}
 <div class="oh-modal__button-container text-center w-100">
     <div class="oh-btn-group">
-        {% if perms.asset.change_assetassignment %}
+        {% if perms.asset.change_assetassignment and request.user|may_decide:instance.assigned_to_employee_id %}
             <button
                 href="#"
                 class="oh-btn oh-btn--secondary w-100 h-8"

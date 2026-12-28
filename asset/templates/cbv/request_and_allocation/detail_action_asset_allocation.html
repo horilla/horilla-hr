@@ -1,6 +1,6 @@
-{% load i18n %}
+{% load i18n basefilters %}
 <div class="oh-modal__button-container text-center w-100">
-    {% if not instance.return_status %}
+    {% if not instance.return_status and request.user|may_decide:instance.assigned_to_employee_id %}
         <button
             class="oh-btn oh-btn--secondary w-100 h-8"
             role="button"

@@ -1,8 +1,8 @@
-{% load static i18n %}
+{% load static i18n basefilters %}
 
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     {% if perms.asset.add_assetassignment %}
-        {% if instance.asset_request_status == 'Requested' %}
+        {% if instance.asset_request_status == 'Requested' and request.user|may_decide:instance %}
             <a
                 class="h-7 w-7 flex items-center justify-center bg-success text-white rounded-md hover:bg-success-dark transition duration-300"
                 role="button"

@@ -23,6 +23,7 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 
+from asset import decisions
 from asset.events import log_event
 from asset.filters import (
     AssetAllocationFilter,
@@ -800,19 +801,13 @@ def asset_request_approve(request, req_id):
         form = AssetAllocationForm(post_data, request.FILES)
         if form.is_valid():
             try:
-                asset = form.cleaned_data["asset_id"]
-                allocation = form.save(commit=False)
-                allocation.assigned_by_employee_id = request.user.employee_get
-                allocation.save()
-                active_count = AssetAssignment.objects.filter(
-                    asset_id=asset, return_date__isnull=True
-                ).count()
-                if active_count >= asset.quantity:
-                    asset.asset_status = "In use"
-                    asset.save()
-
-                asset_request.asset_request_status = "Approved"
-                asset_request.save()
+                allocation = decisions.approve_request(
+                    request.user,
+                    asset_request,
+                    form.cleaned_data["asset_id"],
+                    form.cleaned_data.get("asset_item_id"),
+                )
+                asset_request.refresh_from_db()
 
                 notify.send(
                     request.user.employee_get,
@@ -825,6 +820,9 @@ def asset_request_approve(request, req_id):
                 )
 
                 messages.success(request, _("Asset request approved successfully!"))
+                return HorillaRedirect(request)
+            except decisions.Refused as refused:
+                messages.error(request, refused.message)
                 return HorillaRedirect(request)
             except Exception as e:
                 messages.error(request, _("An error occurred: ") + str(e))
@@ -902,8 +900,11 @@ def asset_request_reject(request, req_id):
         messages.error(request, _("Asset request not found."))
         return HorillaRedirect(request)
 
-    asset_request.asset_request_status = "Rejected"
-    asset_request.save()
+    try:
+        asset_request = decisions.reject_request(request.user, asset_request)
+    except decisions.Refused as refused:
+        messages.error(request, refused.message)
+        return reject_request_return(request, asset_request, req_id)
     messages.info(request, _("Asset request has been rejected."))
     notify.send(
         request.user.employee_get,
@@ -1025,84 +1026,27 @@ def asset_allocate_return(request, assignment_id):
         asset_return_form = AssetReturnForm(request.POST, request.FILES)
 
         if asset_return_form.is_valid():
-            asset = asset_allocation.asset_id
-            asset_return_status = asset_return_form.cleaned_data["return_status"]
-            asset_return_date = asset_return_form.cleaned_data["return_date"]
-            asset_return_condition = asset_return_form.cleaned_data["return_condition"]
-            log_event(
-                asset,
-                "returned_by",
-                employee=asset_allocation.assigned_to_employee_id,
-                assignment=asset_allocation,
-            )
-            AssetServiceRequest.objects.filter(
-                assignment_id=asset_allocation, status__in=["Requested", "In Progress"]
-            ).update(status="Returned")
-            files = request.FILES.getlist("return_images")
-            attachments = []
-            context = {
-                "asset_return_form": asset_return_form,
-                "assignment_id": assignment_id,
-            }
-            if asset_return_status == "Healthy":
-                asset_allocation.return_date = asset_return_date
-                asset_allocation.return_status = asset_return_status
-                asset_allocation.return_condition = asset_return_condition
-                asset_allocation.return_request = False
-                asset_allocation.save()
-                if asset_allocation.asset_item_id_id:
-                    asset_item = asset_allocation.asset_item_id
-                    asset_item.status = "Available"
-                    asset_item.save()
-                if request.FILES:
-                    for file in files:
-                        attachment = ReturnImages()
-                        attachment.image = file
-                        attachment.save()
-                        attachments.append(attachment)
-                    asset_allocation.return_images.add(*attachments)
-                active_count = AssetAssignment.objects.filter(
-                    asset_id=asset, return_date__isnull=True
-                ).count()
-                if active_count < asset.quantity:
-                    asset.asset_status = "Available"
-                else:
-                    asset.asset_status = "In use"
-                asset.save()
-                messages.success(request, _("Asset Returned Successfully..."))
+            data = asset_return_form.cleaned_data
+            try:
+                with transaction.atomic():
+                    decisions.return_asset(
+                        request.user,
+                        asset_allocation,
+                        data["return_status"],
+                        data["return_condition"],
+                        data["return_date"],
+                        images=[
+                            ReturnImages.objects.create(image=file)
+                            for file in request.FILES.getlist("return_images")
+                        ],
+                    )
+            except decisions.Refused as refused:
+                messages.error(request, refused.message)
                 return HorillaRedirect(request)
-            asset_allocation.return_date = asset_return_date
-            asset_allocation.return_status = asset_return_status
-            asset_allocation.return_condition = asset_return_condition
-            asset_allocation.save()
-            if asset_return_status == "Lost" and asset_allocation.asset_item_id_id:
-                # A lost unit is gone for good, so it must not stay "In use"
-                asset_item = asset_allocation.asset_item_id
-                asset_item.status = "Lost"
-                asset_item.save()
-            if request.FILES:
-                for file in files:
-                    attachment = ReturnImages()
-                    attachment.image = file
-                    attachment.save()
-                    attachments.append(attachment)
-                asset_allocation.return_images.add(*attachments)
-            if asset.quantity > 1:
-                # Damaged unit removed from pool; reduce serviceable quantity
-                asset.quantity = asset.quantity - 1
-                active_count = AssetAssignment.objects.filter(
-                    asset_id=asset, return_date__isnull=True
-                ).count()
-                if asset.quantity == 0:
-                    asset.asset_status = "Not-Available"
-                elif active_count < asset.quantity:
-                    asset.asset_status = "Available"
-                else:
-                    asset.asset_status = "In use"
+            if data["return_status"] == "Healthy":
+                messages.success(request, _("Asset Returned Successfully..."))
             else:
-                asset.asset_status = "Not-Available"
-            asset.save()
-            messages.info(request, _("Asset Return Successful!."))
+                messages.info(request, _("Asset Return Successful!."))
             return HorillaRedirect(request)
     context = {
         "asset_return_form": asset_return_form,

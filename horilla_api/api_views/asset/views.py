@@ -1,5 +1,6 @@
 from datetime import date
 
+from django.db import transaction
 from django.http import QueryDict
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
@@ -9,6 +10,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from asset import decisions
 from asset.filters import AssetFilter
 from asset.models import *
 from base.methods import employees_in_scope, filtersubordinates
@@ -25,6 +27,11 @@ def _view_denied(request, *perms):
     if any(request.user.has_perm(perm) for perm in perms):
         return None
     return Response({"error": _("You don't have permission")}, status=403)
+
+
+def _refusal(refused):
+    """The answer for a decision that was not saved."""
+    return Response({"error": refused.message}, status=403 if refused.own else 400)
 
 
 class AssetAPIView(APIView):
@@ -218,6 +225,13 @@ class AssetAllocationAPIView(APIView):
     @method_decorator(permission_required("asset.change_assetassignment"))
     def put(self, request, pk):
         asset_assignment = self.get_asset_assignment(pk)
+        # The holder does not enter the own return here either.
+        if any(name in request.data for name in ("return_date", "return_status")) and (
+            not decisions.may_take_back(request.user, asset_assignment)
+        ):
+            return Response(
+                {"error": _("You cannot confirm your own return.")}, status=403
+            )
         serializer = AssetAssignmentSerializer(asset_assignment, data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -283,6 +297,8 @@ class AssetRequestAPIView(APIView):
     @method_decorator(permission_required("asset.change_assetrequest"))
     def put(self, request, pk):
         asset_request = self.get_asset_request(pk)
+        if asset_request.asset_request_status == "Approved":
+            return Response({"error": decisions.ALREADY_DECIDED}, status=400)
         serializer = AssetRequestSerializer(asset_request, data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -340,18 +356,13 @@ class AssetRejectAPIView(APIView):
         ):
             return Response({"error": _("You don't have permission")}, status=403)
 
-        if asset_request.asset_request_status == "Requested":
-            asset_request.asset_request_status = "Rejected"
-            asset_request.save()
-            reason = reject_reason_from(request)
-            if reason:
-                AssetRequestComment.objects.create(
-                    request_id=asset_request,
-                    employee_id=employee,
-                    comment=reason,
-                )
-            return Response(status=204)
-        raise serializers.ValidationError({"error": _("Access Denied..")})
+        try:
+            decisions.reject_request(
+                request.user, asset_request, reject_reason_from(request)
+            )
+        except decisions.Refused as refused:
+            return _refusal(refused)
+        return Response(status=204)
 
 
 class AssetApproveAPIView(APIView):
@@ -366,25 +377,23 @@ class AssetApproveAPIView(APIView):
     @method_decorator(permission_required("asset.add_assetassignment"))
     def put(self, request, pk):
         asset_request = self.get_asset_request(pk)
-        if asset_request.asset_request_status == "Requested":
-            data = request.data
-            if isinstance(data, QueryDict):
-                data = data.dict()
-            data["assigned_to_employee_id"] = asset_request.requested_employee_id.id
-            data["assigned_by_employee_id"] = request.user.employee_get.id
-            serializer = AssetApproveSerializer(
-                data=data, context={"asset_request": asset_request}
-            )
-            if serializer.is_valid():
-                serializer.save()
-                asset_id = Asset.objects.get(id=data["asset_id"])
-                asset_id.asset_status = "In use"
-                asset_id.save()
-                asset_request.asset_request_status = "Approved"
-                asset_request.save()
-                return Response(status=200)
+        data = request.data
+        if isinstance(data, QueryDict):
+            data = data.dict()
+        data["assigned_to_employee_id"] = asset_request.requested_employee_id.id
+        data["assigned_by_employee_id"] = request.user.employee_get.id
+        serializer = AssetApproveSerializer(
+            data=data, context={"asset_request": asset_request}
+        )
+        if not serializer.is_valid():
             return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
-        raise serializers.ValidationError({"error": _("Access Denied..")})
+        try:
+            decisions.approve_request(
+                request.user, asset_request, serializer.validated_data["asset_id"]
+            )
+        except decisions.Refused as refused:
+            return _refusal(refused)
+        return Response(status=200)
 
 
 class AssetReturnAPIView(APIView):
@@ -402,22 +411,24 @@ class AssetReturnAPIView(APIView):
             serializer = AssetReturnSerializer(
                 instance=asset_assignment, data=request.data
             )
-            if serializer.is_valid():
-                images = [
-                    ReturnImages.objects.create(image=image)
-                    for image in request.data.getlist("image")
-                ]
-                asset_return = serializer.save()
-                asset_return.return_images.set(images)
-                if asset_return.return_status == "Healthy":
-                    Asset.objects.filter(id=pk).update(asset_status="Available")
-                else:
-                    Asset.objects.filter(id=pk).update(asset_status="Not-Available")
-                AssetAssignment.objects.filter(id=asset_return.id).update(
-                    return_date=date.today()
-                )
-                return Response(status=200)
-            return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            try:
+                with transaction.atomic():
+                    decisions.return_asset(
+                        request.user,
+                        asset_assignment,
+                        serializer.validated_data["return_status"],
+                        serializer.validated_data.get("return_condition"),
+                        date.today(),
+                        images=[
+                            ReturnImages.objects.create(image=image)
+                            for image in request.data.getlist("image")
+                        ],
+                    )
+            except decisions.Refused as refused:
+                return _refusal(refused)
+            return Response(status=200)
         # Asking for the return is for the holder and their managers.
         if not employees_in_scope(
             request,

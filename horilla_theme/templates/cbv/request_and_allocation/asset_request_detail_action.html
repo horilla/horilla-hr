@@ -1,9 +1,9 @@
-{% load static i18n %}
+{% load static i18n basefilters %}
 
 <div class="oh-modal__button-container text-center w-100 flex items-center justify-center gap-2 flex-wrap">
     {# Approve / Reject #}
     {% if perms.asset.add_assetassignment %}
-        {% if instance.asset_request_status == 'Requested' %}
+        {% if instance.asset_request_status == 'Requested' and request.user|may_decide:instance %}
             <a
                 class="oh-btn oh-btn--success px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
                 role="button"
