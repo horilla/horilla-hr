@@ -1,6 +1,6 @@
 from django.contrib import messages
 from django.contrib.auth.decorators import permission_required
-from django.http import QueryDict
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
@@ -13,7 +13,8 @@ from rest_framework.views import APIView
 
 from base.models import Company
 from geofencing.forms import GeoFencingSetupForm
-from horilla.decorators import login_required
+from horilla.decorators import company_setting, login_required
+from horilla.decorators import permission_required as page_permission_required
 
 from .models import GeoFencing
 from .serializers import EmployeeLocationSerializer, GeoFencingSetupSerializer
@@ -28,7 +29,9 @@ class GeoFencingSetupGetPostAPIView(APIView):
     )
     def get(self, request):
         company = request.user.employee_get.get_company()
-        location = get_object_or_404(GeoFencing, pk=company.id)
+        location = GeoFencing.for_company(company)
+        if location is None:
+            raise Http404
         serializer = GeoFencingSetupSerializer(location)
         return Response(serializer.data, status=status.HTTP_200_OK)
 
@@ -37,16 +40,16 @@ class GeoFencingSetupGetPostAPIView(APIView):
         name="dispatch",
     )
     def post(self, request):
-        data = request.data
-        if not request.user.is_superuser:
-            if isinstance(data, QueryDict):
-                data = data.dict()
-            company = request.user.employee_get.get_company()
-            if company:
-                data["company_id"] = company.id
+        company = request.user.employee_get.get_company()
+        if request.user.is_superuser:
+            # A superuser may set the fence of any company, or the one for all.
+            named = request.data.get("company_id")
+            company = get_object_or_404(Company, pk=named) if named else None
+        elif company is None:
+            raise serializers.ValidationError(_("Access Denied.."))
         serializer = GeoFencingSetupSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(company_id=company)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -67,7 +70,7 @@ class GeoFencingSetupPutDeleteAPIView(APIView):
     def put(self, request, pk):
         location = self.get_location(pk)
         company = request.user.employee_get.get_company()
-        if request.user.is_superuser or company == location.company_id:
+        if request.user.is_superuser or (company and company == location.company_id):
             serializer = GeoFencingSetupSerializer(
                 location, data=request.data, partial=True
             )
@@ -84,7 +87,7 @@ class GeoFencingSetupPutDeleteAPIView(APIView):
     def delete(self, request, pk):
         location = self.get_location(pk)
         company = request.user.employee_get.get_company()
-        if request.user.is_superuser or company == location.company_id:
+        if request.user.is_superuser or (company and company == location.company_id):
             location.delete()
             return Response(
                 {"message": "GeoFencing location deleted successfully"},
@@ -159,7 +162,8 @@ def get_company(request):
 
 
 @login_required
-@permission_required("geofencing.add_localbackup")
+@page_permission_required("geofencing.add_localbackup")
+@company_setting
 def geo_location_config(request):
     """
     Edit the geofence of the selected company, or the global one when "all companies" is

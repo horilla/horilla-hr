@@ -22,27 +22,28 @@ from base.models import (
     WorkTypeRequest,
 )
 from horilla import horilla_middlewares
+from horilla_api.api_serializers.scoped import ScopedModelSerializer
 
 
-class CompanySerializer(serializers.ModelSerializer):
+class CompanySerializer(ScopedModelSerializer):
     class Meta:
         model = Company
         fields = "__all__"
 
 
-class JobPositionSerializer(serializers.ModelSerializer):
+class JobPositionSerializer(ScopedModelSerializer):
     class Meta:
         model = JobPosition
         fields = "__all__"
 
 
-class JobRoleSerializer(serializers.ModelSerializer):
+class JobRoleSerializer(ScopedModelSerializer):
     class Meta:
         model = JobRole
         fields = "__all__"
 
 
-class DepartmentSerializer(serializers.ModelSerializer):
+class DepartmentSerializer(ScopedModelSerializer):
     class Meta:
         model = Department
         fields = "__all__"
@@ -55,7 +56,7 @@ class DepartmentSerializer(serializers.ModelSerializer):
         return obj
 
 
-class WorkTypeSerializer(serializers.ModelSerializer):
+class WorkTypeSerializer(ScopedModelSerializer):
 
     class Meta:
         model = WorkType
@@ -85,7 +86,7 @@ class WorkTypeSerializer(serializers.ModelSerializer):
         return instance
 
 
-class RotatingWorkTypeSerializer(serializers.ModelSerializer):
+class RotatingWorkTypeSerializer(ScopedModelSerializer):
     class Meta:
         model = RotatingWorkType
         fields = "__all__"
@@ -114,7 +115,7 @@ class RotatingWorkTypeSerializer(serializers.ModelSerializer):
         return instance
 
 
-class RotatingWorkTypeAssignSerializer(serializers.ModelSerializer):
+class RotatingWorkTypeAssignSerializer(ScopedModelSerializer):
     rotating_work_type_name = serializers.SerializerMethodField(read_only=True)
     current_work_type_name = serializers.SerializerMethodField(read_only=True)
     next_work_type_name = serializers.SerializerMethodField(read_only=True)
@@ -167,13 +168,13 @@ class RotatingWorkTypeAssignSerializer(serializers.ModelSerializer):
         return instance
 
 
-class EmployeeShiftDaySerializer(serializers.ModelSerializer):
+class EmployeeShiftDaySerializer(ScopedModelSerializer):
     class Meta:
         model = EmployeeShiftDay
         fields = "__all__"
 
 
-class EmployeeShiftSerializer(serializers.ModelSerializer):
+class EmployeeShiftSerializer(ScopedModelSerializer):
     class Meta:
         model = EmployeeShift
         fields = "__all__"
@@ -202,13 +203,13 @@ class EmployeeShiftSerializer(serializers.ModelSerializer):
         return instance
 
 
-class EmployeeShiftScheduleSerializer(serializers.ModelSerializer):
+class EmployeeShiftScheduleSerializer(ScopedModelSerializer):
     class Meta:
         model = EmployeeShiftSchedule
         fields = "__all__"
 
 
-class RotatingShiftSerializer(serializers.ModelSerializer):
+class RotatingShiftSerializer(ScopedModelSerializer):
     class Meta:
         model = RotatingShift
         fields = "__all__"
@@ -237,7 +238,7 @@ class RotatingShiftSerializer(serializers.ModelSerializer):
         return instance
 
 
-class RotatingShiftAssignSerializer(serializers.ModelSerializer):
+class RotatingShiftAssignSerializer(ScopedModelSerializer):
     current_shift_name = serializers.SerializerMethodField(read_only=True)
     next_shift_name = serializers.SerializerMethodField(read_only=True)
     rotating_shift_name = serializers.SerializerMethodField(read_only=True)
@@ -321,7 +322,7 @@ class RotatingShiftAssignSerializer(serializers.ModelSerializer):
         return instance
 
 
-class WorkTypeRequestSerializer(serializers.ModelSerializer):
+class WorkTypeRequestSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -402,7 +403,7 @@ class WorkTypeRequestSerializer(serializers.ModelSerializer):
         return instance
 
 
-class ShiftRequestSerializer(serializers.ModelSerializer):
+class ShiftRequestSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )

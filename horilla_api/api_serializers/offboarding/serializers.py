@@ -7,6 +7,7 @@ from rest_framework import serializers
 
 from base.models import Company
 from employee.models import Employee
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from offboarding.models import (
     EmployeeTask,
     ExitReason,
@@ -20,9 +21,9 @@ from offboarding.models import (
 from offboarding.scope import is_archived_stage
 
 
-class OffboardingSerializer(serializers.ModelSerializer):
+class OffboardingSerializer(ScopedModelSerializer):
     managers = serializers.SerializerMethodField()
-    managers_ids = serializers.PrimaryKeyRelatedField(
+    managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="managers",
@@ -30,7 +31,7 @@ class OffboardingSerializer(serializers.ModelSerializer):
         required=False,
     )
     company_id = serializers.SerializerMethodField()
-    company_id_write = serializers.PrimaryKeyRelatedField(
+    company_id_write = ScopedRelatedField(
         queryset=Company.objects.all(),
         source="company_id",
         write_only=True,
@@ -80,16 +81,16 @@ class OffboardingSerializer(serializers.ModelSerializer):
         return []
 
 
-class OffboardingStageSerializer(serializers.ModelSerializer):
+class OffboardingStageSerializer(ScopedModelSerializer):
     offboarding_id = serializers.SerializerMethodField()
-    offboarding_id_write = serializers.PrimaryKeyRelatedField(
+    offboarding_id_write = ScopedRelatedField(
         queryset=Offboarding.objects.all(),
         source="offboarding_id",
         write_only=True,
         required=False,
     )
     managers = serializers.SerializerMethodField()
-    managers_ids = serializers.PrimaryKeyRelatedField(
+    managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="managers",
@@ -126,16 +127,16 @@ class OffboardingStageSerializer(serializers.ModelSerializer):
         return []
 
 
-class OffboardingEmployeeSerializer(serializers.ModelSerializer):
+class OffboardingEmployeeSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(),
         source="employee_id",
         write_only=True,
         required=False,
     )
     stage_id = serializers.SerializerMethodField()
-    stage_id_write = serializers.PrimaryKeyRelatedField(
+    stage_id_write = ScopedRelatedField(
         queryset=OffboardingStage.objects.all(),
         source="stage_id",
         write_only=True,
@@ -154,6 +155,7 @@ class OffboardingEmployeeSerializer(serializers.ModelSerializer):
             person.queryset = Employee.objects.entire().filter(
                 pk=self.instance.employee_id_id
             )
+            person.offers_checked_rows = True
             person.error_messages["does_not_exist"] = _(
                 "The employee of this record cannot be changed."
             )
@@ -186,16 +188,16 @@ class OffboardingEmployeeSerializer(serializers.ModelSerializer):
         return None
 
 
-class ResignationLetterSerializer(serializers.ModelSerializer):
+class ResignationLetterSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(),
         source="employee_id",
         write_only=True,
         required=False,
     )
     offboarding_employee_id = serializers.SerializerMethodField()
-    offboarding_employee_id_write = serializers.PrimaryKeyRelatedField(
+    offboarding_employee_id_write = ScopedRelatedField(
         queryset=OffboardingEmployee.objects.all(),
         source="offboarding_employee_id",
         write_only=True,
@@ -232,16 +234,16 @@ class ResignationLetterSerializer(serializers.ModelSerializer):
         return None
 
 
-class OffboardingTaskSerializer(serializers.ModelSerializer):
+class OffboardingTaskSerializer(ScopedModelSerializer):
     stage_id = serializers.SerializerMethodField()
-    stage_id_write = serializers.PrimaryKeyRelatedField(
+    stage_id_write = ScopedRelatedField(
         queryset=OffboardingStage.objects.all(),
         source="stage_id",
         write_only=True,
         required=False,
     )
     managers = serializers.SerializerMethodField()
-    managers_ids = serializers.PrimaryKeyRelatedField(
+    managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="managers",
@@ -278,16 +280,16 @@ class OffboardingTaskSerializer(serializers.ModelSerializer):
         return []
 
 
-class EmployeeTaskSerializer(serializers.ModelSerializer):
+class EmployeeTaskSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=OffboardingEmployee.objects.all(),
         source="employee_id",
         write_only=True,
         required=False,
     )
     task_id = serializers.SerializerMethodField()
-    task_id_write = serializers.PrimaryKeyRelatedField(
+    task_id_write = ScopedRelatedField(
         queryset=OffboardingTask.objects.all(),
         source="task_id",
         write_only=True,
@@ -324,17 +326,17 @@ class EmployeeTaskSerializer(serializers.ModelSerializer):
         return None
 
 
-class OffboardingNoteSerializer(serializers.ModelSerializer):
+class OffboardingNoteSerializer(ScopedModelSerializer):
     note_by = serializers.SerializerMethodField()
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=OffboardingEmployee.objects.all(),
         source="employee_id",
         write_only=True,
         required=False,
     )
     stage_id = serializers.SerializerMethodField()
-    stage_id_write = serializers.PrimaryKeyRelatedField(
+    stage_id_write = ScopedRelatedField(
         queryset=OffboardingStage.objects.all(),
         source="stage_id",
         write_only=True,

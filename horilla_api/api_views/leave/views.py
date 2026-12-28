@@ -9,12 +9,16 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.methods import employees_in_scope, filtersubordinates
+from base.models import Company
+from horilla.company_scope import may_write_company, may_write_record
 from horilla.decorators import check_manager
+from horilla.horilla_middlewares import get_selected_company
 from horilla_api.api_methods.base.methods import reject_reason_from
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.leave.serializers import *
@@ -108,8 +112,8 @@ class EmployeeLeaveForecastAPIView(APIView):
             (step["date"] for step in reversed(refills) if step["kind"] == "reset"),
             None,
         )
-        from leave.views import (  # the web's rule: HR and managers see the working, others the result
-            _can_see_forecast,
+        from leave.views import (
+            _can_see_forecast,  # the web's rule: HR and managers see the working, others the result
         )
 
         report = (
@@ -760,6 +764,20 @@ class LeaveRequestGetUpdateDeleteAPIView(APIView):
         raise serializers.ValidationError({"error": _("Access Denied..")})
 
 
+def company_of_new_record(user):
+    """The company a new holiday or weekly off day counts for; None, for a superuser, is
+    every company."""
+    if may_write_company(user, None):
+        return None
+    return Company.objects.filter(pk=get_selected_company()).first()
+
+
+def refuse_shared_record(user, record):
+    """A record that also counts for other companies is not changed from one of them."""
+    if not may_write_record(user, record):
+        raise PermissionDenied(_("This is used by other companies as well."))
+
+
 class CompanyLeaveGetCreateAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -781,7 +799,8 @@ class CompanyLeaveGetCreateAPIView(APIView):
     def post(self, request):
         serializer = CompanyLeaveSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            company = company_of_new_record(request.user)
+            serializer.save(company_id=[company] if company else [])
             return Response(serializer.data, status=201)
         return Response(serializer.errors, status=400)
 
@@ -810,6 +829,7 @@ class CompanyLeaveGetUpdateDeleteAPIView(APIView):
     )
     def put(self, request, pk):
         company_leave = self.get_company_leave(pk)
+        refuse_shared_record(request.user, company_leave)
         serializer = CompanyLeaveSerializer(company_leave, data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -822,6 +842,7 @@ class CompanyLeaveGetUpdateDeleteAPIView(APIView):
     )
     def delete(self, request, pk):
         company_leave = self.get_company_leave(pk)
+        refuse_shared_record(request.user, company_leave)
         company_leave.delete()
         return Response(status=200)
 
@@ -843,9 +864,10 @@ class HolidayGetCreateAPIView(APIView):
         permission_required("base.add_holidays", raise_exception=True), name="dispatch"
     )
     def post(self, request):
-        serializer = HoildaySerializer(data=request.data)
+        company = company_of_new_record(request.user)
+        serializer = HoildaySerializer(data=request.data, context={"company": company})
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(company_id=company)
             return Response(serializer.data, status=201)
         return Response(serializer.errors, status=400)
 
@@ -872,6 +894,7 @@ class HolidayGetUpdateDeleteAPIView(APIView):
     )
     def put(self, request, pk):
         holiday = self.get_holiday(pk)
+        refuse_shared_record(request.user, holiday)
         serializer = HoildaySerializer(holiday, data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -884,6 +907,7 @@ class HolidayGetUpdateDeleteAPIView(APIView):
     )
     def delete(self, request, pk):
         holiday = self.get_holiday(pk)
+        refuse_shared_record(request.user, holiday)
         holiday.delete()
         return Response(status=200)
 

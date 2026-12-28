@@ -34,6 +34,7 @@ from employee.models import (
 )
 from employee.policies import _visible_policies
 from employee.views import can_access_document, work_info_export, work_info_import
+from horilla.company_scope import may_write_record
 from horilla.decorators import check_manager
 from horilla.privilege import can_modify_employee_account
 from horilla_api.api_decorators.base.decorators import permission_required
@@ -498,6 +499,21 @@ class EmployeeWorkInformationAPIView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @staticmethod
+    def _is_own(request, employee_id):
+        """Is this the caller's own record? It sets the company the caller works in."""
+        own = getattr(request.user, "employee_get", None)
+        if request.user.is_superuser or own is None:
+            return False
+        return str(employee_id) == str(own.pk)
+
+    @staticmethod
+    def _refuse_own():
+        return Response(
+            {"error": _("You cannot change your own work information.")},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+
     def get(self, request, pk=None):
         if pk is not None:
             work_info = EmployeeWorkInformation.objects.get(pk=pk)
@@ -521,7 +537,11 @@ class EmployeeWorkInformationAPIView(APIView):
 
     @manager_or_perm_for_target("employee.add_employeeworkinformation")
     def post(self, request):
-        serializer = EmployeeWorkInformationSerializer(data=request.data)
+        if self._is_own(request, request.data.get("employee_id")):
+            return self._refuse_own()
+        serializer = EmployeeWorkInformationSerializer(
+            data=request.data, context={"request": request}
+        )
         if serializer.is_valid():
             serializer.save()
             return Response(serializer.data, status=status.HTTP_201_CREATED)
@@ -530,12 +550,17 @@ class EmployeeWorkInformationAPIView(APIView):
     @manager_permission_required("employee.change_employeeworkinformation")
     def put(self, request, pk):
         work_info = EmployeeWorkInformation.objects.get(pk=pk)
+        if self._is_own(request, work_info.employee_id_id):
+            return self._refuse_own()
         if (
             request.user.employee_get == work_info.reporting_manager_id
             or request.user.has_perm("employee.change_employeeworkinformation")
         ):
             serializer = EmployeeWorkInformationSerializer(
-                work_info, data=request.data, partial=True
+                work_info,
+                data=request.data,
+                partial=True,
+                context={"request": request},
             )
             if serializer.is_valid():
                 serializer.save()
@@ -681,6 +706,11 @@ class ActiontypeView(APIView):
         action_type = object_check(Actiontype, pk)
         if action_type is None:
             return Response({"error": _("Actiontype not found")}, status=404)
+        if not may_write_record(request.user, action_type):
+            # The disciplinary actions of every company go with it.
+            return Response(
+                {"error": _("This is used by other companies as well.")}, status=403
+            )
         response, status_code = object_delete(Actiontype, pk)
         return Response(response, status=status_code)
 

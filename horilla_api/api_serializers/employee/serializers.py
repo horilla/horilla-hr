@@ -1,3 +1,4 @@
+from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from base.models import Department, EmployeeType, JobPosition
@@ -9,18 +10,19 @@ from employee.models import (
     EmployeeWorkInformation,
     Policy,
 )
+from horilla_api.api_serializers.scoped import ScopedModelSerializer
 from horilla_documents.models import Document, DocumentRequest
 
 from ...api_methods.employee.methods import get_next_badge_id
 
 
-class ActiontypeSerializer(serializers.ModelSerializer):
+class ActiontypeSerializer(ScopedModelSerializer):
     class Meta:
         model = Actiontype
         fields = ["id", "title", "action_type"]
 
 
-class EmployeeListSerializer(serializers.ModelSerializer):
+class EmployeeListSerializer(ScopedModelSerializer):
     job_position_name = serializers.CharField(
         source="employee_work_info.job_position_id.job_position", read_only=True
     )
@@ -45,7 +47,7 @@ class EmployeeListSerializer(serializers.ModelSerializer):
         ]
 
 
-class EmployeeSerializer(serializers.ModelSerializer):
+class EmployeeSerializer(ScopedModelSerializer):
     department_name = serializers.CharField(
         source="employee_work_info.department_id.department", read_only=True
     )
@@ -75,7 +77,7 @@ class EmployeeSerializer(serializers.ModelSerializer):
         return super().create(validated_data)
 
 
-class EmployeeSelfSerializer(serializers.ModelSerializer):
+class EmployeeSelfSerializer(ScopedModelSerializer):
     """
     The fields a person may change on their own record.
 
@@ -116,7 +118,7 @@ class EmployeeSelfSerializer(serializers.ModelSerializer):
         )
 
 
-class EmployeeWorkInformationSerializer(serializers.ModelSerializer):
+class EmployeeWorkInformationSerializer(ScopedModelSerializer):
     job_position_name = serializers.CharField(
         source="job_position_id.job_position", read_only=True
     )
@@ -145,24 +147,31 @@ class EmployeeWorkInformationSerializer(serializers.ModelSerializer):
             for tag in obj.tags.all()
         ]
 
+    def validate_company_id(self, company):
+        """Without a company a person is listed in every company."""
+        request = self.context.get("request")
+        if company is None and request is not None and not request.user.is_superuser:
+            raise serializers.ValidationError(_("Company is required."))
+        return company
+
     class Meta:
         model = EmployeeWorkInformation
         fields = "__all__"
 
 
-class EmployeeBankDetailsSerializer(serializers.ModelSerializer):
+class EmployeeBankDetailsSerializer(ScopedModelSerializer):
     class Meta:
         model = EmployeeBankDetails
         fields = "__all__"
 
 
-class EmployeeTypeSerializer(serializers.ModelSerializer):
+class EmployeeTypeSerializer(ScopedModelSerializer):
     class Meta:
         model = EmployeeType
         fields = "__all__"
 
 
-class EmployeeBulkUpdateSerializer(serializers.ModelSerializer):
+class EmployeeBulkUpdateSerializer(ScopedModelSerializer):
     class Meta:
         model = Employee
         # fields = [
@@ -184,31 +193,31 @@ class EmployeeBulkUpdateSerializer(serializers.ModelSerializer):
         ]
 
 
-class DisciplinaryActionSerializer(serializers.ModelSerializer):
+class DisciplinaryActionSerializer(ScopedModelSerializer):
     class Meta:
         model = DisciplinaryAction
         fields = "__all__"
 
 
-class PolicySerializer(serializers.ModelSerializer):
+class PolicySerializer(ScopedModelSerializer):
     class Meta:
         model = Policy
         fields = "__all__"
 
 
-class DocumentRequestSerializer(serializers.ModelSerializer):
+class DocumentRequestSerializer(ScopedModelSerializer):
     class Meta:
         model = DocumentRequest
         fields = "__all__"
 
 
-class DocumentSerializer(serializers.ModelSerializer):
+class DocumentSerializer(ScopedModelSerializer):
     class Meta:
         model = Document
         fields = "__all__"
 
 
-class EmployeeSelectorSerializer(serializers.ModelSerializer):
+class EmployeeSelectorSerializer(ScopedModelSerializer):
     class Meta:
         model = Employee
         fields = [

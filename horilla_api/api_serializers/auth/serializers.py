@@ -4,9 +4,10 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from employee.models import Employee
+from horilla_api.api_serializers.scoped import ScopedModelSerializer
 
 
-class GetEmployeeSerializer(serializers.ModelSerializer):
+class GetEmployeeSerializer(ScopedModelSerializer):
     full_name = serializers.SerializerMethodField()
 
     class Meta:

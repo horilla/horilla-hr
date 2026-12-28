@@ -3,9 +3,10 @@ from rest_framework import serializers
 
 from attendance.models import *
 from base.models import HorillaMailTemplate
+from horilla_api.api_serializers.scoped import ScopedModelSerializer
 
 
-class AttendanceSerializer(serializers.ModelSerializer):
+class AttendanceSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -54,7 +55,7 @@ class AttendanceSerializer(serializers.ModelSerializer):
             return None
 
 
-class AttendanceRequestSerializer(serializers.ModelSerializer):
+class AttendanceRequestSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -147,7 +148,7 @@ class AttendanceRequestSerializer(serializers.ModelSerializer):
             return None
 
 
-class AttendanceOverTimeSerializer(serializers.ModelSerializer):
+class AttendanceOverTimeSerializer(ScopedModelSerializer):
     badge_id = serializers.CharField(source="employee_id.badge_id", read_only=True)
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
@@ -181,7 +182,7 @@ class AttendanceOverTimeSerializer(serializers.ModelSerializer):
             return None
 
 
-class AttendanceLateComeEarlyOutSerializer(serializers.ModelSerializer):
+class AttendanceLateComeEarlyOutSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -194,7 +195,7 @@ class AttendanceLateComeEarlyOutSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class AttendanceActivitySerializer(serializers.ModelSerializer):
+class AttendanceActivitySerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -207,13 +208,13 @@ class AttendanceActivitySerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class MailTemplateSerializer(serializers.ModelSerializer):
+class MailTemplateSerializer(ScopedModelSerializer):
     class Meta:
         model = HorillaMailTemplate
         fields = "__all__"
 
 
-class UserAttendanceListSerializer(serializers.ModelSerializer):
+class UserAttendanceListSerializer(ScopedModelSerializer):
     class Meta:
         model = Attendance
         fields = [
@@ -225,7 +226,7 @@ class UserAttendanceListSerializer(serializers.ModelSerializer):
         ]
 
 
-class UserAttendanceDetailedSerializer(serializers.ModelSerializer):
+class UserAttendanceDetailedSerializer(ScopedModelSerializer):
     shift_name = serializers.CharField(source="shift_id.employee_shift", read_only=True)
 
     class Meta:

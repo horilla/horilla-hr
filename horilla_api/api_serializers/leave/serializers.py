@@ -6,6 +6,7 @@ from rest_framework import serializers
 from base.models import CompanyLeaves, Holidays
 from employee.models import Employee
 from horilla import horilla_middlewares
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from leave import forecast
 from leave.methods import calculate_requested_days
 from leave.models import *
@@ -114,7 +115,7 @@ def leave_Validations(self, data):
         raise serializers.ValidationError(errors)
 
 
-class GetAvailableLeaveTypeSerializer(serializers.ModelSerializer):
+class GetAvailableLeaveTypeSerializer(ScopedModelSerializer):
     leave_type_id = serializers.SerializerMethodField()
     icon = serializers.SerializerMethodField()
     total_leave_days = serializers.SerializerMethodField()
@@ -145,7 +146,7 @@ class GetAvailableLeaveTypeSerializer(serializers.ModelSerializer):
         return obj.available_days + obj.carryforward_days
 
 
-class userLeaveRequestGetAllSerilaizer(serializers.ModelSerializer):
+class userLeaveRequestGetAllSerilaizer(ScopedModelSerializer):
     leave_type_id = serializers.SerializerMethodField()
 
     class Meta:
@@ -168,7 +169,7 @@ class userLeaveRequestGetAllSerilaizer(serializers.ModelSerializer):
         return None
 
 
-class UserLeaveRequestGetSerilaizer(serializers.ModelSerializer):
+class UserLeaveRequestGetSerilaizer(ScopedModelSerializer):
     leave_type_id = serializers.SerializerMethodField()
 
     class Meta:
@@ -189,7 +190,7 @@ class UserLeaveRequestGetSerilaizer(serializers.ModelSerializer):
         return None
 
 
-class LeaveRequestCreateUpdateSerializer(serializers.ModelSerializer):
+class LeaveRequestCreateUpdateSerializer(ScopedModelSerializer):
 
     class Meta:
         model = LeaveRequest
@@ -209,7 +210,7 @@ class LeaveRequestCreateUpdateSerializer(serializers.ModelSerializer):
         return data
 
 
-class UpdateLeaveRequestSerializer(serializers.ModelSerializer):
+class UpdateLeaveRequestSerializer(ScopedModelSerializer):
 
     class Meta:
         model = LeaveRequest
@@ -227,7 +228,7 @@ class UpdateLeaveRequestSerializer(serializers.ModelSerializer):
         return data
 
 
-class LeaveTypeGetCreateSerilaizer(serializers.ModelSerializer):
+class LeaveTypeGetCreateSerilaizer(ScopedModelSerializer):
     class Meta:
         model = LeaveType
         fields = "__all__"
@@ -261,14 +262,14 @@ class LeaveTypeGetCreateSerilaizer(serializers.ModelSerializer):
         return data
 
 
-class LeaveTypeAllGetSerializer(serializers.ModelSerializer):
+class LeaveTypeAllGetSerializer(ScopedModelSerializer):
     # "yes" or "no": lets a client ask for the file up front instead of finding out on submit.
     class Meta:
         model = LeaveType
         fields = ["id", "name", "icon", "require_attachment"]
 
 
-class LeaveAllocationRequestCreateSerializer(serializers.ModelSerializer):
+class LeaveAllocationRequestCreateSerializer(ScopedModelSerializer):
     requested_days = serializers.FloatField(required=True)
 
     class Meta:
@@ -284,12 +285,8 @@ class LeaveAllocationRequestCreateSerializer(serializers.ModelSerializer):
 
 
 class AssignLeaveCreateSerializer(serializers.Serializer):
-    leave_type_ids = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=LeaveType.objects.all()
-    )
-    employee_ids = serializers.PrimaryKeyRelatedField(
-        many=True, queryset=Employee.objects.all()
-    )
+    leave_type_ids = ScopedRelatedField(many=True, queryset=LeaveType.objects.all())
+    employee_ids = ScopedRelatedField(many=True, queryset=Employee.objects.all())
 
     def validate_leave_type_ids(self, value):
         if not value:
@@ -306,7 +303,7 @@ class AssignLeaveCreateSerializer(serializers.Serializer):
         return value
 
 
-class AssignLeaveGetSerializer(serializers.ModelSerializer):
+class AssignLeaveGetSerializer(ScopedModelSerializer):
 
     employee_id = serializers.SerializerMethodField()
     leave_type_id = serializers.SerializerMethodField()
@@ -327,7 +324,7 @@ class AssignLeaveGetSerializer(serializers.ModelSerializer):
         return None
 
 
-class EmployeeGetSerializer(serializers.ModelSerializer):
+class EmployeeGetSerializer(ScopedModelSerializer):
     full_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -338,7 +335,7 @@ class EmployeeGetSerializer(serializers.ModelSerializer):
         return obj.get_full_name()
 
 
-class AvailableLeaveUpdateSerializer(serializers.ModelSerializer):
+class AvailableLeaveUpdateSerializer(ScopedModelSerializer):
     available_days = serializers.FloatField(required=True)
 
     class Meta:
@@ -346,7 +343,7 @@ class AvailableLeaveUpdateSerializer(serializers.ModelSerializer):
         fields = ["available_days", "carryforward_days"]
 
 
-class LeaveRequestGetAllSerilaizer(serializers.ModelSerializer):
+class LeaveRequestGetAllSerilaizer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     leave_type_id = serializers.SerializerMethodField()
     multiple_approve = serializers.SerializerMethodField()
@@ -388,7 +385,7 @@ class LeaveRequestGetAllSerilaizer(serializers.ModelSerializer):
         return None
 
 
-class LeaveRequestGetSerilaizer(serializers.ModelSerializer):
+class LeaveRequestGetSerilaizer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     leave_type_id = serializers.SerializerMethodField()
     multiple_approve = serializers.SerializerMethodField()
@@ -428,7 +425,7 @@ class LeaveRequestGetSerilaizer(serializers.ModelSerializer):
         return None
 
 
-class LeaveAllocationRequestSerilaizer(serializers.ModelSerializer):
+class LeaveAllocationRequestSerilaizer(ScopedModelSerializer):
     class Meta:
         model = LeaveAllocationRequest
         exclude = [
@@ -440,7 +437,7 @@ class LeaveAllocationRequestSerilaizer(serializers.ModelSerializer):
         ]
 
 
-class LeaveAllocationRequestGetSerializer(serializers.ModelSerializer):
+class LeaveAllocationRequestGetSerializer(ScopedModelSerializer):
     employee_id = serializers.SerializerMethodField()
     leave_type_id = serializers.SerializerMethodField()
     created_by = serializers.SerializerMethodField()
@@ -467,13 +464,13 @@ class LeaveAllocationRequestGetSerializer(serializers.ModelSerializer):
         return None
 
 
-class CompanyLeaveSerializer(serializers.ModelSerializer):
+class CompanyLeaveSerializer(ScopedModelSerializer):
     class Meta:
         model = CompanyLeaves
         exclude = ["company_id"]
 
 
-class HoildaySerializer(serializers.ModelSerializer):
+class HoildaySerializer(ScopedModelSerializer):
     class Meta:
         model = Holidays
         exclude = ["company_id"]
@@ -485,9 +482,13 @@ class HoildaySerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"end_date": [_("End date should not be less than start date.")]}
             )
-        # company is not exposed here: new API holidays are global (None)
+        # The company is not in the body: a new holiday is for the caller's company.
         duplicates = Holidays.objects.entire().filter(
-            company_id=self.instance.company_id if self.instance else None,
+            company_id=(
+                self.instance.company_id
+                if self.instance
+                else self.context.get("company")
+            ),
             start_date=start_date or getattr(self.instance, "start_date", None),
             end_date=end_date,
         )
@@ -500,7 +501,7 @@ class HoildaySerializer(serializers.ModelSerializer):
         return data
 
 
-class LeaveRequestApproveSerializer(serializers.ModelSerializer):
+class LeaveRequestApproveSerializer(ScopedModelSerializer):
 
     class Meta:
         model = LeaveRequest

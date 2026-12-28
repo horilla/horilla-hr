@@ -2,9 +2,10 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from asset.models import *
+from horilla_api.api_serializers.scoped import ScopedModelSerializer
 
 
-class AssetCategorySerializer(serializers.ModelSerializer):
+class AssetCategorySerializer(ScopedModelSerializer):
     asset_count = serializers.SerializerMethodField()
 
     class Meta:
@@ -15,7 +16,7 @@ class AssetCategorySerializer(serializers.ModelSerializer):
         return obj.asset_set.all().count()
 
 
-class AssetCategoryMiniSerializer(serializers.ModelSerializer):
+class AssetCategoryMiniSerializer(ScopedModelSerializer):
     class Meta:
         model = AssetCategory
         fields = ["id", "asset_category_name"]
@@ -24,25 +25,25 @@ class AssetCategoryMiniSerializer(serializers.ModelSerializer):
         return obj.asset_set.all().count()
 
 
-class AssetLotSerializer(serializers.ModelSerializer):
+class AssetLotSerializer(ScopedModelSerializer):
     class Meta:
         model = AssetLot
         fields = "__all__"
 
 
-class AssetGetAllSerializer(serializers.ModelSerializer):
+class AssetGetAllSerializer(ScopedModelSerializer):
     class Meta:
         model = Asset
         fields = ["id", "asset_name", "asset_status"]
 
 
-class AssetSerializer(serializers.ModelSerializer):
+class AssetSerializer(ScopedModelSerializer):
     class Meta:
         model = Asset
         fields = "__all__"
 
 
-class AssetAssignmentSerializer(serializers.ModelSerializer):
+class AssetAssignmentSerializer(ScopedModelSerializer):
     class Meta:
         model = AssetAssignment
         fields = "__all__"
@@ -50,7 +51,7 @@ class AssetAssignmentSerializer(serializers.ModelSerializer):
         read_only_fields = ("assign_images", "return_images")
 
 
-class AssetAssignmentGetSerializer(serializers.ModelSerializer):
+class AssetAssignmentGetSerializer(ScopedModelSerializer):
     asset = serializers.SerializerMethodField()
     asset_category = serializers.SerializerMethodField()
     allocated_user = serializers.SerializerMethodField()
@@ -76,14 +77,14 @@ class AssetAssignmentGetSerializer(serializers.ModelSerializer):
         return EmployeeGetSerializer(obj.assigned_to_employee_id).data
 
 
-class AssetRequestSerializer(serializers.ModelSerializer):
+class AssetRequestSerializer(ScopedModelSerializer):
     class Meta:
         model = AssetRequest
         fields = "__all__"
         read_only_fields = ("asset_request_status",)
 
 
-class AssetRequestGetSerializer(serializers.ModelSerializer):
+class AssetRequestGetSerializer(ScopedModelSerializer):
     asset_category_id = serializers.SerializerMethodField()
     requested_employee_id = serializers.SerializerMethodField()
 
@@ -98,7 +99,7 @@ class AssetRequestGetSerializer(serializers.ModelSerializer):
         return EmployeeGetSerializer(obj.requested_employee_id).data
 
 
-class EmployeeGetSerializer(serializers.ModelSerializer):
+class EmployeeGetSerializer(ScopedModelSerializer):
     full_name = serializers.SerializerMethodField()
 
     class Meta:
@@ -109,7 +110,7 @@ class EmployeeGetSerializer(serializers.ModelSerializer):
         return obj.get_full_name()
 
 
-class AssetApproveSerializer(serializers.ModelSerializer):
+class AssetApproveSerializer(ScopedModelSerializer):
     class Meta:
         model = AssetAssignment
         fields = [
@@ -129,7 +130,7 @@ class AssetApproveSerializer(serializers.ModelSerializer):
         return value
 
 
-class AssetReturnSerializer(serializers.ModelSerializer):
+class AssetReturnSerializer(ScopedModelSerializer):
     return_status = serializers.CharField(required=True)
     image = serializers.FileField(required=True)
 
@@ -148,7 +149,7 @@ class AssetReturnSerializer(serializers.ModelSerializer):
         return data
 
 
-# class ReturnImageSerializer(serializers.ModelSerializer):
+# class ReturnImageSerializer(ScopedModelSerializer):
 #     image = serializers.FileField(required=True)
 #     class Meta:
 #         model = ReturnImages

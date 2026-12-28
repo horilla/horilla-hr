@@ -18,9 +18,10 @@ from helpdesk.models import (
     Ticket,
     TicketType,
 )
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 
 
-class TicketTypeSerializer(serializers.ModelSerializer):
+class TicketTypeSerializer(ScopedModelSerializer):
     """Serializer for ticket type data."""
 
     class Meta:
@@ -30,7 +31,7 @@ class TicketTypeSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class FAQCategorySerializer(serializers.ModelSerializer):
+class FAQCategorySerializer(ScopedModelSerializer):
     """Serializer for FAQ category data."""
 
     class Meta:
@@ -40,16 +41,14 @@ class FAQCategorySerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class FAQSerializer(serializers.ModelSerializer):
+class FAQSerializer(ScopedModelSerializer):
     """Serializer for FAQ data."""
 
     category = FAQCategorySerializer(read_only=True)
-    category_id = serializers.PrimaryKeyRelatedField(
+    category_id = ScopedRelatedField(
         queryset=FAQCategory.objects.all(), source="category", write_only=True
     )
-    tags = serializers.PrimaryKeyRelatedField(
-        queryset=Tags.objects.all(), many=True, required=False
-    )
+    tags = ScopedRelatedField(queryset=Tags.objects.all(), many=True, required=False)
 
     class Meta:
         """Meta options for FAQSerializer."""
@@ -58,7 +57,7 @@ class FAQSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class DepartmentManagerSerializer(serializers.ModelSerializer):
+class DepartmentManagerSerializer(ScopedModelSerializer):
     """Serializer for department manager data."""
 
     manager = serializers.SerializerMethodField()
@@ -91,17 +90,17 @@ class DepartmentManagerSerializer(serializers.ModelSerializer):
         return None
 
 
-class CommentSerializer(serializers.ModelSerializer):
+class CommentSerializer(ScopedModelSerializer):
     """Serializer for comment data."""
 
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(),
         source="employee_id",
         write_only=True,
         required=False,
     )
-    ticket_id = serializers.PrimaryKeyRelatedField(
+    ticket_id = ScopedRelatedField(
         queryset=Ticket.objects.all(), source="ticket", write_only=True
     )
 
@@ -131,13 +130,13 @@ class CommentSerializer(serializers.ModelSerializer):
         return AttachmentSerializer(obj.comment_attachment.all(), many=True).data
 
 
-class AttachmentSerializer(serializers.ModelSerializer):
+class AttachmentSerializer(ScopedModelSerializer):
     """Serializer for attachment data."""
 
-    ticket_id = serializers.PrimaryKeyRelatedField(
+    ticket_id = ScopedRelatedField(
         queryset=Ticket.objects.all(), source="ticket", write_only=True, required=False
     )
-    comment_id = serializers.PrimaryKeyRelatedField(
+    comment_id = ScopedRelatedField(
         queryset=Comment.objects.all(),
         source="comment",
         write_only=True,
@@ -151,15 +150,15 @@ class AttachmentSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class ClaimRequestSerializer(serializers.ModelSerializer):
+class ClaimRequestSerializer(ScopedModelSerializer):
     """Serializer for claim request data."""
 
     ticket_id = serializers.SerializerMethodField()
-    ticket_id_write = serializers.PrimaryKeyRelatedField(
+    ticket_id_write = ScopedRelatedField(
         queryset=Ticket.objects.all(), source="ticket_id", write_only=True
     )
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(), source="employee_id", write_only=True
     )
 
@@ -191,22 +190,22 @@ class ClaimRequestSerializer(serializers.ModelSerializer):
         return None
 
 
-class TicketSerializer(serializers.ModelSerializer):
+class TicketSerializer(ScopedModelSerializer):
     """Serializer for ticket data."""
 
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(),
         source="employee_id",
         write_only=True,
         required=False,
     )
     ticket_type = TicketTypeSerializer(read_only=True)
-    ticket_type_id = serializers.PrimaryKeyRelatedField(
+    ticket_type_id = ScopedRelatedField(
         queryset=TicketType.objects.all(), source="ticket_type", write_only=True
     )
     assigned_to = serializers.SerializerMethodField()
-    assigned_to_ids = serializers.PrimaryKeyRelatedField(
+    assigned_to_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="assigned_to",
@@ -214,7 +213,7 @@ class TicketSerializer(serializers.ModelSerializer):
         required=False,
     )
     tags = serializers.SerializerMethodField()
-    tags_ids = serializers.PrimaryKeyRelatedField(
+    tags_ids = ScopedRelatedField(
         queryset=Tags.objects.all(),
         many=True,
         source="tags",
@@ -236,6 +235,7 @@ class TicketSerializer(serializers.ModelSerializer):
             "assigned_to": {"read_only": True},
             "tags": {"read_only": True},
             "status": {"read_only": True},
+            "resolved_date": {"read_only": True},
         }
 
     def validate(self, attrs):

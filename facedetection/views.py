@@ -1,19 +1,19 @@
 from django.contrib import messages
 from django.contrib.auth import authenticate
 from django.contrib.auth.decorators import permission_required
-from django.http import QueryDict
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.csrf import csrf_exempt
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.models import Company
 from facedetection.forms import FaceDetectionSetupForm
-from horilla.decorators import hx_request_required, login_required
+from horilla.decorators import company_setting, hx_request_required, login_required
+from horilla.decorators import permission_required as page_permission_required
 from horilla.http.response import HorillaRedirect
 
 from . import services
@@ -49,13 +49,9 @@ class FaceDetectionConfigAPIView(APIView):
         name="dispatch",
     )
     def post(self, request):
-        data = request.data
-        if isinstance(data, QueryDict):
-            data = data.dict()
-        data["company_id"] = self.get_company(request).id
-        serializer = FaceDetectionSerializer(data=data)
+        serializer = FaceDetectionSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            serializer.save(company_id=self.get_company(request))
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -516,8 +512,9 @@ def get_facedetection(request):
 
 
 @login_required
-@permission_required("facedetection.change_facedetection")
+@page_permission_required("facedetection.change_facedetection")
 @hx_request_required
+@company_setting
 def face_detection_config(request):
     try:
         form = FaceDetectionSetupForm(instance=get_facedetection(request))
@@ -544,7 +541,8 @@ def face_detection_config(request):
 
 
 @login_required
-@permission_required("facedetection.add_facedetection")
+@page_permission_required("facedetection.add_facedetection")
+@company_setting
 def enable_disable_face_detection(request):
     """
     Enables or disables the face detection feature for the active company,

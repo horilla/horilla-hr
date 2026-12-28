@@ -45,6 +45,7 @@ from base.views import (
     work_type_request_export,
 )
 from employee.models import Actiontype, Employee
+from horilla.company_scope import company_records
 from horilla_api.api_methods.base.announcements import (
     serialize_announcement,
     visible_announcements,
@@ -300,6 +301,12 @@ class JobRoleView(APIView):
         return Response(response, status=status_code)
 
 
+def _companies_are_for_superusers():
+    return Response(
+        {"error": _("Only a superuser can create or delete a company.")}, status=403
+    )
+
+
 class CompanyView(APIView):
     serializer_class = CompanySerializer
     permission_classes = [IsAuthenticated]
@@ -307,13 +314,13 @@ class CompanyView(APIView):
     @method_decorator(permission_required("base.view_company"), name="dispatch")
     def get(self, request, pk=None):
         if pk:
-            company = object_check(Company, pk)
+            company = company_records(request.user).filter(pk=pk).first()
             if company is None:
                 return Response({"error": _("Company not found ")}, status=404)
             serializer = self.serializer_class(company)
             return Response(serializer.data, status=200)
 
-        companies = Company.objects.all()
+        companies = company_records(request.user).order_by("pk")
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(companies, request)
         serializer = self.serializer_class(page, many=True)
@@ -321,7 +328,9 @@ class CompanyView(APIView):
 
     @method_decorator(permission_required("base.change_company"), name="dispatch")
     def put(self, request, pk):
-        company = object_check(Company, pk)
+        company = (
+            company_records(request.user, "base.change_company").filter(pk=pk).first()
+        )
         if company is None:
             return Response({"error": _("Company not found ")}, status=404)
         serializer = self.serializer_class(company, data=request.data)
@@ -332,6 +341,8 @@ class CompanyView(APIView):
 
     @method_decorator(permission_required("base.add_company"), name="dispatch")
     def post(self, request):
+        if not request.user.is_superuser:
+            return _companies_are_for_superusers()
         serializer = self.serializer_class(data=request.data)
         if serializer.is_valid():
             serializer.save()
@@ -340,6 +351,8 @@ class CompanyView(APIView):
 
     @method_decorator(permission_required("base.delete_company"), name="dispatch")
     def delete(self, request, pk):
+        if not request.user.is_superuser:
+            return _companies_are_for_superusers()
         company = object_check(Company, pk)
         if company is None:
             return Response({"error": _("Company not found ")}, status=400)

@@ -5,6 +5,7 @@ horilla_api/api_serializers/onboarding/serializers.py
 from rest_framework import serializers
 
 from employee.models import Employee
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from onboarding.models import (
     CandidateStage,
     CandidateTask,
@@ -15,16 +16,16 @@ from onboarding.models import (
 from recruitment.models import Candidate, Recruitment
 
 
-class OnboardingStageSerializer(serializers.ModelSerializer):
+class OnboardingStageSerializer(ScopedModelSerializer):
     recruitment_id = serializers.SerializerMethodField()
-    recruitment_id_write = serializers.PrimaryKeyRelatedField(
+    recruitment_id_write = ScopedRelatedField(
         queryset=Recruitment.objects.all(),
         source="recruitment_id",
         write_only=True,
         required=False,
     )
     employee_id = serializers.SerializerMethodField()
-    employee_id_ids = serializers.PrimaryKeyRelatedField(
+    employee_id_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="employee_id",
@@ -74,16 +75,16 @@ class OnboardingStageSerializer(serializers.ModelSerializer):
         return []
 
 
-class OnboardingTaskSerializer(serializers.ModelSerializer):
+class OnboardingTaskSerializer(ScopedModelSerializer):
     stage_id = serializers.SerializerMethodField()
-    stage_id_write = serializers.PrimaryKeyRelatedField(
+    stage_id_write = ScopedRelatedField(
         queryset=OnboardingStage.objects.all(),
         source="stage_id",
         write_only=True,
         required=False,
     )
     candidates = serializers.SerializerMethodField()
-    candidates_ids = serializers.PrimaryKeyRelatedField(
+    candidates_ids = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         many=True,
         source="candidates",
@@ -91,7 +92,7 @@ class OnboardingTaskSerializer(serializers.ModelSerializer):
         required=False,
     )
     employee_id = serializers.SerializerMethodField()
-    employee_id_ids = serializers.PrimaryKeyRelatedField(
+    employee_id_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="employee_id",
@@ -141,16 +142,16 @@ class OnboardingTaskSerializer(serializers.ModelSerializer):
         return []
 
 
-class CandidateStageSerializer(serializers.ModelSerializer):
+class CandidateStageSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
         required=False,
     )
     onboarding_stage_id = serializers.SerializerMethodField()
-    onboarding_stage_id_write = serializers.PrimaryKeyRelatedField(
+    onboarding_stage_id_write = ScopedRelatedField(
         queryset=OnboardingStage.objects.all(),
         source="onboarding_stage_id",
         write_only=True,
@@ -179,23 +180,23 @@ class CandidateStageSerializer(serializers.ModelSerializer):
         return None
 
 
-class CandidateTaskSerializer(serializers.ModelSerializer):
+class CandidateTaskSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
         required=False,
     )
     stage_id = serializers.SerializerMethodField()
-    stage_id_write = serializers.PrimaryKeyRelatedField(
+    stage_id_write = ScopedRelatedField(
         queryset=OnboardingStage.objects.all(),
         source="stage_id",
         write_only=True,
         required=False,
     )
     onboarding_task_id = serializers.SerializerMethodField()
-    onboarding_task_id_write = serializers.PrimaryKeyRelatedField(
+    onboarding_task_id_write = ScopedRelatedField(
         queryset=OnboardingTask.objects.all(),
         source="onboarding_task_id",
         write_only=True,
@@ -232,9 +233,9 @@ class CandidateTaskSerializer(serializers.ModelSerializer):
         return None
 
 
-class OnboardingPortalSerializer(serializers.ModelSerializer):
+class OnboardingPortalSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,

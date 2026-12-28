@@ -7,6 +7,7 @@ from rest_framework import serializers
 
 from base.models import Company, JobPosition
 from employee.models import Employee
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from recruitment.models import (
     Candidate,
     CandidateDocument,
@@ -27,15 +28,15 @@ from recruitment.models import (
 )
 
 
-class SkillSerializer(serializers.ModelSerializer):
+class SkillSerializer(ScopedModelSerializer):
     class Meta:
         model = Skill
         fields = "__all__"
 
 
-class SurveyTemplateSerializer(serializers.ModelSerializer):
+class SurveyTemplateSerializer(ScopedModelSerializer):
     company_id = serializers.SerializerMethodField()
-    company_id_write = serializers.PrimaryKeyRelatedField(
+    company_id_write = ScopedRelatedField(
         queryset=Company.objects.all(),
         source="company_id",
         write_only=True,
@@ -55,9 +56,9 @@ class SurveyTemplateSerializer(serializers.ModelSerializer):
         return None
 
 
-class RecruitmentSerializer(serializers.ModelSerializer):
+class RecruitmentSerializer(ScopedModelSerializer):
     recruitment_managers = serializers.SerializerMethodField()
-    recruitment_managers_ids = serializers.PrimaryKeyRelatedField(
+    recruitment_managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="recruitment_managers",
@@ -65,7 +66,7 @@ class RecruitmentSerializer(serializers.ModelSerializer):
         required=False,
     )
     open_positions = serializers.SerializerMethodField()
-    open_positions_ids = serializers.PrimaryKeyRelatedField(
+    open_positions_ids = ScopedRelatedField(
         queryset=JobPosition.objects.all(),
         many=True,
         source="open_positions",
@@ -73,21 +74,21 @@ class RecruitmentSerializer(serializers.ModelSerializer):
         required=False,
     )
     company_id = serializers.SerializerMethodField()
-    company_id_write = serializers.PrimaryKeyRelatedField(
+    company_id_write = ScopedRelatedField(
         queryset=Company.objects.all(),
         source="company_id",
         write_only=True,
         required=False,
     )
     job_position_id = serializers.SerializerMethodField()
-    job_position_id_write = serializers.PrimaryKeyRelatedField(
+    job_position_id_write = ScopedRelatedField(
         queryset=JobPosition.objects.all(),
         source="job_position_id",
         write_only=True,
         required=False,
     )
     skills = serializers.SerializerMethodField()
-    skills_ids = serializers.PrimaryKeyRelatedField(
+    skills_ids = ScopedRelatedField(
         queryset=Skill.objects.all(),
         many=True,
         source="skills",
@@ -95,7 +96,7 @@ class RecruitmentSerializer(serializers.ModelSerializer):
         required=False,
     )
     survey_templates = serializers.SerializerMethodField()
-    survey_templates_ids = serializers.PrimaryKeyRelatedField(
+    survey_templates_ids = ScopedRelatedField(
         queryset=SurveyTemplate.objects.all(),
         many=True,
         source="survey_templates",
@@ -103,7 +104,7 @@ class RecruitmentSerializer(serializers.ModelSerializer):
         required=False,
     )
     linkedin_account_id = serializers.SerializerMethodField()
-    linkedin_account_id_write = serializers.PrimaryKeyRelatedField(
+    linkedin_account_id_write = ScopedRelatedField(
         queryset=LinkedInAccount.objects.all(),
         source="linkedin_account_id",
         write_only=True,
@@ -191,16 +192,16 @@ class RecruitmentSerializer(serializers.ModelSerializer):
         return None
 
 
-class StageSerializer(serializers.ModelSerializer):
+class StageSerializer(ScopedModelSerializer):
     recruitment_id = serializers.SerializerMethodField()
-    recruitment_id_write = serializers.PrimaryKeyRelatedField(
+    recruitment_id_write = ScopedRelatedField(
         queryset=Recruitment.objects.all(),
         source="recruitment_id",
         write_only=True,
         required=False,
     )
     stage_managers = serializers.SerializerMethodField()
-    stage_managers_ids = serializers.PrimaryKeyRelatedField(
+    stage_managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="stage_managers",
@@ -237,27 +238,27 @@ class StageSerializer(serializers.ModelSerializer):
         return []
 
 
-class CandidateSerializer(serializers.ModelSerializer):
+class CandidateSerializer(ScopedModelSerializer):
     recruitment_id = serializers.SerializerMethodField()
-    recruitment_id_write = serializers.PrimaryKeyRelatedField(
+    recruitment_id_write = ScopedRelatedField(
         queryset=Recruitment.objects.all(),
         source="recruitment_id",
         write_only=True,
         required=False,
     )
     job_position_id = serializers.SerializerMethodField()
-    job_position_id_write = serializers.PrimaryKeyRelatedField(
+    job_position_id_write = ScopedRelatedField(
         queryset=JobPosition.objects.all(),
         source="job_position_id",
         write_only=True,
         required=False,
     )
     stage_id = serializers.SerializerMethodField()
-    stage_id_write = serializers.PrimaryKeyRelatedField(
+    stage_id_write = ScopedRelatedField(
         queryset=Stage.objects.all(), source="stage_id", write_only=True, required=False
     )
     converted_employee_id = serializers.SerializerMethodField()
-    converted_employee_id_write = serializers.PrimaryKeyRelatedField(
+    converted_employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(),
         source="converted_employee_id",
         write_only=True,
@@ -306,16 +307,16 @@ class CandidateSerializer(serializers.ModelSerializer):
         return None
 
 
-class InterviewScheduleSerializer(serializers.ModelSerializer):
+class InterviewScheduleSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
         required=False,
     )
     employee_id = serializers.SerializerMethodField()
-    employee_id_ids = serializers.PrimaryKeyRelatedField(
+    employee_id_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="employee_id",
@@ -353,22 +354,22 @@ class InterviewScheduleSerializer(serializers.ModelSerializer):
         return []
 
 
-class SkillZoneSerializer(serializers.ModelSerializer):
+class SkillZoneSerializer(ScopedModelSerializer):
     class Meta:
         model = SkillZone
         fields = "__all__"
 
 
-class SkillZoneCandidateSerializer(serializers.ModelSerializer):
+class SkillZoneCandidateSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
         required=False,
     )
     skill_zone_id = serializers.SerializerMethodField()
-    skill_zone_id_write = serializers.PrimaryKeyRelatedField(
+    skill_zone_id_write = ScopedRelatedField(
         queryset=SkillZone.objects.all(),
         source="skill_zone_id",
         write_only=True,
@@ -404,9 +405,9 @@ def candidate_in_company(candidate):
     return candidate
 
 
-class CandidateRatingSerializer(serializers.ModelSerializer):
+class CandidateRatingSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
@@ -430,22 +431,22 @@ class CandidateRatingSerializer(serializers.ModelSerializer):
         return None
 
 
-class RejectReasonSerializer(serializers.ModelSerializer):
+class RejectReasonSerializer(ScopedModelSerializer):
     class Meta:
         model = RejectReason
         fields = "__all__"
 
 
-class RejectedCandidateSerializer(serializers.ModelSerializer):
+class RejectedCandidateSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
         required=False,
     )
     reject_reason_id = serializers.SerializerMethodField()
-    reject_reason_id_ids = serializers.PrimaryKeyRelatedField(
+    reject_reason_id_ids = ScopedRelatedField(
         queryset=RejectReason.objects.all(),
         many=True,
         source="reject_reason_id",
@@ -481,9 +482,9 @@ class RejectedCandidateSerializer(serializers.ModelSerializer):
         return []
 
 
-class CandidateDocumentRequestSerializer(serializers.ModelSerializer):
+class CandidateDocumentRequestSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
@@ -507,16 +508,16 @@ class CandidateDocumentRequestSerializer(serializers.ModelSerializer):
         return None
 
 
-class CandidateDocumentSerializer(serializers.ModelSerializer):
+class CandidateDocumentSerializer(ScopedModelSerializer):
     candidate_id = serializers.SerializerMethodField()
-    candidate_id_write = serializers.PrimaryKeyRelatedField(
+    candidate_id_write = ScopedRelatedField(
         queryset=Candidate.objects.all(),
         source="candidate_id",
         write_only=True,
         required=False,
     )
     document_request_id = serializers.SerializerMethodField()
-    document_request_id_write = serializers.PrimaryKeyRelatedField(
+    document_request_id_write = ScopedRelatedField(
         queryset=CandidateDocumentRequest.objects.all(),
         source="document_request_id",
         write_only=True,
@@ -545,9 +546,9 @@ class CandidateDocumentSerializer(serializers.ModelSerializer):
         return None
 
 
-class LinkedInAccountSerializer(serializers.ModelSerializer):
+class LinkedInAccountSerializer(ScopedModelSerializer):
     company_id = serializers.SerializerMethodField()
-    company_id_write = serializers.PrimaryKeyRelatedField(
+    company_id_write = ScopedRelatedField(
         queryset=Company.objects.all(),
         source="company_id",
         write_only=True,

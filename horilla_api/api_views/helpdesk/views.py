@@ -9,6 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from base.methods import is_reportingmanager
 from base.models import Department, JobPosition
 from helpdesk.filter import FAQCategoryFilter, FAQFilter, TicketFilter
 from helpdesk.methods import (
@@ -376,6 +377,18 @@ class TicketGetCreateAPIView(APIView):
         serializer = TicketSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
+    @staticmethod
+    def fields_not_offered(request):
+        """
+        What the caller may not set on a new ticket, as in the form of the web page: who
+        works on it is up to whoever changes tickets, the deadline also to a manager.
+        """
+        if request.user.has_perm("helpdesk.change_ticket"):
+            return ("is_active",)
+        if is_reportingmanager(request):
+            return ("is_active", "assigned_to_ids")
+        return ("is_active", "assigned_to_ids", "deadline")
+
     def post(self, request):
         """Create a ticket."""
         # Set employee_id from request user if not provided
@@ -384,6 +397,8 @@ class TicketGetCreateAPIView(APIView):
             data.get("employee_id_write") or data.get("employee_id")
         ):
             data["employee_id_write"] = request.user.employee_get.id
+        for name in self.fields_not_offered(request):
+            data.pop(name, None)
         serializer = TicketSerializer(data=data)
         if serializer.is_valid():
             ticket = serializer.save()

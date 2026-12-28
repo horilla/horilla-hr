@@ -7,12 +7,13 @@ from rest_framework import serializers
 
 from base.models import Company
 from employee.models import Employee
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from project.models import Project, ProjectStage, Task, TimeSheet
 
 
-class ProjectStageSerializer(serializers.ModelSerializer):
+class ProjectStageSerializer(ScopedModelSerializer):
     project = serializers.SerializerMethodField()
-    project_id = serializers.PrimaryKeyRelatedField(
+    project_id = ScopedRelatedField(
         queryset=Project.objects.all(),
         source="project",
         write_only=True,
@@ -32,9 +33,9 @@ class ProjectStageSerializer(serializers.ModelSerializer):
         return None
 
 
-class ProjectSerializer(serializers.ModelSerializer):
+class ProjectSerializer(ScopedModelSerializer):
     managers = serializers.SerializerMethodField()
-    managers_ids = serializers.PrimaryKeyRelatedField(
+    managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="managers",
@@ -42,7 +43,7 @@ class ProjectSerializer(serializers.ModelSerializer):
         required=False,
     )
     company_id = serializers.SerializerMethodField()
-    company_id_write = serializers.PrimaryKeyRelatedField(
+    company_id_write = ScopedRelatedField(
         queryset=Company.objects.all(),
         source="company_id",
         write_only=True,
@@ -79,23 +80,23 @@ class ProjectSerializer(serializers.ModelSerializer):
         return None
 
 
-class TaskSerializer(serializers.ModelSerializer):
+class TaskSerializer(ScopedModelSerializer):
     project = serializers.SerializerMethodField()
-    project_id = serializers.PrimaryKeyRelatedField(
+    project_id = ScopedRelatedField(
         queryset=Project.objects.all(),
         source="project",
         write_only=True,
         required=False,
     )
     stage = serializers.SerializerMethodField()
-    stage_id = serializers.PrimaryKeyRelatedField(
+    stage_id = ScopedRelatedField(
         queryset=ProjectStage.objects.all(),
         source="stage",
         write_only=True,
         required=False,
     )
     task_managers = serializers.SerializerMethodField()
-    task_managers_ids = serializers.PrimaryKeyRelatedField(
+    task_managers_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="task_managers",
@@ -103,7 +104,7 @@ class TaskSerializer(serializers.ModelSerializer):
         required=False,
     )
     task_members = serializers.SerializerMethodField()
-    task_members_ids = serializers.PrimaryKeyRelatedField(
+    task_members_ids = ScopedRelatedField(
         queryset=Employee.objects.all(),
         many=True,
         source="task_members",
@@ -173,20 +174,20 @@ class TaskSerializer(serializers.ModelSerializer):
         return []
 
 
-class TimeSheetSerializer(serializers.ModelSerializer):
+class TimeSheetSerializer(ScopedModelSerializer):
     project_id = serializers.SerializerMethodField()
-    project_id_write = serializers.PrimaryKeyRelatedField(
+    project_id_write = ScopedRelatedField(
         queryset=Project.objects.all(),
         source="project_id",
         write_only=True,
         required=False,
     )
     task_id = serializers.SerializerMethodField()
-    task_id_write = serializers.PrimaryKeyRelatedField(
+    task_id_write = ScopedRelatedField(
         queryset=Task.objects.all(), source="task_id", write_only=True, required=False
     )
     employee_id = serializers.SerializerMethodField()
-    employee_id_write = serializers.PrimaryKeyRelatedField(
+    employee_id_write = ScopedRelatedField(
         queryset=Employee.objects.all(),
         source="employee_id",
         write_only=True,

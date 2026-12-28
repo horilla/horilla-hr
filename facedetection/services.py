@@ -165,10 +165,23 @@ def unregistered_privileged(company):
 
 
 def can_authorize(actor, employee):
-    """An admin, or the employee's reporting manager; never the employee themself."""
+    """An admin of the company the employee works in, or the employee's reporting
+    manager; never the employee themself."""
+    from employee.cbv.accessibility import works_in_reach
+    from horilla.privilege import holds_permission_over
+
     if actor is None or actor.pk == employee.pk:
         return False
-    if is_admin(actor):
+    user = getattr(actor, "employee_user_id", None)
+    if user and (
+        user.is_superuser
+        or (
+            works_in_reach(user, employee)
+            and holds_permission_over(
+                user, "facedetection.change_facedetection", employee
+            )
+        )
+    ):
         return True
     work = getattr(employee, "employee_work_info", None)
     return bool(work and work.reporting_manager_id_id == actor.pk)

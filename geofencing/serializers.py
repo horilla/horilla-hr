@@ -2,13 +2,16 @@ from django.utils.translation import gettext_lazy as _
 from geopy.geocoders import Nominatim
 from rest_framework import serializers
 
+from horilla_api.api_serializers.scoped import ScopedModelSerializer
+
 from .models import GeoFencing
 
 
-class GeoFencingSetupSerializer(serializers.ModelSerializer):
+class GeoFencingSetupSerializer(ScopedModelSerializer):
     class Meta:
         model = GeoFencing
         fields = "__all__"
+        read_only_fields = ["company_id"]  # the view decides it
 
     def validate(self, data):
         geolocator = Nominatim(user_agent="geo_checker")  # Use a unique user-agent
@@ -23,7 +26,7 @@ class GeoFencingSetupSerializer(serializers.ModelSerializer):
         return data
 
 
-class EmployeeLocationSerializer(serializers.ModelSerializer):
+class EmployeeLocationSerializer(ScopedModelSerializer):
     class Meta:
         model = GeoFencing
         fields = ["latitude", "longitude"]

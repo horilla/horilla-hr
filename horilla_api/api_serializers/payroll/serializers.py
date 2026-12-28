@@ -2,6 +2,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from employee.models import BonusPoint, Employee
+from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from leave.models import LeaveType
 from payroll.models.models import (
     Allowance,
@@ -16,7 +17,7 @@ from payroll.models.models import (
 from payroll.models.tax_models import TaxBracket
 
 
-class PayslipSerializer(serializers.ModelSerializer):
+class PayslipSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -48,7 +49,7 @@ class PayslipSerializer(serializers.ModelSerializer):
             return None
 
 
-class ContractSerializer(serializers.ModelSerializer):
+class ContractSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
     )
@@ -83,20 +84,20 @@ class ContractSerializer(serializers.ModelSerializer):
         fields = "__all__"
 
 
-class MultipleConditionSerializer(serializers.ModelSerializer):
+class MultipleConditionSerializer(ScopedModelSerializer):
     class Meta:
         model = MultipleCondition
         fields = "__all__"
 
 
-class AllowanceSerializer(serializers.ModelSerializer):
-    specific_employees = serializers.PrimaryKeyRelatedField(
+class AllowanceSerializer(ScopedModelSerializer):
+    specific_employees = ScopedRelatedField(
         queryset=Employee.objects.all(), many=True, required=False
     )
-    exclude_employees = serializers.PrimaryKeyRelatedField(
+    exclude_employees = ScopedRelatedField(
         queryset=Employee.objects.all(), many=True, required=False
     )
-    other_conditions = serializers.PrimaryKeyRelatedField(
+    other_conditions = ScopedRelatedField(
         queryset=MultipleCondition.objects.all(), many=True, required=False
     )
 
@@ -175,13 +176,13 @@ class AllowanceSerializer(serializers.ModelSerializer):
         return data
 
 
-class DeductionSerializer(serializers.ModelSerializer):
+class DeductionSerializer(ScopedModelSerializer):
     class Meta:
         model = Deduction
         fields = "__all__"
 
 
-class LoanAccountSerializer(serializers.ModelSerializer):
+class LoanAccountSerializer(ScopedModelSerializer):
     employee_profile_url = serializers.SerializerMethodField(read_only=True)
     employee_full_name = serializers.CharField(
         source="employee_id.get_full_name", read_only=True
@@ -203,7 +204,7 @@ class LoanAccountSerializer(serializers.ModelSerializer):
             return None
 
 
-class ReimbursementSerializer(serializers.ModelSerializer):
+class ReimbursementSerializer(ScopedModelSerializer):
     other_attachements = serializers.SerializerMethodField()
     leave_type_name = serializers.CharField(source="leave_type_id.name", read_only=True)
     employee_profile_url = serializers.SerializerMethodField(read_only=True)
@@ -324,7 +325,7 @@ class ReimbursementSerializer(serializers.ModelSerializer):
         return super().save(**kwargs)
 
 
-class TaxBracketSerializer(serializers.ModelSerializer):
+class TaxBracketSerializer(ScopedModelSerializer):
     class Meta:
         fields = "__all__"
         model = TaxBracket
