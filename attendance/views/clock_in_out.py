@@ -52,6 +52,21 @@ from horilla.decorators import hx_request_required, login_required
 from horilla.horilla_middlewares import _thread_locals
 
 
+def open_activities(employee, on_date=None):
+    """
+    The employee's attendance activities still waiting for a check out that can belong to a punch made on
+    ``on_date`` (today by default): those of that day and of the day before, for a shift that runs overnight.
+    An older activity left open is history, not a running session. This is the same window the check in button
+    uses to decide between Check In and Check Out, so a click does what the button says.
+    """
+    on_date = on_date or date.today()
+    return AttendanceActivity.objects.filter(
+        employee_id=employee,
+        clock_out__isnull=True,
+        attendance_date__in=(on_date - timedelta(days=1), on_date),
+    )
+
+
 def late_come_create(attendance):
     """
     used to create late come report
@@ -176,7 +191,9 @@ def clock_in_attendance_and_activity(
         check_in_latitude=location_data["latitude"] if location_data else None,
         check_in_longitude=location_data["longitude"] if location_data else None,
         check_in_address=location_data["address"] if location_data else None,
-        check_in_location_timestamp=location_data["timestamp"] if location_data else None,
+        check_in_location_timestamp=(
+            location_data["timestamp"] if location_data else None
+        ),
     )
     # create attendance if not exist
     attendance = Attendance.objects.filter(
@@ -269,6 +286,15 @@ def my_ip(request):
     return JsonResponse({"ip": get_client_ip(request) or ""})
 
 
+def _punching_company(request):
+    """
+    The company whose GPS rules apply to this punch: the employee's own. The selected
+    company can be "All Companies", which would skip a company's mandatory GPS.
+    """
+    employee = getattr(request.user, "employee_get", None)
+    return employee.get_company() if employee else None
+
+
 def punch_refused(request, run):
     """
     Answer a check in or out that was refused (the message is already in ``messages``) without reloading the page:
@@ -316,7 +342,9 @@ def clock_in(request):
             # (attendance.methods.punch_restrictions)
             denial = punch_denial_web(request, company, "Check-In")
             if not denial:
-                denial = gps_denial_message(request, company, "Check-In")
+                denial = gps_denial_message(
+                    request, _punching_company(request), "Check-In"
+                )
             if denial:
                 messages.error(request, denial)
                 return punch_refused(request, 0)
@@ -325,7 +353,9 @@ def clock_in(request):
         if location_data is None and not request.__dict__.get("datetime"):
             try:
                 location_data = extract_location_from_data(
-                    request.POST, company=company, resolve_address=False
+                    request.POST,
+                    company=_punching_company(request),
+                    resolve_address=False,
                 )
             except ValueError as exc:
                 messages.error(request, str(exc))
@@ -338,9 +368,7 @@ def clock_in(request):
         if employee and work_info is not None:
             if (
                 not request.__dict__.get("datetime")
-                and AttendanceActivity.objects.filter(
-                    employee_id=employee, clock_out__isnull=True
-                ).exists()
+                and open_activities(employee).exists()
             ):
                 # a second click while the first was still being checked: the punch is already open, so
                 # nothing more is recorded and the button is drawn as it now is
@@ -405,11 +433,10 @@ def clock_out_attendance_and_activity(
         employee_id=employee,
     ).order_by("attendance_date", "id")
     attendance_activity = None  # Initialize attendance_activity
+    open_now = open_activities(employee, date_today).order_by("attendance_date", "id")
 
-    if attendance_activities.filter(clock_out__isnull=True).exists():
-        attendance_activity = attendance_activities.filter(
-            clock_out__isnull=True
-        ).last()
+    if open_now.exists():
+        attendance_activity = open_now.last()
         attendance_activity.clock_out = out_datetime
         attendance_activity.clock_out_date = date_today
         attendance_activity.out_datetime = out_datetime
@@ -585,7 +612,9 @@ def clock_out(request):
             # (attendance.methods.punch_restrictions)
             denial = punch_denial_web(request, company, "Check-Out")
             if not denial:
-                denial = gps_denial_message(request, company, "Check-Out")
+                denial = gps_denial_message(
+                    request, _punching_company(request), "Check-Out"
+                )
             if denial:
                 messages.error(request, denial)
                 return punch_refused(request, 1)
@@ -594,7 +623,9 @@ def clock_out(request):
         if location_data is None and not request.__dict__.get("datetime"):
             try:
                 location_data = extract_location_from_data(
-                    request.POST, company=company, resolve_address=False
+                    request.POST,
+                    company=_punching_company(request),
+                    resolve_address=False,
                 )
             except ValueError as exc:
                 messages.error(request, str(exc))
