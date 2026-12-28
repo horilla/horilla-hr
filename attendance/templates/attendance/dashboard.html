@@ -1980,7 +1980,7 @@
             }
 
             function _weekBounds(t) {
-                const dow = (t.getDay() - {{ first_day_of_week|default:1 }} + 7) % 7; // days since the configured first day of the week
+                const dow = (t.getDay() - {{ first_day_of_week|stringformat:"d"|default:1 }} + 7) % 7; // days since the configured first day of the week
                 const f = new Date(t.getFullYear(), t.getMonth(), t.getDate() - dow);
                 return [f, new Date(f.getFullYear(), f.getMonth(), f.getDate() + 6)];
             }
