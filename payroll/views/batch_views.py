@@ -26,15 +26,18 @@ from datetime import date, timedelta
 
 from django.contrib import messages
 from django.db import transaction
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
 from base.methods import paginator_qry
+from base.models import Company
 from employee.models import Employee
+from horilla.company_scope import may_write_company
 from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.horilla_middlewares import get_selected_company
 from horilla.http.response import HorillaRedirect
 from payroll.forms.batch_forms import PayPeriodSettingsForm, PayrollBatchScopeForm
 from payroll.methods import batch_run
@@ -552,6 +555,29 @@ def wizard_generate_slice(request, batch_id):
 # ---------------------------------------------------------------------------
 
 
+def _company_in_hand(user):
+    """The company whose pay period this person sets: the own one, else the selected one."""
+    company = getattr(
+        getattr(user, "employee_get", None), "get_company", lambda: None
+    )()
+    if not may_write_company(user, company):
+        selected = get_selected_company()
+        if selected and selected != "all":
+            company = Company.objects.filter(pk=selected).first()
+    return company
+
+
+def _pay_period_or_none(request, pk):
+    """
+    The pay period of a company in reach. The one for all companies is changed, deleted
+    and run by a superuser only.
+    """
+    row = PayPeriodSettings.objects.filter(pk=pk).first()
+    if row is None or not may_write_company(request.user, row.company_id):
+        return None
+    return row
+
+
 @login_required
 @permission_required("payroll.change_payslipautogenerate")
 def pay_period_settings(request, pk=None):
@@ -566,13 +592,16 @@ def pay_period_settings(request, pk=None):
 
     creating = bool(request.GET.get("new") or request.POST.get("new"))
     if pk is not None:
-        instance = get_object_or_404(PayPeriodSettings.objects.entire(), pk=pk)
+        instance = _pay_period_or_none(request, pk)
+        if instance is None:
+            raise Http404
     elif creating:
         instance = PayPeriodSettings()
     else:
-        company = getattr(
-            getattr(request.user, "employee_get", None), "get_company", lambda: None
-        )()
+        company = _company_in_hand(request.user)
+        if not may_write_company(request.user, company):
+            messages.error(request, _("Select a company to set its pay period."))
+            return HorillaRedirect(request)
         instance = PayPeriodSettings.objects.entire().filter(company_id=company).first()
         if instance is None:
             # No row of its own yet: start from what is in force, saved as this company's.
@@ -640,7 +669,7 @@ def pay_period_delete(request, pk):
     """Remove one company's pay period; that company then falls back to the all-companies one."""
     if request.method != "POST":
         return HorillaRedirect(request, reverse("payroll-settings"))
-    row = PayPeriodSettings.objects.entire().filter(pk=pk).first()
+    row = _pay_period_or_none(request, pk)
     if row is None:
         messages.error(request, _("Pay period not found."))
     else:
@@ -657,7 +686,7 @@ def pay_period_generate(request, pk):
         return HorillaRedirect(request, reverse("payroll-settings"))
     from payroll.scheduler import generate_for_setting
 
-    row = PayPeriodSettings.objects.entire().filter(pk=pk).first()
+    row = _pay_period_or_none(request, pk)
     if row is None:
         messages.error(request, _("Pay period not found."))
         return HorillaRedirect(request)

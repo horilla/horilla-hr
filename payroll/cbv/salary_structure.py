@@ -11,6 +11,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
+from horilla.company_scope import work_in_company_of, work_where_held
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
@@ -178,6 +179,12 @@ class SalaryStructureFormView(HorillaFormView):
             if kwargs.get("pk")
             else "payroll.add_salarystructure"
         )
+        if kwargs.get("pk"):
+            work_in_company_of(
+                request.user, SalaryStructure.objects.filter(pk=kwargs["pk"]).first()
+            )
+        else:
+            work_where_held(request.user, perm)
         if not request.user.has_perm(perm):
             return render(request, "no_perm.html")
         return super().dispatch(request, *args, **kwargs)

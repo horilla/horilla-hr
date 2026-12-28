@@ -12,6 +12,7 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.translation import gettext as _
 
+from horilla.company_scope import rows_with_permission
 from horilla.decorators import login_required, permission_required
 
 
@@ -117,8 +118,12 @@ def payroll_kpi_data(request):
     if request.user.has_perm("payroll.view_loanaccount"):
         # Loans only: salary advances and fines are separate tabs on the loans
         # page, so counting them here made the card disagree with its own list.
-        loans = LoanAccount.objects.filter(
-            employee_id__is_active=True, settled=False, type="loan"
+        loans = rows_with_permission(
+            request.user,
+            LoanAccount.objects.filter(
+                employee_id__is_active=True, settled=False, type="loan"
+            ),
+            "payroll.view_loanaccount",
         )
         active_loans = loans.count()
         loan_amount = round(
@@ -130,8 +135,12 @@ def payroll_kpi_data(request):
             2,
         )
     if request.user.has_perm("payroll.view_reimbursement"):
-        pending_reimbursements = Reimbursement.objects.filter(
-            employee_id__is_active=True, status="requested"
+        pending_reimbursements = rows_with_permission(
+            request.user,
+            Reimbursement.objects.filter(
+                employee_id__is_active=True, status="requested"
+            ),
+            "payroll.view_reimbursement",
         ).count()
 
     return JsonResponse(

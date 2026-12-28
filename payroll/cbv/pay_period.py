@@ -44,6 +44,7 @@ class PayPeriodListView(HorillaListView):
     actions = [
         {
             "action": _("Generate Payslips"),
+            "accessibility": "payroll.cbv.accessibility.pay_period_accessibility",
             "icon": "play-circle-outline",
             "attrs": f"""
                     class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
@@ -55,6 +56,7 @@ class PayPeriodListView(HorillaListView):
         },
         {
             "action": _("Edit"),
+            "accessibility": "payroll.cbv.accessibility.pay_period_accessibility",
             "icon": "create-outline",
             "attrs": """
                     class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
@@ -66,6 +68,7 @@ class PayPeriodListView(HorillaListView):
         },
         {
             "action": _("Delete"),
+            "accessibility": "payroll.cbv.accessibility.pay_period_accessibility",
             "icon": "trash-outline",
             "attrs": f"""
                     class="oh-btn oh-btn--danger oh-btn--sq-sm"

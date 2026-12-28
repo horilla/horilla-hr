@@ -1,3 +1,5 @@
+from horilla.company_scope import holds_permission_on
+
 """Who may open a stored payroll record."""
 
 
@@ -11,7 +13,7 @@ def can_edit_reimbursement(user, instance):
     """
     if instance is None:  # creating a new one
         return True
-    if user.has_perm("payroll.change_reimbursement"):
+    if holds_permission_on(user, "payroll.change_reimbursement", instance):
         return True
     employee = getattr(user, "employee_get", None)
     return bool(
@@ -40,7 +42,7 @@ def can_view_component(user, component):
     from payroll.models.models import Payslip
 
     kind = component._meta.model_name  # "allowance" or "deduction"
-    if user.has_perm(f"payroll.view_{kind}"):
+    if holds_permission_on(user, f"payroll.view_{kind}", component):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:

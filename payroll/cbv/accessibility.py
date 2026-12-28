@@ -2,6 +2,7 @@ from django.contrib.auth.context_processors import PermWrapper
 
 from base.methods import check_manager
 from employee.models import Employee
+from horilla.company_scope import may_write_record
 
 
 def payroll_accessibility(
@@ -48,3 +49,13 @@ def allowance_and_deduction_accessibility(
     ):
         return True
     return False
+
+
+def pay_period_accessibility(
+    request, instance: object = None, user_perms: PermWrapper = [], *args, **kwargs
+) -> bool:
+    """
+    accessibility for the actions of a pay period: the one for all companies belongs to
+    whoever may write for each of them
+    """
+    return may_write_record(request.user, instance)

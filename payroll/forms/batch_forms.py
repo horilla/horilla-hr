@@ -131,6 +131,7 @@ class PayPeriodSettingsForm(ModelForm):
         """
         from base.models import Company
         from horilla import horilla_middlewares
+        from horilla.company_scope import writable_company_ids
 
         taken = PayPeriodSettings.objects.entire().filter(company_id__isnull=False)
         if self.instance.pk:
@@ -143,6 +144,10 @@ class PayPeriodSettingsForm(ModelForm):
         companies = Company.objects.all()
         if active and active != "all":
             companies = companies.filter(pk=active)
+        request = getattr(horilla_middlewares._thread_locals, "request", None)
+        writable = writable_company_ids(request.user) if request else None
+        if writable is not None:
+            companies = companies.filter(pk__in=writable)
         field = self.fields["company_id"]
         field.widget = _CompanySelect(taken=self.taken_company_ids)
         field.widget.attrs.update({"class": "oh-input w-100"})

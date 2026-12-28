@@ -25,6 +25,7 @@ Everything is read-only. No Payslip, no Contract, nothing is saved.
 from django.http import JsonResponse
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import hx_request_required, login_required, permission_required
 from payroll.methods.component_engine import accumulate, new_context, record
 from payroll.methods.component_formula import ComponentFormulaError
@@ -579,7 +580,7 @@ def salary_structure_employees(request, pk):
     rows = structure.employee_rows
     # The pay figures and the tax come from the contracts; without the contract
     # permission the tab lists the names only.
-    show_pay = request.user.has_perm("payroll.view_contract")
+    show_pay = holds_permission_on(request.user, "payroll.view_contract", structure)
     return render(
         request,
         "cbv/salary_structure/employees_detail_col.html",

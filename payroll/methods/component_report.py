@@ -11,6 +11,8 @@ from collections import defaultdict
 
 from django.utils.translation import gettext as _
 
+from horilla.company_scope import rows_in_company
+
 ALLOWANCE = "allowance"
 DEDUCTION = "deduction"
 
@@ -79,6 +81,13 @@ def _treatment(kind, taxed):
     if kind == ALLOWANCE:
         return _("Taxable") if taxed else _("Non-Taxable")
     return _("Pre-Tax") if taxed else _("Post-Tax")
+
+
+def component_in_reach(component):
+    """True for a component of a company the caller works with, or of all companies. One
+    of another company is shown only with the payslips in reach that carry it."""
+    rows = type(component).objects.entire().filter(pk=component.pk)
+    return rows_in_company(rows, None, shared=True).exists()
 
 
 def member_ids(kind, component):

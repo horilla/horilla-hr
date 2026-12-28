@@ -37,7 +37,9 @@ from base.methods import (
 )
 from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.decorators import (
+    company_setting,
     hx_request_required,
     login_required,
     owner_can_enter,
@@ -471,6 +473,7 @@ def contract_filter(request):
 
 @login_required
 @permission_required("payroll.view_payrollsettings")
+@company_setting
 def settings(request):
     """
     This method is used to render settings template
@@ -578,7 +581,7 @@ def view_payslip_pdf(request, payslip_id):
         payslip = Payslip.objects.get(id=payslip_id)
         company = Company.objects.filter(hq=True).first()
         if (
-            request.user.has_perm("payroll.view_payslip")
+            holds_permission_on(request.user, "payroll.view_payslip", payslip)
             or payslip.employee_id.employee_user_id == request.user
         ):
             user = request.user
@@ -665,7 +668,7 @@ def view_created_payslip(request, payslip_id, **kwargs):
     """
     payslip = Payslip.objects.filter(id=payslip_id).first()
     if payslip is not None and (
-        request.user.has_perm("payroll.view_payslip")
+        holds_permission_on(request.user, "payroll.view_payslip", payslip)
         or payslip.employee_id.employee_user_id == request.user
     ):
         # the data must be dictionary in the payslip model for the json field
@@ -1633,7 +1636,7 @@ def payslip_pdf(request, id):
         payslip = Payslip.objects.get(id=id)
         company = Company.objects.filter(hq=True).first()
         if (
-            request.user.has_perm("payroll.view_payslip")
+            holds_permission_on(request.user, "payroll.view_payslip", payslip)
             or payslip.employee_id.employee_user_id == request.user
         ):
             user = request.user
@@ -1763,10 +1766,13 @@ def payslip_select(request):
     payslip = Payslip.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("payroll.view_payslip"):
+        if holds_everywhere(request.user, "payroll.view_payslip"):
             payslip = Payslip.objects.all()
         else:
             payslip = Payslip.objects.filter(employee_id__employee_user_id=request.user)
+            payslip = rows_or_own(
+                request.user, Payslip.objects.all(), payslip, "payroll.view_payslip"
+            )
 
     payslip_ids = [str(emp.id) for emp in payslip]
     total_count = payslip.count()
@@ -2000,8 +2006,12 @@ def delete_reimbursement_comment_file(request):
     if not ids:
         return HorillaRedirect(request, message=_("No file IDs provided for deletion."))
     records = ReimbursementFile.objects.filter(id__in=ids)
-    if not request.user.has_perm("payroll.delete_reimbursementfile"):
+    everything = records
+    if not holds_everywhere(request.user, "payroll.delete_reimbursementfile"):
         records = records.filter(employee_id__employee_user_id=request.user)
+        records = rows_or_own(
+            request.user, everything, records, "payroll.delete_reimbursementfile"
+        )
     records.delete()
     return HorillaRedirect(request, message=_("File deleted successfully"))
 

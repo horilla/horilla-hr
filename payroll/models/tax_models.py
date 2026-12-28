@@ -12,7 +12,7 @@ from django.urls import reverse
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company
 from horilla.horilla_middlewares import _thread_locals, get_selected_company
 from horilla.models import HorillaModel
@@ -108,7 +108,7 @@ class TaxBracket(HorillaModel):
     tax_rate = models.FloatField(
         null=False, blank=False, default=0.0, verbose_name=_("Tax Rate")
     )
-    objects = models.Manager()
+    objects = CompanyRowsManager("filing_status_id__company_id")
 
     def __str__(self):
         if not self.is_open_ended():

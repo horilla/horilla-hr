@@ -17,7 +17,7 @@ from base.models import Department
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import HorillaListView
 from payroll.filters import ContractFilter
-from payroll.models.models import Contract
+from payroll.models.models import Contract, Payslip
 
 
 @method_decorator(login_required, name="dispatch")
@@ -59,6 +59,7 @@ class DashboardDepartmentPayslip(HorillaListView):
             super()
             .get_queryset()
             .filter(
+                employeeworkinformation__employee_id__payslip__in=Payslip.objects.all(),
                 employeeworkinformation__employee_id__payslip__start_date__year=current_year,
                 employeeworkinformation__employee_id__payslip__start_date__month=current_month,
             )

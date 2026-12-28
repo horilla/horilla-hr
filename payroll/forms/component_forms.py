@@ -23,6 +23,7 @@ from base.models import Company
 from employee.filters import EmployeeFilter
 from employee.models import BonusPoint, Employee
 from horilla import horilla_middlewares
+from horilla.company_scope import rows_in_company
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla_widgets.forms import HorillaForm, default_select_option_template
@@ -1641,6 +1642,15 @@ class BonusForm(Form):
         label="Rate",
         required=False,
     )
+
+    def clean_employee_id(self):
+        """The id comes from the browser: only an employee in reach gets a bonus."""
+        employee_id = self.cleaned_data["employee_id"]
+        people = Employee.objects.entire().filter(pk=employee_id)
+        path = "employee_work_info__company_id"
+        if not rows_in_company(people, None, path, shared=True).exists():
+            raise forms.ValidationError(_("Employee not found."))
+        return employee_id
 
     def save(self, commit=True):
         """Create the bonus and attach it to the selected employees."""

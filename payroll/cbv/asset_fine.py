@@ -10,6 +10,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.templatetags.horillafilters import is_asset_fine_enabled
 from employee.models import Employee
+from horilla.company_scope import work_where_held
 from horilla.http.response import HorillaRedirect
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla_views.cbv_methods import login_required
@@ -35,6 +36,7 @@ class AssetFineFormView(HorillaFormView):
         # as the button that opens this form already assumes
         if not request.user.has_perm("payroll.add_loanaccount"):
             return handle_no_permission(request)
+        work_where_held(request.user, "payroll.add_loanaccount")
         return super().dispatch(request, *args, **kwargs)
 
     def form_valid(self, form: AssetFineForm) -> HttpResponse:

@@ -22,7 +22,7 @@ from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.methods import get_nth_month_same_date
 from base.models import (
     Company,
@@ -3095,6 +3095,7 @@ class SystemComponentTaxOverride(models.Model):
         Employee, on_delete=models.CASCADE, related_name="system_tax_overrides"
     )
     value = models.BooleanField()
+    objects = CompanyRowsManager("employee_id__employee_work_info__company_id")
 
     class Meta:
         unique_together = ("system_key", "employee_id")
@@ -4730,6 +4731,9 @@ class ReimbursementrequestComment(HorillaModel):
         verbose_name=_("Created At"),
         null=True,
     )
+    objects = CompanyRowsManager(
+        "request_id__employee_id__employee_work_info__company_id"
+    )
 
     def __str__(self) -> str:
         return f"{self.comment}"
@@ -4922,8 +4926,5 @@ class PayslipAutoGenerate(models.Model):
 # Pay periods and payroll runs. Imported here rather than defined here because
 # models.py is already four thousand lines, and because a run is a different
 # subject from a component: see payroll/models/payroll_run.py.
-from payroll.models.payroll_batch import (  # noqa: E402,F401
-    PayPeriodSettings,
-    PayrollBatch,
-    PayrollBatchLine,
-)
+from payroll.models.payroll_batch import PayPeriodSettings  # noqa: E402,F401
+from payroll.models.payroll_batch import PayrollBatch, PayrollBatchLine

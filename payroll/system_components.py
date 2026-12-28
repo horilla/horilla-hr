@@ -261,9 +261,11 @@ def policy_fields(key, employee=None):
         from payroll.models.models import SystemComponentTaxOverride
 
         field = tax_field(key)
-        override = SystemComponentTaxOverride.objects.filter(
-            system_key=key, employee_id=employee
-        ).first()
+        override = (
+            SystemComponentTaxOverride.objects.entire()
+            .filter(system_key=key, employee_id=employee)
+            .first()
+        )
         if field and override is not None:
             fields[field] = override.value
     return fields

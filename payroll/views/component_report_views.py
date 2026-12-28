@@ -296,6 +296,8 @@ def component_report_detail(request, kind, component_id):
     component = get_object_or_404(model.objects.entire(), pk=component_id)
     members = component_report.member_ids(kind, component)
     lines = component_report.breakdown(payslips, kind, members, context["search"])
+    if not lines and not component_report.component_in_reach(component):
+        raise Http404
     amount = round(sum(line["amount"] for line in lines), 2)
     employer = round(sum(line["employer_amount"] for line in lines), 2)
     # When the employer shares in the deduction the lines show both shares and what they come to together.
@@ -363,6 +365,8 @@ def component_report_export(request):
             component_report.member_ids(kind, component),
             context["search"],
         )
+        if not records and not component_report.component_in_reach(component):
+            raise Http404
         split = kind == component_report.DEDUCTION and any(
             record["employer_amount"] for record in records
         )

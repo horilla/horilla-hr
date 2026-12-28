@@ -16,6 +16,7 @@ from django.utils.translation import gettext_noop
 from base.methods import eval_validate, has_export_access
 from employee import views as employee_view
 from employee.cbv.employee_profile import EmployeeProfileView
+from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     hx_request_required,
@@ -107,8 +108,12 @@ class PayslipList(HorillaListView):
         Return the queryset of Payslip objects based on user permissions.
         """
         queryset = super().get_queryset().select_related("payroll_batch")
-        if not self.request.user.has_perm("payroll.view_payslip"):
+        everything = queryset
+        if not holds_everywhere(self.request.user, "payroll.view_payslip"):
             queryset = queryset.filter(employee_id__employee_user_id=self.request.user)
+            queryset = rows_or_own(
+                self.request.user, everything, queryset, "payroll.view_payslip"
+            )
         return queryset
 
     model = Payslip
@@ -389,8 +394,12 @@ class PayslipRunList(PayslipList):
         base = self.model.objects.select_related("payroll_batch").filter(
             payroll_batch_id=self.request.resolver_match.kwargs["batch_id"]
         )
-        if not self.request.user.has_perm("payroll.view_payslip"):
+        everything = base
+        if not holds_everywhere(self.request.user, "payroll.view_payslip"):
             base = base.filter(employee_id__employee_user_id=self.request.user)
+            base = rows_or_own(
+                self.request.user, everything, base, "payroll.view_payslip"
+            )
         return HorillaListView.get_queryset(self, base, *args, **kwargs)
 
 

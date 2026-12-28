@@ -45,6 +45,7 @@ from base.methods import (
 )
 from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.decorators import (
     handle_no_permission,
     hx_request_required,
@@ -128,8 +129,8 @@ def allowances_deductions_tab(request, emp_id):
     if not employee:
         return HttpResponse()
     if getattr(user, "employee_get", None) != employee and not (
-        user.has_perm("payroll.view_allowance")
-        and user.has_perm("payroll.view_deduction")
+        holds_permission_on(user, "payroll.view_allowance", employee)
+        and holds_permission_on(user, "payroll.view_deduction", employee)
     ):
         return handle_no_permission(request)
 
@@ -1179,10 +1180,13 @@ def view_payslip(request):
     """
     This method is used to render the template for viewing a payslip.
     """
-    if request.user.has_perm("payroll.view_payslip"):
+    if holds_everywhere(request.user, "payroll.view_payslip"):
         payslips = Payslip.objects.all()
     else:
         payslips = Payslip.objects.filter(employee_id__employee_user_id=request.user)
+        payslips = rows_or_own(
+            request.user, Payslip.objects.all(), payslips, "payroll.view_payslip"
+        )
     export_column = forms.PayslipExportColumnForm(user=request.user)
     filter_form = PayslipFilter(request.GET, payslips)
     payslips = filter_form.qs
@@ -1216,13 +1220,15 @@ def filter_payslip(request):
     Filter and retrieve a list of payslips based on the provided query parameters.
     """
     query_string = request.GET.urlencode()
-    if request.user.has_perm("payroll.view_payslip"):
-        payslips = PayslipFilter(request.GET).qs
-    else:
-        payslips = PayslipFilter(
-            request.GET,
-            queryset=Payslip.objects.filter(employee_id__employee_user_id=request.user),
-        ).qs
+    payslips = PayslipFilter(
+        request.GET,
+        queryset=rows_or_own(
+            request.user,
+            Payslip.objects.all(),
+            Payslip.objects.filter(employee_id__employee_user_id=request.user),
+            "payroll.view_payslip",
+        ),
+    ).qs
     template = "payroll/payslip/payslip_table.html"
     view = request.GET.get("view")
     if view == "card":
@@ -1498,7 +1504,7 @@ def add_deduction(request):
             deduction_instance.save()
 
             # Now that the Deduction instance is saved, add the related employees
-            deduction_instance.specific_employees.set([employee_id])
+            deduction_instance.specific_employees.set([instance.employee_id_id])
             deduction_instance.include_active_employees = False
             deduction_instance.save()
 

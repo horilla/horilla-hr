@@ -74,8 +74,10 @@ def compute_yearly_tax(filing, yearly_income, employee=None):
     if standard_deduction:
         yearly_income = round(max(yearly_income - standard_deduction, 0.0), 2)
 
-    tax_brackets = TaxBracket.objects.filter(filing_status_id=filing).order_by(
-        "min_income"
+    tax_brackets = (
+        TaxBracket.objects.entire()
+        .filter(filing_status_id=filing)
+        .order_by("min_income")
     )
 
     federal_tax = 0
@@ -284,8 +286,10 @@ def period_tax(filing, income, start_date, end_date, employee=None, pay_frequenc
     whose figures were edited by hand can have its tax worked out the same way
     the engine did, instead of keeping the number from before the edit.
     """
-    tax_brackets = TaxBracket.objects.filter(filing_status_id=filing).order_by(
-        "min_income"
+    tax_brackets = (
+        TaxBracket.objects.entire()
+        .filter(filing_status_id=filing)
+        .order_by("min_income")
     )
     num_days = (end_date - start_date).days + 1
     year = end_date.year

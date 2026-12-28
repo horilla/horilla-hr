@@ -11,7 +11,7 @@ payslips one at a time.
 import csv
 import datetime
 
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils.translation import gettext_lazy as _
 
@@ -20,6 +20,7 @@ from horilla.decorators import login_required, permission_required
 from horilla.export_safety import safe_text_cell
 from horilla.http.response import HorillaRedirect
 from payroll.methods import contributions
+from payroll.methods.component_report import component_in_reach
 from payroll.models.models import Deduction, PayPeriodSettings, Payslip
 
 # Anything but a draft is a figure somebody may act on. Draft is included by
@@ -112,6 +113,8 @@ def contribution_detail(request, component_id):
     start, end = _period(request)
     component = get_object_or_404(Deduction.objects.entire(), pk=component_id)
     lines = contributions.breakdown(_payslips(request, start, end), component_id)
+    if not lines and not component_in_reach(component):
+        raise Http404
 
     return render(
         request,

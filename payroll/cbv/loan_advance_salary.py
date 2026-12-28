@@ -10,6 +10,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import work_in_company_of, work_where_held
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
@@ -395,6 +396,12 @@ class LoanFormView(HorillaFormView):
             if kwargs.get("pk")
             else "payroll.add_loanaccount"
         )
+        if kwargs.get("pk"):
+            work_in_company_of(
+                request.user, LoanAccount.objects.filter(pk=kwargs["pk"]).first()
+            )
+        else:
+            work_where_held(request.user, perm)
         if not request.user.has_perm(perm):
             return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
