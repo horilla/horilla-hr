@@ -156,16 +156,12 @@ class AssetsDataset(Dataset):
         ),
     ]
 
-    def suggestions(self):
+    def suggestions(self, ctx):
         return {
             "categories": sorted(
-                AssetCategory.objects.entire().values_list(
-                    "asset_category_name", flat=True
-                )
+                ctx.rows(AssetCategory).values_list("asset_category_name", flat=True)
             ),
-            "batches": sorted(
-                AssetLot.objects.entire().values_list("lot_number", flat=True)
-            ),
+            "batches": sorted(ctx.rows(AssetLot).values_list("lot_number", flat=True)),
         }
 
     def prepare(self, rows, ctx):
@@ -192,12 +188,13 @@ class AssetsDataset(Dataset):
         today = timezone.now().date()
         assets = {
             a.asset_tracking_id: a
-            for a in Asset.objects.entire().select_related(
+            for a in ctx.rows(Asset).select_related(
                 "asset_category_id", "asset_lot_number_id"
             )
         }
-        categories = {c.asset_category_name for c in AssetCategory.objects.entire()}
-        lots = {l.lot_number for l in AssetLot.objects.entire()}
+        categories = {c.asset_category_name for c in ctx.rows(AssetCategory)}
+        lots = {l.lot_number for l in ctx.rows(AssetLot)}
+        taken = AssetAllocationDataset._taken(ctx)
         item_ids = set(AssetItem.objects.entire().values_list("tracking_id", flat=True))
         seen = set()
         total = len(rows) or 1
@@ -207,6 +204,7 @@ class AssetsDataset(Dataset):
                 progress(5 + int(position / total * 90))
             errors = {}
             errors.update(AssetAllocationDataset._too_long(row))
+            errors.update(AssetAllocationDataset._used_elsewhere(row, taken))
             serial = row.get("Serial No.")
             asset = assets.get(serial) if serial else None
             if not serial:
@@ -287,7 +285,7 @@ class AssetsDataset(Dataset):
             result.valid.append(row)
 
         result.errors.sort(key=lambda e: e["row"])
-        result.will_create = AssetAllocationDataset._will_create(result.valid)
+        result.will_create = AssetAllocationDataset._will_create(result.valid, ctx)
         if progress:
             progress(100)
         return result
@@ -315,13 +313,11 @@ class AssetsDataset(Dataset):
         made = changed = 0
         total = len(rows) or 1
         with transaction.atomic():
-            categories = {
-                c.asset_category_name: c for c in AssetCategory.objects.entire()
-            }
-            lots = {l.lot_number: l for l in AssetLot.objects.entire()}
+            categories = {c.asset_category_name: c for c in ctx.rows(AssetCategory)}
+            lots = {l.lot_number: l for l in ctx.rows(AssetLot)}
             for position, row in enumerate(rows, start=1):
                 if row.get("__op") == "update":
-                    asset = Asset.objects.entire().get(pk=row["__pk"])
+                    asset = ctx.rows(Asset).get(pk=row["__pk"])
                     AssetAllocationDataset._apply_asset(
                         asset, row["__apply"], row, ctx, categories, lots, counts
                     )

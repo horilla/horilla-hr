@@ -13,6 +13,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.http import require_http_methods
 
 from employee.models import Employee
+from horilla.company_scope import scope_kept
 from horilla.decorators import hx_request_required, login_required
 from horilla.methods import handle_no_permission
 from report.access import (
@@ -22,6 +23,7 @@ from report.access import (
     user_can_view_report,
 )
 from report.company_context import company_letterhead
+from report.data_permissions import work_where_all_held
 from report.delivery import compute_schedule_anchor
 from report.engine import filters_from_request
 from report.export import export_csv, export_pdf, export_xlsx
@@ -132,6 +134,15 @@ DOMAIN_META = {
 }
 _NEUTRAL_TILE = {"color": "#475569", "soft": "#F1F5F9"}
 _DEFAULT_DOMAIN_META = {"icon": "document-text-outline", **_NEUTRAL_TILE}
+
+
+def _opens(request, definition, company_id=None):
+    """May the caller read this report? With "All my companies" it then counts the
+    companies in which its permissions are held."""
+    if not user_can_view_report(request.user, definition, company_id=company_id):
+        return False
+    work_where_all_held(request.user, definition.permissions)
+    return True
 
 
 @login_required
@@ -293,9 +304,7 @@ def standard_report_print_filters(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return HttpResponseForbidden(
             _("You do not have permission to view this report.")
         )
@@ -335,9 +344,7 @@ def standard_report_preview(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return HttpResponseForbidden(
             _("You do not have permission to view this report.")
         )
@@ -383,9 +390,7 @@ def standard_report_detail(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         # A full page: a bare text 403 would show unstyled, so go to the
         # dashboard and say why there.
         messages.error(request, _("You do not have permission to view this report."))
@@ -450,9 +455,7 @@ def standard_report_data(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return JsonResponse({"error": "Forbidden"}, status=403)
 
     filters = filters_from_request(request)
@@ -480,6 +483,7 @@ def standard_report_export(request, slug):
         request.user, definition, request=request, company_id=company_id
     ):
         return JsonResponse({"error": "Forbidden"}, status=403)
+    work_where_all_held(request.user, definition.permissions)
 
     period_error = _validate_custom_period(request)
     if period_error:
@@ -567,9 +571,7 @@ def standard_report_drilldown(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return JsonResponse({"error": "Forbidden"}, status=403)
     if not definition.drilldown_fn:
         return JsonResponse(
@@ -597,9 +599,7 @@ def standard_report_kpis(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return JsonResponse({"error": "Forbidden"}, status=403)
     filters = filters_from_request(request)
     try:
@@ -632,7 +632,9 @@ def standard_report_dashboard_pins(request):
             continue
         filters = filters_from_request(request)
         try:
-            payload = run_report_kpis(slug, filters)
+            with scope_kept(request.user):
+                work_where_all_held(request.user, definition.permissions)
+                payload = run_report_kpis(slug, filters)
         except Exception:
             continue
         cards.append(
@@ -741,9 +743,7 @@ def standard_report_favorite_toggle(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return JsonResponse({"error": "Forbidden"}, status=403)
 
     qs = ReportFavorite.objects.filter(user=request.user, report_slug=slug)
@@ -798,9 +798,7 @@ def standard_report_presets(request, slug):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return JsonResponse({"error": "Forbidden"}, status=403)
 
     if request.method == "GET":
@@ -894,9 +892,7 @@ def standard_report_preset_delete(request, slug, preset_id):
     _ensure_definitions_loaded()
     definition = get_report(slug)
     company_id = company_id_from_request(request)
-    if not definition or not user_can_view_report(
-        request.user, definition, company_id=company_id
-    ):
+    if not definition or not _opens(request, definition, company_id=company_id):
         return JsonResponse({"error": "Forbidden"}, status=403)
 
     qs = ReportFilterPreset.objects.filter(

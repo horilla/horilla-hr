@@ -377,7 +377,7 @@ def _review(job, dataset, frame, ctx, progress=None):
     ]
 
     specs = {f.key: f for f in dataset.fields}
-    suggestions = dataset.suggestions()
+    suggestions = dataset.suggestions(ctx)
 
     def choices_for(spec):
         """Fixed choices as they are; for the open ones, what already exists plus

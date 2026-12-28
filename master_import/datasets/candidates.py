@@ -181,13 +181,13 @@ class CandidatesDataset(Dataset):
         ),
     ]
 
-    def suggestions(self):
+    def suggestions(self, ctx):
         return {
             "recruitments": sorted(
                 set(Recruitment.objects.values_list("title", flat=True)) - {None, ""}
             ),
             "job_positions": sorted(
-                set(JobPosition.objects.entire().values_list("job_position", flat=True))
+                set(ctx.rows(JobPosition).values_list("job_position", flat=True))
                 - {None, ""}
             ),
             "stages": sorted(
@@ -228,7 +228,7 @@ class CandidatesDataset(Dataset):
         }
         positions = {
             p.job_position.strip().lower(): p
-            for p in JobPosition.objects.entire()
+            for p in ctx.rows(JobPosition)
             if p.job_position
         }
         max_lengths = {
@@ -396,7 +396,7 @@ class CandidatesDataset(Dataset):
         with transaction.atomic():
             positions = {
                 p.pk: p
-                for p in JobPosition.objects.entire().filter(
+                for p in ctx.rows(JobPosition).filter(
                     pk__in={r["__job_position"] for r in rows}
                 )
             }

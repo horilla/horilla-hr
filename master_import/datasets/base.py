@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 
+from horilla.company_scope import rows_of_companies
 from horilla.import_permissions import may_import, refused_record_message
 
 
@@ -29,6 +30,27 @@ class Context:
 
     user: object = None
     company: object = None
+
+    def rows(self, model):
+        """The records of ``model`` this import may show, name or change: those of its
+        company and those of no company. Without a company (a superuser), every one."""
+        everything = model.objects.entire()
+        if self.company is None:
+            return everything
+        return rows_of_companies(everything, [self.company.pk])
+
+    def own(self, record):
+        """A record this import made for its company. One that exists keeps its own."""
+        if self.company is not None:
+            record.company_id.add(self.company)
+        return record
+
+    def taken(self, model, column):
+        """The values of a unique column that records of other companies use."""
+        if self.company is None:
+            return set()
+        everything = set(model.objects.entire().values_list(column, flat=True))
+        return everything - set(self.rows(model).values_list(column, flat=True))
 
 
 @dataclass
@@ -138,7 +160,7 @@ class Dataset:
             "data": {k: v for k, v in row.items() if k in keys},
         }
 
-    def suggestions(self):
+    def suggestions(self, ctx):
         """{suggest key: existing names}, for the fields that offer them."""
         return {}
 

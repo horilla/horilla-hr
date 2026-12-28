@@ -33,6 +33,7 @@ from employee.methods.methods import (
     set_initial_password,
 )
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
+from horilla.company_scope import companies_where_held
 from horilla.import_permissions import may_import, require_import
 from horilla_auth.models import HorillaUser
 from payroll.models.models import SalaryStructure
@@ -420,10 +421,10 @@ class EmployeesDataset(Dataset):
         taken = {name for f in cls.BASE_FIELDS for name in (f.key, f.label, *f.aliases)}
         return additional.columns(taken)
 
-    def suggestions(self):
+    def suggestions(self, ctx):
         def names(model, column):
             return sorted(
-                set(model.objects.entire().values_list(column, flat=True)) - {None, ""}
+                set(ctx.rows(model).values_list(column, flat=True)) - {None, ""}
             )
 
         offered = {
@@ -433,14 +434,18 @@ class EmployeesDataset(Dataset):
         }
         return {
             **offered,
-            "companies": sorted(Company.objects.values_list("company", flat=True)),
+            "companies": (
+                [ctx.company.company]
+                if ctx.company is not None
+                else sorted(Company.objects.values_list("company", flat=True))
+            ),
             "departments": names(Department, "department"),
             "job_positions": names(JobPosition, "job_position"),
             "job_roles": names(JobRole, "job_role"),
             "work_types": names(WorkType, "work_type"),
             "shifts": names(EmployeeShift, "employee_shift"),
             "employee_types": names(EmployeeType, "employee_type"),
-            "salary_structures": sorted({t for t in structure_table()}),
+            "salary_structures": sorted(structure_table(ctx.company)),
         }
 
     # ------------------------------------------------------------ prepare
@@ -855,7 +860,12 @@ class EmployeesDataset(Dataset):
                 if role is not None:
                     changes["job_role_id"] = role
             if row.get("Reporting Manager"):
-                manager = pick_manager(row["Reporting Manager"], company, managers)
+                manager = pick_manager(
+                    row["Reporting Manager"],
+                    company,
+                    managers,
+                    anywhere=ctx.company is None,
+                )
                 if manager is not None and manager.pk != employee.pk:
                     changes["reporting_manager_id"] = manager
             if changes:
@@ -877,8 +887,8 @@ class EmployeesDataset(Dataset):
         Adding this company to one existing record makes the lookup find it. A
         name this company already has, or that belongs to no company at all, is
         left alone, so a company with its own "Sales" is never given another's.
-        Sharing changes the record, so it takes the permission to change it; for
-        anybody else the name is a new one.
+        Sharing changes the record, so it takes the permission to change it in a
+        company it belongs to; for anybody else the name is a new one.
         """
         company, found = ctx.company, []
         for label, model, column in (
@@ -893,6 +903,10 @@ class EmployeesDataset(Dataset):
             if not field.many_to_many or not may_import(ctx.user, model, "update"):
                 continue
             names = {r[label] for r in rows if r.get(label)}
+            opts = model._meta
+            held = companies_where_held(
+                ctx.user, f"{opts.app_label}.change_{opts.model_name}"
+            )
             by_name = {}
             for record in (
                 model.objects.entire()
@@ -907,7 +921,12 @@ class EmployeesDataset(Dataset):
                     for r in records
                 ):
                     continue
-                found.append(records[0])
+                mine = [
+                    r
+                    for r in records
+                    if held is None or any(c.pk in held for c in r.company_id.all())
+                ]
+                found += mine[:1]
         return found
 
     @staticmethod

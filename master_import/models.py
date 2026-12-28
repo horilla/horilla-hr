@@ -4,6 +4,8 @@ from django.conf import settings
 from django.db import models
 from django.utils.translation import gettext_lazy as _
 
+from base.horilla_company_manager import CompanyRowsManager
+
 
 def upload_path(instance, filename):
     return f"master_import/{instance.dataset}/{filename}"
@@ -51,6 +53,7 @@ class ImportJob(models.Model):
     )
     created_at = models.DateTimeField(auto_now_add=True)
     finished_at = models.DateTimeField(null=True, blank=True)
+    objects = CompanyRowsManager("company_id")
 
     class Meta:
         ordering = ["-created_at"]

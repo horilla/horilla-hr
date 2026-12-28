@@ -127,6 +127,8 @@ def resolve_masters(names, info, cache, create=None):
             )
             if record is None and create is not None:
                 record = create(model, {column: name, **extra})
+                if company is not None and hasattr(record.company_id, "add"):
+                    record.company_id.add(company)
             cache[key] = record
         work[fk] = cache[key]
         if cache[key] is None:
@@ -253,6 +255,7 @@ class EmployeeUpdater:
                 changes, apply = self._changes(
                     row,
                     employee,
+                    ctx,
                     match_keys,
                     managers,
                     taken_emails,
@@ -346,6 +349,7 @@ class EmployeeUpdater:
         self,
         row,
         emp,
+        ctx,
         match_keys,
         managers,
         taken_emails,
@@ -471,7 +475,12 @@ class EmployeeUpdater:
 
         manager = row.get("Reporting Manager")
         if manager:
-            target = pick_manager(manager, getattr(info, "company_id", None), managers)
+            target = pick_manager(
+                manager,
+                getattr(info, "company_id", None),
+                managers,
+                anywhere=ctx.company is None,
+            )
             if target is None:
                 errors["Reporting Manager Error"] = f"No employee is named '{manager}'."
             elif target.pk == emp.pk:

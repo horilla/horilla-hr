@@ -218,16 +218,12 @@ class AssetAllocationDataset(Dataset):
         ),
     ]
 
-    def suggestions(self):
+    def suggestions(self, ctx):
         return {
             "categories": sorted(
-                AssetCategory.objects.entire().values_list(
-                    "asset_category_name", flat=True
-                )
+                ctx.rows(AssetCategory).values_list("asset_category_name", flat=True)
             ),
-            "batches": sorted(
-                AssetLot.objects.entire().values_list("lot_number", flat=True)
-            ),
+            "batches": sorted(ctx.rows(AssetLot).values_list("lot_number", flat=True)),
         }
 
     def prepare(self, rows, ctx):
@@ -272,14 +268,14 @@ class AssetAllocationDataset(Dataset):
         }
         assets = {
             a.asset_tracking_id: a
-            for a in Asset.objects.entire().select_related(
+            for a in ctx.rows(Asset).select_related(
                 "asset_category_id", "asset_lot_number_id"
             )
         }
-        categories = {c.asset_category_name for c in AssetCategory.objects.entire()}
-        lots = {l.lot_number for l in AssetLot.objects.entire()}
+        categories = {c.asset_category_name for c in ctx.rows(AssetCategory)}
+        lots = {l.lot_number for l in ctx.rows(AssetLot)}
         holdings = {}
-        for held in AssetAssignment.objects.entire().order_by("-id"):
+        for held in ctx.rows(AssetAssignment).order_by("-id"):
             holdings.setdefault(
                 (held.assigned_to_employee_id_id, held.asset_id_id), []
             ).append(held)
@@ -290,6 +286,7 @@ class AssetAllocationDataset(Dataset):
         ):
             if status == "Available":
                 free[asset_id] = free.get(asset_id, 0) + 1
+        taken = self._taken(ctx)
         item_ids = set(AssetItem.objects.entire().values_list("tracking_id", flat=True))
         planned = {}  # serial -> units still free on an asset this file creates
         importer = (
@@ -302,6 +299,7 @@ class AssetAllocationDataset(Dataset):
                 progress(5 + int(position / total * 90))
             errors = {}
             errors.update(self._too_long(row))
+            errors.update(self._used_elsewhere(row, taken))
             employee = self._employee(row.get("Badge ID"), employees, ctx, errors)
 
             # An allocation this employee already has of this asset: the live one, else (updating) the latest.
@@ -451,7 +449,7 @@ class AssetAllocationDataset(Dataset):
             result.valid.append(row)
 
         result.errors.sort(key=lambda e: e["row"])
-        result.will_create = self._will_create(result.valid)
+        result.will_create = self._will_create(result.valid, ctx)
         if progress:
             progress(100)
         return result
@@ -659,6 +657,24 @@ class AssetAllocationDataset(Dataset):
         return employee
 
     @staticmethod
+    def _taken(ctx):
+        """Names and numbers that are unique in the installation and in use by
+        another company."""
+        return {
+            "Serial No.": ctx.taken(Asset, "asset_tracking_id"),
+            "Category": ctx.taken(AssetCategory, "asset_category_name"),
+            "Batch Number": ctx.taken(AssetLot, "lot_number"),
+        }
+
+    @staticmethod
+    def _used_elsewhere(row, taken):
+        return {
+            f"{key} Error": f"This {key} is already in use. Choose another one."
+            for key, values in taken.items()
+            if row.get(key) in values
+        }
+
+    @staticmethod
     def _too_long(row):
         found = {}
         for key, (model, name) in LIMITS.items():
@@ -743,12 +759,12 @@ class AssetAllocationDataset(Dataset):
         }
 
     @staticmethod
-    def _will_create(valid):
+    def _will_create(valid, ctx):
         makers = [r for r in valid if r.get("__create_asset")]
         categories = set(
-            AssetCategory.objects.entire().values_list("asset_category_name", flat=True)
+            ctx.rows(AssetCategory).values_list("asset_category_name", flat=True)
         )
-        lots = set(AssetLot.objects.entire().values_list("lot_number", flat=True))
+        lots = set(ctx.rows(AssetLot).values_list("lot_number", flat=True))
         return {
             "categories": sorted(
                 (
@@ -774,11 +790,9 @@ class AssetAllocationDataset(Dataset):
         counts = {"categories": 0, "batches": 0}
         total = len(rows) or 1
         with transaction.atomic():
-            categories = {
-                c.asset_category_name: c for c in AssetCategory.objects.entire()
-            }
-            lots = {l.lot_number: l for l in AssetLot.objects.entire()}
-            assets = {a.asset_tracking_id: a for a in Asset.objects.entire()}
+            categories = {c.asset_category_name: c for c in ctx.rows(AssetCategory)}
+            lots = {l.lot_number: l for l in ctx.rows(AssetLot)}
+            assets = {a.asset_tracking_id: a for a in ctx.rows(Asset)}
             wanted = {r["__employee"] for r in rows if r.get("__op") != "update"} | {
                 r["__assigner"] for r in rows if r.get("__op") != "update"
             }
@@ -823,10 +837,8 @@ class AssetAllocationDataset(Dataset):
                 asset_category_name=row["Category"],
                 asset_category_description=row.get("Category Description") or "",
             )
-            categories[row["Category"]] = category
+            categories[row["Category"]] = ctx.own(category)
             counts["categories"] += 1
-        if ctx.company is not None and not category.company_id.exists():
-            category.company_id.add(ctx.company)
         lot = None
         if row.get("Batch Number"):
             lot = lots.get(row["Batch Number"])
@@ -836,7 +848,7 @@ class AssetAllocationDataset(Dataset):
                     lot_number=row["Batch Number"],
                     lot_description=row.get("Batch Description"),
                 )
-                lots[row["Batch Number"]] = lot
+                lots[row["Batch Number"]] = ctx.own(lot)
                 counts["batches"] += 1
         extra = {}
         if row.get("Warranty Expiry Date"):
@@ -871,10 +883,8 @@ class AssetAllocationDataset(Dataset):
                     asset_category_name=apply["category"],
                     asset_category_description=row.get("Category Description") or "",
                 )
-                categories[apply["category"]] = category
+                categories[apply["category"]] = ctx.own(category)
                 counts["categories"] += 1
-            if ctx.company is not None and not category.company_id.exists():
-                category.company_id.add(ctx.company)
             apply["asset"]["asset_category_id"] = category
         if apply["lot"]:
             lot = lots.get(apply["lot"])
@@ -884,7 +894,7 @@ class AssetAllocationDataset(Dataset):
                     lot_number=apply["lot"],
                     lot_description=row.get("Batch Description"),
                 )
-                lots[apply["lot"]] = lot
+                lots[apply["lot"]] = ctx.own(lot)
                 counts["batches"] += 1
             apply["asset"]["asset_lot_number_id"] = lot
         if apply["asset"]:
@@ -896,7 +906,7 @@ class AssetAllocationDataset(Dataset):
     def _apply_update(row, ctx, categories, lots, counts):
         """Write one allocation's changes and its asset's."""
         alloc = (
-            AssetAssignment.objects.entire()
+            ctx.rows(AssetAssignment)
             .select_related("asset_id", "asset_item_id")
             .get(pk=row["__pk"])
         )
@@ -905,9 +915,7 @@ class AssetAllocationDataset(Dataset):
             alloc.asset_id, apply, row, ctx, categories, lots, counts
         )
         if apply["assignment"]:
-            AssetAssignment.objects.entire().filter(pk=alloc.pk).update(
-                **apply["assignment"]
-            )
+            ctx.rows(AssetAssignment).filter(pk=alloc.pk).update(**apply["assignment"])
         if apply["return"] and alloc.asset_item_id_id:
             item = alloc.asset_item_id
             final = apply["assignment"].get("return_status") or alloc.return_status

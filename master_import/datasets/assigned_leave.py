@@ -117,10 +117,10 @@ class AssignedLeaveDataset(Dataset):
         ),
     ]
 
-    def suggestions(self):
+    def suggestions(self, ctx):
         return {
             "leave_types": sorted(
-                set(LeaveType.objects.entire().values_list("name", flat=True))
+                set(ctx.rows(LeaveType).values_list("name", flat=True))
             )
         }
 
@@ -147,11 +147,10 @@ class AssignedLeaveDataset(Dataset):
             .filter(badge_id__isnull=False)
         }
         types = {}
-        for leave_type in LeaveType.objects.entire():
+        for leave_type in ctx.rows(LeaveType):
             types.setdefault(leave_type.name.strip().lower(), []).append(leave_type)
         balances = {
-            (b.employee_id_id, b.leave_type_id_id): b
-            for b in AvailableLeave.objects.entire()
+            (b.employee_id_id, b.leave_type_id_id): b for b in ctx.rows(AvailableLeave)
         }
         seen = set()
         new_types = (
@@ -363,7 +362,7 @@ class AssignedLeaveDataset(Dataset):
         }
         types = {
             t.pk: t
-            for t in LeaveType.objects.entire().filter(
+            for t in ctx.rows(LeaveType).filter(
                 pk__in={r["__leave_type"] for r in new if r["__leave_type"]}
             )
         }
@@ -413,7 +412,7 @@ class AssignedLeaveDataset(Dataset):
 
             balances = {
                 b.pk: b
-                for b in AvailableLeave.objects.entire().filter(
+                for b in ctx.rows(AvailableLeave).filter(
                     pk__in=[r["__pk"] for r in known]
                 )
             }
@@ -435,7 +434,7 @@ class AssignedLeaveDataset(Dataset):
                         "total_leave_days",
                         "assigned_date",
                     ],
-                    manager=AvailableLeave.objects.entire(),
+                    manager=ctx.rows(AvailableLeave),
                     default_user=ctx.user,
                     default_change_reason="Updated through Master Data Import",
                 )

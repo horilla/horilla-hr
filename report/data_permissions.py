@@ -17,6 +17,7 @@ from functools import wraps
 
 from django.apps import apps
 
+from horilla.company_scope import work_where_held
 from horilla.methods import handle_no_permission
 
 # The most rows one drill-down request returns, whatever the request asks for.
@@ -145,6 +146,12 @@ def holds_all(user, permissions) -> bool:
     return all(user.has_perm(perm) for perm in permissions)
 
 
+def work_where_all_held(user, permissions) -> None:
+    """For the rest of the request, only the companies where every permission is held."""
+    for permission in permissions:
+        work_where_held(user, permission)
+
+
 def report_permissions(slug: str):
     """Permissions of a standard report, or None when the report is not listed."""
     permissions = REPORT_PERMISSIONS.get(slug)
@@ -211,6 +218,10 @@ def explorer_data_required(explorer: str):
             model_type = request.GET.get("model") or None
             if not user_can_use_explorer(request.user, explorer, model_type):
                 return handle_no_permission(request)
+            # Only the companies where the permissions of the dataset are held.
+            work_where_all_held(
+                request.user, explorer_permissions(explorer, model_type) or ()
+            )
             return view(request, *args, **kwargs)
 
         # Read by the breadcrumbs to decide whether the link is shown.

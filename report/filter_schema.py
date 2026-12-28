@@ -11,8 +11,15 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from django.apps import apps
+from django.utils.translation import get_language
 from django.utils.translation import gettext as _
 
+from horilla.company_scope import companies_to_choose
+from horilla.horilla_middlewares import (
+    _thread_locals,
+    current_company_ids,
+    get_selected_company,
+)
 from report.registry import ReportDefinition
 
 # Catalog of supported filter controls (id → metadata).
@@ -270,7 +277,15 @@ def build_filter_options(definition: ReportDefinition) -> dict[str, list]:
     """Load dropdown option lists only for filters this report uses."""
     from django.core.cache import cache
 
-    cache_key = f"report:filter_options:{definition.slug}"
+    # The lists hold the names of the companies in reach, in the reader's language.
+    scope = current_company_ids.get()
+    if scope is None and get_selected_company() == "all":
+        request = getattr(_thread_locals, "request", None)
+        scope = getattr(request, "all_my_company_ids", None)
+    companies = (
+        get_selected_company() if scope is None else "-".join(map(str, sorted(scope)))
+    )
+    cache_key = f"report:filter_options:{definition.slug}:{companies}:{get_language()}"
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -382,7 +397,10 @@ def _safe_values(model_path: str, fields: tuple[str, ...], limit: int = 300) -> 
     try:
         app_label, model_name = model_path.split(".")
         model = apps.get_model(app_label, model_name)
-        return list(model.objects.all().values(*fields)[:limit])
+        rows = model.objects.all()
+        if model_path == "base.Company":
+            rows = companies_to_choose()
+        return list(rows.values(*fields)[:limit])
     except Exception:
         return []
 

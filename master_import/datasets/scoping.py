@@ -7,7 +7,8 @@ def pick(model, column, name, company, **extra):
     """The record called ``name`` that belongs to ``company``.
 
     Preference: one owned by the company, then one owned by no company at all
-    (everyone's), then any. None when nothing has that name.
+    (everyone's). None when neither has that name: a record of another company is
+    never used. A person without a company gets the first of that name.
     """
     records = list(
         model.objects.entire()
@@ -23,7 +24,7 @@ def pick(model, column, name, company, **extra):
     for record in records:
         if not record.company_id.all():
             return record
-    return records[0]
+    return records[0] if company is None else None
 
 
 def managers_by_name():
@@ -38,8 +39,12 @@ def managers_by_name():
     return table
 
 
-def pick_manager(name, company, table):
-    """The employee of that name in ``company``, else the first of that name."""
+def pick_manager(name, company, table, anywhere=False):
+    """The employee of that name in ``company``, else one who works in no company.
+
+    ``anywhere`` is for an import that is not limited to one company: there a person
+    may report to somebody of another one.
+    """
     found = table.get(name, [])
     if not found:
         return None
@@ -48,4 +53,10 @@ def pick_manager(name, company, table):
             info = getattr(employee, "employee_work_info", None)
             if info is not None and info.company_id_id == company.pk:
                 return employee
+        for employee in found:
+            info = getattr(employee, "employee_work_info", None)
+            if info is None or info.company_id_id is None:
+                return employee
+        if not anywhere:
+            return None
     return found[0]

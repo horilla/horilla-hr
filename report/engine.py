@@ -12,6 +12,8 @@ from django.db.models import QuerySet
 from django.http import HttpRequest
 from django.utils.translation import gettext as _
 
+from horilla.company_scope import writable_company_ids
+
 EMPLOYMENT_STATUS_ACTIVE = "active"
 EMPLOYMENT_STATUS_INACTIVE = "inactive"
 EMPLOYMENT_STATUS_ALL = "all"
@@ -281,7 +283,7 @@ def filters_from_request(request: HttpRequest) -> ReportFilters:
         employee_type_id=_parse_int(request.GET.get("employee_type_id")),
         work_type_id=_parse_int(request.GET.get("work_type_id")),
         shift_id=_parse_int(request.GET.get("shift_id")),
-        company_id=_parse_int(request.GET.get("company_id")),
+        company_id=company_in_reach(request, request.GET.get("company_id")),
         reporting_manager_id=_parse_int(request.GET.get("reporting_manager_id")),
         location=location,
         gender=gender,
@@ -473,6 +475,16 @@ def apply_org_filters(
         elif filters.employment_status == EMPLOYMENT_STATUS_INACTIVE:
             qs = qs.filter(**{e("is_active"): False})
     return qs
+
+
+def company_in_reach(request: HttpRequest, company_id) -> Optional[int]:
+    """A company named in the address, when it is one the caller works with now."""
+    company_id = _parse_int(company_id)
+    user = getattr(request, "user", None)
+    companies = writable_company_ids(user) if user is not None else None
+    if companies is not None and company_id not in companies:
+        return None
+    return company_id
 
 
 def selected_company_id(request: Optional[HttpRequest]) -> Optional[str]:

@@ -1,13 +1,18 @@
 """Putting a salary structure on an employee's contract, found by its title."""
 
+from horilla.company_scope import rows_of_companies
 from horilla.import_permissions import require_import
 from payroll.models.models import Contract, SalaryStructure
 
 
-def structure_table():
-    """{title: [structures]}: titles can repeat across companies."""
+def structure_table(company=None):
+    """{title: [structures]}: titles can repeat across companies. With ``company``,
+    only its own and those that belong to everyone."""
     table = {}
-    for structure in SalaryStructure.objects.entire().select_related("company_id"):
+    structures = SalaryStructure.objects.entire().select_related("company_id")
+    if company is not None:
+        structures = rows_of_companies(structures, [company.pk])
+    for structure in structures:
         table.setdefault(structure.title, []).append(structure)
     return table
 
@@ -17,14 +22,17 @@ def pick_structure(title, company_name, table):
     found = table.get(title, [])
     if not found:
         return None, ""  # none by that name: the import creates it
-    if len(found) > 1:
-        # a structure with no company belongs to everyone
+    if len(found) > 1 or company_name:
+        # a structure with no company belongs to everyone; another company's is not
+        # used, and the import makes one of its own
         mine = [
             s
             for s in found
             if s.company_id_id is None
             or (s.company_id and s.company_id.company == company_name)
         ]
+        if company_name and not mine:
+            return None, ""
         found = mine
     if len(found) != 1:
         return (
