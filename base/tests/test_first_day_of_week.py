@@ -9,6 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from django.conf import settings
+from django.template import Context, Template
 from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from base.context_processors import first_day_of_week
@@ -70,3 +71,20 @@ class DashboardPresetsAreNotHardcodedTests(SimpleTestCase):
                     "week start must come from first_day_of_week, not Monday",
                 )
                 self.assertIn("first_day_of_week", source)
+
+    def test_dashboard_week_start_rendering(self):
+        root = Path(settings.BASE_DIR)
+        for relative in DASHBOARD_TEMPLATES:
+            with self.subTest(template=relative):
+                source = (root / relative).read_text(encoding="utf-8")
+                expressions = re.findall(r"{{\s*first_day_of_week\b[^}]*}}", source)
+                self.assertTrue(expressions)
+                for expression in expressions:
+                    template = Template(expression)
+                    for day in range(7):
+                        context = Context({"first_day_of_week": day})
+                        self.assertEqual(template.render(context), str(day))
+                    for value in ("", None):
+                        context = Context({"first_day_of_week": value})
+                        self.assertEqual(template.render(context), "1")
+                    self.assertEqual(template.render(Context()), "1")

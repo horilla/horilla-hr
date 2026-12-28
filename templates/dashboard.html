@@ -2446,7 +2446,7 @@
             }
 
             function getWeekBounds(today) {
-                const dow = (today.getDay() - {{ first_day_of_week|default:1 }} + 7) % 7; // days since the configured first day of the week
+                const dow = (today.getDay() - {{ first_day_of_week|stringformat:"d"|default:1 }} + 7) % 7; // days since the configured first day of the week
                 const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dow);
                 const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 6);
                 return [from, to];
