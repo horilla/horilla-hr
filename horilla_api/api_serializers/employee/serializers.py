@@ -6,12 +6,8 @@ from employee.models import (
     DisciplinaryAction,
     Employee,
     EmployeeBankDetails,
-    EmployeeGeneralSetting,
-    EmployeeNote,
-    EmployeeTag,
     EmployeeWorkInformation,
     Policy,
-    ProfileEditFeature,
 )
 from horilla_documents.models import Document, DocumentRequest
 
@@ -222,28 +218,3 @@ class EmployeeSelectorSerializer(serializers.ModelSerializer):
             "badge_id",
             "employee_profile",
         ]
-
-
-class EmployeeTagSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = EmployeeTag
-        fields = "__all__"
-
-
-class EmployeeNoteSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = EmployeeNote
-        fields = "__all__"
-        read_only_fields = ("updated_by",)
-
-
-class EmployeeGeneralSettingSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = EmployeeGeneralSetting
-        fields = "__all__"
-
-
-class ProfileEditFeatureSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = ProfileEditFeature
-        fields = "__all__"
