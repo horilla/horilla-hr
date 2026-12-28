@@ -311,7 +311,7 @@
                                         class="toggle-input"
                                         name="enable_gps_tracking"
                                         style="cursor: pointer"
-                                        {% if request|is_gps_tracking_enabled %}
+                                        {% if request|is_gps_setting_enabled %}
                                             checked
                                         {% endif %}
                                         {% if perms.attendance.change_attendancegeneralsetting %}
