@@ -11,7 +11,6 @@ from itertools import groupby
 from urllib.parse import parse_qs
 
 import pandas as pd
-import pdfkit
 from django.conf import settings as pay_settings
 from django.contrib import messages
 from django.db.models import ProtectedError, Q
@@ -49,6 +48,7 @@ from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.pdf import PDFError, html_to_pdf
 from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from payroll.context_processors import get_active_employees
@@ -1557,51 +1557,13 @@ def generate_payslip_pdf(template_path, context, html=False):
     try:
         # Render the HTML content from the template and context
         html_content = render_to_string(template_path, context)
-        request = getattr(_thread_locals, "request")
-        cookies = None
-        if request:
-            cookies = request.META.get("HTTP_COOKIE", "")
+        request = getattr(_thread_locals, "request", None)
 
         # Return raw HTML if requested
         if html:
             return HttpResponse(html_content, content_type="text/html")
 
-        # PDF options for pdfkit
-        pdf_options = {
-            "page-size": "A4",
-            "margin-top": "10mm",
-            "margin-bottom": "10mm",
-            "margin-left": "10mm",
-            "margin-right": "10mm",
-            "encoding": "UTF-8",
-            "enable-local-file-access": None,  # Required to load local CSS/images
-            "dpi": 300,
-            # 1.0, not the 1.3 the old, taller design needed: this layout is
-            # already compact (12.5px base, tight table rows), and the extra
-            # scale was pushing a near-empty second page past the A4 break.
-            "zoom": 1.0,
-            "footer-center": "[page]/[topage]",  # Required to load local CSS/images
-        }
-
-        if cookies:
-            pdf_options.update(
-                {
-                    "custom-header": [
-                        ("Cookie", cookies),
-                    ],
-                    "custom-header-propagation": None,
-                }
-            )
-
-        # Generate the PDF as binary content
-        from base.methods import pdfkit_configuration
-
-        pdf = pdfkit.from_string(
-            html_content,
-            False,
-            options=pdf_options,
-            configuration=pdfkit_configuration(),
-        )
+        pdf = html_to_pdf(html_content, user=getattr(request, "user", None))
 
         # Return an HttpResponse containing the PDF content
         response = HttpResponse(pdf, content_type="application/pdf")
@@ -1612,9 +1574,8 @@ def generate_payslip_pdf(template_path, context, html=False):
         # what looks like a fresh request.
         response["Cache-Control"] = "no-store, no-cache, must-revalidate"
         return response
-    except Exception as e:
-        # Handle errors gracefully
-        return HttpResponse(f"Error generating PDF: {str(e)}", status=500)
+    except PDFError:
+        return HttpResponse(_("The PDF could not be made."), status=500)
 
 
 @login_required

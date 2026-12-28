@@ -61,8 +61,7 @@ _XSS_PATTERNS = [
     r"on\w+\s*=",  # inline event handlers (onclick, onload, etc.)
     r"<\s*(embed|object|iframe|svg|math|link|meta|base|form)\b",  # active content
     r"on\w+\s*=\s*['\"]?\s*(eval|setTimeout|setInterval|new\s+Function|XMLHttpRequest|fetch|\$\s*\()[^>]*",  # JS API abuse
-    # file:// anywhere is a local-file read once the document reaches
-    # wkhtmltopdf, and has no legitimate use in user-authored content.
+    # file:// has no legitimate use in user-authored content.
     r"file\s*:\s*/\s*/",
     # Attributes that run code through the libraries loaded on every page.
     # hyperscript reads `_`, `script` and `data-script`
@@ -100,9 +99,7 @@ def has_xss(value: str) -> bool:
     # or even a closing ">", is a bypass: `<script>fetch("file:///etc/passwd")`
     # with no `</script>` slipped through the previous
     # `<script.*?>.*?</script>` pattern, while an HTML parser runs an unclosed
-    # script to end-of-document. That mattered most in generate_pdf, where the
-    # body reaches wkhtmltopdf with --enable-local-file-access, turning it into
-    # a local file read and exfiltration (GHSA-cjr4-rrp6-g72j).
+    # script to end-of-document (GHSA-cjr4-rrp6-g72j).
     #
     # A word boundary after the tag name keeps `<scriptural>` and `<linked>`
     # from matching, so ordinary prose is unaffected.

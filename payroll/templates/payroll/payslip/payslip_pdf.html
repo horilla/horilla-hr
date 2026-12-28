@@ -4,11 +4,6 @@
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter" media="all">
-        <link
-            href="https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,100..900;1,14..32,100..900&display=swap"
-            rel="stylesheet"
-        >
         <style>
             {% comment %}
             Plain and monochrome on purpose: a payslip is a statement, not a
@@ -16,19 +11,18 @@
             on white with only light-gray shading for structure -- no accent
             color anywhere.
 
-            Rendered standalone by wkhtmltopdf (0.12.6, patched Qt/WebKit),
-            with none of the app's own stylesheet in scope, so nothing here
-            depends on it: layout is tables + a little flexbox only (no CSS
-            grid, that engine's WebKit fork predates it), and colors are
-            literal, not var(--...).
+            Rendered by horilla.pdf (MuPDF) and shown as a page in the
+            browser, with none of the app's own stylesheet in scope: layout is
+            tables only (no flexbox, no grid), colors are literal, not
+            var(--...), and nothing is loaded from another address.
 
             No <thead> anywhere: a repeating <thead> colliding with the first
             body row across a page break is what produced the overlapping
             "Deduction / Amount" header seen in review.
             {% endcomment %}
-            html { box-sizing: border-box; font-family: 'Inter', Arial, sans-serif; }
+            html { box-sizing: border-box; font-family: Inter, Helvetica, Arial, sans-serif; }
             *, *::before, *::after { box-sizing: inherit; }
-            body { margin: 0; background: #fff; color: #111; font-size: 12.5px; }
+            body { margin: 0; background: #fff; color: #111; font-size: 12.5px; line-height: 1.2; }
             table { border-collapse: collapse; width: 100%; }
             p { margin: 0; }
 
@@ -36,15 +30,7 @@
 
             /* ---- letterhead ---- */
             .letterhead { text-align: center; margin-bottom: 18px; }
-            /* A table, not flex: wkhtmltopdf's patched Qt/WebKit build
-               predates flexbox gap support, and asking for it here painted
-               a solid black bar across the page instead of laying out the
-               logo and text side by side. */
-            .letterhead-row { width: auto; margin: 6px auto 0; }
-            .letterhead-row td { vertical-align: middle; }
-            .letterhead-row .logo-cell { padding-right: 10px; }
-            .letterhead-row .logo { width: 36px; height: 36px; object-fit: contain; }
-            .letterhead-row .text { text-align: left; }
+            .letterhead .logo { height: 36px; }
             .letterhead h1 { margin: 0 0 6px; font-size: 20px; font-weight: 700; }
             .letterhead .company { font-size: 13px; font-weight: 700; }
             .letterhead .address { font-size: 11px; color: #444; margin-top: 2px; }
@@ -72,7 +58,7 @@
 
             /* ---- net pay ---- */
             table.netpay td { padding: 3px 0; font-size: 12px; }
-            table.netpay .lbl { font-weight: 700; padding-right: 10px; white-space: nowrap; }
+            table.netpay .lbl { font-weight: 700; padding-right: 10px; white-space: nowrap; width: 25%; }
             table.netpay tr.total td { font-weight: 700; font-size: 14px; border-top: 1px solid #999; padding-top: 8px; }
             .note { font-size: 11px; color: #444; margin-top: 8px; }
 
@@ -86,37 +72,27 @@
             {% with resolved_company=employee.employee_work_info.company_id|default:company %}
                 <div class="letterhead">
                     <h1>{% trans "Payslip" %}</h1>
-                    <table class="letterhead-row"><tr>
-                        <td class="logo-cell">
-                            <img
-                                class="logo"
-                                width="36"
-                                height="36"
-                                src="{% if resolved_company.icon %}{{ protocol }}://{{ host }}{{ resolved_company.icon.url }}{% else %}{{ protocol }}://{{ host }}{% static 'images/ui/auth-logo.png' %}{% endif %}"
-                                alt="{% trans 'Company Logo' %}"
-                            >
-                        </td>
-                        <td class="text">
-                            {% if employee.employee_work_info.company_id %}
-                                <p class="company">{{ employee.employee_work_info.company_id }}</p>
-                                <p class="address">
-                                    {{ employee.employee_work_info.company_id.address }}
-                                    {{ employee.employee_work_info.company_id.country }}
-                                    {{ employee.employee_work_info.company_id.state }},
-                                    {{ employee.employee_work_info.company_id.city }}
-                                    {{ employee.employee_work_info.company_id.zip }}
-                                </p>
-                            {% else %}
-                                <p class="company">{{ company }} - {% trans "Headquarters" %}</p>
-                                <p class="address">
-                                    {{ company.address }}
-                                    {{ company.country }} {{ company.state }}, {{ company.city }}
-                                    {{ company.zip }}
-                                </p>
-                            {% endif %}
-                            <p class="period">{{ month_start_name }} {% trans "to" %} {{ month_end_name }}</p>
-                        </td>
-                    </tr></table>
+                    <p>
+                        <img class="logo" height="36" src="{% logo_source resolved_company %}" alt="{% trans 'Company Logo' %}">
+                    </p>
+                    {% if employee.employee_work_info.company_id %}
+                        <p class="company">{{ employee.employee_work_info.company_id }}</p>
+                        <p class="address">
+                            {{ employee.employee_work_info.company_id.address }}
+                            {{ employee.employee_work_info.company_id.country }}
+                            {{ employee.employee_work_info.company_id.state }},
+                            {{ employee.employee_work_info.company_id.city }}
+                            {{ employee.employee_work_info.company_id.zip }}
+                        </p>
+                    {% else %}
+                        <p class="company">{{ company }} - {% trans "Headquarters" %}</p>
+                        <p class="address">
+                            {{ company.address }}
+                            {{ company.country }} {{ company.state }}, {{ company.city }}
+                            {{ company.zip }}
+                        </p>
+                    {% endif %}
+                    <p class="period">{{ month_start_name }} {% trans "to" %} {{ month_end_name }}</p>
                 </div>
             {% endwith %}
 

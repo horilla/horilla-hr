@@ -470,6 +470,7 @@ from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from horilla.pdf import PDFError, html_to_pdf
 from horilla_api.authentication import TenantScopedJWTAuthentication
 
 # Your models / helpers
@@ -477,13 +478,6 @@ from payroll.models.models import Company, EmployeeWorkInformation
 from payroll.models.tax_models import PayrollSettings
 from payroll.views.component_views import filter_payslip
 from payroll.views.views import equalize_lists_length
-
-try:
-    import pdfkit
-
-    HAVE_PDFKIT = True
-except Exception:
-    HAVE_PDFKIT = False
 
 
 class PayslipPDFAPIView(APIView):
@@ -496,6 +490,10 @@ class PayslipPDFAPIView(APIView):
 
     authentication_classes = (TenantScopedJWTAuthentication, SessionAuthentication)
     permission_classes = (IsAuthenticated,)
+
+    def perform_content_negotiation(self, request, force=False):
+        """``?format=pdf`` is read by this view; no renderer has that name."""
+        return super().perform_content_negotiation(request, force=True)
 
     def get(self, request, id, format=None):
         # get payslip or 404
@@ -589,43 +587,19 @@ class PayslipPDFAPIView(APIView):
         data["company"] = Company.objects.filter(hq=True).first()
 
         # render HTML string using template
-        html = render_to_string(
-            "payroll/payslip/payslip_pdf.html", context=data, request=request
-        )
+        html = render_to_string("payroll/payslip/payslip_pdf.html", context=data)
 
-        # If client asked for PDF and pdfkit is available -> return PDF
-        requested_format = request.GET.get("format", "").lower()
-        if requested_format == "pdf":
-            if not HAVE_PDFKIT:
-                return Response(
-                    {
-                        "detail": _(
-                            "PDF generation not available on server. Install pdfkit/wkhtmltopdf."
-                        )
-                    },
-                    status=status.HTTP_503_SERVICE_UNAVAILABLE,
-                )
+        if request.GET.get("format", "").lower() == "pdf":
             try:
-                # optional: configure pdfkit with path if needed
-                pdf_options = {
-                    "enable-local-file-access": None,  # if your template references local CSS
-                }
-                from base.methods import pdfkit_configuration
-
-                pdf_bytes = pdfkit.from_string(
-                    html,
-                    False,
-                    options=pdf_options,
-                    configuration=pdfkit_configuration(),
-                )
-                response = HttpResponse(pdf_bytes, content_type="application/pdf")
-                response["Content-Disposition"] = f'inline; filename="payslip-{id}.pdf"'
-                return response
-            except Exception as e:
+                pdf_bytes = html_to_pdf(html, user=user)
+            except PDFError:
                 return Response(
-                    {"detail": f"PDF generation failed: {str(e)}"},
+                    {"detail": _("The PDF could not be made.")},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 )
+            response = HttpResponse(pdf_bytes, content_type="application/pdf")
+            response["Content-Disposition"] = f'inline; filename="payslip-{id}.pdf"'
+            return response
 
         # default: return rendered HTML (use HttpResponse so browser sees it nicely)
         return HttpResponse(html)

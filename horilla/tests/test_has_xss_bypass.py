@@ -7,9 +7,7 @@ only by has_xss. The guard was bypassable: the script pattern was
 
 which requires a CLOSING tag. `<script>fetch("file:///etc/passwd")` with no
 `</script>` matched nothing, while an HTML parser runs an unclosed script to
-end-of-document. generate_pdf hands the body to wkhtmltopdf with
---enable-local-file-access (pdfkit 1.0.0, PYSEC-2026-2860), so that is a file
-read and exfiltration primitive, not just stored XSS.
+end-of-document.
 
 The same shape applied to the active-content pattern, which required a closing
 ">" that an attacker simply omits.
@@ -49,8 +47,7 @@ class HasXssOpeningTagTests(SimpleTestCase):
                 self.assertTrue(has_xss(payload))
 
     def test_file_scheme_is_caught(self):
-        """file:// has no legitimate use in user-authored content, and is a
-        local read once the document reaches wkhtmltopdf."""
+        """file:// has no legitimate use in user-authored content."""
         for payload in (
             '<img src="file:///etc/passwd">',
             '<div style="background:url(file:///etc/passwd)">',

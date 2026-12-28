@@ -1,6 +1,14 @@
 from django import template
 
+from horilla.pdf import image_source
+
 register = template.Library()
+
+
+@register.simple_tag
+def logo_source(company):
+    """The logo of the company for an ``<img>``, inside the page itself."""
+    return image_source(getattr(company, "icon", None), "images/ui/auth-logo.png")
 
 
 @register.filter(name="paid_amount")

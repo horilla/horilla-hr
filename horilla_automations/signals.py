@@ -508,9 +508,8 @@ def send_mail(request, automation, instance):
             if template_attachments := automation.template_attachments.all():
                 for template_attachment in template_attachments:
                     render_bdy = render_mail_text(template_attachment.body, records)
-                    # The values come from records, so check the filled HTML --
-                    # the thing that's about to reach wkhtmltopdf (which runs
-                    # with local-file-access enabled) -- not just the source.
+                    # The values come from records, so check the filled HTML,
+                    # not just the source.
                     if has_xss(render_bdy):
                         logger.error(
                             "Automation '%s': rendered attachment body failed "

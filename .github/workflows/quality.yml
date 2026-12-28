@@ -102,18 +102,12 @@ jobs:
         run: python -m pip install --upgrade pip pip-audit
 
       - name: Audit pinned dependencies
-        # Blocking. The 21 pre-existing CVEs are cleared (008386444c); the only
-        # remaining finding is pdfkit PYSEC-2026-2860, which has no upstream fix
-        # and is mitigated in base.methods.generate_pdf instead. It is ignored
-        # by ID rather than by disabling the gate, so a NEW vulnerable pin still
-        # fails the build -- and if pdfkit ever ships a fix, dropping this line
-        # is the reminder to take it.
+        # Blocking: a vulnerable pin fails the build.
         # The spaCy model is a GitHub release asset, not a PyPI package, so it
         # is left out of the audited list (pip-audit would have to download it).
         run: |
           bash .github/scripts/install-requirements.sh --filter-only
-          pip-audit --requirement "$RUNNER_TEMP/requirements-no-model.txt" --desc \
-            --ignore-vuln PYSEC-2026-2860
+          pip-audit --requirement "$RUNNER_TEMP/requirements-no-model.txt" --desc
 
   secret-scan:
     # AWS and WhatsApp credentials have reached this repo's git history before,

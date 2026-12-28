@@ -70,10 +70,7 @@ pandas>=2.1,<4
 XlsxWriter==3.2.9
 
 # PDF handling
-# PYSEC-2026-2860 (from_string allows script execution and local-file
-# exfiltration) has no upstream fix. Mitigated in base.methods.generate_pdf,
-# which XSS-checks the rendered body before wkhtmltopdf sees it.
-pdfkit==1.0.0
+# horilla/pdf.py makes payslips, letters and mail attachments with it.
 PyMuPDF>=1.28.2,<2
 # svglib arrives through xhtml2pdf (which asks for svglib>=1.2.1, no upper
 # limit). The floor is here because 1.5.1 has an unbounded <use> expansion in
