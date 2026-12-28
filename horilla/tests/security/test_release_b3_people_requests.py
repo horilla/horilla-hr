@@ -73,6 +73,9 @@ class RequestCase(SecurityProofCase):
             HTTP_AUTHORIZATION=f"Bearer {token}",
         )
 
+    def work_info(self, employee):
+        return EmployeeWorkInformation.objects.entire().get(employee_id=employee)
+
     def current_work_type(self, employee):
         return (
             EmployeeWorkInformation.objects.entire()
@@ -337,6 +340,52 @@ class StateTests(RequestCase):
                 model = WorkTypeRequest if field == "work_type_id" else ShiftRequest
                 saved = model.objects.entire().get(employee_id=self.report)
                 self.assertEqual(getattr(saved, f"previous_{field}"), own)
+
+    def test_editing_an_approved_request_keeps_the_earlier_value(self):
+        """The routes refuse an approved request, and the serializers keep the value."""
+        from horilla_api.api_serializers.base import serializers
+
+        for kind, make, serializer_class, field, wanted, own in (
+            (
+                "worktype-requests",
+                lambda: self.work_type(self.report),
+                serializers.WorkTypeRequestSerializer,
+                "work_type_id",
+                self.remote,
+                self.office,
+            ),
+            (
+                "shift-requests",
+                lambda: self.shift(self.report, till=None, is_permanent_shift=True),
+                serializers.ShiftRequestSerializer,
+                "shift_id",
+                self.night,
+                self.day,
+            ),
+        ):
+            with self.subTest(kind=kind):
+                record = make()
+                name = "work-type" if field == "work_type_id" else "shift"
+                self.web("hr_manager", f"{name}-request-approve", record.pk)
+                record.refresh_from_db()
+                self.assertEqual(getattr(self.work_info(self.report), field), wanted)
+                body = {
+                    "employee_id": self.report.pk,
+                    field: wanted.pk,
+                    "requested_date": str(TODAY - 9 * DAY),
+                    "requested_till": str(TODAY - 8 * DAY),
+                    "description": "changed",
+                }
+                path = f"/api/base/{kind}/{record.pk}/"
+                response = self.api("hr_manager", "put", path, body)
+                self.assertEqual(response.status_code, 400)
+                with mock.patch.object(type(record), "clean"):
+                    serializer_class().update(record, {"description": "changed"})
+                record.refresh_from_db()
+                self.assertEqual(record.description, "changed")
+                self.assertEqual(getattr(record, f"previous_{field}"), own)
+                self.web("hr_manager", f"{name}-request-cancel", record.pk)
+                self.assertEqual(getattr(self.work_info(self.report), field), own)
 
     def test_an_approved_shift_request_is_not_deleted_through_the_api(self):
         approved, waiting = (

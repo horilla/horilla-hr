@@ -415,9 +415,11 @@ class WorkTypeRequestSerializer(ScopedModelSerializer):
     def update(self, instance, validated_data):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        instance.previous_work_type_id = _value_before(
-            instance.employee_id, "work_type_id"
-        )
+        # An approved request has already changed the work information.
+        if not instance.approved:
+            instance.previous_work_type_id = _value_before(
+                instance.employee_id, "work_type_id"
+            )
         instance.clean()  # Call clean method before saving the instance
         instance.save()
         return instance
@@ -469,7 +471,9 @@ class ShiftRequestSerializer(ScopedModelSerializer):
     def update(self, instance, validated_data):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        instance.previous_shift_id = _value_before(instance.employee_id, "shift_id")
+        # An approved request has already changed the work information.
+        if not instance.approved:
+            instance.previous_shift_id = _value_before(instance.employee_id, "shift_id")
         instance.clean()  # Call clean method before saving the instance
         instance.save()
         return instance
