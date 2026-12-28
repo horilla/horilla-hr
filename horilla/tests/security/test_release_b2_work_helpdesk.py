@@ -138,6 +138,9 @@ class ChangeTicketTests(TicketCase):
     def test_people_of_the_ticket_can_change_it(self):
         for label, action in self.actions().items():
             for persona in ("report", "colleague", "payroll_manager", "hr_manager"):
+                # The person who raised it only resolves or cancels it.
+                if persona == "report" and label.startswith("status"):
+                    continue
                 with self.subTest(action=label, persona=persona):
                     self.assertTrue(action(persona))
 

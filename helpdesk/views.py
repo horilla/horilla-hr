@@ -15,7 +15,7 @@ from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
-from django.utils.translation import gettext_noop
+from django.utils.translation import gettext_lazy, gettext_noop
 from django.views.decorators.http import require_http_methods, require_POST
 
 from base.forms import TagsForm
@@ -52,16 +52,19 @@ from helpdesk.forms import (
     TicketTypeForm,
 )
 from helpdesk.methods import (
+    allowed_statuses,
     can_change_comment,
     can_change_ticket,
     can_delete_attachment,
     can_delete_comment,
     can_delete_ticket,
     can_view_ticket,
+    decide_claim,
     department_manager_to_tell,
     is_department_manager,
     is_ticket_allocated_to,
     is_ticket_status,
+    status_options,
     ticket_of_attachment,
 )
 from helpdesk.models import (
@@ -102,6 +105,8 @@ BLOCKED_EXTENSIONS = {
     ".sh",
     ".exe",
 }
+
+STATUS_REFUSED = gettext_lazy("You can't set this status.")
 
 logger = logging.getLogger(__name__)
 
@@ -648,6 +653,9 @@ def ticket_status_change(request, ticket_id):
     if not is_ticket_status(status):
         messages.error(request, _("Invalid status"))
         return HttpResponse("error")
+    if status != ticket.status and status not in allowed_statuses(request.user, ticket):
+        messages.error(request, STATUS_REFUSED)
+        return HttpResponse("error")
     ticket.status = status
     if ticket.status == "resolved":
         ticket.resolved_date = datetime.today()
@@ -705,7 +713,11 @@ def change_ticket_status(request, ticket_id):
     if can_change_ticket(request, ticket):
         if not is_ticket_status(status):
             response = {"type": "danger", "message": _("Invalid status")}
-        elif ticket.status != status:
+        elif ticket.status == status:
+            response = {"errors": "noChange"}
+        elif status not in allowed_statuses(request.user, ticket):
+            response = {"type": "danger", "message": STATUS_REFUSED}
+        else:
             ticket.status = status
             if ticket.status == "resolved":
                 ticket.resolved_date = datetime.today()
@@ -742,8 +754,6 @@ def change_ticket_status(request, ticket_id):
                 type="status_change",
             )
             mail_thread.start()
-        else:
-            response = {"errors": "noChange"}
     else:
         response = {
             "type": "danger",
@@ -992,7 +1002,7 @@ def ticket_detail(request, ticket_id, **kwargs):
             "c_form": c_form,
             "f_form": f_form,
             "attachments": attachments,
-            "ticket_status": TICKET_STATUS,
+            "ticket_status": status_options(request.user, ticket),
             "tag_form": TicketTagForm(instance=ticket),
             "sorted_activity_list": sorted_activity_list,
             "create_tag_f": TagsForm(),
@@ -1480,6 +1490,13 @@ def claim_ticket(request, id):
     return HorillaRedirect(request)
 
 
+def _claim_requests_page(ticket, refresh):
+    return render_to_string(
+        "helpdesk/ticket/ticket_claim_requests.html",
+        {"claim_requests": ticket.claimrequest_set.all(), "refresh": refresh},
+    )
+
+
 @require_POST
 @login_required
 def approve_claim_request(request, req_id):
@@ -1504,13 +1521,14 @@ def approve_claim_request(request, req_id):
         request_values(request).get("approve", "False")
     )  # Safely convert to boolean
 
-    refresh = False
+    was_assigned = employee in ticket.assigned_to.all()
+    if decide_claim(claim_request, approve) is None:
+        messages.error(request, _("This request has already been decided."))
+        return HttpResponse(_claim_requests_page(ticket, False))
     if approve:
         # message
         message = _("Claim request approved successfully.")
-        refresh = True
-        if employee not in ticket.assigned_to.all():
-            ticket.assigned_to.add(employee)  # Approve and assign to employee
+        if not was_assigned:
             try:
                 # send notification
                 notify.send(
@@ -1564,10 +1582,7 @@ def approve_claim_request(request, req_id):
     else:
         # message
         message = _("Claim request rejected successfully.")
-        refresh = True
-        if employee in ticket.assigned_to.all():
-            ticket.assigned_to.remove(employee)  # Reject and remove from assignment
-
+        if was_assigned:
             # send notification
             notify.send(
                 request.user.employee_get,
@@ -1578,16 +1593,8 @@ def approve_claim_request(request, req_id):
                 verb_params={"ticket": str(ticket)},
                 icon="infinite",
             )
-    ticket.save()
-    claim_request.is_approved = approve
-    claim_request.is_rejected = not approve
-    claim_request.save()
-    html = render_to_string(
-        "helpdesk/ticket/ticket_claim_requests.html",
-        {"claim_requests": ticket.claimrequest_set.all(), "refresh": refresh},
-    )
     messages.success(request, message)
-    return HttpResponse(html)
+    return HttpResponse(_claim_requests_page(ticket, True))
 
 
 @login_required
