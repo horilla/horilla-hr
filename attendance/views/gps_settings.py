@@ -25,14 +25,16 @@ def _get_or_create_company_setting(company):
     Return the AttendanceGeneralSetting for ``company``, creating one by copying
     the global row's values when present so toggles don't reset unrelated flags.
     """
-    setting = AttendanceGeneralSetting.objects.entire().filter(company_id=company).first()
+    setting = (
+        AttendanceGeneralSetting.objects.entire().filter(company_id=company).first()
+    )
     if setting is not None:
         return setting
     defaults = {}
     if company is not None:
-        global_setting = AttendanceGeneralSetting.objects.entire().filter(
-            company_id=None
-        ).first()
+        global_setting = (
+            AttendanceGeneralSetting.objects.entire().filter(company_id=None).first()
+        )
         if global_setting is not None:
             defaults = {
                 "time_runner": global_setting.time_runner,
@@ -48,9 +50,13 @@ def _get_or_create_company_setting(company):
 def gps_location_settings_view(request):
     """Render the GPS Location Tracking settings page for the selected company."""
     company = _selected_company(request)
-    setting = AttendanceGeneralSetting.objects.entire().filter(company_id=company).first()
+    setting = (
+        AttendanceGeneralSetting.objects.entire().filter(company_id=company).first()
+    )
     if setting is None and company is not None:
-        setting = AttendanceGeneralSetting.objects.entire().filter(company_id=None).first()
+        setting = (
+            AttendanceGeneralSetting.objects.entire().filter(company_id=None).first()
+        )
     return render(
         request,
         "attendance/settings/gps_location_settings.html",
@@ -99,8 +105,10 @@ def gps_location_toggle(request):
     setting.save(update_fields=["enable_gps_tracking", "require_gps_location"])
     messages.success(
         request,
-        _("GPS Location Tracking enabled.")
-        if setting.enable_gps_tracking
-        else _("GPS Location Tracking disabled."),
+        (
+            _("GPS Location Tracking enabled.")
+            if setting.enable_gps_tracking
+            else _("GPS Location Tracking disabled.")
+        ),
     )
     return HttpResponse("<script>window.location.reload()</script>")

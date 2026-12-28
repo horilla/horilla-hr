@@ -72,11 +72,7 @@ def can_send_heartbeat(row) -> bool:
     """The trend report. Like the anonymous one it waits for the current terms to be accepted:
     the switch alone is not enough (a POST can set it before anyone has seen the screen), and
     a new terms version must be accepted before sending resumes."""
-    return bool(
-        ping_allowed_by_env()
-        and row.ping_enabled
-        and not row.needs_terms()
-    )
+    return bool(ping_allowed_by_env() and row.ping_enabled and not row.needs_terms())
 
 
 def can_send_anonymous(row) -> bool:

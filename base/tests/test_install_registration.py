@@ -416,7 +416,9 @@ class WizardStepTests(WebBase):
         self.assertTrue(InstallRegistration.load().is_complete)
         row.notice_version = "draft-1"
         row.save()
-        self.assertFalse(InstallRegistration.load().is_complete)  # an older, different notice does not count
+        self.assertFalse(
+            InstallRegistration.load().is_complete
+        )  # an older, different notice does not count
 
     def test_the_form_has_no_contact_checkbox_and_the_notice_says_how_to_stop(self):
         """2.6.3: the optional "contact me" box is gone; the notice says Horilla may write about support and services."""
@@ -428,7 +430,9 @@ class WizardStepTests(WebBase):
         self.assertIn("We may also email you about support and services", page)
         self.assertIn("write to support@horilla.com to stop", page)
         self.client.post(reverse(self.url), {**DETAILS, "contact_ok": "on"}, headers=HX)
-        self.assertFalse(InstallRegistration.load().contact_ok)  # a posted value is ignored
+        self.assertFalse(
+            InstallRegistration.load().contact_ok
+        )  # a posted value is ignored
 
     def test_a_non_superuser_cannot_use_it(self):
         self.client.force_login(self.staff)
@@ -1406,9 +1410,7 @@ class SettingsEntriesTests(WebBase):
     def _searchable(self, user):
         from base.templatetags.basefilters import settings_search_index
 
-        entries = json.loads(
-            settings_search_index({"request": self._request(user)})
-        )
+        entries = json.loads(settings_search_index({"request": self._request(user)}))
         return {entry["page"] for entry in entries}
 
     def test_an_administrator_sees_both_where_registration_applies(self):

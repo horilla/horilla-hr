@@ -253,9 +253,7 @@ class ClockInAPIView(APIView):
                     request.data, company=company, resolve_address=False
                 )
             except ValueError as exc:
-                return Response(
-                    {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             datetime_now = datetime.now()
             if request.__dict__.get("datetime"):
                 datetime_now = request.datetime
@@ -330,9 +328,7 @@ class ClockOutAPIView(APIView):
                     request.data, company=company, resolve_address=False
                 )
             except ValueError as exc:
-                return Response(
-                    {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             current_date = date.today()
             current_time = datetime.now().time()
             current_datetime = datetime.now()
@@ -352,9 +348,7 @@ class ClockOutAPIView(APIView):
                 detail = (
                     exc.message_dict if hasattr(exc, "message_dict") else exc.messages
                 )
-                return Response(
-                    {"error": detail}, status=status.HTTP_400_BAD_REQUEST
-                )
+                return Response({"error": detail}, status=status.HTTP_400_BAD_REQUEST)
             except Exception as error:
                 logger.error("Got an error in clock_out: %s", error)
             # return Response({"message": "Clocked-Out"}, status=200)

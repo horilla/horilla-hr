@@ -313,6 +313,7 @@ class PrivacyNoticeIsAtThePointOfCollection(TestCase):
     def test_the_notice_version_is_not_a_draft(self):
         """A draft notice must not ship in a release (base/registration/schema.py)."""
         from base.registration.schema import NOTICE_VERSION
+
         self.assertFalse(NOTICE_VERSION.startswith("draft"), NOTICE_VERSION)
 
     def test_the_policy_link_is_there_by_default(self):

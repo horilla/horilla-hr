@@ -14,11 +14,17 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
+from django.utils.functional import Promise
 from rest_framework.test import APIClient
 
-from attendance.methods.location import get_gps_settings, parse_and_validate_coordinates
+from attendance.methods.location import (
+    GEO_ERROR_MESSAGES,
+    get_gps_settings,
+    parse_and_validate_coordinates,
+)
 from attendance.models import Attendance, AttendanceActivity, AttendanceGeneralSetting
 from base.models import EmployeeShift, EmployeeShiftDay, EmployeeType, WorkType
+from base.templatetags.horillafilters import is_gps_setting_enabled
 from horilla.testkit import make_company, make_employee, make_user
 from horilla_auth.models import HorillaUser
 
@@ -39,7 +45,9 @@ class GPSLocationTrackingTests(TestCase):
         )
 
         # Ensure shift/work_info are complete for clock_in_day
-        self.day = EmployeeShiftDay.objects.get_or_create(day=date.today().strftime("%A").lower())[0]
+        self.day = EmployeeShiftDay.objects.get_or_create(
+            day=date.today().strftime("%A").lower()
+        )[0]
         self.shift = EmployeeShift.objects.create(employee_shift="Day Shift")
         self.work_type = WorkType.objects.create(work_type="Office")
         self.emp_type = EmployeeType.objects.create(employee_type="Permanent")
@@ -132,7 +140,9 @@ class GPSLocationTrackingTests(TestCase):
         # Check-out location is saved separately
         self.assertAlmostEqual(att.check_out_latitude, 12.9784)
         self.assertAlmostEqual(att.check_out_longitude, 77.6408)
-        self.assertEqual(att.check_out_address, "Indiranagar, Bengaluru, Karnataka, India")
+        self.assertEqual(
+            att.check_out_address, "Indiranagar, Bengaluru, Karnataka, India"
+        )
         self.assertIsNotNone(att.check_out_location_timestamp)
         self.assertAlmostEqual(act.check_out_latitude, 12.9784)
 
@@ -181,9 +191,7 @@ class GPSLocationTrackingTests(TestCase):
         self._select_company(self.company)
 
         # Non-mandatory: denied permission still allows check-in
-        res_opt = self.client.post(
-            reverse("clock-in"), {"geo_error": "denied"}, **HX
-        )
+        res_opt = self.client.post(reverse("clock-in"), {"geo_error": "denied"}, **HX)
         self.assertEqual(res_opt.status_code, 200)
         self.assertTrue(
             AttendanceActivity.objects.filter(
@@ -428,3 +436,32 @@ class GPSLocationTrackingTests(TestCase):
         self.assertIsNone(att.check_out_longitude)
         self.assertIsNone(att.check_out_address)
         self.assertIsNone(att.check_out_location_timestamp)
+
+    def test_mandatory_gps_applies_with_all_companies_selected(self):
+        self.setting.require_gps_location = True
+        self.setting.save()
+        self.client.force_login(self.admin_user)
+        session = self.client.session
+        session["selected_company"] = "all"
+        session.save()
+
+        self.client.post(reverse("clock-in"), {"geo_error": "denied"}, **HX)
+
+        self.assertFalse(
+            AttendanceActivity.objects.filter(employee_id=self.admin_emp).exists()
+        )
+
+    def test_rules_toggle_shows_the_row_it_writes(self):
+        self.client.force_login(self.admin_user)
+        session = self.client.session
+        session["selected_company"] = "all"
+        session.save()
+        request = self.client.get(reverse("gps-location-settings")).wsgi_request
+
+        self.assertFalse(is_gps_setting_enabled(request))
+        self.client.post(reverse("gps-location-toggle"), **HX)
+        self.assertTrue(is_gps_setting_enabled(request))
+
+    def test_geo_error_messages_are_translated_lazily(self):
+        for message in GEO_ERROR_MESSAGES.values():
+            self.assertIsInstance(message, Promise)
