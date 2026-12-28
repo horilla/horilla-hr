@@ -186,3 +186,12 @@ def remove_dynamic_url(path_info):
     # Also remove it from the tracked dynamic paths
     if path_info in settings.DYNAMIC_URL_PATTERNS:
         settings.DYNAMIC_URL_PATTERNS.remove(path_info)
+
+
+def is_choice(model, field_name, value):
+    """
+    Is ``value`` one of the choices of the model's field? ``save()`` does not check it,
+    so a view that stores a posted status asks here first.
+    """
+    choices = model._meta.get_field(field_name).flatchoices
+    return value is not None and value in {key for key, _label in choices}

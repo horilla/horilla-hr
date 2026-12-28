@@ -8,6 +8,7 @@ from django.contrib.auth.models import AnonymousUser, Permission
 from asset.models import AssetCategory, AssetRequest
 from base.models import WorkType, WorkTypeRequest
 from employee.models import Employee
+from horilla.methods import is_choice
 from horilla.own_request import decide, is_own_request, may_decide, without_own
 from horilla.tests.security.base import SecurityProofCase
 from horilla_auth.models import HorillaUser
@@ -78,3 +79,15 @@ class OwnRequestTests(SecurityProofCase):
         self.assertEqual(
             set(without_own(self.users["superuser"], rows)), {own, foreign, nobody}
         )
+
+    def test_only_a_choice_of_the_field_is_a_status(self):
+        for value, known in (
+            ("Approved", True),
+            ("approved", False),
+            ("", False),
+            (None, False),
+        ):
+            with self.subTest(value=value):
+                self.assertIs(
+                    is_choice(AssetRequest, "asset_request_status", value), known
+                )
