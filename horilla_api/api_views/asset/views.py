@@ -218,30 +218,50 @@ class AssetAllocationAPIView(APIView):
     def post(self, request):
         serializer = AssetAssignmentSerializer(data=request.data)
         if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
+            try:
+                assignment = decisions.allocate(
+                    request.user, AssetAssignment(**serializer.validated_data)
+                )
+            except decisions.Refused as refused:
+                return _refusal(refused)
+            return Response(
+                AssetAssignmentSerializer(assignment).data,
+                status=status.HTTP_201_CREATED,
+            )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @method_decorator(permission_required("asset.change_assetassignment"))
     def put(self, request, pk):
         asset_assignment = self.get_asset_assignment(pk)
-        # The holder does not enter the own return here either.
-        if any(name in request.data for name in ("return_date", "return_status")) and (
-            not decisions.may_take_back(request.user, asset_assignment)
-        ):
-            return Response(
-                {"error": _("You cannot confirm your own return.")}, status=403
-            )
         serializer = AssetAssignmentSerializer(asset_assignment, data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            asset = serializer.validated_data.pop("asset_id", asset_assignment.asset_id)
+            item = serializer.validated_data.pop("asset_item_id", None)
+            unit = item or asset_assignment.asset_item_id
+            try:
+                with transaction.atomic():
+                    if (asset, unit) != (
+                        asset_assignment.asset_id,
+                        asset_assignment.asset_item_id,
+                    ):
+                        serializer.instance = decisions.move_to_asset(
+                            request.user, asset_assignment, asset, item
+                        )
+                    else:
+                        decisions.check_change(request.user, asset_assignment)
+                    serializer.save()
+            except decisions.Refused as refused:
+                return _refusal(refused)
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     @method_decorator(permission_required("asset.delete_assetassignment"))
     def delete(self, request, pk):
         asset_assignment = self.get_asset_assignment(pk)
-        asset_assignment.delete()
+        try:
+            decisions.remove(request.user, asset_assignment)
+        except decisions.Refused as refused:
+            return _refusal(refused)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

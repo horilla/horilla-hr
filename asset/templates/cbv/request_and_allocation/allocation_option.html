@@ -1,9 +1,9 @@
-{% load i18n %}
+{% load i18n basefilters %}
 
 {% if perms.asset.change_assetassignment or perms.asset.delete_assetassignment %}
     <div class="flex items-center justify-center gap-1">
         {% if perms.asset.change_assetassignment %}
-            {% if not instance.return_status %}
+            {% if not instance.return_status and request.user|may_decide:instance.assigned_to_employee_id %}
                 <a
                     class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
                     title="{% trans 'Edit' %}"

@@ -162,22 +162,6 @@ class ReturnTests(AssetCase):
                 mine.refresh_from_db()
                 self.assertEqual(mine.return_date, TODAY)
 
-    def test_the_own_return_is_not_entered_through_the_record(self):
-        mine = self.give(self.asset("Mine"), self.hr)
-        url = f"/api/asset/asset-allocations/{mine.pk}"
-        data = {
-            "asset_id": mine.asset_id_id,
-            "assigned_to_employee_id": self.hr.pk,
-            "assigned_by_employee_id": self.superuser.pk,
-            "return_date": TODAY.isoformat(),
-            "return_status": "Healthy",
-        }
-        self.assertEqual(
-            self.api("hr_manager").put(url, data, format="json").status_code, 403
-        )
-        mine.refresh_from_db()
-        self.assertIsNone(mine.return_date)
-
     def test_the_holder_still_asks_for_the_return(self):
         given = self.give(self.asset("Held"), self.employee)
         answer = self.api("employee").put(f"/api/asset/asset-return/{given.pk}")
@@ -186,12 +170,10 @@ class ReturnTests(AssetCase):
         self.assertTrue(given.return_request)
         self.assertIsNone(given.return_date)
 
-    def test_the_profile_page_returns_the_asset_it_shows(self):
-        laptop = self.asset("Profile laptop")
-        given = self.give(laptop, self.report)
-        self.assertNotEqual(given.pk, laptop.pk)
-        self.client_as("hr_manager").post(
-            reverse("allocation-return-asset", args=[laptop.pk]),
+    def page_return(self, person, assignment, asset):
+        url = reverse("allocation-return-asset", args=[asset.pk, assignment.pk])
+        return self.client_as("hr_manager").post(
+            f"{url}?instance_id={person.pk}",
             {
                 "return_status": "Healthy",
                 "return_condition": "fine",
@@ -200,9 +182,180 @@ class ReturnTests(AssetCase):
             },
             **self.HTMX,
         )
+
+    def test_the_employee_page_returns_the_assignment_of_that_employee(self):
+        pool = self.asset("Pool", quantity=2)
+        first, second = self.give(pool, self.report), self.give(pool, self.colleague)
+        # Not matching: another person, or another asset.
+        self.page_return(self.report, second, pool)
+        self.page_return(self.colleague, second, self.spare[0])
+        for given in (first, second):
+            given.refresh_from_db()
+            self.assertIsNone(given.return_date)
+        self.page_return(self.colleague, second, pool)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertIsNone(first.return_date)
+        self.assertEqual(second.return_date, TODAY)
+        self.assertEqual(self.status(pool), "Available")
+
+    def test_the_employee_page_names_the_assignment(self):
+        pool = self.asset("Pool", quantity=2)
+        self.give(pool, self.report)
+        second = self.give(pool, self.colleague)
+        url = reverse("allocation-return-asset", args=[pool.pk, second.pk])
+        address = f"{url}?instance_id={self.colleague.pk}"
+        page = self.client_as("hr_manager").get(address, **self.HTMX)
+        self.assertContains(page, f'hx-post="{address}"')
+
+
+class AllocationTests(AssetCase):
+    """An assignment made or changed without a request."""
+
+    url = "/api/asset/asset-allocations/"
+
+    def data(self, asset, person, **more):
+        return {
+            "asset_id": asset.pk,
+            "assigned_to_employee_id": person.pk,
+            "assigned_by_employee_id": self.superuser.pk,
+            **more,
+        }
+
+    def api_post(self, persona, asset, person, **more):
+        return self.api(persona).post(
+            self.url, self.data(asset, person, **more), format="json"
+        )
+
+    def api_put(self, persona, given, asset, person, **more):
+        return self.api(persona).put(
+            f"{self.url}{given.pk}", self.data(asset, person, **more), format="json"
+        )
+
+    def page_post(self, persona, asset, person):
+        return self.client_as(persona).post(
+            reverse("asset-allocate-creation"), self.data(asset, person), **self.HTMX
+        )
+
+    def page_edit(self, persona, given, person):
+        return self.client_as(persona).post(
+            reverse("asset-allocate-update", args=[given.pk]),
+            self.data(given.asset_id, person),
+            **self.HTMX,
+        )
+
+    def holders(self, asset):
+        return list(
+            AssetAssignment.objects.filter(
+                asset_id=asset, return_date__isnull=True
+            ).values_list("assigned_to_employee_id", flat=True)
+        )
+
+    def test_a_unit_is_allocated_once(self):
+        for post in (self.api_post, self.page_post):
+            with self.subTest(post.__name__):
+                asset = self.asset(f"Direct {post.__name__}")
+                post("hr_manager", asset, self.report)
+                self.assertEqual(self.status(asset), "In use")
+                post("hr_manager", asset, self.colleague)
+                self.assertEqual(self.holders(asset), [self.report.pk])
+        self.assertEqual(
+            self.api_post("hr_manager", asset, self.colleague).status_code, 400
+        )
+        pool = self.asset("Pool", quantity=2)
+        for person in (self.report, self.colleague, self.employee):
+            self.api_post("hr_manager", pool, person)
+        self.assertCountEqual(self.holders(pool), [self.report.pk, self.colleague.pk])
+        self.assertFalse(pool.asset_items.filter(status="Available").exists())
+
+    def test_a_new_assignment_is_not_returned_already(self):
+        asset = self.asset("New")
+        answer = self.api_post(
+            "hr_manager",
+            asset,
+            self.report,
+            return_date=TODAY.isoformat(),
+            return_status="Healthy",
+        )
+        self.assertEqual(answer.status_code, 201)
+        given = AssetAssignment.objects.get(asset_id=asset)
+        self.assertIsNone(given.return_date)
+        self.assertIsNone(given.return_status)
+
+    def test_nobody_allocates_to_oneself(self):
+        for post in (self.api_post, self.page_post):
+            with self.subTest(post.__name__):
+                asset = self.asset(f"Self {post.__name__}")
+                post("hr_manager", asset, self.hr)
+                self.assertEqual(self.holders(asset), [])
+                post("superuser", asset, self.superuser)
+                self.assertEqual(self.holders(asset), [self.superuser.pk])
+
+    def test_a_return_is_not_written_through_the_record(self):
+        asset = self.asset("Held")
+        given = self.give(asset, self.report)
+        back = {"return_date": TODAY.isoformat(), "return_status": "Healthy"}
+        self.api_put("hr_manager", given, asset, self.report, **back)
         given.refresh_from_db()
-        self.assertEqual(given.return_date, TODAY)
-        self.assertEqual(self.status(laptop), "Available")
+        self.assertIsNone(given.return_date)
+        # Nor taken back again.
+        AssetAssignment.objects.filter(pk=given.pk).update(
+            return_date=TODAY, return_status="Lost"
+        )
+        back = {"return_date": None, "return_status": None}
+        self.api_put("hr_manager", given, asset, self.report, **back)
+        given.refresh_from_db()
+        self.assertEqual((given.return_date, given.return_status), (TODAY, "Lost"))
+
+    def test_the_holder_does_not_change_the_own_assignment(self):
+        asset, other = self.asset("Mine"), self.asset("Better")
+        mine = self.give(asset, self.hr)
+        answer = self.api_put("hr_manager", mine, asset, self.report)
+        self.assertEqual(answer.status_code, 403)
+        self.page_edit("hr_manager", mine, self.report)
+        self.api_put("hr_manager", mine, other, self.hr)
+        reassign = reverse("asset-reassign", args=[mine.pk])
+        self.client_as("hr_manager").post(reassign, {"asset_id": other.pk}, **self.HTMX)
+        self.api("hr_manager").delete(f"{self.url}{mine.pk}")
+        self.client_as("hr_manager").post(
+            reverse("asset-allocate-delete", args=[mine.pk]), **self.HTMX
+        )
+        self.assertEqual(self.holders(asset), [self.hr.pk])
+        self.assertEqual(self.holders(other), [])
+        # A superuser may, and a second person changes it.
+        self.page_edit("superuser", mine, self.report)
+        self.assertEqual(self.holders(asset), [self.report.pk])
+        self.api_put("hr_manager", mine, asset, self.colleague)
+        self.assertEqual(self.holders(asset), [self.colleague.pk])
+
+    def test_a_replacement_takes_a_free_unit_and_frees_the_first(self):
+        for way in ("api", "page"):
+            with self.subTest(way):
+                old, new = self.asset(f"Old {way}"), self.asset(f"New {way}")
+                taken = self.asset(f"Taken {way}")
+                self.give(taken, self.colleague)
+                given = self.give(old, self.report)
+                for asset in (taken, new):
+                    if way == "api":
+                        self.api_put("hr_manager", given, asset, self.report)
+                    else:
+                        self.client_as("hr_manager").post(
+                            reverse("asset-reassign", args=[given.pk]),
+                            {"asset_id": asset.pk},
+                            **self.HTMX,
+                        )
+                self.assertEqual(self.holders(taken), [self.colleague.pk])
+                self.assertEqual(self.holders(new), [self.report.pk])
+                self.assertEqual(self.status(new), "In use")
+                self.assertEqual(self.status(old), "Available")
+
+    def test_a_deleted_assignment_frees_its_unit(self):
+        asset = self.asset("Deleted")
+        given = self.give(asset, self.report)
+        self.assertEqual(
+            self.api("hr_manager").delete(f"{self.url}{given.pk}").status_code, 204
+        )
+        self.assertEqual(self.status(asset), "Available")
 
 
 class RequestTests(AssetCase):
@@ -358,16 +511,3 @@ class RequestTests(AssetCase):
         body = page.content.decode()
         self.assertNotIn(reverse("asset-request-reject", args=[mine.pk]), body)
         self.assertIn(reverse("asset-request-reject", args=[asked.pk]), body)
-
-    def test_a_direct_allocation_takes_a_free_unit(self):
-        asset = self.asset("Direct")
-        url = reverse("asset-allocate-creation")
-        data = {
-            "asset_id": asset.pk,
-            "assigned_to_employee_id": self.report.pk,
-            "assigned_by_employee_id": self.hr.pk,
-        }
-        for _attempt in range(2):
-            self.client_as("hr_manager").post(url, data, **self.HTMX)
-        self.assertEqual(AssetAssignment.objects.filter(asset_id=asset).count(), 1)
-        self.assertEqual(self.status(asset), "In use")

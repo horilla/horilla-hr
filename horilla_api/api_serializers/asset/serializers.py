@@ -47,8 +47,16 @@ class AssetAssignmentSerializer(ScopedModelSerializer):
     class Meta:
         model = AssetAssignment
         fields = "__all__"
-        # Photos are uploaded, not chosen by id.
-        read_only_fields = ("assign_images", "return_images")
+        # Photos are uploaded, not chosen by id. A return is made with
+        # AssetReturnAPIView, which also changes the asset.
+        read_only_fields = (
+            "assign_images",
+            "return_images",
+            "return_date",
+            "return_status",
+            "return_condition",
+            "return_request",
+        )
 
 
 class AssetAssignmentGetSerializer(ScopedModelSerializer):

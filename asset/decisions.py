@@ -3,6 +3,8 @@ Decisions on asset requests and returns, for the pages and the API alike.
 
 A request is answered once, by somebody else than the person who asked, and an approval hands out
 exactly one free unit. An asset comes back once, and the unit of that assignment changes, no other.
+The person who holds an asset does not change the own assignment, and nobody gives an asset to
+oneself without a request; a superuser may, and it is recorded.
 Every function reads the rows again under a lock and raises ``Refused`` with the text to show.
 Access to the record is checked by the caller.
 """
@@ -23,6 +25,8 @@ from horilla.own_request import OWN_REQUEST, decide, employee_of, may_decide
 
 ALREADY_DECIDED = _("This request has already been decided.")
 ALREADY_RETURNED = _("Already Returned")
+OWN_ASSIGNMENT = _("You cannot change the assignment of an asset that you hold.")
+OWN_ALLOCATION = _("You cannot allocate an asset to yourself. Please send a request.")
 NO_FREE_UNIT = _("This asset has no free unit.")
 
 
@@ -105,9 +109,48 @@ def reject_request(user, asset_request, reason=None):
     return asset_request
 
 
-def may_take_back(user, assignment):
-    """The person who holds the asset does not confirm the own return."""
-    return may_decide(user, assignment.assigned_to_employee_id)
+@transaction.atomic
+def allocate(user, assignment):
+    """Save a new assignment, made without a request, with a free unit of its asset."""
+    holder = assignment.assigned_to_employee_id
+    if not may_decide(user, holder):
+        raise Refused(OWN_ALLOCATION, own=True)
+    assignment.asset_id, item = free_unit(assignment.asset_id, assignment.asset_item_id)
+    assignment.asset_item_id = item
+    assignment.save()
+    decide(user, holder, f"asset assignment {assignment.pk}")
+    item.status = "In use"
+    item.save()  # the status of the asset follows its units
+    return assignment
+
+
+def check_change(user, assignment):
+    """Refuse a change of the own assignment. Call it before the change is saved."""
+    if not decide(
+        user,
+        assignment.assigned_to_employee_id,
+        f"change of asset assignment {assignment.pk}",
+    ):
+        raise Refused(OWN_ASSIGNMENT, own=True)
+
+
+@transaction.atomic
+def move_to_asset(user, assignment, asset, item=None):
+    """Replace the asset of an open assignment by a free unit of ``asset``."""
+    assignment = _locked(AssetAssignment, assignment.pk)
+    check_change(user, assignment)
+    if assignment.return_date:
+        raise Refused(ALREADY_RETURNED)
+    before, unit_before = assignment.asset_id, assignment.asset_item_id
+    asset, unit = free_unit(asset, item)
+    assignment.asset_id, assignment.asset_item_id = asset, unit
+    assignment.save()
+    unit.status = "In use"
+    unit.save()
+    if unit_before is not None and not before.is_expired:
+        unit_before.status = "Available"
+        unit_before.save()
+    return assignment
 
 
 @transaction.atomic
@@ -151,3 +194,15 @@ def return_asset(user, assignment, status, condition, on, images=()):
         asset.quantity -= 1  # one serviceable unit less
     asset.save()  # the status of the asset follows its units
     return assignment
+
+
+@transaction.atomic
+def remove(user, assignment):
+    """Delete an assignment; the unit of one that was open is free again."""
+    assignment = _locked(AssetAssignment, assignment.pk)
+    check_change(user, assignment)
+    item = None if assignment.return_date else assignment.asset_item_id
+    assignment.delete()
+    if item is not None:
+        item.status = "Available"
+        item.save()

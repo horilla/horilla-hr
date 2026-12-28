@@ -443,12 +443,11 @@ class AssetAllocationDelete(DeleteView):
 
     def post(self, request, *args, **kwargs):
         self.object = self.get_object()
-        asset_item = self.object.asset_item_id
-        was_active = not self.object.return_date
-        self.object.delete()
-        if was_active and asset_item:
-            asset_item.status = "Available"
-            asset_item.save()
+        try:
+            decisions.remove(request.user, self.object)
+        except decisions.Refused as refused:
+            messages.error(request, refused.message)
+            return HorillaFormView.HttpResponse()
         messages.success(request, _("Allocation deleted successfully"))
 
         return HorillaFormView.HttpResponse()
@@ -1166,33 +1165,21 @@ class AssetAllocationFormView(HorillaFormView):
         """
         if form.is_valid():
             message = _("Asset allocated Successfully")
-            previous_item_id = form.initial.get("asset_item_id")
             try:
                 with transaction.atomic():
-                    if not form.instance.pk:
-                        decisions.free_unit(
-                            form.cleaned_data["asset_id"],
-                            form.cleaned_data.get("asset_item_id"),
+                    if form.instance.pk:
+                        # The asset itself is fixed here; it is replaced with
+                        # AssetReassignFormView.
+                        decisions.check_change(
+                            self.request.user,
+                            AssetAssignment.objects.get(pk=form.instance.pk),
                         )
-                    instance = form.save()
-                    if instance.asset_item_id_id:
-                        instance.asset_item_id.status = "In use"
-                        instance.asset_item_id.save()
+                        form.save()
+                    else:
+                        decisions.allocate(self.request.user, form.save(commit=False))
             except decisions.Refused as refused:
                 messages.error(self.request, refused.message)
                 return self.HttpResponse()
-            asset = instance.asset_id
-            if previous_item_id and previous_item_id != instance.asset_item_id_id:
-                previous_item = AssetItem.objects.filter(pk=previous_item_id).first()
-                if previous_item:
-                    previous_item.status = "Available"
-                    previous_item.save()
-            active_count = AssetAssignment.objects.filter(
-                asset_id=asset, return_date__isnull=True
-            ).count()
-            if active_count >= asset.quantity:
-                asset.asset_status = "In use"
-                asset.save()
             request = getattr(_thread_locals, "request", None)
             files = request.FILES.getlist("assign_images")
             attachments = []
@@ -1353,7 +1340,9 @@ class ExpiringAssignmentList(HorillaListView):
         (_("Days Left"), "days_left_display"),
     ]
 
-    bulk_update_fields = ["asset_id"]
+    # One replacement for many people would hand out the same unit more than
+    # once: it is chosen per row, with the reassign action.
+    bulk_update_fields = []
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -1391,8 +1380,15 @@ class AssetReassignFormView(HorillaFormView):
         return context
 
     def form_valid(self, form):
-        old_asset = AssetAssignment.objects.get(pk=self.kwargs["pk"]).asset_id
-        instance = form.save()
+        assignment = AssetAssignment.objects.get(pk=self.kwargs["pk"])
+        old_asset = assignment.asset_id
+        try:
+            instance = decisions.move_to_asset(
+                self.request.user, assignment, form.cleaned_data["asset_id"]
+            )
+        except decisions.Refused as refused:
+            messages.error(self.request, refused.message)
+            return self.HttpResponse(targets_to_reload=["#listContainer"])
         new_asset = instance.asset_id
         if new_asset != old_asset:
             employee = instance.assigned_to_employee_id
@@ -1410,20 +1406,6 @@ class AssetReassignFormView(HorillaFormView):
                 assignment=instance,
                 description=str(old_asset),
             )
-
-        old_active = AssetAssignment.objects.filter(
-            asset_id=old_asset, return_date__isnull=True
-        ).count()
-        if old_active < old_asset.quantity and not old_asset.is_expired:
-            old_asset.asset_status = "Available"
-            old_asset.save()
-
-        new_active = AssetAssignment.objects.filter(
-            asset_id=new_asset, return_date__isnull=True
-        ).count()
-        if new_active >= new_asset.quantity:
-            new_asset.asset_status = "In use"
-            new_asset.save()
 
         messages.success(self.request, _("Asset reassigned successfully."))
         return self.HttpResponse(targets_to_reload=["#listContainer"])

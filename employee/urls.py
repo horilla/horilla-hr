@@ -930,7 +930,7 @@ if app_installed("asset"):
             name="allocation-asset-list",
         ),
         path(
-            "allocation-return-asset/<int:asset_id>/",
+            "allocation-return-asset/<int:asset_id>/<int:assignment_id>/",
             allocations.return_allocation,
             name="allocation-return-asset",
         ),

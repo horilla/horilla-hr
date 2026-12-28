@@ -4,6 +4,6 @@
   $(this).closest('tr').find('td:first [type=checkbox]').prop('checked',!$(this).find('td:first [type=checkbox]').is(':checked')).change();
   $('#addTypesButton').click();
   " class="oh-btn oh-btn--success oh-btn--sq-sm"><ion-icon name="checkmark-done-circle-outline"></ion-icon></a>
-{% else %}
-  <a hx-get="{% url "allocation-return-asset" instance.pk %}" hx-target="#genericModalBody" data-toggle="oh-modal-toggle" data-target="#genericModal" title="{% trans 'Return Asset' %}" class="oh-btn oh-btn--danger oh-btn--sq-sm"><ion-icon name="return-up-back-outline"></ion-icon></a>
+{% elif assignment %}
+  <a hx-get="{% url "allocation-return-asset" instance.pk assignment.pk %}?instance_id={{ assignment.assigned_to_employee_id.id }}" hx-target="#genericModalBody" data-toggle="oh-modal-toggle" data-target="#genericModal" title="{% trans 'Return Asset' %}" class="oh-btn oh-btn--danger oh-btn--sq-sm"><ion-icon name="return-up-back-outline"></ion-icon></a>
 {% endif %}
