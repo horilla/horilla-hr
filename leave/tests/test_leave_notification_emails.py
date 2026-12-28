@@ -41,6 +41,7 @@ class LeaveNotificationEmailTests(SimpleTestCase):
         self.assertIn("Example Employee", manager_mail[0])
         self.assertIn("Example Employee", manager_mail[1])
         self.assertIn("Example Manager", employee_mail[1])
+        self.assertIn("to address the leave request", employee_mail[1])
         self.assertNotIn("EMP-001", manager_mail[1])
         self.assertNotIn("EMP-002", employee_mail[1])
 
@@ -101,6 +102,10 @@ class LeaveNotificationEmailTests(SimpleTestCase):
                     Context(
                         {
                             "white_label_company_name": "Example Company",
+                            "instance": SimpleNamespace(
+                                get_full_name=lambda: "Example Employee"
+                            ),
+                            "subject": "Your leave request has been rejected",
                             "link": "#",
                         }
                     )
@@ -109,6 +114,10 @@ class LeaveNotificationEmailTests(SimpleTestCase):
                 self.assertIn(
                     "This is an automated notification from Example Company.",
                     html,
+                )
+                self.assertRegex(
+                    html,
+                    r"Hello Example Employee,<br>\s*Your leave request has been rejected!",
                 )
                 self.assertNotIn("Unsubscribe here", html)
                 self.assertNotIn("instance.recruitment_id", source)

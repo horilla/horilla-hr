@@ -101,7 +101,7 @@
                         align="center"
                     >
                         <strong
-                            >Hello {{ instance.get_full_name }},
+                            >Hello {{ instance.get_full_name }},<br>
                             {{subject}}!</strong
                         >
                     </td>
@@ -143,7 +143,7 @@
                             font-size: 12px;
                         "
                     >
-                        This is an automated notification from {{ white_label_company_name }}.
+                        {% blocktrans %}This is an automated notification from {{ white_label_company_name }}.{% endblocktrans %}
                     </td>
                 </tr>
                 <tr>

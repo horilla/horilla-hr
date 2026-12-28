@@ -154,7 +154,7 @@ class LeaveMailSendThread(Thread):
                 self.leave_request.id,
             )
 
-            content_owner = f"This is to inform you that the leave request you created has been successfully logged into our system. The manager will now take the necessary actions to address leave request. Should you have any additional information or updates, please feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
+            content_owner = f"This is to inform you that the leave request you created has been successfully logged into our system. The manager will now take the necessary actions to address the leave request. Should you have any additional information or updates, please feel free to contact {reporting_manager.get_full_name() if reporting_manager else 'your reporting manager'}."
             subject_owner = "Leave request created successfully"
 
             self.send_email(

@@ -105,7 +105,7 @@
                         style="padding: 15px 25px 0 25px; font-size: 24px"
                         align="center"
                     >
-                        <strong>Hello {{ instance.get_full_name }},
+                        <strong>Hello {{ instance.get_full_name }},<br>
                             {{ subject }}!</strong>
                     </td>
                 </tr>
@@ -130,7 +130,7 @@
                         align="center"
                         style="padding-left: 15px; padding-right: 15px; padding-top: 30px; padding-bottom: 15px; color: #5c5c5c; font-size: 12px"
                     >
-                        This is an automated notification from {{ white_label_company_name }}.
+                        {% blocktrans %}This is an automated notification from {{ white_label_company_name }}.{% endblocktrans %}
                     </td>
                 </tr>
                 <tr>
