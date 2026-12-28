@@ -3,6 +3,7 @@
 import ipaddress
 
 from django import forms
+from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from base.models import (
@@ -21,6 +22,7 @@ from base.models import (
 )
 from employee.models import Employee
 from geofencing.models import GeoFencing, GeoFencingScope, GeoLocation
+from horilla.company_scope import companies_to_choose
 
 PICKER = {"class": "oh-select oh-select-2 w-100", "style": "width:100%"}
 
@@ -91,7 +93,7 @@ class _RuleForm(forms.ModelForm):
     def __init__(self, *args, company=None, **kwargs):
         """``company`` is the company selected in the session: when there is one, nothing can be made for another."""
         super().__init__(*args, **kwargs)
-        self.fields["company_id"].queryset = Company.objects.all().order_by("company")
+        self.fields["company_id"].queryset = companies_to_choose().order_by("company")
         if company is not None and not self.instance.pk:
             self.fields["company_id"].queryset = Company.objects.filter(pk=company.pk)
             self.fields["company_id"].empty_label = None
@@ -107,7 +109,16 @@ class _RuleForm(forms.ModelForm):
                 label=label,
                 widget=CompanyAwareSelectMultiple(attrs=PICKER),
             )
-        everyone = Employee.objects.entire().filter(is_active=True)
+        everyone = Employee.objects.filter(is_active=True)
+        if self.instance.pk:  # with the people the rule already names
+            named = Q(pk__in=self.instance.employees.values("pk")) | Q(
+                pk__in=self.instance.excluded_employees.values("pk")
+            )
+            everyone = (
+                Employee.objects.entire()
+                .filter(is_active=True)
+                .filter(named | Q(pk__in=everyone.order_by().values("pk")))
+            )
         self.fields["employees"].queryset = everyone
         self.fields["employees"].widget = forms.MultipleHiddenInput()
         # the choices to leave out are filled in live from the groups chosen (an employee list can be long), so

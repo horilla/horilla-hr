@@ -26,6 +26,7 @@ from base.methods import (
     is_reportingmanager,
 )
 from employee.models import Employee
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import scoped_manager_can_enter
 from horilla_views.cbv_methods import EmployeeScopeMixin, login_required
 from horilla_views.generic.cbv.views import (
@@ -264,7 +265,7 @@ class AttendanceRequestListTab(AttendancesRequestListView):
 def change_accessibility(request, instance: object = None, *args, **kwargs) -> bool:
 
     if (
-        request.user.has_perm("attendance.change_attendance")
+        holds_permission_on(request.user, "attendance.change_attendance", instance)
         or is_reportingmanager(request)
         or request.user == instance.employee_id.employee_user_id
     ):

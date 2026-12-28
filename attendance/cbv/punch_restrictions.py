@@ -30,6 +30,7 @@ from attendance.views.punch_restrictions import (
 from base.methods import get_session_company
 from base.models import AllowedNetwork, PunchTreatment
 from employee.models import Employee
+from horilla.company_scope import may_write_company
 from horilla_views.cbv_methods import login_required, render_template
 from horilla_views.generic.cbv.views import HorillaListView, HorillaNavView
 
@@ -63,8 +64,9 @@ def _picked(text):
 class PunchRow:
     """One row of a list: an entry created, or the default of a company."""
 
-    def __init__(self, kind, entry):
+    def __init__(self, kind, entry, may_change=True):
         self.kind = kind
+        self.may_change = may_change
         self.default = entry["default"]
         self.pk = f"default-{entry['pk']}" if self.default else entry["pk"]
         self.entry_pk = entry["pk"]
@@ -131,6 +133,9 @@ class PunchRuleList(_PunchAccess, HorillaListView):
         """The ids the Select button picks: every row, the company defaults as ``default-<id>``."""
         return json.dumps([row.pk for row in self.get_queryset()])
 
+    def handler_permission(self, handler) -> str:
+        return PERMISSION[self.kind]
+
     def bulk_update_accessibility(self) -> bool:
         return self.request.user.has_perm(PERMISSION[self.kind])
 
@@ -158,8 +163,13 @@ class PunchRuleList(_PunchAccess, HorillaListView):
         chosen = request.POST.get("is_active")
         if chosen not in ("true", "false"):
             return self.serve_bulk_form(request)
+        company = get_session_company(request)
         count = set_active_for(
-            self.kind, tokens, chosen == "true", get_session_company(request)
+            self.kind,
+            tokens,
+            chosen == "true",
+            company,
+            shared=company is None and may_write_company(request.user, None),
         )
         # the selection is spent: it must not come back as a count with nothing ticked when the list reloads
         request.session["hlv_selected_ids"] = []
@@ -185,7 +195,13 @@ class PunchRuleList(_PunchAccess, HorillaListView):
         entries = _default_entries(self.kind, company, within) + _rule_entries(
             self.kind, company, within
         )
-        self.queryset = [PunchRow(self.kind, entry) for entry in entries]
+        may_change_shared = may_write_company(self.request.user, None)
+        self.queryset = [
+            PunchRow(
+                self.kind, entry, may_change_shared or not entry.get("shared", False)
+            )
+            for entry in entries
+        ]
         return self.queryset
 
 
@@ -285,6 +301,9 @@ class PunchTreatmentList(HorillaListView):
         super().__init__(*args, **kwargs)
         self.view_id = "punch-employee-treatments"
         self.search_url = reverse("punch-treatment-list")
+
+    def handler_permission(self, handler) -> str:
+        return PERMISSION["treatment"]
 
     def bulk_update_accessibility(self) -> bool:
         return self.request.user.has_perm("attendance.add_attendance")

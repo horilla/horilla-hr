@@ -580,11 +580,7 @@ class AttendanceValidationConditionForm(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        active_company_id = horilla_middlewares.get_selected_company()
-        if active_company_id and not active_company_id == "all":
-            self.fields["company_id"].queryset = Company.objects.filter(
-                id=active_company_id
-            )
+        reload_queryset(self.fields)
 
     def clean(self):
         """
@@ -1096,6 +1092,7 @@ class GraceTimeAssignForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        reload_queryset(self.fields)
         self.fields["shifts"].widget.attrs["class"] = "oh-select w-100 oh-select-2"
 
 

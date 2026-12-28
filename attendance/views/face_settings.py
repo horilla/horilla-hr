@@ -19,6 +19,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
 from base.methods import get_session_company
+from horilla.company_scope import companies_to_choose, may_write_company
 from horilla.decorators import login_required, permission_required
 
 PERMISSION = "facedetection.change_facedetection"
@@ -31,11 +32,14 @@ def _installed():
 
 
 def _company(request):
-    """The company being managed: the one selected, else the signed-in user's own."""
+    """The company being managed: the one selected, else the signed-in user's own, or the
+    first one they may manage when their own is not among them."""
     company = get_session_company(request)
     if company is None:
         employee = getattr(request.user, "employee_get", None)
         company = employee.get_company() if employee else None
+        if not may_write_company(request.user, company):
+            company = companies_to_choose(request.user).order_by("pk").first()
     return company
 
 

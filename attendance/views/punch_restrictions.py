@@ -41,6 +41,12 @@ from base.models import (
     PunchTreatment,
 )
 from employee.models import Employee
+from horilla.company_scope import (
+    may_write_company,
+    may_write_record,
+    rows_in_company,
+    work_where_held,
+)
 from horilla.decorators import hx_request_required, login_required, permission_required
 
 # Who may manage each kind: the permission that already guards its sibling setting.
@@ -96,6 +102,7 @@ def _check(request, kind):
         raise Http404
     if not request.user.has_perm(PERMISSION[kind]):
         return HttpResponse(_("You Do Not Have Permission To Manage This."), status=403)
+    work_where_held(request.user, PERMISSION[kind])
     return None
 
 
@@ -131,9 +138,7 @@ def _with_a_company(people, company=None):
     left out everywhere on these pages: no place or network can reach them.
     """
     people = people.filter(is_active=True, employee_work_info__company_id__isnull=False)
-    if company is not None:
-        people = people.filter(employee_work_info__company_id=company)
-    return people
+    return rows_in_company(people, company, "employee_work_info__company_id")
 
 
 def _company_head_count(company):
@@ -150,9 +155,7 @@ def _company_head_ids(company):
 def _rule_entries(kind, company, within=None):
     """The rules of ``kind``; with ``within`` (employee ids), only the ones that reach any of those."""
     model = _model(kind)
-    rules = model.objects.entire()
-    if company is not None:
-        rules = rules.filter(company_id=company)
+    rules = rows_in_company(model.objects.entire(), company)
     entries = []
     for rule in (
         rules.select_related("company_id")
@@ -191,6 +194,8 @@ def _default_entries(kind, company, within=None):
         if company is not None:
             own = fences.filter(company_id=company)
             fences = own if own.exists() else fences.filter(company_id__isnull=True)
+        else:
+            fences = rows_in_company(fences, None, shared=True)
         for fence in fences.order_by("id"):
             scope = getattr(fence, "scope", None)
             if scope is not None:
@@ -206,6 +211,7 @@ def _default_entries(kind, company, within=None):
             entries.append(
                 {
                     "default": True,
+                    "shared": fence.company_id is None,
                     "pk": fence.pk,
                     "name": _("Default Location"),
                     "company": _company_name(fence.company_id),
@@ -227,9 +233,11 @@ def _default_entries(kind, company, within=None):
                 }
             )
     elif kind == "network":
-        rules = AttendanceAllowedIP.objects.all().select_related("company_id")
-        if company is not None:
-            rules = rules.filter(company_id=company)
+        rules = rows_in_company(
+            AttendanceAllowedIP.objects.all().select_related("company_id"),
+            company,
+            shared=company is None,
+        )
         for rule in rules.order_by("id"):
             addresses = (rule.additional_data or {}).get("allowed_ips", [])
             if not addresses and not rule.is_enabled:
@@ -244,6 +252,7 @@ def _default_entries(kind, company, within=None):
             entries.append(
                 {
                     "default": True,
+                    "shared": rule.company_id is None,
                     "pk": rule.pk,
                     "name": _("Default IP List"),
                     "company": _company_name(rule.company_id),
@@ -296,11 +305,9 @@ def punch_treatments_settings_view(request):
 
 # ---------------------------------------------------------------- the three-step form
 def _scoped(kind, company, pk):
-    """One rule, or a 404: when a company is selected, a rule of another company is not found."""
+    """One rule, or a 404: a rule of another company is not found."""
     rules = _model(kind).objects.entire().filter(pk=pk)
-    if company is not None:
-        rules = rules.filter(company_id=company)
-    rule = rules.first()
+    rule = rows_in_company(rules, company).first()
     if rule is None:
         raise Http404
     return rule
@@ -376,8 +383,7 @@ def punch_rule_employees(request):
     if refused:
         return refused
     company = Company.objects.filter(pk=request.POST.get("company") or 0).first()
-    session_company = get_session_company(request)
-    if company is None or (session_company is not None and company != session_company):
+    if company is None or not may_write_company(request.user, company):
         # no company yet, or another company than the one being worked in: nobody is listed
         nobody = {"X-Total": "0", "X-Reached": "0", "X-Next": ""}
         if request.POST.get("ids_only"):
@@ -557,27 +563,25 @@ def split_row_ids(tokens):
     return entries, defaults
 
 
-def set_active_for(kind, tokens, active, company):
+def set_active_for(kind, tokens, active, company, shared=False):
     """
     Switch the rows picked on or off, and return how many there were. Only the entries and defaults of
-    ``company`` (when one is selected) are touched.
+    ``company`` are touched, or without one those of the companies the caller works with; with ``shared`` also
+    the defaults of all companies.
     """
     entries, defaults = split_row_ids(tokens)
     rules = _model(kind).objects.entire().filter(pk__in=entries)
-    if company is not None:
-        rules = rules.filter(company_id=company)
+    rules = rows_in_company(rules, company)
     count = rules.update(is_active=active)
     if kind == "location":
         from geofencing.models import GeoFencing
 
         fences = GeoFencing.objects.filter(pk__in=defaults)
-        if company is not None:
-            fences = fences.filter(company_id=company)
+        fences = rows_in_company(fences, company, shared=shared)
         count += fences.update(start=active)
     elif kind == "network":
         lists = AttendanceAllowedIP.objects.filter(pk__in=defaults)
-        if company is not None:
-            lists = lists.filter(company_id=company)
+        lists = rows_in_company(lists, company, shared=shared)
         count += lists.update(is_enabled=active)
     return count
 
@@ -612,12 +616,20 @@ def _default_instance(kind, pk, company):
     else:
         raise Http404
     rows = model.objects.filter(pk=pk)
-    if company is not None:
-        rows = rows.filter(Q(company_id=company) | Q(company_id__isnull=True))
-    row = rows.first()
+    row = rows_in_company(rows, company, shared=True).first()
     if row is None:
         raise Http404
     return row
+
+
+def _default_of_all(request, row):
+    """The refusal for a default of all companies, for who may not write for each of them."""
+    if may_write_record(request.user, row):
+        return None
+    return HttpResponse(
+        _("This entry applies to all companies. Add one for your own company instead."),
+        status=403,
+    )
 
 
 @login_required
@@ -629,6 +641,9 @@ def punch_default_form(request, kind, pk):
     if refused:
         return refused
     row = _default_instance(kind, pk, get_session_company(request))
+    refused = _default_of_all(request, row)
+    if refused:
+        return refused
     if kind == "location" and row.company_id_id:
         # a company's own default: edited like any other location, with the groups and employees it applies to
         form = DefaultFenceForm(request.POST or None, fence=row)
@@ -689,6 +704,9 @@ def punch_default_delete(request, kind, pk):
     if refused:
         return refused
     row = _default_instance(kind, pk, get_session_company(request))
+    refused = _default_of_all(request, row)
+    if refused:
+        return refused
     if kind == "location":
         row.delete()
     else:

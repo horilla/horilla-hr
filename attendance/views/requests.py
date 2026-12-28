@@ -45,6 +45,7 @@ from base.methods import (
 )
 from base.models import EmployeeShift, EmployeeShiftDay
 from employee.models import Employee
+from horilla.company_scope import holds_permission_on, rows_or_own
 from horilla.decorators import (
     can_act_on_employee,
     handle_no_permission,
@@ -278,7 +279,9 @@ def update_title(request):
     try:
         batch = BatchAttendance.objects.filter(id=batch_id).first()
         if (
-            request.user.has_perm("attendance.change_attendancegeneralsetting")
+            holds_permission_on(
+                request.user, "attendance.change_attendancegeneralsetting", batch
+            )
             or request.user == batch.created_by
         ):
             title = request.POST.get("title")
@@ -691,22 +694,18 @@ def select_all_filter_attendance_request(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendance"):
-            attendance_filter = AttendanceFilters(
-                filters,
-                queryset=Attendance.objects.filter(is_validate_request=True),
-            )
-        else:
-            attendance_filter = AttendanceFilters(
-                filters,
-                queryset=Attendance.objects.filter(
-                    employee_id__employee_user_id=request.user, is_validate_request=True
-                )
-                | Attendance.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user,
-                    is_validate_request=True,
-                ),
-            )
+        requested = Attendance.objects.filter(is_validate_request=True)
+        own = requested.filter(
+            employee_id__employee_user_id=request.user
+        ) | requested.filter(
+            employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+        )
+        attendance_filter = AttendanceFilters(
+            filters,
+            queryset=rows_or_own(
+                request.user, requested, own, "attendance.view_attendance"
+            ),
+        )
 
         # Get the filtered queryset
 

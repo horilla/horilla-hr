@@ -1,5 +1,6 @@
 {% load i18n %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
+    {% if row.may_change %}
     <a
         hx-get="{{ row.row_url }}"
         hx-target="#genericModalBody"
@@ -22,4 +23,5 @@
     >
         <ion-icon name="trash-outline" class="text-white"></ion-icon>
     </button>
+    {% endif %}
 </div>

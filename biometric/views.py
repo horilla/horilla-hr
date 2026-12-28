@@ -18,7 +18,7 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.utils import timezone as django_timezone
@@ -34,6 +34,7 @@ from attendance.models import AttendanceActivity
 from attendance.views.clock_in_out import clock_in, clock_out
 from base.methods import get_key_instances, get_pagination
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import (
     hx_request_required,
     install_required,
@@ -1404,7 +1405,12 @@ def delete_biometric_user(request, uid, device_id):
         HttpResponse: A redirect response to the list of employees for the specified
                       biometric device.
     """
-    device = BiometricDevices.objects.get(id=device_id)
+    mappings = _device_mappings(request, device_id)
+    employee_bio = mappings.filter(uid=uid).first() if mappings is not None else None
+    if employee_bio is None:
+        messages.error(request, _("Biometric user not found."))
+        return redirect("/biometric/view-biometric-devices/")
+    device = employee_bio.device_id
     zk_device = ZK(
         device.machine_ip,
         port=device.port,
@@ -1415,7 +1421,6 @@ def delete_biometric_user(request, uid, device_id):
     )
     conn = zk_device.connect()
     conn.delete_user(uid=uid)
-    employee_bio = BiometricEmployees.objects.filter(uid=uid).first()
     employee_bio.delete()
     messages.success(
         request,
@@ -1853,6 +1858,8 @@ def map_biometric_users(request, device_id):
     Maps an horilla employee to a biometric user on a specified biometric device.
     """
     device = BiometricDevices.find(device_id)
+    if device is None:
+        raise Http404
     form = MapBioUsers(request.POST or None)
     template = "biometric_users/dahua/map_dahua_users.html"
 
@@ -1970,7 +1977,9 @@ def find_employee_badge_id(request):
         )
         # The form this fills in needs the permission; anybody may see their own badge ID.
         if employee is None or not (
-            request.user.has_perm("biometric.add_biometricemployees")
+            holds_permission_on(
+                request.user, "biometric.add_biometricemployees", employee
+            )
             or employee.employee_user_id == request.user
         ):
             return HttpResponse(status=404)

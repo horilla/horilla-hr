@@ -15,6 +15,12 @@ import logging
 import uuid
 
 from base.import_template_data import import_template_frame, write_import_xlsx
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    may_write_record,
+    rows_or_own,
+)
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission, remove_dynamic_url
@@ -131,6 +137,7 @@ from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.decorators import (
     can_act_on_employee,
+    company_setting,
     hx_request_required,
     install_required,
     login_required,
@@ -1409,7 +1416,7 @@ def _may_act_on_attendance(request, attendance):
     user = request.user
     return (
         user.is_superuser
-        or user.has_perm("attendance.change_attendance")
+        or holds_permission_on(user, "attendance.change_attendance", attendance)
         or is_reportingmanger(request, attendance)
     )
 
@@ -1523,7 +1530,9 @@ def validate_this_attendance(request, obj_id):
             # manager_can_enter admits anyone who manages *any* employee, so
             # scope it here: without the permission the caller must be the
             # reporting manager of this record's employee.
-            if not request.user.has_perm("attendance.change_attendance"):
+            if not holds_permission_on(
+                request.user, "attendance.change_attendance", attendance
+            ):
                 work_info = getattr(attendance.employee_id, "employee_work_info", None)
                 manager_id = getattr(work_info, "reporting_manager_id_id", None)
                 if manager_id != request.user.employee_get.id:
@@ -1587,8 +1596,8 @@ def revalidate_this_attendance(request, obj_id):
             request, message=_("No Attendance found matching the query.")
         )
 
-    if is_reportingmanger(request, attendance) or request.user.has_perm(
-        "attendance.change_attendance"
+    if is_reportingmanger(request, attendance) or holds_permission_on(
+        request.user, "attendance.change_attendance", attendance
     ):
         attendance.attendance_validated = False
         attendance.save()
@@ -1822,16 +1831,20 @@ def _attendance_form_people(request, employees):
     caller and the people who report to them, or everybody for those who may
     add or change attendance.
     """
-    if any(
-        request.user.has_perm(perm)
-        for perm in ("attendance.add_attendance", "attendance.change_attendance")
+    if holds_everywhere(
+        request.user, *("attendance.add_attendance", "attendance.change_attendance")
     ):
         return employees
-    return employees.filter(
-        id__in=[
-            *get_subordinate_employee_ids(request),
-            request.user.employee_get.id,
-        ]
+    return rows_or_own(
+        request.user,
+        employees,
+        employees.filter(
+            id__in=[
+                *get_subordinate_employee_ids(request),
+                request.user.employee_get.id,
+            ]
+        ),
+        *("attendance.add_attendance", "attendance.change_attendance"),
     )
 
 
@@ -2150,13 +2163,19 @@ def hour_attendance_select(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendanceovertime"):
+        if holds_everywhere(request.user, "attendance.view_attendanceovertime"):
             employees = AttendanceOverTime.objects.all()
         else:
             employees = AttendanceOverTime.objects.filter(
                 employee_id__employee_user_id=request.user
             ) | AttendanceOverTime.objects.filter(
                 employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            employees = rows_or_own(
+                request.user,
+                AttendanceOverTime.objects.all(),
+                employees,
+                "attendance.view_attendanceovertime",
             )
 
         employee_ids = [str(emp.id) for emp in employees]
@@ -2176,20 +2195,20 @@ def hour_attendance_select_filter(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendanceovertime"):
-            attendance_filter = AttendanceOverTimeFilter(
-                filters, queryset=AttendanceOverTime.objects.all()
-            )
-        else:
-            attendance_filter = AttendanceOverTimeFilter(
-                filters,
-                queryset=AttendanceOverTime.objects.filter(
-                    employee_id__employee_user_id=request.user
-                )
-                | AttendanceOverTime.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                ),
-            )
+        own = AttendanceOverTime.objects.filter(
+            employee_id__employee_user_id=request.user
+        ) | AttendanceOverTime.objects.filter(
+            employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+        )
+        attendance_filter = AttendanceOverTimeFilter(
+            filters,
+            queryset=rows_or_own(
+                request.user,
+                AttendanceOverTime.objects.all(),
+                own,
+                "attendance.view_attendanceovertime",
+            ),
+        )
 
         # Get the filtered queryset
         filtered_attendance = attendance_filter.qs
@@ -2259,13 +2278,19 @@ def latecome_attendance_select(request):
     late_objs = AttendanceLateComeEarlyOut.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendancelatecomeearlyout"):
+        if holds_everywhere(request.user, "attendance.view_attendancelatecomeearlyout"):
             late_objs = AttendanceLateComeEarlyOut.objects.all()
         else:
             late_objs = AttendanceLateComeEarlyOut.objects.filter(
                 employee_id__employee_user_id=request.user
             ) | AttendanceLateComeEarlyOut.objects.filter(
                 employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            late_objs = rows_or_own(
+                request.user,
+                AttendanceLateComeEarlyOut.objects.all(),
+                late_objs,
+                "attendance.view_attendancelatecomeearlyout",
             )
 
     late_ids = [str(emp.id) for emp in late_objs]
@@ -2285,20 +2310,20 @@ def latecome_attendance_select_filter(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("attendance.view_attendancelatecomeearlyout"):
-            late_filter = LateComeEarlyOutFilter(
-                filters, queryset=AttendanceLateComeEarlyOut.objects.all()
-            )
-        else:
-            late_filter = LateComeEarlyOutFilter(
-                filters,
-                queryset=AttendanceLateComeEarlyOut.objects.filter(
-                    employee_id__employee_user_id=request.user
-                )
-                | AttendanceLateComeEarlyOut.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                ),
-            )
+        own = AttendanceLateComeEarlyOut.objects.filter(
+            employee_id__employee_user_id=request.user
+        ) | AttendanceLateComeEarlyOut.objects.filter(
+            employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+        )
+        late_filter = LateComeEarlyOutFilter(
+            filters,
+            queryset=rows_or_own(
+                request.user,
+                AttendanceLateComeEarlyOut.objects.all(),
+                own,
+                "attendance.view_attendancelatecomeearlyout",
+            ),
+        )
 
         # Get the filtered queryset
         filtered_obj = late_filter.qs
@@ -3329,6 +3354,7 @@ def work_record_export(request):
 @require_http_methods(["POST"])
 @hx_request_required
 @permission_required("attendance.add_attendancegeneralsetting")
+@company_setting
 def enable_timerunner(request):
     """
     Enable/disable Time Runner for the currently selected company, then refresh
@@ -3380,6 +3406,7 @@ def track_late_come_early_out(request):
 
 @login_required
 @permission_required("base.change_tracklatecomeearlyout")
+@company_setting
 def enable_disable_tracking_late_come_early_out(request):
     """
     Enables or disables the tracking of late arrivals and early departures in attendance.
@@ -3427,6 +3454,10 @@ def enable_disable_check_in(request):
         setting_id = request.POST.get("setting_Id")
         enable = bool(is_checked)
 
+        setting = AttendanceGeneralSetting.objects.filter(id=setting_id).first()
+        if setting is not None and not may_write_record(request.user, setting):
+            messages.error(request, _("Select a company to change this setting."))
+            return HorillaRedirect(request)
         updated = AttendanceGeneralSetting.objects.filter(id=setting_id).update(
             enable_check_in=enable
         )
@@ -3567,6 +3598,7 @@ def allowed_ips(request):
 @login_required
 @permission_required("attendance.add_attendance")
 @require_http_methods(["POST"])
+@company_setting
 def enable_ip_restriction(request):
     """
     This function is used to toggle IP restriction for the active company.
@@ -3645,6 +3677,7 @@ def validate_ip_address(self, value):
 @login_required
 @hx_request_required
 @permission_required("attendance.add_attendance")
+@company_setting
 def create_allowed_ips(request):
     """
     This function is used to create the allowed IPs for the active company.
@@ -3691,6 +3724,7 @@ def create_allowed_ips(request):
 @login_required
 @require_http_methods(["POST"])
 @permission_required("attendance.delete_attendance")
+@company_setting
 def delete_allowed_ips(request):
     """
     This function is used to delete the allowed ips for the active company.
@@ -3713,6 +3747,7 @@ def delete_allowed_ips(request):
 
 @login_required
 @permission_required("attendance.change_attendance")
+@company_setting
 def edit_allowed_ips(request):
     """
     This function is used to edit the allowed IPs for the active company.

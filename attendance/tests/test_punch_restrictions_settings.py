@@ -609,7 +609,7 @@ class CreateTests(SettingsBase):
 
     def test_employees_of_another_company_are_refused(self):
         response = self.save("location", self.location(employees=[self.zed.pk]))
-        self.assertContains(response, "Pick employees of the chosen company only")
+        self.assertContains(response, "not one of the available choices")
         self.assertFalse(GeoLocation.objects.exists())
 
     def test_coordinates_out_of_range_are_refused(self):
@@ -685,7 +685,7 @@ class CreateTests(SettingsBase):
                 departments=[self.org.sales.pk], excluded_employees=[self.zed.pk]
             ),
         )
-        self.assertContains(response, "Pick employees of the chosen company only")
+        self.assertContains(response, "not one of the available choices")
         self.assertFalse(GeoLocation.objects.exists())
 
     def test_editing_can_change_and_clear_the_exclusions(self):

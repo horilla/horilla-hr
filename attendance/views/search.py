@@ -28,6 +28,7 @@ from attendance.models import (
 )
 from attendance.views.views import paginator_qry, strtime_seconds
 from base.methods import filtersubordinates, get_key_instances, sortby
+from horilla.company_scope import holds_everywhere
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
 from horilla.group_by import group_by_queryset
 
@@ -71,7 +72,7 @@ def attendance_search(request):
     attendances = AttendanceFilters(request.GET, attendances).qs
     ot_attendances = AttendanceFilters(request.GET, ot_attendances).qs
 
-    if not request.user.has_perm("attendance.view_attendance"):
+    if not holds_everywhere(request.user, "attendance.view_attendance"):
         attendances = filtersubordinates(
             request, attendances, "attendance.view_attendance"
         )
