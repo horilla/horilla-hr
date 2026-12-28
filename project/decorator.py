@@ -1,5 +1,6 @@
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_permission_on
 from horilla.http import HorillaRedirect
 from horilla.write_rules import rule_passed
 from project.methods import any_project_manager, any_task_manager, any_task_member
@@ -48,7 +49,7 @@ def project_update_permission(function=None, *args, **kwargs):
             return HorillaRedirect(request, message=_("Project not found"))
         employee = request.user.employee_get
         if (
-            request.user.has_perm("project.change_project")
+            holds_permission_on(request.user, "project.change_project", project)
             or employee in project.managers.all()
             or any(
                 employee in task.task_managers.all() for task in project.task_set.all()
@@ -104,8 +105,8 @@ def project_stage_update_permission(function=None, *args, **kwargs):
             return HorillaRedirect(request, message=_("Project stage not found"))
         project = stage.project
         if (
-            request.user.has_perm("project.change_project")
-            or request.user.has_perm("project.change_task")
+            holds_permission_on(request.user, "project.change_project", project)
+            or holds_permission_on(request.user, "project.change_task", project)
             or request.user.employee_get in project.managers.all()
             or any(
                 request.user.employee_get in task.task_managers.all()
@@ -160,8 +161,8 @@ def task_update_permission(function=None, *args, **kwargs):
         project = task.project
 
         if (
-            request.user.has_perm("project.change_task")
-            or request.user.has_perm("project.change_project")
+            holds_permission_on(request.user, "project.change_task", project)
+            or holds_permission_on(request.user, "project.change_project", project)
             or request.user.employee_get in task.task_managers.all()
             or request.user.employee_get in task.task_members.all()
             or request.user.employee_get in project.managers.all()

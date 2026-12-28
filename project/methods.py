@@ -7,6 +7,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import get_pagination, get_subordinates
 from employee.models import Employee
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.http import HorillaRedirect
 from horilla.write_rules import rule_passed
 from project.models import Project, Task, TimeSheet
@@ -252,11 +253,11 @@ def can_manage_project_content(user, project, perm):
     """Whether the user may add or change what lives inside a project (tasks,
     stages): a superuser, a holder of ``perm``, or one of the project's managers."""
     if project is None:
-        return bool(user.is_superuser or user.has_perm(perm))
+        return bool(user.is_superuser or holds_permission_on(user, perm, project))
     employee = getattr(user, "employee_get", None)
     return bool(
         user.is_superuser
-        or user.has_perm(perm)
+        or holds_permission_on(user, perm, project)
         or (employee and project.managers.filter(pk=employee.pk).exists())
     )
 
@@ -264,12 +265,17 @@ def can_manage_project_content(user, project, perm):
 def manageable_projects(user, perm):
     """The projects ``can_manage_project_content`` lets the user add to or
     change: all of them with ``perm``, otherwise the ones the user manages."""
-    if user.is_superuser or user.has_perm(perm):
+    if holds_everywhere(user, perm):
         return Project.objects.all()
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return Project.objects.none()
-    return Project.objects.filter(managers=employee).distinct()
+    return rows_or_own(
+        user,
+        Project.objects.all(),
+        Project.objects.filter(managers=employee).distinct(),
+        perm,
+    )
 
 
 def can_change_task(user, task):
@@ -277,7 +283,7 @@ def can_change_task(user, task):
     permission, a manager of its project or one of its task managers."""
     return bool(
         user.is_superuser
-        or user.has_perm("project.change_task")
+        or holds_permission_on(user, "project.change_task", task)
         or _is_task_or_project_manager(user, task)
     )
 
@@ -287,7 +293,7 @@ def can_delete_task(user, task):
     rule ``task_delete_permission`` applies to the by-id route)."""
     return bool(
         user.is_superuser
-        or user.has_perm("project.delete_task")
+        or holds_permission_on(user, "project.delete_task", task)
         or _is_task_or_project_manager(user, task)
     )
 
@@ -313,7 +319,7 @@ def can_view_project(user, project):
     permission, or someone working on it."""
     return bool(
         user.is_superuser
-        or user.has_perm("project.view_project")
+        or holds_permission_on(user, "project.view_project", project)
         or is_project_participant(user, project)
     )
 
@@ -323,32 +329,42 @@ def visible_projects(user, queryset=None):
     would open: every project for a holder of the view permission, otherwise the
     ones the user manages or works on."""
     queryset = Project.objects.all() if queryset is None else queryset
-    if user.is_superuser or user.has_perm("project.view_project"):
+    if holds_everywhere(user, "project.view_project"):
         return queryset
     employee = _employee_of(user)
     if employee is None:
         return queryset.none()
-    return queryset.filter(
-        Q(managers=employee)
-        | Q(task__task_managers=employee)
-        | Q(task__task_members=employee)
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(managers=employee)
+            | Q(task__task_managers=employee)
+            | Q(task__task_members=employee)
+        ).distinct(),
+        "project.view_project",
+    )
 
 
 def visible_tasks(user, queryset=None):
     """The same narrowing for tasks (``can_view_task``): the view permission, or a
     manager of the task or of its project, or one of its members."""
     queryset = Task.objects.all() if queryset is None else queryset
-    if user.is_superuser or user.has_perm("project.view_task"):
+    if holds_everywhere(user, "project.view_task"):
         return queryset
     employee = _employee_of(user)
     if employee is None:
         return queryset.none()
-    return queryset.filter(
-        Q(task_managers=employee)
-        | Q(task_members=employee)
-        | Q(project__managers=employee)
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(task_managers=employee)
+            | Q(task_members=employee)
+            | Q(project__managers=employee)
+        ).distinct(),
+        "project.view_task",
+    )
 
 
 def _is_task_participant(user, task):
@@ -367,7 +383,7 @@ def can_view_task(user, task):
     a manager of its project, or one of its managers or members."""
     return bool(
         user.is_superuser
-        or user.has_perm("project.view_task")
+        or holds_permission_on(user, "project.view_task", task)
         or _is_task_participant(user, task)
     )
 
@@ -377,7 +393,7 @@ def can_update_task_progress(user, task):
     allows, so members keep updating the tasks they work on."""
     return bool(
         user.is_superuser
-        or user.has_perm("project.change_task")
+        or holds_permission_on(user, "project.change_task", task)
         or _is_task_participant(user, task)
     )
 
@@ -396,7 +412,7 @@ def _manages_timesheet_task(user, timesheet):
 def _timesheet_rule(user, timesheet, perm):
     if timesheet is None:
         return False
-    if user.is_superuser or user.has_perm(perm):
+    if user.is_superuser or holds_permission_on(user, perm, timesheet):
         return True
     employee = _employee_of(user)
     if employee is None:
@@ -436,7 +452,7 @@ def can_log_time(user, employee, task, perm):
     the user works on, and the entry must be the user's own unless the user
     manages the task or its project (the people the form offers them).
     """
-    if user.is_superuser or user.has_perm(perm):
+    if user.is_superuser or holds_permission_on(user, perm, employee or task):
         return True
     me = _employee_of(user)
     if me is None or task is None or employee is None:

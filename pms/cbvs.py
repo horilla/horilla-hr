@@ -15,6 +15,7 @@ from base.methods import (
 )
 from employee.models import Employee
 from horilla import horilla_middlewares
+from horilla.company_scope import work_in_company_of, work_where_held
 from horilla.decorators import login_required, owner_can_enter, permission_required
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import AddOrChangePermissionMixin, RecordAccessMixin
@@ -262,12 +263,14 @@ class EmployeeBonusPointFormView(views.HorillaFormView):
             if kwargs.get("pk")
             else "pms.add_employeebonuspoint"
         )
+        target = self._target_employee(request, kwargs.get("pk"))
+        work_in_company_of(request.user, target)
         if request.user.has_perm(perm):
+            work_where_held(request.user, perm)
             return super().dispatch(request, *args, **kwargs)
         # A reporting manager may only add / change points of the employees they
         # manage, not of every employee because they manage someone.
         if is_reportingmanager(request):
-            target = self._target_employee(request, kwargs.get("pk"))
             # No employee named yet (the form's own employee field decides):
             # EmployeeBonusPointForm.clean() checks it on submit.
             if target is None or check_manager(request.user.employee_get, target):

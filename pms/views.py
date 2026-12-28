@@ -40,6 +40,12 @@ from base.methods import (
 )
 from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    work_where_held,
+)
 from horilla.decorators import (
     any_permission_required,
     can_act_on_employee,
@@ -544,7 +550,7 @@ def objective_delete(request, obj_id):
     try:
         objective = Objective.objects.get(id=obj_id)
         if not (
-            request.user.has_perm("pms.delete_employeeobjective")
+            holds_permission_on(request.user, "pms.delete_employeeobjective", objective)
             or request.user.employee_get in objective.managers.all()
         ):
             messages.info(request, _("You don't have permission."))
@@ -631,7 +637,7 @@ def assignees_remove(request, obj_id, emp_id):
     """
     objective = get_object_or_404(Objective, id=obj_id)
     if not (
-        request.user.has_perm("pms.delete_employeeobjective")
+        holds_permission_on(request.user, "pms.delete_employeeobjective", objective)
         or request.user.employee_get in objective.managers.all()
     ):
         messages.info(request, _("You don't have permission."))
@@ -680,7 +686,9 @@ def objective_filter_pagination(request, objective_own):
         Q(managers=employee) | Q(assignees=employee) | Q(id__in=sub_obj_ids)
     ).distinct()
     if request.user.has_perm("pms.view_objective"):
-        objectives = Objective.objects.all()
+        objectives = rows_or_own(
+            request.user, Objective.objects.all(), objectives, "pms.view_objective"
+        )
         manager = True
     elif Objective.objects.filter(managers=employee).exists() or is_reportingmanager(
         request
@@ -823,7 +831,7 @@ def objective_detailed_view(request, obj_id, **kwargs):
     )
     if not (
         request.user.employee_get in objective.managers.all()
-        or request.user.has_perm("pms.view_employeeobjective")
+        or holds_permission_on(request.user, "pms.view_employeeobjective", objective)
         or emp_objectives.filter(employee_id=request.user.employee_get).exists()
     ):
         messages.info(request, _("You don't have permission."))
@@ -867,7 +875,7 @@ def objective_detailed_view_activity(request, id):
     if (
         request.user.employee_get == objective.employee_id
         or request.user.employee_get in objective.objective_id.managers.all()
-        or request.user.has_perm("pms.view_comment")
+        or holds_permission_on(request.user, "pms.view_comment", objective)
     ):
         key_result_history = objective_history(id)
         history = objective.tracking()
@@ -947,7 +955,7 @@ def emp_objective_search(request, obj_id):
     # the rule objective_detailed_view applies to the page this list sits on
     employee = request.user.employee_get
     if not (
-        request.user.has_perm("pms.view_employeeobjective")
+        holds_permission_on(request.user, "pms.view_employeeobjective", objective)
         or objective.managers.filter(pk=getattr(employee, "pk", None)).exists()
         or objective.employee_objective.filter(
             employee_id=employee, archive=False
@@ -1103,7 +1111,7 @@ def objective_detailed_view_current_value(request, kr_id):
         objective = employee_key_result.employee_objective_id
         employee = request.user.employee_get
         if not (
-            request.user.has_perm("pms.change_employeekeyresult")
+            holds_permission_on(request.user, "pms.change_employeekeyresult", objective)
             or objective.employee_id == employee
             or check_manager(employee, objective.employee_id)
         ):
@@ -1253,7 +1261,7 @@ def get_objective_keyresults(request):
             request, message=_("No Objective found matching the query.")
         )
     if not (
-        request.user.has_perm("pms.add_employeeobjective")
+        holds_permission_on(request.user, "pms.add_employeeobjective", objective)
         or can_view(request.user, objective)
     ):
         return handle_no_permission(request)
@@ -1281,7 +1289,9 @@ def update_employee_objective(request, emp_obj_id):
     if (
         request.user.employee_get == emp_objective.employee_id
         or request.user.employee_get in emp_objective.objective_id.managers.all()
-        or request.user.has_perm("pms.change_employeeobjective")
+        or holds_permission_on(
+            request.user, "pms.change_employeeobjective", emp_objective
+        )
     ):
         form = EmployeeObjectiveForm(instance=emp_objective)
         if request.method == "POST":
@@ -1315,7 +1325,7 @@ def archive_employee_objective(request, emp_obj_id):
             request, message=_("No Employee Objective found matching the query.")
         )
     if not (
-        request.user.has_perm("pms.delete_employeeobjective")
+        holds_permission_on(request.user, "pms.delete_employeeobjective", emp_objective)
         or request.user.employee_get in emp_objective.objective_id.managers.all()
         or request.user.employee_get == emp_objective.employee_id
     ):
@@ -1354,7 +1364,7 @@ def delete_employee_objective(request, emp_obj_id):
             request, message=_("No Employee Objective found matching the query.")
         )
     if not (
-        request.user.has_perm("pms.delete_employeeobjective")
+        holds_permission_on(request.user, "pms.delete_employeeobjective", emp_objective)
         or request.user.employee_get in emp_objective.objective_id.managers.all()
         or request.user.employee_get == emp_objective.employee_id
     ):
@@ -1386,9 +1396,13 @@ def change_employee_objective_status(request):
         messages.error(request, _("Employee objective not found."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     if not (
-        request.user.has_perm("pms.change_objective")
-        or request.user.has_perm("pms.change_employeeobjective")
-        or request.user.has_perm("pms.change_employeekeyresult")
+        holds_permission_on(request.user, "pms.change_objective", emp_objective)
+        or holds_permission_on(
+            request.user, "pms.change_employeeobjective", emp_objective
+        )
+        or holds_permission_on(
+            request.user, "pms.change_employeekeyresult", emp_objective
+        )
         or request.user.employee_get in emp_objective.objective_id.managers.all()
         or (
             emp_objective.objective_id.self_employee_progress_update
@@ -1400,9 +1414,13 @@ def change_employee_objective_status(request):
 
     status = request_values(request).get("status")
     if not (
-        request.user.has_perm("pms.change_objective")
-        or request.user.has_perm("pms.change_employeeobjective")
-        or request.user.has_perm("pms.change_employeekeyresult")
+        holds_permission_on(request.user, "pms.change_objective", emp_objective)
+        or holds_permission_on(
+            request.user, "pms.change_employeeobjective", emp_objective
+        )
+        or holds_permission_on(
+            request.user, "pms.change_employeekeyresult", emp_objective
+        )
         or request.user.employee_get in emp_objective.objective_id.managers.all()
         or (
             emp_objective.objective_id.self_employee_progress_update
@@ -1466,9 +1484,9 @@ def key_result_view(request):
 
 def may_add_key_result(user, employee_objective):
     """The add permission, or the rule for editing key results of the objective."""
-    return user.has_perm("pms.add_employeekeyresult") or can_edit_employee_key_result(
-        user, employee_objective
-    )
+    return holds_permission_on(
+        user, "pms.add_employeekeyresult", employee_objective
+    ) or can_edit_employee_key_result(user, employee_objective)
 
 
 def _named_employee_objectives(obj_id, obj_type):
@@ -1878,12 +1896,18 @@ def feedback_list_search(request):
         end_date__gte=datetime.date.today(),
     )
     all_feedback = Feedback.objects.none()
-    if request.user.has_perm("pms.view_feedback"):
+    if holds_everywhere(request.user, "pms.view_feedback"):
         all_feedback = Feedback.objects.all().filter(review_cycle__icontains=feedback)
     else:
         # feedbacks to review if employee is a manager
         all_feedback = Feedback.objects.filter(manager_id=employee_id).filter(
             review_cycle__icontains=feedback
+        )
+        all_feedback = rows_or_own(
+            request.user,
+            Feedback.objects.all().filter(review_cycle__icontains=feedback),
+            all_feedback,
+            "pms.view_feedback",
         )
     # Anonymous feedbacks
     anonymous_feedback = visible_anonymous_feedback(request.user)
@@ -1919,11 +1943,17 @@ def feedback_list_view(request):
         start_date__lte=datetime.date.today(),
         end_date__gte=datetime.date.today(),
     ).distinct()
-    if user.has_perm("pms.view_feedback"):
+    if holds_everywhere(user, "pms.view_feedback"):
         feedback_all = Feedback.objects.filter(archive=False)
     else:
         # feedbacks to review if employee is a manager
         feedback_all = Feedback.objects.filter(manager_id=employee, archive=False)
+        feedback_all = rows_or_own(
+            user,
+            Feedback.objects.filter(archive=False),
+            feedback_all,
+            "pms.view_feedback",
+        )
     # Anonymous feedbacks
     anonymous_feedback = visible_anonymous_feedback(request.user).filter(archive=False)
     context = filter_pagination_feedback(
@@ -2494,7 +2524,7 @@ def get_collegues(request):
                 )
         elif employee and (
             # the people the review form offers for this user
-            request.user.has_perm("pms.change_feedback")
+            holds_permission_on(request.user, "pms.change_feedback", employee)
             or can_act_on_employee(
                 request.user, employee, "pms.add_feedback", allow_self=True
             )
@@ -3055,6 +3085,8 @@ def dashboard_view(request):
     if user.has_perm("pms.view_employeeobjective") and user.has_perm(
         "pms.view_feedback"
     ):
+        work_where_held(user, "pms.view_employeeobjective")
+        work_where_held(user, "pms.view_feedback")
         count_objective = EmployeeObjective.objects.all().count()
         count_feedback = Feedback.objects.all().count()
         okr_at_risk = EmployeeObjective.objects.filter(status="At Risk")
@@ -3149,22 +3181,21 @@ def filtersubordinates(request, queryset, perm=None, field=None):
     This method is used to filter out subordinates queryset element.
     """
     user = request.user
-    if user.has_perm(perm):
+    if holds_everywhere(user, perm):
         return queryset
     manager = Employee.objects.filter(employee_user_id=user).first()
     if manager:
         if field is not None:
-            queryset = queryset.filter(
+            own = queryset.filter(
                 **{f"{field}__employee_work_info__reporting_manager_id": manager}
             ) | queryset.filter(**{field: manager})
         else:
-            queryset = queryset.filter(
+            own = queryset.filter(
                 employee_id__employee_work_info__reporting_manager_id=manager
             ) | queryset.filter(employee_id=manager)
-        return queryset
     else:
-        queryset = queryset.filter(employee_id=user.employee_get)
-        return queryset
+        own = queryset.filter(employee_id=user.employee_get)
+    return rows_or_own(user, queryset, own, perm)
 
 
 @login_required
@@ -3307,9 +3338,11 @@ def objectives_bulk_delete(request):
         return render(request, "405.html", status=405)
     ids = parse_id_list(request.POST.get("ids"))
     employee = request.user.employee_get
-    can_delete_all = request.user.has_perm("pms.delete_employeeobjective")
     for objective in Objective.objects.filter(id__in=ids):
-        if not (can_delete_all or employee in objective.managers.all()):
+        if not (
+            holds_permission_on(request.user, "pms.delete_employeeobjective", objective)
+            or employee in objective.managers.all()
+        ):
             messages.info(request, _("You don't have permission."))
             continue
         if objective.employee_objective.exists():
@@ -3400,8 +3433,8 @@ def feedback_bulk_delete(request):
             messages.error(request, _("Feedback not found."))
     for feedback_id in announy_ids:
         feedback_id = AnonymousFeedback.objects.filter(id=feedback_id).first()
-        if feedback_id is None or not request.user.has_perm(
-            "pms.delete_anonymousfeedback"
+        if feedback_id is None or not holds_permission_on(
+            request.user, "pms.delete_anonymousfeedback", feedback_id
         ):
             messages.error(request, _("You don't have permission."))
             continue
@@ -3428,14 +3461,17 @@ def objective_select(request):
     employees = EmployeeObjective.objects.filter(employee_id=user, archive=False)
     if page_number == "all":
         if table == "all":
-            if request.user.has_perm("pms.view_employeeobjective"):
-                employees = EmployeeObjective.objects.filter(archive=False)
-            else:
-                employees = EmployeeObjective.objects.filter(
-                    employee_id__employee_user_id=request.user
-                ) | EmployeeObjective.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                )
+            own = EmployeeObjective.objects.filter(
+                employee_id__employee_user_id=request.user
+            ) | EmployeeObjective.objects.filter(
+                employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            employees = rows_or_own(
+                request.user,
+                EmployeeObjective.objects.filter(archive=False),
+                own,
+                "pms.view_employeeobjective",
+            )
         else:
             employees = EmployeeObjective.objects.filter(
                 employee_id=user, archive=False
@@ -3464,17 +3500,18 @@ def objective_select_filter(request):
     employee_filter = ObjectiveFilter(filters, queryset=EmployeeObjective.objects.all())
     if page_number == "all":
         if table == "all":
-            if request.user.has_perm("pms.view_employeeobjective"):
-                employee_filter = ObjectiveFilter(
-                    filters, queryset=EmployeeObjective.objects.all()
-                )
-            else:
-                employee_filter = ObjectiveFilter(
-                    filters,
-                    queryset=EmployeeObjective.objects.filter(
-                        employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                    ),
-                )
+            own = EmployeeObjective.objects.filter(
+                employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            employee_filter = ObjectiveFilter(
+                filters,
+                queryset=rows_or_own(
+                    request.user,
+                    EmployeeObjective.objects.all(),
+                    own,
+                    "pms.view_employeeobjective",
+                ),
+            )
         else:
             employee_filter = ObjectiveFilter(
                 filters, queryset=EmployeeObjective.objects.filter(employee_id=user)
@@ -3664,7 +3701,7 @@ def employee_keyresult_creation(request, emp_obj_id):
     emp_objective = EmployeeObjective.objects.get(id=emp_obj_id)
     if (
         request.user.employee_get in emp_objective.objective_id.managers.all()
-        or request.user.has_perm("pms.add_employeekeyresult")
+        or holds_permission_on(request.user, "pms.add_employeekeyresult", emp_objective)
     ):
         employee = emp_objective.employee_id
         data = request.GET.copy()
@@ -3779,9 +3816,9 @@ def delete_employee_keyresult(request, kr_id):
     # employee = emp_kr.employee_id
     objective = emp_kr.employee_objective_id.objective_id
     if not (
-        request.user.has_perm("pms.delete_objective")
-        or request.user.has_perm("pms.delete_employeeobjective")
-        or request.user.has_perm("pms.delete_employeekeyresult")
+        holds_permission_on(request.user, "pms.delete_objective", emp_kr)
+        or holds_permission_on(request.user, "pms.delete_employeeobjective", emp_kr)
+        or holds_permission_on(request.user, "pms.delete_employeekeyresult", emp_kr)
         or request.user.employee_get in objective.managers.all()
     ):
         messages.info(request, _("You don't have permission"))
@@ -3815,9 +3852,9 @@ def employee_keyresult_update_status(request, kr_id):
         )
 
     if (
-        request.user.has_perm("pms.change_objective")
-        or request.user.has_perm("pms.change_employeeobjective")
-        or request.user.has_perm("pms.change_employeekeyresult")
+        holds_permission_on(request.user, "pms.change_objective", emp_kr)
+        or holds_permission_on(request.user, "pms.change_employeeobjective", emp_kr)
+        or holds_permission_on(request.user, "pms.change_employeekeyresult", emp_kr)
         or request.user.employee_get
         in emp_kr.employee_objective_id.objective_id.managers.all()
         or (
@@ -3852,9 +3889,9 @@ def key_result_current_value_update(request):
             id=int(request.POST.get("emp_key_result_id"))
         )
         if (
-            request.user.has_perm("pms.change_objective")
-            or request.user.has_perm("pms.change_employeeobjective")
-            or request.user.has_perm("pms.change_employeekeyresult")
+            holds_permission_on(request.user, "pms.change_objective", emp_kr)
+            or holds_permission_on(request.user, "pms.change_employeeobjective", emp_kr)
+            or holds_permission_on(request.user, "pms.change_employeekeyresult", emp_kr)
             or request.user.employee_get
             in emp_kr.employee_objective_id.objective_id.managers.all()
             or (
@@ -3934,11 +3971,13 @@ def view_meetings(request):
     """
     previous_data = request.GET.urlencode()
     meetings = Meetings.objects.filter(is_active=True)
-    if not request.user.has_perm("pms.view_meetings"):
+    everything = meetings
+    if not holds_everywhere(request.user, "pms.view_meetings"):
         employee_id = request.user.employee_get
         meetings = meetings.filter(
             Q(employee_id=employee_id) | Q(manager=employee_id)
         ).distinct()
+        meetings = rows_or_own(request.user, everything, meetings, "pms.view_meetings")
     meetings = meetings.order_by("-id")
     filter_form = MeetingsFilter()
 
@@ -4146,11 +4185,15 @@ def filter_meetings(request):
     previous_data = request.GET.urlencode()
     filter_obj = MeetingsFilter(request.GET).qs
 
-    if not request.user.has_perm("pms.view_meetings"):
+    everything = filter_obj
+    if not holds_everywhere(request.user, "pms.view_meetings"):
         employee_id = request.user.employee_get
         filter_obj = filter_obj.filter(
             Q(employee_id=employee_id) | Q(manager=employee_id)
         ).distinct()
+        filter_obj = rows_or_own(
+            request.user, everything, filter_obj, "pms.view_meetings"
+        )
     if (
         request.GET.get("is_active") is None
         or request.GET.get("is_active") == "unknown"

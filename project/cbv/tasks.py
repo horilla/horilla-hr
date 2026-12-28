@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import get_subordinates
 from employee.models import Employee
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
@@ -85,7 +86,8 @@ class TaskListView(HorillaListView):
             else False
         )
         queryset = queryset.filter(is_active=active)
-        if not self.request.user.has_perm("project.view_task"):
+        everything = queryset
+        if not holds_everywhere(self.request.user, "project.view_task"):
             employee_id = self.request.user.employee_get
             subordinates = get_subordinates(self.request)
             subordinate_ids = [subordinate.id for subordinate in subordinates]
@@ -101,6 +103,9 @@ class TaskListView(HorillaListView):
                     | Q(task_managers__in=subordinate_ids)
                 )
                 | project
+            )
+            queryset = rows_or_own(
+                self.request.user, everything, queryset, "project.view_task"
             )
         return queryset.distinct()
 
@@ -339,7 +344,7 @@ class TaskCreateForm(HorillaFormView):
             if task is None:
                 return False
             if not (
-                user.has_perm("project.change_task")
+                holds_permission_on(user, "project.change_task", task)
                 or task.project.managers.filter(pk=employee.pk).exists()
                 or task.task_managers.filter(pk=employee.pk).exists()
             ):
@@ -347,7 +352,7 @@ class TaskCreateForm(HorillaFormView):
             if posted_project and posted_project.pk != task.project_id:
                 # moving a task into another project needs standing there
                 return bool(
-                    user.has_perm("project.add_task")
+                    holds_permission_on(user, "project.add_task", posted_project)
                     or posted_project.managers.filter(pk=employee.pk).exists()
                 )
             return True
@@ -360,7 +365,7 @@ class TaskCreateForm(HorillaFormView):
         if project is None:
             return user.has_perm("project.add_task")
         return bool(
-            user.has_perm("project.add_task")
+            holds_permission_on(user, "project.add_task", project)
             or project.managers.filter(pk=employee.pk).exists()
         )
 
@@ -422,7 +427,7 @@ class TaskCreateForm(HorillaFormView):
         if (
             request.user.employee_get in project.managers.all()
             or request.user.is_superuser
-            or request.user.has_perm("project.add_task")
+            or holds_permission_on(request.user, "project.add_task", project)
         ):
             self.dynamic_create_fields = [
                 ("project", DynamicProjectCreationFormView),
@@ -685,7 +690,8 @@ class TaskCardView(HorillaKanbanView):
             else False
         )
         self.queryset = self.queryset.filter(is_active=active)
-        if not self.request.user.has_perm("project.view_task"):
+        everything = self.queryset
+        if not holds_everywhere(self.request.user, "project.view_task"):
             employee_id = self.request.user.employee_get
             subordinates = get_subordinates(self.request)
             subordinate_ids = [subordinate.id for subordinate in subordinates]
@@ -701,6 +707,9 @@ class TaskCardView(HorillaKanbanView):
                     | Q(task_managers__in=subordinate_ids)
                 )
                 | project
+            )
+            self.queryset = rows_or_own(
+                self.request.user, everything, self.queryset, "project.view_task"
             )
         self.queryset = self.queryset.distinct()
         return self.queryset

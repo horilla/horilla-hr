@@ -16,6 +16,12 @@ from django.views.generic import ListView
 from base.methods import has_export_access
 from base.models import Company
 from employee.models import Employee
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    work_where_held,
+)
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
@@ -186,13 +192,17 @@ class ProjectsList(HorillaListView):
             else False
         )
         queryset = queryset.filter(is_active=active)
-        if not self.request.user.has_perm("project.view_project"):
+        everything = queryset
+        if not holds_everywhere(self.request.user, "project.view_project"):
             employee = self.request.user.employee_get
             task_filter = queryset.filter(
                 Q(task__task_members=employee) | Q(task__task_managers=employee)
             )
             project_filter = queryset.filter(Q(managers=employee))
             queryset = task_filter | project_filter
+            queryset = rows_or_own(
+                self.request.user, everything, queryset, "project.view_project"
+            )
         return queryset.distinct()
 
     def __init__(self, **kwargs: Any) -> None:
@@ -347,11 +357,12 @@ class ProjectFormView(HorillaFormView):
             project = Project.objects.filter(pk=pk).first()
             allowed = project is not None and (
                 user.is_superuser
-                or user.has_perm("project.change_project")
+                or holds_permission_on(user, "project.change_project", project)
                 or is_project_manager_or_super_user(request, project)
             )
         else:
             allowed = user.is_superuser or user.has_perm("project.add_project")
+            work_where_held(user, "project.add_project")
         if not allowed:
             return handle_no_permission(request)
         return super().dispatch(request, *args, **kwargs)
@@ -419,13 +430,17 @@ class ProjectCardView(HorillaCardView):
             else False
         )
         queryset = queryset.filter(is_active=active)
-        if not self.request.user.has_perm("project.view_project"):
+        everything = queryset
+        if not holds_everywhere(self.request.user, "project.view_project"):
             employee = self.request.user.employee_get
             task_filter = queryset.filter(
                 Q(task__task_members=employee) | Q(task__task_managers=employee)
             )
             project_filter = queryset.filter(Q(managers=employee))
             queryset = task_filter | project_filter
+            queryset = rows_or_own(
+                self.request.user, everything, queryset, "project.view_project"
+            )
         return queryset.distinct()
 
     def __init__(self, **kwargs):

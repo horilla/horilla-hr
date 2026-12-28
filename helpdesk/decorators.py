@@ -4,6 +4,7 @@ from django.utils.translation import gettext as _
 
 from base.methods import check_manager
 from helpdesk.models import Ticket
+from horilla.company_scope import holds_permission_on
 from horilla.http.response import HorillaRedirect
 from horilla.http.values import request_values
 from horilla.write_rules import rule_passed
@@ -55,7 +56,7 @@ def ticket_owner_can_enter(function, perm: str, model: object, manager_access=Fa
                     ticket = None
         can_enter = (
             request.user.employee_get == employee
-            or request.user.has_perm(perm)
+            or holds_permission_on(request.user, perm, employee)
             or check_manager(request.user.employee_get, employee)
             or (
                 EmployeeWorkInformation.objects.filter(

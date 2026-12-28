@@ -16,6 +16,7 @@ from django.utils.translation import gettext_noop
 from base.methods import is_reportingmanager
 from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
+from horilla.company_scope import rows_or_own
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla_auth.models import HorillaUser
@@ -268,15 +269,16 @@ class FeedbackGenericTabView(HorillaTabView):
         if self.request.user.has_perm("pms.view_feedback") or is_reportingmanager(
             self.request
         ):
-            if self.request.user.has_perm("pms.view_feedback"):
-                all_feedback_qs = Feedback.objects.filter(employee_id__is_active=True)
-            else:
-                subordinates = Employee.objects.filter(
-                    employee_work_info__reporting_manager_id=employee, is_active=True
-                )
-                all_feedback_qs = Feedback.objects.filter(
-                    employee_id__in=subordinates, employee_id__is_active=True
-                )
+            subordinates = Employee.objects.filter(
+                employee_work_info__reporting_manager_id=employee, is_active=True
+            )
+            all_feedback_qs = Feedback.objects.filter(employee_id__is_active=True)
+            all_feedback_qs = rows_or_own(
+                self.request.user,
+                all_feedback_qs,
+                all_feedback_qs.filter(employee_id__in=subordinates),
+                "pms.view_feedback",
+            )
             all_feedback_count = FeedbackFilter(
                 self.request.GET, queryset=all_feedback_qs
             ).qs.count()
@@ -358,18 +360,16 @@ class AllFeedbackTab(FeedbackListView):
         queryset = super().get_queryset()
         # employee = self.request.user
         employee = self.request.user.employee_get
-        if self.request.user.has_perm("pms.view_feedback"):
-            queryset = queryset.filter(employee_id__is_active=True)
-        else:
-            # employee = self.request.user.employee_get
-            if employee:
-                data = Employee.objects.filter(
-                    employee_work_info__reporting_manager_id=employee, is_active=True
-                )
-                queryset = queryset.filter(
-                    employee_id__in=data, employee_id__is_active=True
-                )
-        return queryset
+        queryset = queryset.filter(employee_id__is_active=True)
+        reports = Employee.objects.filter(
+            employee_work_info__reporting_manager_id=employee, is_active=True
+        )
+        return rows_or_own(
+            self.request.user,
+            queryset,
+            queryset.filter(employee_id__in=reports),
+            "pms.view_feedback",
+        )
 
 
 @method_decorator(login_required, name="dispatch")

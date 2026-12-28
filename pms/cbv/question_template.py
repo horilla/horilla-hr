@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.decorators import manager_can_enter
 from base.methods import is_reportingmanager
+from horilla.company_scope import work_in_company_of
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import AddOrChangePermissionMixin, login_required
 from horilla_views.generic.cbv.views import (
@@ -239,6 +240,12 @@ class QuestionFormView(HorillaFormView):
 
     def dispatch(self, request, *args, **kwargs):
         pk = kwargs.get("pk")
+        parent = (
+            Question.objects.filter(pk=pk).first()
+            if pk
+            else QuestionTemplate.objects.filter(pk=kwargs.get("template_id")).first()
+        )
+        work_in_company_of(request.user, parent)
         # Managers add questions; changing one of the company needs the permission.
         if pk:
             allowed = request.user.has_perm("pms.change_question")

@@ -9,6 +9,13 @@ from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
 from employee.models import EmployeeWorkInformation
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    work_in_company_of,
+    work_where_held,
+)
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
@@ -85,8 +92,13 @@ class ObjectivesList(HorillaListView):
 
         qs = super().get_queryset(queryset, filtered, *args, **kwargs)
         # The tabs show every objective with this permission too.
-        if not self.request.user.has_perm("pms.view_employeeobjective"):
-            qs = visible_queryset(self.request.user, Objective, qs)
+        if not holds_everywhere(self.request.user, "pms.view_employeeobjective"):
+            qs = rows_or_own(
+                self.request.user,
+                qs,
+                visible_queryset(self.request.user, Objective, qs),
+                "pms.view_employeeobjective",
+            )
 
         if not self.template_only:
             qs = qs.exclude(is_template=True)
@@ -207,15 +219,14 @@ class AllObjectives(ObjectivesList):
         manager = False
         if Objective.objects.filter(managers=employee).exists():
             manager = True
-        if self.request.user.has_perm("pms.view_employeeobjective"):
-            queryset = queryset
-        elif manager:
-            queryset = queryset.filter(Q(managers=employee)) | queryset.filter(
+        own = queryset.none()
+        if manager:
+            own = queryset.filter(Q(managers=employee)) | queryset.filter(
                 employee_objective__employee_id=employee
             )
-        else:
-            queryset = queryset.none()
-        return queryset.distinct()
+        return rows_or_own(
+            self.request.user, queryset, own, "pms.view_employeeobjective"
+        ).distinct()
 
 
 @method_decorator(login_required, name="dispatch")
@@ -254,15 +265,14 @@ class ObjectivesTab(HorillaTabView):
     def _all_objectives_count(self, employee):
         queryset = Objective.objects.exclude(is_template=True)
         manager = Objective.objects.filter(managers=employee).exists()
-        if self.request.user.has_perm("pms.view_employeeobjective"):
-            queryset = queryset.distinct()
-        elif manager:
-            queryset = (
-                queryset.filter(Q(managers=employee))
-                | queryset.filter(employee_objective__employee_id=employee)
-            ).distinct()
-        else:
-            return 0
+        own = queryset.none()
+        if manager:
+            own = queryset.filter(Q(managers=employee)) | queryset.filter(
+                employee_objective__employee_id=employee
+            )
+        queryset = rows_or_own(
+            self.request.user, queryset, own, "pms.view_employeeobjective"
+        ).distinct()
         return ActualObjectiveFilter(self.request.GET, queryset=queryset).qs.count()
 
     def get_context_data(self, **kwargs):
@@ -482,6 +492,7 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
         pk = kwargs.get("pk")
         if pk:
             employee_objective = EmployeeObjective.objects.filter(pk=pk).first()
+            work_in_company_of(user, employee_objective)
             allowed = employee_objective is not None and (
                 user.has_perm("pms.change_employeeobjective")
                 or user.has_perm("pms.change_objective")
@@ -495,6 +506,8 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
                     reporting_manager_id__employee_user_id=user
                 ).exists()
             )
+            if user.has_perm("pms.add_employeeobjective"):
+                work_where_held(user, "pms.add_employeeobjective")
         if not allowed:
             return _deny(request)
         return super().dispatch(request, *args, **kwargs)
@@ -510,8 +523,8 @@ class CreateEmployeeObjectiveForm(HorillaFormView):
         user = self.request.user
         objective = form.cleaned_data.get("objective_id")
         return (
-            user.has_perm("pms.change_employeeobjective")
-            or user.has_perm("pms.change_objective")
+            holds_permission_on(user, "pms.change_employeeobjective", objective)
+            or holds_permission_on(user, "pms.change_objective", objective)
             or objective is None
             or _is_objective_manager(user, objective)
         )
@@ -589,12 +602,14 @@ class CreateObjectiveFormView(HorillaFormView):
         pk = kwargs.get("pk")
         if pk:
             objective = Objective.objects.filter(pk=pk).first()
+            work_in_company_of(request.user, objective)
             allowed = objective is not None and (
                 request.user.has_perm("pms.change_objective")
                 or _is_objective_manager(request.user, objective)
             )
         else:
             allowed = request.user.has_perm("pms.add_objective")
+            work_where_held(request.user, "pms.add_objective")
         if not allowed:
             return _deny(request)
         return super().dispatch(request, *args, **kwargs)
@@ -722,6 +737,7 @@ class CreateTemplateObjectiveFormView(CreateObjectiveFormView):
                 request, _("You don't have permission to perform this action")
             )
             return HorillaRedirect(request)
+        work_where_held(request.user, required_perm)
         return super().dispatch(request, *args, **kwargs)
 
 
@@ -755,7 +771,7 @@ class AddAssigneesFormView(HorillaFormView):
             return HorillaRedirect(request, message=_("Invalid Objective"))
 
         if not (
-            request.user.has_perm("pms.change_objective")
+            holds_permission_on(request.user, "pms.change_objective", self.object)
             or _is_objective_manager(request.user, self.object)
         ):
             return _deny(request)

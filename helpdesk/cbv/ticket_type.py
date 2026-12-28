@@ -20,6 +20,7 @@ from helpdesk.forms import TicketForm, TicketTypeForm
 from helpdesk.methods import department_manager_to_tell
 from helpdesk.models import Attachment, Ticket, TicketType
 from helpdesk.threading import TicketSendThread
+from horilla.company_scope import work_in_company_of
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
@@ -222,6 +223,7 @@ class TicketsCreateFormView(HorillaFormView):
         if pk:
             ticket = Ticket.objects.filter(id=pk).first()
             if ticket:
+                work_in_company_of(request.user, ticket)
                 employee = ticket.employee_id
                 is_owner = request.user.employee_get == employee
                 has_perm = request.user.has_perm("helpdesk.change_ticket")

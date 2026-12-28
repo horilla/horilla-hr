@@ -8,6 +8,7 @@ from django.utils.translation import gettext_lazy as _
 from base.methods import filtersubordinates, is_reportingmanager
 from helpdesk.filter import TicketFilter
 from helpdesk.models import Ticket
+from horilla.company_scope import rows_or_own
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.kanban import HorillaKanbanView
 from horilla_views.generic.cbv.views import (
@@ -533,12 +534,11 @@ class TicketCardBase(HorillaKanbanView):
     def get_kanban_writable_queryset(self):
         """The ticket's owner or assignee, or a holder of change_ticket."""
         queryset = self.get_queryset()
-        if self.request.user.has_perm("helpdesk.change_ticket"):
-            return queryset
         employee = self.request.user.employee_get
-        return queryset.filter(
+        own = queryset.filter(
             Q(employee_id=employee) | Q(assigned_to=employee)
         ).distinct()
+        return rows_or_own(self.request.user, queryset, own, "helpdesk.change_ticket")
 
     def get_queryset(self):
         self.queryset = super().get_queryset()

@@ -13,8 +13,9 @@ from base.auth_backends import (
 from base.forms import ModelForm
 from base.models import Company
 from employee.models import Employee
+from horilla.company_scope import holds_everywhere
 from horilla.horilla_middlewares import _thread_locals
-from project.methods import employees_for_project, visible_tasks
+from project.methods import employees_for_project, manageable_projects, visible_tasks
 
 from .models import *
 
@@ -294,12 +295,7 @@ class TaskAllForm(ModelForm):
         request = getattr(_thread_locals, "request", None)
         employee = request.user.employee_get
         if not self.instance.pk:
-            if request.user.is_superuser or request.user.has_perm("project.add_task"):
-                projects = Project.objects.all()
-            elif Project.objects.filter(managers=employee).exists():
-                projects = Project.objects.filter(managers=employee)
-            else:
-                projects = Project.objects.none()
+            projects = manageable_projects(request.user, "project.add_task")
             self.fields["project"].queryset = projects
 
         else:
@@ -379,7 +375,7 @@ class TimeSheetForm(ModelForm):
             }
         )
 
-        if not request.user.has_perm("project.add_timesheet"):
+        if not holds_everywhere(request.user, "project.add_timesheet"):
             projects = Project.objects.filter(
                 Q(managers=employee)
                 | Q(task__task_members=employee)

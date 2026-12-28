@@ -14,9 +14,10 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyOfEitherManager, HorillaCompanyManager
 from base.models import Company, Department, JobPosition
 from employee.models import BonusPoint, Employee
+from horilla.company_scope import holds_permission_on
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel, XssValidatedModelMixin
 from horilla_audit.methods import get_diff
@@ -725,9 +726,9 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
         # request is required
         request = _thread_locals.request
         if (
-            request.user.has_perm("pms.change_objective")
-            or request.user.has_perm("pms.change_employeeobjective")
-            or request.user.has_perm("pms.change_employeekeyresult")
+            holds_permission_on(request.user, "pms.change_objective", self)
+            or holds_permission_on(request.user, "pms.change_employeeobjective", self)
+            or holds_permission_on(request.user, "pms.change_employeekeyresult", self)
             or request.user.employee_get
             in self.employee_objective_id.objective_id.managers.all()
             or (
@@ -766,9 +767,9 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
         """
         request = _thread_locals.request
         if (
-            request.user.has_perm("pms.change_objective")
-            or request.user.has_perm("pms.change_employeeobjective")
-            or request.user.has_perm("pms.change_employeekeyresult")
+            holds_permission_on(request.user, "pms.change_objective", self)
+            or holds_permission_on(request.user, "pms.change_employeeobjective", self)
+            or holds_permission_on(request.user, "pms.change_employeekeyresult", self)
             or request.user.employee_get
             in self.employee_objective_id.objective_id.managers.all()
             or (
@@ -1304,6 +1305,14 @@ class Feedback(HorillaModel):
         )
 
 
+class AnonymousFeedbackManager(CompanyOfEitherManager):
+    company_paths = (
+        "employee_id__employee_work_info__company_id",
+        "department_id__company_id",
+        "job_position_id__department_id__company_id",
+    )
+
+
 class AnonymousFeedback(XssValidatedModelMixin, models.Model):
     """feedback model for creating feedback"""
 
@@ -1354,7 +1363,7 @@ class AnonymousFeedback(XssValidatedModelMixin, models.Model):
         max_length=10, null=True, blank=False, editable=False
     )
     feedback_description = models.TextField(null=True, blank=True, max_length=255)
-    objects = models.Manager()
+    objects = AnonymousFeedbackManager()
 
     def __str__(self) -> str:
         return f"Feedback based on a {self.based_on}"
@@ -1628,7 +1637,7 @@ class Meetings(HorillaModel):
         if not self.response:
             return "-"
         if (
-            request.user.has_perm("pms.view_meetings")
+            holds_permission_on(request.user, "pms.view_meetings", self)
             or request.user.employee_get in self.manager.all()
         ):
             return self.response

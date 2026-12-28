@@ -8,6 +8,7 @@ from base.models import Department, JobPosition
 from employee.models import Employee
 from helpdesk.models import TICKET_STATUS as STATUS_CHOICES
 from helpdesk.models import DepartmentManager
+from horilla.company_scope import holds_permission_on
 from notifications.signals import notify
 
 logger = logging.getLogger(__name__)
@@ -92,8 +93,8 @@ def can_view_ticket(request, ticket):
     if ticket is None:
         return False
     return bool(
-        request.user.has_perm("helpdesk.view_ticket")
-        or request.user.has_perm("helpdesk.change_ticket")
+        holds_permission_on(request.user, "helpdesk.view_ticket", ticket)
+        or holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or _works_on_ticket(request, ticket)
         or ticket.employee_id.get_reporting_manager() == request.user.employee_get
     )
@@ -103,7 +104,7 @@ def can_change_ticket(request, ticket):
     """Who may change a ticket (its status and tags): the people of the ticket
     and holders of the change permission."""
     return ticket is not None and (
-        request.user.has_perm("helpdesk.change_ticket")
+        holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or _works_on_ticket(request, ticket)
     )
 
@@ -111,14 +112,15 @@ def can_change_ticket(request, ticket):
 def can_delete_ticket(request, ticket):
     """Who may delete a ticket: its owner and holders of the delete permission."""
     return ticket is not None and (
-        request.user.has_perm("helpdesk.delete_ticket")
+        holds_permission_on(request.user, "helpdesk.delete_ticket", ticket)
         or ticket.employee_id == request.user.employee_get
     )
 
 
 def _can_write_comment(request, comment, perm):
     return can_view_ticket(request, comment.ticket) and (
-        comment.employee_id == request.user.employee_get or request.user.has_perm(perm)
+        comment.employee_id == request.user.employee_get
+        or holds_permission_on(request.user, perm, comment.ticket)
     )
 
 
@@ -144,7 +146,9 @@ def can_delete_attachment(request, attachment):
     ticket itself the person who added it, and holders of the permission."""
     if not can_view_ticket(request, ticket_of_attachment(attachment)):
         return False
-    if request.user.has_perm("helpdesk.delete_attachment"):
+    if holds_permission_on(
+        request.user, "helpdesk.delete_attachment", ticket_of_attachment(attachment)
+    ):
         return True
     if attachment.comment:
         return attachment.comment.employee_id == request.user.employee_get

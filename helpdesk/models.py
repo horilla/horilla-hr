@@ -11,10 +11,11 @@ from django.utils.safestring import mark_safe
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company, Department, JobPosition, Tags
 from employee.models import Employee
 from horilla import horilla_middlewares
+from horilla.company_scope import holds_permission_on
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel, upload_path
 from horilla_audit.methods import get_diff
@@ -356,7 +357,7 @@ class Ticket(HorillaModel):
         user = getattr(request, "user", None)
         employee = getattr(user, "employee_get", None)
 
-        if employee and user.has_perm("helpdesk.change_ticket"):
+        if employee and holds_permission_on(user, "helpdesk.change_ticket", self):
             return True
 
         if self.pk and self.assigned_to.filter(pk=employee.pk).exists():
@@ -476,7 +477,7 @@ class Ticket(HorillaModel):
         col = self.get_status_display()
         if (
             request.user.employee_get == self.employee_id
-            or request.user.has_perm("helpdesk.change_ticket")
+            or holds_permission_on(request.user, "helpdesk.change_ticket", self)
             or request.user.employee_get in self.assigned_to.all()
             or is_department_manager(request, self)
         ):
@@ -528,6 +529,9 @@ class ClaimRequest(HorillaModel):
     )
     is_approved = models.BooleanField(default=False)
     is_rejected = models.BooleanField(default=False)
+    objects = CompanyRowsManager(
+        "ticket_id__employee_id__employee_work_info__company_id"
+    )
 
     class Meta:
         unique_together = ("ticket_id", "employee_id")
@@ -550,6 +554,7 @@ class Comment(HorillaModel):
         Employee, on_delete=models.DO_NOTHING, related_name="employee_comment"
     )
     date = models.DateTimeField(auto_now_add=True)
+    objects = CompanyRowsManager("ticket__employee_id__employee_work_info__company_id")
 
     def __str__(self):
         return self.comment
@@ -573,6 +578,7 @@ class Attachment(HorillaModel):
         blank=True,
         related_name="comment_attachment",
     )
+    objects = CompanyRowsManager("ticket__employee_id__employee_work_info__company_id")
 
     def get_file_format(self):
         image_format = [".jpg", ".jpeg", ".png", ".svg"]

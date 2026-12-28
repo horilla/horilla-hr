@@ -17,6 +17,7 @@ from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
@@ -280,13 +281,17 @@ class TimeSheetList(HorillaListView):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if not self.request.user.has_perm("project.view_timesheet"):
+        everything = queryset
+        if not holds_everywhere(self.request.user, "project.view_timesheet"):
             employee = self.request.user.employee_get
             queryset = queryset.filter(
                 Q(task_id__task_managers=employee)
                 | Q(project_id__managers=employee)
                 | Q(employee_id=employee)
             ).distinct()
+            queryset = rows_or_own(
+                self.request.user, everything, queryset, "project.view_timesheet"
+            )
         return queryset
 
     def __init__(self, **kwargs: Any) -> None:
@@ -544,9 +549,12 @@ class TimeSheetFormView(HorillaFormView):
             ):
                 return handle_no_permission(request)
         task_id = kwargs.get("task_id")
-        if task_id and not request.user.has_perm("project.add_timesheet"):
+        if task_id:
             task = Task.objects.filter(pk=task_id).first()
-            if task is not None and not can_view_task(request.user, task):
+            if task is not None and not (
+                holds_permission_on(request.user, "project.add_timesheet", task)
+                or can_view_task(request.user, task)
+            ):
                 return handle_no_permission(request)
         if request.method == "POST" and not self._may_log(request, pk):
             return handle_no_permission(request)
@@ -627,8 +635,8 @@ class TimeSheetFormView(HorillaFormView):
             self.form_class.verbose_name = _("Update Timesheet")
         # If the timesheet create from task or project
         if project:
-            if self.request.user.is_superuser or self.request.user.has_perm(
-                "project.add_project"
+            if self.request.user.is_superuser or holds_permission_on(
+                self.request.user, "project.add_project", project
             ):
                 members = (
                     project.managers.all()
@@ -724,13 +732,17 @@ class TimeSheetCardView(HorillaCardView):
                 "task_id",
             )
         )
-        if not self.request.user.has_perm("project.view_timesheet"):
+        everything = queryset
+        if not holds_everywhere(self.request.user, "project.view_timesheet"):
             employee = self.request.user.employee_get
             queryset = queryset.filter(
                 Q(task_id__task_managers=employee)
                 | Q(project_id__managers=employee)
                 | Q(employee_id=employee)
             ).distinct()
+            queryset = rows_or_own(
+                self.request.user, everything, queryset, "project.view_timesheet"
+            )
         return queryset
 
     def __init__(self, **kwargs: Any) -> None:

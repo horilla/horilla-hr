@@ -9,6 +9,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
     HorillaListView,
@@ -24,12 +25,17 @@ def visible_employee_objectives(request):
     Employee objectives the requesting user is allowed to see
     """
     queryset = EmployeeObjective.objects.all()
-    if request.user.has_perm("pms.view_employeeobjective"):
+    if holds_everywhere(request.user, "pms.view_employeeobjective"):
         return queryset
     employee = request.user.employee_get
-    return queryset.filter(
-        Q(employee_id=employee) | Q(objective_id__managers=employee)
-    ).distinct()
+    return rows_or_own(
+        request.user,
+        queryset,
+        queryset.filter(
+            Q(employee_id=employee) | Q(objective_id__managers=employee)
+        ).distinct(),
+        "pms.view_employeeobjective",
+    )
 
 
 @method_decorator(login_required, name="dispatch")

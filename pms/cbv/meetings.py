@@ -14,6 +14,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from horilla.company_scope import holds_everywhere, rows_or_own, work_where_held
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
@@ -60,12 +61,16 @@ class MeetingsList(HorillaListView):
         )
         queryset = queryset.filter(is_active=active)
 
-        if not self.request.user.has_perm("pms.view_meetings"):
+        if not holds_everywhere(self.request.user, "pms.view_meetings"):
             employee_id = self.request.user.employee_get
-            queryset = queryset.filter(
-                Q(employee_id=employee_id) | Q(manager=employee_id)
-            ).distinct()
-            return queryset.order_by("-id")
+            queryset = rows_or_own(
+                self.request.user,
+                queryset,
+                queryset.filter(
+                    Q(employee_id=employee_id) | Q(manager=employee_id)
+                ).distinct(),
+                "pms.view_meetings",
+            )
         return queryset.order_by("-id")
 
     model = Meetings
@@ -205,8 +210,10 @@ class MeetingsFormView(RecordAccessMixin, HorillaFormView):
     def dispatch(self, request, *args, **kwargs):
         # creating needs the add permission (the rule the create button uses);
         # editing is checked by RecordAccessMixin
-        if not kwargs.get("pk") and not request.user.has_perm("pms.add_meetings"):
-            return handle_no_permission(request)
+        if not kwargs.get("pk"):
+            if not request.user.has_perm("pms.add_meetings"):
+                return handle_no_permission(request)
+            work_where_held(request.user, "pms.add_meetings")
         return super().dispatch(request, *args, **kwargs)
 
     model = Meetings

@@ -23,6 +23,7 @@ from base.models import Company
 from employee.methods.duration_methods import format_time, strtime_seconds
 from employee.models import Employee
 from horilla import horilla_middlewares
+from horilla.company_scope import holds_permission_on
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel, upload_path
 from horilla_views.cbv_methods import render_template
@@ -139,7 +140,7 @@ class Project(HorillaModel):
             employee in self.managers.all()
             or any(employee in task.task_managers.all() for task in self.task_set.all())
             or any(employee in task.task_members.all() for task in self.task_set.all())
-            or request.user.has_perm("project.view_project")
+            or holds_permission_on(request.user, "project.view_project", self)
         ):
             return f"onclick=\"window.location.href='{url}?view=card'\""
         return ""

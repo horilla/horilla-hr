@@ -76,6 +76,7 @@ from helpdesk.models import (
     TicketType,
 )
 from helpdesk.threading import AddAssigneeThread, RemoveAssigneeThread, TicketSendThread
+from horilla.company_scope import holds_permission_on, work_where_held
 from horilla.decorators import (
     hx_request_required,
     login_required,
@@ -459,10 +460,8 @@ def ticket_view(request):
         created_by=request.user
     )
     all_tickets = []
-    if is_reportingmanager(request):
+    if is_reportingmanager(request) or request.user.has_perm("helpdesk.view_ticket"):
         all_tickets = filtersubordinates(request, tickets, "helpdesk.view_ticket")
-    if request.user.has_perm("helpdesk.view_ticket"):
-        all_tickets = tickets
     allocated_tickets = []
     ticket_list = tickets.filter(is_active=True)
     user = request.user.employee_get
@@ -615,7 +614,7 @@ def ticket_archive(request, ticket_id):
 
     # Check if the user has permission or is the employee or their reporting manager
     if (
-        request.user.has_perm("helpdesk.change_ticket")
+        holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or ticket.employee_id == request.user.employee_get
         or is_department_manager(request, ticket)
     ):
@@ -854,9 +853,7 @@ def ticket_filter(request):
     )
 
     all_tickets = tickets.filter(is_active=True)
-    all_tickets = filtersubordinates(request, tickets, "helpdesk.add_tickets")
-    if request.user.has_perm("helpdesk.view_ticket"):
-        all_tickets = tickets
+    all_tickets = filtersubordinates(request, tickets, "helpdesk.view_ticket")
 
     allocated_tickets = Ticket.objects.none()
     user = request.user.employee_get
@@ -1037,9 +1034,9 @@ def view_ticket_claim_request(request, ticket_id):
         )
 
     if (
-        request.user.has_perm("helpdesk.change_claimrequest")
-        or request.user.has_perm("helpdesk.view_claimrequest")
-        or request.user.has_perm("helpdesk.change_ticket")
+        holds_permission_on(request.user, "helpdesk.change_claimrequest", ticket)
+        or holds_permission_on(request.user, "helpdesk.view_claimrequest", ticket)
+        or holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or is_department_manager(request, ticket)
     ):
         claim_requests = ticket.claimrequest_set.all()
@@ -1087,7 +1084,7 @@ def ticket_change_raised_on(request, ticket_id):
     if not ticket:
         return HttpResponse()
     if (
-        request.user.has_perm("helpdesk.change_ticket")
+        holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or request.user.employee_get == ticket.employee_id
     ):
         form = TicketRaisedOnForm(instance=ticket)
@@ -1113,9 +1110,9 @@ def ticket_change_assignees(request, ticket_id):
     ticket = Ticket.objects.filter(id=ticket_id).first()
     if not ticket:
         return HttpResponse()
-    if request.user.has_perm("helpdesk.change_ticket") or is_department_manager(
-        request, ticket
-    ):
+    if holds_permission_on(
+        request.user, "helpdesk.change_ticket", ticket
+    ) or is_department_manager(request, ticket):
         prev_assignee_ids = ticket.assigned_to.values_list("id", flat=True)
         form = TicketAssigneesForm(instance=ticket)
         if request.method == "POST":
@@ -1497,8 +1494,8 @@ def approve_claim_request(request, req_id):
     employee = claim_request.employee_id
 
     if not (
-        request.user.has_perm("helpdesk.change_claimrequest")
-        or request.user.has_perm("helpdesk.change_ticket")
+        holds_permission_on(request.user, "helpdesk.change_claimrequest", ticket)
+        or holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or is_department_manager(request, ticket)
     ):
         return handle_no_permission(request)
@@ -1613,6 +1610,7 @@ def tickets_select_filter(request):
         # every ticket only for those who may see every ticket; others get
         # the tickets allocated to them, as the list itself shows them
         if table == "all" and request.user.has_perm("helpdesk.view_ticket"):
+            work_where_held(request.user, "helpdesk.view_ticket")
             tickets_filter = TicketFilter(filters, queryset=Ticket.objects.all())
         elif table == "my":
             tickets_filter = TicketFilter(

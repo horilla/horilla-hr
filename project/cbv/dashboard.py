@@ -13,6 +13,7 @@ from django.utils.decorators import method_decorator
 from django.utils.functional import cached_property
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_everywhere, holds_permission_on
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import HorillaDetailedView, HorillaListView
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
@@ -36,7 +37,7 @@ class ProjectsDueInMonth(HorillaListView):
 
     def get_queryset(self):
         queryset = super().get_queryset()
-        if not self.request.user.has_perm("project.view_project"):
+        if not holds_everywhere(self.request.user, "project.view_project"):
             queryset = visible_projects(self.request.user, queryset)
             today = datetime.date.today()
             first_day = today.replace(day=1)
@@ -91,7 +92,7 @@ class ProjectDetailView(RecordAccessMixin, HorillaDetailedView):
             or any(
                 employee in task.task_members.all() for task in project.task_set.all()
             )
-            or self.request.user.has_perm("project.view_project")
+            or holds_permission_on(self.request.user, "project.view_project", project)
         ):
             self.actions = [
                 {

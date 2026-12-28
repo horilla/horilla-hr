@@ -30,7 +30,11 @@ from django.urls import reverse, reverse_lazy
 from django.utils.translation import gettext_lazy as _
 
 from base.forms import ModelForm
-from base.methods import filtersubordinatesemployeemodel, is_reportingmanager
+from base.methods import (
+    filtersubordinatesemployeemodel,
+    is_reportingmanager,
+    reload_queryset,
+)
 from base.models import Department, JobPosition
 from base.widgets import RichTextEditor
 from employee.forms import MultipleFileField
@@ -348,6 +352,10 @@ class AttachmentForm(forms.ModelForm):
     class Meta:
         model = Attachment
         fields = ["file", "comment", "ticket"]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        reload_queryset(self.fields)
         exclude = ["is_active"]
 
 

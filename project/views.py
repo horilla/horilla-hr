@@ -31,6 +31,7 @@ from base.methods import (
     parse_sequence_map,
 )
 from base.views import generate_error_report
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.export_safety import safe_frame
 from horilla.http import HorillaRedirect
@@ -787,7 +788,7 @@ def quick_create_task(request, stage_id):
     hx_target = request.META.get("HTTP_HX_TARGET")
     if (
         request.user.employee_get in project_stage.project.managers.all()
-        or request.user.has_perm("project.add_task")
+        or holds_permission_on(request.user, "project.add_task", project_stage.project)
     ):
         form = QuickTaskForm(
             initial={
@@ -834,8 +835,8 @@ def create_task(request, stage_id):
     """
     project_stage = ProjectStage.objects.get(id=stage_id)
     project = project_stage.project
-    if request.user.employee_get in project.managers.all() or request.user.has_perm(
-        "project.delete_project"
+    if request.user.employee_get in project.managers.all() or holds_permission_on(
+        request.user, "project.delete_project", project
     ):
         form = TaskForm(initial={"project": project})
         if request.method == "POST":
@@ -875,8 +876,8 @@ def create_task_in_project(request, project_id):
     # Serialize the queryset to JSON
 
     serialized_data = serializers.serialize("json", stages)
-    if request.user.employee_get in project.managers.all() or request.user.has_perm(
-        "project.delete_project"
+    if request.user.employee_get in project.managers.all() or holds_permission_on(
+        request.user, "project.delete_project", project
     ):
         form = TaskFormCreate(initial={"project": project})
         if request.method == "POST":
@@ -1060,8 +1061,8 @@ def task_stage_change(request, task_id):
 
     project = task.project
     if not (
-        request.user.has_perm("project.change_task")
-        or request.user.has_perm("project.change_project")
+        holds_permission_on(request.user, "project.change_task", project)
+        or holds_permission_on(request.user, "project.change_project", project)
         or request.user.employee_get in task.task_managers.all()
         or request.user.employee_get in task.task_members.all()
         or request.user.employee_get in project.managers.all()
@@ -1186,8 +1187,8 @@ def drag_and_drop_task(request):
 
     project = task.project
     if (
-        request.user.has_perm("project.change_task")
-        or request.user.has_perm("project.change_project")
+        holds_permission_on(request.user, "project.change_task", project)
+        or holds_permission_on(request.user, "project.change_project", project)
         or request.user.employee_get in task.task_managers.all()
         or request.user.employee_get in task.task_members.all()
         or request.user.employee_get in project.managers.all()
@@ -1614,7 +1615,7 @@ def drag_and_drop_stage(request):
     project = first_stage.project
     change = False
     if (
-        request.user.has_perm("project.change_project")
+        holds_permission_on(request.user, "project.change_project", project)
         or request.user.employee_get in project.managers.all()
         or any(
             request.user.employee_get in task.task_managers.all()
@@ -1712,7 +1713,9 @@ def get_members(request):
                 or task is None
                 or not (
                     can_view_task(request.user, task)
-                    or request.user.has_perm("project.add_timesheet")
+                    or holds_permission_on(
+                        request.user, "project.add_timesheet", project
+                    )
                 )
             ):
                 return HttpResponse(status=403)
@@ -1752,8 +1755,8 @@ def get_tasks_in_timesheet(request):
         employee = request.user.employee_get
         all_tasks = Task.objects.filter(project=project)
         # ie the employee is a project manager return all tasks
-        if employee in project.managers.all() or request.user.has_perm(
-            "project.add_timesheet"
+        if employee in project.managers.all() or holds_permission_on(
+            request.user, "project.add_timesheet", project
         ):
             tasks = all_tasks
         # if the employee is a task manager and task member
@@ -2043,8 +2046,13 @@ def time_sheet_initial(request):
         return JsonResponse({"error": "Missing required parameters: project_id."})
 
     tasks = Task.objects.filter(project=project_id)
-    if not request.user.has_perm("project.add_timesheet"):
-        tasks = visible_tasks(request.user, tasks)
+    if not holds_everywhere(request.user, "project.add_timesheet"):
+        tasks = rows_or_own(
+            request.user,
+            tasks,
+            visible_tasks(request.user, tasks),
+            "project.add_timesheet",
+        )
     return JsonResponse({"data": list(tasks.values("title", "id"))})
 
 

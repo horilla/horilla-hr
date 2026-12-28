@@ -3,6 +3,7 @@ from django.http import HttpResponse
 from django.shortcuts import render
 
 from employee.models import EmployeeWorkInformation
+from horilla.company_scope import holds_permission_on
 from horilla.methods import handle_no_permission
 from horilla.write_rules import rule_passed
 from pms.models import EmployeeObjective, Objective
@@ -94,7 +95,7 @@ def check_permission_feedback_detailed_view(request, feedback, perm):
 
     # Check for permission, if the user is the feedback manager, reporting manager, or the feedback owner
     has_permission = (
-        user.has_perm(perm)
+        holds_permission_on(user, perm, feedback)
         or feedback.manager_id == employee
         or is_manager
         or feedback.employee_id == employee

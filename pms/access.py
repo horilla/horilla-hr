@@ -12,6 +12,7 @@ import contextvars
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from pms.models import (
     AnonymousFeedback,
     Answer,
@@ -130,7 +131,7 @@ RULES = {
 def can_view(user, obj):
     """May ``user`` read ``obj`` through a PMS API detail route?"""
     perm, participant_q = RULES[type(obj)]
-    if user.is_superuser or user.has_perm(perm):
+    if user.is_superuser or holds_permission_on(user, perm, obj):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -148,13 +149,13 @@ def visible_queryset(user, model, queryset=None):
     records ``user`` may read, by the same rule ``can_view`` applies to one."""
     queryset = model.objects.all() if queryset is None else queryset
     perm, participant_q = RULES[model]
-    if user.is_superuser or user.has_perm(perm):
+    if holds_everywhere(user, perm):
         return queryset
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return queryset.none()
     own = model.objects.filter(participant_q(employee, user))
-    return queryset.filter(pk__in=own.values("pk"))
+    return rows_or_own(user, queryset, queryset.filter(pk__in=own.values("pk")), perm)
 
 
 def visible_object(user, model, pk):
@@ -175,7 +176,7 @@ def visible_anonymous_feedback(user):
     department or their job position."""
     if not user.is_authenticated:
         return AnonymousFeedback.objects.none()
-    if user.has_perm("pms.view_anonymousfeedback"):
+    if holds_everywhere(user, "pms.view_anonymousfeedback"):
         return AnonymousFeedback.objects.all()
     employee = getattr(user, "employee_get", None)
     visible = Q(anonymous_feedback_id=str(user.id))
@@ -189,17 +190,27 @@ def visible_anonymous_feedback(user):
         job_position = employee.get_job_position()
         if job_position is not None:
             visible |= Q(job_position_id=job_position)
-    return AnonymousFeedback.objects.filter(visible)
+    return rows_or_own(
+        user,
+        AnonymousFeedback.objects.all(),
+        AnonymousFeedback.objects.filter(visible),
+        "pms.view_anonymousfeedback",
+    )
 
 
 def listed_anonymous_feedback(user, queryset=None):
     """The rows of the anonymous feedback tab: everything with the view
     permission, otherwise what is addressed to the user and what they wrote."""
     queryset = AnonymousFeedback.objects.all() if queryset is None else queryset
-    if user.has_perm("pms.view_anonymousfeedback"):
+    if holds_everywhere(user, "pms.view_anonymousfeedback"):
         return queryset
-    return queryset.filter(
-        Q(employee_id=user.employee_get) | Q(anonymous_feedback_id=str(user.pk))
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(employee_id=user.employee_get) | Q(anonymous_feedback_id=str(user.pk))
+        ),
+        "pms.view_anonymousfeedback",
     )
 
 
@@ -208,7 +219,7 @@ def can_use_key_result(user, key_result):
     managers who pick key results for their team, and holders of a permission to
     write objectives or key results of employees."""
     if can_view(user, key_result) or any(
-        user.has_perm(perm)
+        holds_permission_on(user, perm, key_result)
         for perm in (
             "pms.add_employeekeyresult",
             "pms.change_employeekeyresult",
@@ -240,7 +251,9 @@ def feedback_participants(feedback):
 def can_comment_on_objective(user, employee_objective):
     """The owner, the owner's reporting manager, the objective's managers, or a
     holder of the add permission (the people who see the activity feed)."""
-    if user.is_superuser or user.has_perm("pms.add_comment"):
+    if user.is_superuser or holds_permission_on(
+        user, "pms.add_comment", employee_objective
+    ):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -255,7 +268,9 @@ def can_comment_on_objective(user, employee_objective):
 def can_archive_employee_objective(user, employee_objective):
     """A holder of the change permission, the owner's reporting manager or a
     manager of the objective."""
-    if user.is_superuser or user.has_perm("pms.change_employeeobjective"):
+    if user.is_superuser or holds_permission_on(
+        user, "pms.change_employeeobjective", employee_objective
+    ):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -273,7 +288,7 @@ def can_archive_employee_objective(user, employee_objective):
 def can_archive_feedback(user, feedback):
     """A holder of the change permission, the feedback's manager or the
     reviewee's reporting manager."""
-    if user.is_superuser or user.has_perm("pms.change_feedback"):
+    if user.is_superuser or holds_permission_on(user, "pms.change_feedback", feedback):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -288,7 +303,9 @@ def can_archive_feedback(user, feedback):
 def can_delete_employee_objective(user, employee_objective):
     """The rule of the single delete view: a holder of the delete permission, a
     manager of the objective or the owner."""
-    if user.is_superuser or user.has_perm("pms.delete_employeeobjective"):
+    if user.is_superuser or holds_permission_on(
+        user, "pms.delete_employeeobjective", employee_objective
+    ):
         return True
     employee = getattr(user, "employee_get", None)
     return bool(
@@ -303,7 +320,7 @@ def can_delete_employee_objective(user, employee_objective):
 def can_delete_feedback(user, feedback):
     """A holder of the delete permission, the feedback's manager or the
     reviewee's reporting manager."""
-    if user.is_superuser or user.has_perm("pms.delete_feedback"):
+    if user.is_superuser or holds_permission_on(user, "pms.delete_feedback", feedback):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -319,7 +336,7 @@ def can_archive_anonymous_feedback(user, feedback):
     """Its author, or a holder of the change permission."""
     return bool(
         user.is_superuser
-        or user.has_perm("pms.change_anonymousfeedback")
+        or holds_permission_on(user, "pms.change_anonymousfeedback", feedback)
         or str(user.pk) == str(feedback.anonymous_feedback_id)
     )
 
@@ -334,7 +351,7 @@ def can_change_meeting(user, meeting):
     the meeting."""
     return bool(
         user.is_superuser
-        or user.has_perm("pms.change_meetings")
+        or holds_permission_on(user, "pms.change_meetings", meeting)
         or _is_meeting_manager(user, meeting)
     )
 
@@ -345,7 +362,7 @@ def can_respond_to_meeting(user, meeting):
     employee = getattr(user, "employee_get", None)
     return bool(
         user.is_superuser
-        or user.has_perm("pms.add_meetings")
+        or holds_permission_on(user, "pms.add_meetings", meeting)
         or _is_meeting_manager(user, meeting)
         or (employee and meeting.answer_employees.filter(pk=employee.pk).exists())
     )
@@ -354,7 +371,7 @@ def can_respond_to_meeting(user, meeting):
 def can_read_meeting_answers(user, meeting, employee):
     """The answers ``employee`` gave to a meeting: that employee, a manager of
     the meeting or a holder of the view permission."""
-    if user.is_superuser or user.has_perm("pms.view_meetings"):
+    if user.is_superuser or holds_permission_on(user, "pms.view_meetings", meeting):
         return True
     if _is_meeting_manager(user, meeting):
         return True
@@ -368,7 +385,7 @@ def can_share_feedback(user, feedback):
     employee = getattr(user, "employee_get", None)
     return bool(
         user.is_superuser
-        or user.has_perm("pms.change_feedback")
+        or holds_permission_on(user, "pms.change_feedback", feedback)
         or (employee is not None and feedback.employee_id_id == employee.pk)
     )
 
@@ -376,7 +393,9 @@ def can_share_feedback(user, feedback):
 def can_update_key_result_progress(user, employee_objective):
     """The rule the progress controls use: a holder of the change permission,
     the owner, the owner's reporting manager or a manager of the objective."""
-    if user.is_superuser or user.has_perm("pms.change_employeekeyresult"):
+    if user.is_superuser or holds_permission_on(
+        user, "pms.change_employeekeyresult", employee_objective
+    ):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -394,9 +413,13 @@ def can_edit_employee_key_result(user, key_result_or_objective):
     permissions, or a manager of the objective.
     """
     if (
-        user.has_perm("pms.change_objective")
-        or user.has_perm("pms.change_employeeobjective")
-        or user.has_perm("pms.change_employeekeyresult")
+        holds_permission_on(user, "pms.change_objective", key_result_or_objective)
+        or holds_permission_on(
+            user, "pms.change_employeeobjective", key_result_or_objective
+        )
+        or holds_permission_on(
+            user, "pms.change_employeekeyresult", key_result_or_objective
+        )
     ):
         return True
     employee_objective = getattr(
@@ -415,8 +438,8 @@ def can_archive_objective(user, objective):
     """A holder of the change permission or a manager of the objective."""
     if (
         user.is_superuser
-        or user.has_perm("pms.change_objective")
-        or user.has_perm("pms.change_employeeobjective")
+        or holds_permission_on(user, "pms.change_objective", objective)
+        or holds_permission_on(user, "pms.change_employeeobjective", objective)
     ):
         return True
     employee = getattr(user, "employee_get", None)
