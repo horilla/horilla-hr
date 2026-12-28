@@ -227,6 +227,16 @@ class RecruitmentFormTests(FormsCase):
         self.assertIn(f"{NAME} applicant own", body)
         self.assertNotIn(f"{NAME} applicant foreign", body)
 
+    def test_a_task_form_with_an_error_names_no_other_applicant(self):
+        stage = self.recruitments["own"].onboarding_stage.first()
+        response = self.client_as("manager_of_one").post(
+            reverse("task-creation", args=[stage.pk]), {"task_title": ""}, **self.HTMX
+        )
+        body = response.content.decode()
+        self.assertIn('name="task_title"', body)
+        self.assertNotIn(NAME + " applicant foreign", body)
+        self.assertNotIn(NAME + " post foreign", body)
+
     def test_a_candidate_is_offered_the_stages_of_the_own_recruitment(self):
         candidate = self.candidates["own"]
         for key in ("own", "foreign"):

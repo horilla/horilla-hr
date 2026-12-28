@@ -222,15 +222,6 @@ class OnboardingViewTaskForm(ModelForm):
             label=_("Task Managers"),
         )
         reload_queryset(self.fields)
-        # A task of a stage is for the candidates of that recruitment.
-        stage = self.initial.get("stage_id")
-        self.fields["candidates"].queryset = (
-            self.fields["candidates"].queryset.filter(
-                recruitment_id=stage.recruitment_id_id
-            )
-            if isinstance(stage, OnboardingStage)
-            else Candidate.objects.none()
-        )
 
 
 class OnboardingTaskForm(ModelForm):

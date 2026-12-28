@@ -56,6 +56,7 @@ from horilla.decorators import hx_request_required, login_required, permission_r
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
 from notifications.signals import notify
@@ -102,7 +103,6 @@ from recruitment.forms import RejectedCandidateForm
 from recruitment.methods import visible_candidates
 from recruitment.models import Candidate, Recruitment, RejectedCandidate
 from recruitment.pipeline_grouper import group_by_queryset
-from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -315,6 +315,10 @@ def task_creation(request):
     if not manages_stage(request.user, stage, "onboarding.add_onboardingtask"):
         return handle_no_permission(request)
     form = OnboardingViewTaskForm(initial={"stage_id": stage})
+    # The page offers the candidates of that recruitment.
+    form.fields["candidates"].queryset = form.fields["candidates"].queryset.filter(
+        recruitment_id=stage.recruitment_id_id
+    )
 
     if request.method == "POST":
         form_data = OnboardingViewTaskForm(request.POST, initial={"stage_id": stage})

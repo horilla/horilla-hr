@@ -131,19 +131,22 @@ class TaskCreateForm(HorillaFormView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        self.form.fields["stage_id"].widget = forms.HiddenInput()
+        self.limit_to_stage(self.form)
+        context["form"] = self.form
+        return context
+
+    def limit_to_stage(self, form):
+        """What the page shows: this stage and the candidates in it."""
+        form.fields["stage_id"].widget = forms.HiddenInput()
 
         obj_id = self.kwargs.get("obj_id")
         stage = OnboardingStage.objects.get(id=obj_id)
-        self.form.fields["stage_id"].initial = obj_id
+        form.fields["stage_id"].initial = obj_id
 
         candidate_ids = stage.candidate.all().values_list("candidate_id", flat=True)
         cand_queryset = Candidate.objects.filter(id__in=candidate_ids)
-        self.form.fields["candidates"].queryset = cand_queryset
-        self.form.fields["candidates"].initial = cand_queryset
-
-        context["form"] = self.form
-        return context
+        form.fields["candidates"].queryset = cand_queryset
+        form.fields["candidates"].initial = cand_queryset
 
     def form_invalid(self, form: Any) -> HttpResponse:
 
@@ -151,6 +154,7 @@ class TaskCreateForm(HorillaFormView):
             self.form_class.verbose_name = _("Update Request")
         if not form.is_valid():
             errors = form.errors.as_data()
+            self.limit_to_stage(form)
             return render(
                 self.request, self.template_name, {"form": form, "errors": errors}
             )
