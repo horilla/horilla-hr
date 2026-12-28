@@ -1,7 +1,8 @@
 {% load basefilters i18n %}
+{% with may_write=instance|may_write_record %}
 
 <div class="oh-btn-group w-100">
-    {% if perms.base.change_holidays %}
+    {% if perms.base.change_holidays and may_write %}
         <a
             hx-get="{% url 'holiday-update' instance.id %}?{{pd}}"
             hx-target="#genericModalBody"
@@ -14,7 +15,7 @@
         </a>
     {% endif %}
 
-    {% if perms.base.delete_holidays %}
+    {% if perms.base.delete_holidays and may_write %}
         <a
             hx-post="{% url 'holiday-delete' instance.id %}"
             hx-target="#holidaydelete"
@@ -31,3 +32,4 @@
         </a>
     {% endif %}
 </div>
+{% endwith %}

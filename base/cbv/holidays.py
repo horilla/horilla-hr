@@ -15,6 +15,8 @@ from base.filters import HolidayFilter
 from base.forms import HolidayForm, HolidaysColumnExportForm
 from base.methods import has_export_access
 from base.models import Holidays
+from horilla.company_scope import may_write_record
+from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     AddOrChangePermissionMixin,
     hx_request_required,
@@ -46,6 +48,15 @@ class HolidayListView(HorillaListView):
     """
 
     bulk_update_fields = ["recurring"]
+
+    def bulk_scoped_ids(self, instance_ids):
+        """Not the holidays that count for other companies too."""
+        ids = super().bulk_scoped_ids(instance_ids)
+        return [
+            holiday.pk
+            for holiday in Holidays.objects.filter(pk__in=ids)
+            if may_write_record(self.request.user, holiday)
+        ]
 
     filter_class = HolidayFilter
     model = Holidays
@@ -218,6 +229,16 @@ class HolidayFormView(AddOrChangePermissionMixin, HorillaFormView):
     # not force it to the session company.
     restrict_company_field = False
 
+    def dispatch(self, request, *args, **kwargs):
+        if not self._may_write(request):
+            messages.error(request, _("This holiday is used by other companies too."))
+            return HorillaRedirect(request)
+        return super().dispatch(request, *args, **kwargs)
+
+    def _may_write(self, request):
+        holiday = Holidays.objects.filter(pk=self.kwargs.get("pk")).first()
+        return holiday is None or may_write_record(request.user, holiday)
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         if self.form.instance.pk:
@@ -245,6 +266,9 @@ class HolidayDuplicateFormView(HolidayFormView):
     """
 
     new_display_title = _("Duplicate Holiday")
+
+    def _may_write(self, request):
+        return True  # the copy is a record of its own
 
     def get_required_permission(self):
         # The duplicate route carries a pk but always creates a new record.

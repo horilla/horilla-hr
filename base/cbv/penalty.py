@@ -12,6 +12,7 @@ from base.forms import PenaltyAccountCreateForm
 from base.methods import filtersubordinates
 from base.models import PenaltyAccounts
 from employee.models import Employee
+from horilla.company_scope import work_where_held
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
     HorillaFormView,
@@ -137,6 +138,7 @@ class PenaltyRecordsNav(HorillaNavView):
         # when filter_body_template is set too (same pattern DisciplinaryActionsNav
         # uses, employee/cbv/disciplinary_actions.py), which this class never did.
         if self.request.user.has_perm("base.view_penaltyaccounts"):
+            work_where_held(self.request.user, "base.view_penaltyaccounts")
             self.filter_body_template = "penalty/filters.html"
         if self.request.user.has_perm("base.add_penaltyaccounts"):
             self.create_attrs = f"""

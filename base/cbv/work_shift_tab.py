@@ -25,6 +25,7 @@ from base.models import (
     WorkTypeRequest,
 )
 from employee.models import Employee
+from horilla.company_scope import work_in_company_of
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -538,6 +539,7 @@ class RotatingShiftAssignIndividualDetailView(RotatingShiftDetailview):
         pk = self.kwargs.get("pk")
         obj = queryset.get(pk=pk)
         employee_id = obj.employee_id
+        work_in_company_of(self.request.user, employee_id)
         if is_reportingmanager(self.request):
             queryset = filtersubordinates(
                 self.request, queryset, "base.view_rotatingshiftassign"
@@ -564,7 +566,7 @@ class DetailViewChild(RotatingWorkDetailView):
         pk = self.kwargs.get("pk")
         obj = queryset.get(pk=pk)
         emp_id = obj.employee_id
-        # queryset = queryset.filter(employee_id=emp_id)
+        work_in_company_of(self.request.user, emp_id)
         if is_reportingmanager(self.request):
             queryset = filtersubordinates(
                 self.request, queryset, "base.view_rotatingworktypeassign"

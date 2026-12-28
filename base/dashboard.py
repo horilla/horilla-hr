@@ -16,6 +16,7 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
 from base.methods import managed_employees
+from horilla.company_scope import holds_everywhere, work_where_held
 from horilla.date_range import clamp_date_range
 from horilla.decorators import login_required
 
@@ -334,7 +335,7 @@ def _scoped_active_employee_ids(request):
     ``None`` means company-scoped (HorillaCompanyManager) — no extra filter.
     """
     user = request.user
-    if user.is_superuser or user.has_perm("employee.view_employee"):
+    if user.is_superuser or holds_everywhere(user, "employee.view_employee"):
         return None
     try:
         from base.methods import filtersubordinatesemployeemodel
@@ -642,6 +643,7 @@ def dashboard_leave_breakdown(request):
     user = request.user
     if not (user.is_superuser or user.has_perm("leave.view_leaverequest")):
         return JsonResponse({"no_permission": True})
+    work_where_held(user, "leave.view_leaverequest")
 
     first_of_month, last_of_month = _parse_period(request)
     today = date.today()
@@ -1216,6 +1218,7 @@ def dashboard_turnover(request):
     user = request.user
     if not (user.has_perm("employee.view_employee") or user.is_superuser):
         return JsonResponse({"no_permission": True})
+    work_where_held(user, "employee.view_employee")
 
     _from_date, to_date = _parse_period(request)
     today = to_date
@@ -1393,6 +1396,7 @@ def dashboard_ticket_priority(request):
     user = request.user
     if not (user.is_superuser or user.has_perm("helpdesk.view_ticket")):
         return JsonResponse({"no_permission": True})
+    work_where_held(user, "helpdesk.view_ticket")
 
     from helpdesk.models import PRIORITY, TICKET_STATUS
 
@@ -1445,6 +1449,7 @@ def dashboard_overdue_tickets(request):
     user = request.user
     if not (user.is_superuser or user.has_perm("helpdesk.view_ticket")):
         return JsonResponse({"no_permission": True})
+    work_where_held(user, "helpdesk.view_ticket")
 
     today = date.today()
     tickets = []

@@ -15,6 +15,7 @@ from django.views.decorators.http import require_POST
 from additional_info.filters import AdditionalInfoFieldFilter
 from additional_info.forms import AdditionalInfoFieldForm
 from additional_info.models import AdditionalInfoField
+from horilla.company_scope import may_write_company
 from horilla.decorators import hx_request_required
 from horilla.decorators import login_required as fbv_login_required
 from horilla.decorators import permission_required as fbv_permission_required
@@ -178,6 +179,9 @@ def delete_field(request, pk):
     field = AdditionalInfoField.objects.filter(pk=pk).first()
     if field is None:
         messages.error(request, _("Field not found."))
+    elif not may_write_company(request.user, None):
+        # The field, and the values that go with it, are those of every company.
+        messages.error(request, _("This field is used by other companies as well."))
     else:
         label = field.label
         field.delete()

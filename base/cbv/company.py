@@ -15,8 +15,11 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import CompanyFilter
 from base.forms import CompanyForm
 from base.models import Company
+from horilla.company_scope import company_records, holds_permission_on
+from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     AddOrChangePermissionMixin,
+    RecordAccessMixin,
     login_required,
     permission_required,
 )
@@ -53,7 +56,7 @@ class CompanyListView(HorillaListView):
                       """,
                 }
             )
-        if self.request.user.has_perm("base.delete_company"):
+        if self.request.user.is_superuser:
             self.actions.append(
                 {
                     "action": _("Delete"),
@@ -72,6 +75,14 @@ class CompanyListView(HorillaListView):
     filter_class = CompanyFilter
     selected_instances_key_id = "selectedInstance"
     bulk_update_fields = ["country", "state", "city", "zip"]
+
+    def get_queryset(self, *args, **kwargs):
+        """
+        The companies the user holds the permission in
+        """
+        queryset = super().get_queryset(*args, **kwargs)
+        companies = company_records(self.request.user)
+        return queryset.filter(pk__in=companies.values("pk"))
 
     def get_bulk_form(self):
         """
@@ -142,7 +153,7 @@ class CompanyNavView(HorillaNavView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("company-list")
-        if self.request.user.has_perm("base.add_company"):
+        if self.request.user.is_superuser:
             self.create_attrs = f"""
                                 onclick = "event.stopPropagation();"
                                 data-toggle="oh-modal-toggle"
@@ -157,10 +168,19 @@ class CompanyNavView(HorillaNavView):
 
 
 @method_decorator(login_required, name="dispatch")
-class CompanyCreateForm(AddOrChangePermissionMixin, HorillaFormView):
+class CompanyCreateForm(RecordAccessMixin, AddOrChangePermissionMixin, HorillaFormView):
     """
-    form view for creating and editing company in settings
+    form view for creating and editing company in settings. Only a superuser creates one.
     """
+
+    def record_rule(user, company):
+        """The change permission, held in this company"""
+        return holds_permission_on(user, "base.change_company", company)
+
+    def dispatch(self, request, *args, **kwargs):
+        if not kwargs.get("pk") and not request.user.is_superuser:
+            return handle_no_permission(request)
+        return super().dispatch(request, *args, **kwargs)
 
     add_perm = "base.add_company"
     change_perm = "base.change_company"

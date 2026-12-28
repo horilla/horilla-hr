@@ -14,7 +14,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
 
-from base.models import CompanyLeaves, Holidays
+from base.models import Company, CompanyLeaves, Holidays
 from horilla.testkit import make_company, make_employee, make_user
 from horilla_ldap.models import LDAPSettings
 
@@ -107,9 +107,13 @@ class HolidayPermissionTests(TestCase):
         )
         self.assertEqual(Holidays.objects.count(), 1)
 
-        self.client.force_login(_user_with(["add_holidays"], username="adder"))
+        adder = _user_with(["add_holidays"], username="adder")
+        company = Company.objects.get(company="adder Co")
+        self.client.force_login(adder)
         self.client.post(
-            reverse("duplicate-holiday", args=[holiday.pk]), self.PAYLOAD, **HX
+            reverse("duplicate-holiday", args=[holiday.pk]),
+            dict(self.PAYLOAD, company_id=company.pk),
+            **HX,
         )
         self.assertEqual(Holidays.objects.count(), 2)
 

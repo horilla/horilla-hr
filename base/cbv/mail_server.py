@@ -5,6 +5,7 @@ This page handles the mail server page in settings
 from typing import Any
 
 from django.contrib import messages
+from django.db.models import Q
 from django.http import HttpResponse
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -13,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import MailServerFilter
 from base.forms import DynamicMailConfForm
 from base.models import DynamicEmailConfiguration
+from horilla.company_scope import writable_company_ids
 from horilla.decorators import superuser_required
 from horilla_views.cbv_methods import (
     AddOrChangePermissionMixin,
@@ -49,6 +51,14 @@ class MailServerListView(HorillaListView):
             primary_mail_not_exist = False
         context["primary_mail_not_exist"] = primary_mail_not_exist
         return context
+
+    def get_queryset(self, *args, **kwargs):
+        """The servers of the companies in reach, and the ones for every company."""
+        queryset = super().get_queryset(*args, **kwargs)
+        companies = writable_company_ids(self.request.user)
+        if companies is None:
+            return queryset
+        return queryset.filter(Q(company_id__in=companies) | Q(company_id__isnull=True))
 
     model = DynamicEmailConfiguration
     filter_class = MailServerFilter

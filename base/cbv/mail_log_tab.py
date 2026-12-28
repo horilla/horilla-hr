@@ -13,6 +13,7 @@ from accessibility.cbv_decorators import enter_if_accessible
 from base.filters import MailLogFilter
 from base.models import EmailLog
 from employee.models import Employee
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import check_manager
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import login_required
@@ -23,7 +24,7 @@ def _can_view_mail_log(request, employee):
     """Own log, a subordinate's log, or the employee.view_employee permission."""
     viewer = request.user.employee_get
     return (
-        request.user.has_perm("employee.view_employee")
+        holds_permission_on(request.user, "employee.view_employee", employee)
         or employee == viewer
         or check_manager(viewer, employee)
     )
@@ -37,7 +38,7 @@ def _can_view_log(request, log):
     if log.employee:
         return _can_view_mail_log(request, log.employee)
     return (
-        request.user.has_perm("employee.view_employee")
+        holds_permission_on(request.user, "employee.view_employee", log)
         and EmailLog.employee_for_address(log.to) is not None
     )
 
@@ -81,7 +82,9 @@ class MailLogTabList(HorillaListView):
         employee = Employee.objects.get(id=self.kwargs.get("pk"))
         rows = EmailLog.rows_of(
             employee,
-            by_address=self.request.user.has_perm("employee.view_employee"),
+            by_address=holds_permission_on(
+                self.request.user, "employee.view_employee", employee
+            ),
         )
         return super().get_queryset(rows).order_by("-created_at")
 

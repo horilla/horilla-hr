@@ -1,6 +1,7 @@
-{% load i18n %}
+{% load basefilters i18n %}
+{% with may_write=instance|may_write_record %}
 <div onclick="event.stopPropagation()" class="flex items-center justify-center gap-1">
-    {% if perms.base.change_holidays %}
+    {% if perms.base.change_holidays and may_write %}
         <button
             class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
             title="{% trans 'Edit' %}"
@@ -11,6 +12,8 @@
         >
             <ion-icon name="create-outline"></ion-icon>
         </button>
+    {% endif %}
+    {% if perms.base.change_holidays %}
         <button
             class="oh-btn oh-btn--light-bkg oh-btn--sq-sm"
             title="{% trans 'Duplicate' %}"
@@ -22,7 +25,7 @@
             <ion-icon name="copy-outline"></ion-icon>
         </button>
     {% endif %}
-    {% if perms.base.delete_holidays %}
+    {% if perms.base.delete_holidays and may_write %}
         <button
             class="oh-btn oh-btn--danger oh-btn--sq-sm"
             id="delete-link"
@@ -35,3 +38,4 @@
         </button>
     {% endif %}
 </div>
+{% endwith %}

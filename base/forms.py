@@ -83,6 +83,7 @@ from employee.filters import EmployeeFilter
 from employee.models import Employee, EmployeeTag
 from horilla import horilla_middlewares
 from horilla.base_address import mail_base_address
+from horilla.company_scope import CompanyChoiceMixin
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.secret_fields import KeepSavedSecretsMixin
@@ -3559,7 +3560,7 @@ class TrackLateComeEarlyOutForm(ModelForm):
         )
 
 
-class HolidayForm(ModelForm):
+class HolidayForm(CompanyChoiceMixin, ModelForm):
     """
     Form for creating or updating a holiday.
 
@@ -3685,6 +3686,7 @@ class HolidayForm(ModelForm):
         elif not self.is_bound:
             request = getattr(_thread_locals, "request", None)
             self.initial.setdefault("company_id", get_session_company(request))
+        self.limit_companies()
         self.order_fields(
             [
                 "name",
@@ -3733,7 +3735,7 @@ class HolidaysColumnExportForm(forms.Form):
         ]
 
 
-class CompanyLeaveForm(ModelForm):
+class CompanyLeaveForm(CompanyChoiceMixin, ModelForm):
     """
     Form for managing company leave data.
 

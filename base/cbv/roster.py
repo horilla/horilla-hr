@@ -40,6 +40,7 @@ from base.models import (
     RotatingShiftAssign,
 )
 from employee.models import Employee
+from horilla.company_scope import work_where_held
 from horilla.date_range import clamp_date_range
 from horilla.decorators import hx_request_required, manager_can_enter
 from horilla.export_safety import safe_cell
@@ -135,6 +136,7 @@ def _roster_scope(request, perm):
         the set of ids of their own reports.
     """
     if request.user.has_perm(perm):
+        work_where_held(request.user, perm)
         return None
     return {int(pk) for pk in get_subordinate_employee_ids(request)}
 

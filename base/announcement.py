@@ -23,6 +23,7 @@ from base.models import (
     Attachment,
 )
 from employee.models import Employee
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.http.response import HorillaRedirect
 from horilla.write_rules import own_write_rule
@@ -400,7 +401,7 @@ def delete_announcement_comment(request, comment_id):
     comment = get_object_or_404(AnnouncementComment, id=comment_id)
 
     if not (
-        request.user.has_perm("base.delete_announcementcomment")
+        holds_permission_on(request.user, "base.delete_announcementcomment", comment)
         or comment.created_by == request.user
     ):
         messages.error(request, _("You don't have permission to delete this comment."))

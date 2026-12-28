@@ -13,6 +13,7 @@ from base.models import (
     EmployeeShiftSchedule,
     validate_time_format,
 )
+from horilla.company_scope import companies_to_choose, other_companies
 
 WEEK = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
 WORKDAYS = WEEK[:5]
@@ -113,7 +114,7 @@ class ShiftWizardForm(forms.Form):
             }
         super().__init__(*args, **kwargs)
         self.days = ordered_days()
-        self.fields["company_id"].queryset = Company.objects.all()
+        self.fields["company_id"].queryset = companies_to_choose()
         if apps.is_installed("attendance"):
             from attendance.models import GraceTime
 
@@ -246,6 +247,7 @@ class ShiftWizardForm(forms.Form):
             shift.grace_time_id = cleaned.get("grace_time_id")
         shift.save()
         companies = cleaned.get("company_id") or []
+        companies = [*companies, *Company.objects.filter(pk__in=other_companies(shift))]
         shift.company_id.set(companies)
 
         wanted = {}

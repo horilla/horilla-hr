@@ -11,6 +11,7 @@ from django.urls import reverse_lazy
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
+from base.horilla_company_manager import CompanyRowsManager
 from employee.models import Employee
 from horilla.models import HorillaModel, upload_path
 
@@ -132,6 +133,7 @@ class AdditionalInfoValue(HorillaModel):
     value_date = models.DateField(null=True, blank=True)
     value_bool = models.BooleanField(null=True, blank=True)
     value_file = models.FileField(upload_to=upload_path, null=True, blank=True)
+    objects = CompanyRowsManager("employee_id__employee_work_info__company_id")
 
     class Meta:
         verbose_name = _("Additional Info Value")

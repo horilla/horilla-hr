@@ -1,8 +1,9 @@
 {% load basefilters i18n %}
+{% with may_write=instance|may_write_record %}
 
 <div class="oh-btn-group">
     {% if perms.base.change_companyleaves or perms.base.delete_companyleaves %}
-        {% if perms.base.change_companyleaves %}
+        {% if perms.base.change_companyleaves and may_write %}
             <a
                 hx-get="{% url 'company-leave-update' instance.id %}"
                 hx-target="#genericModalBody"
@@ -15,7 +16,7 @@
             </a>
         {% endif %}
 
-        {% if perms.base.delete_companyleaves %}
+        {% if perms.base.delete_companyleaves and may_write %}
             <a
                 hx-post="{% url 'company-leave-delete' instance.id %}"
                 hx-target="#listContainer"
@@ -39,3 +40,4 @@
         window.location.reload();
     </script>
 {% endif %}
+{% endwith %}

@@ -193,9 +193,19 @@ from employee.models import (
     ProfileEditFeature,
 )
 from horilla.base_address import mail_base_address
+from horilla.company_scope import (
+    companies_to_choose,
+    company_records,
+    holds_everywhere,
+    holds_permission_on,
+    may_write_company,
+    may_write_record,
+    rows_or_own,
+)
 from horilla.decorators import (
     any_permission_required,
     can_act_on_employee,
+    company_setting,
     database_init_required,
     delete_permission,
     duplicate_permission,
@@ -205,6 +215,7 @@ from horilla.decorators import (
     permission_required,
     scoped_ids,
     scoped_manager_can_enter,
+    shared_setting,
     superuser_required,
 )
 from horilla.export_safety import safe_frame
@@ -1437,7 +1448,9 @@ class EmployeePasswordResetView(PasswordResetView):
                 Employee.objects.filter(employee_user_id=user).first() if user else None
             )
             authorized = target_employee is not None and (
-                self.request.user.has_perm("employee.add_employee")
+                holds_permission_on(
+                    self.request.user, "employee.add_employee", target_employee
+                )
                 or check_manager(self.request.user.employee_get, target_employee)
                 or self.request.user == user
             )
@@ -2851,7 +2864,7 @@ def delete_mail_templates(request):
 
 @login_required
 @hx_request_required
-@permission_required("base.add_company")
+@superuser_required
 def company_create(request):
     """
     This method render template and form to create company and save if the form is valid
@@ -2881,7 +2894,7 @@ def company_view(request):
     """
     This method used to view created companies
     """
-    companies = Company.objects.all()
+    companies = company_records(request.user)
     return render(
         request,
         "base/company/company.html",
@@ -2899,7 +2912,7 @@ def company_update(request, id, **kwargs):
         id : company instance id
 
     """
-    company = Company.objects.filter(id=id).first()
+    company = company_records(request.user, "base.change_company").filter(id=id).first()
     if not company:
         messages.error(request, _("Company not found."))
         return HorillaRedirect(request)
@@ -4865,7 +4878,7 @@ def work_type_request_view(request):
     """
     previous_data = request.GET.urlencode()
     employee = Employee.objects.filter(employee_user_id=request.user).first()
-    if request.user.has_perm("base.view_worktyperequest"):
+    if holds_everywhere(request.user, "base.view_worktyperequest"):
         work_type_requests = WorkTypeRequest.objects.all()
     else:
         work_type_requests = filtersubordinates(
@@ -4875,6 +4888,12 @@ def work_type_request_view(request):
             employee_id=employee
         )
         work_type_requests = work_type_requests.filter(employee_id__is_active=True)
+        work_type_requests = rows_or_own(
+            request.user,
+            WorkTypeRequest.objects.all(),
+            work_type_requests,
+            "base.view_worktyperequest",
+        )
     requests_ids = json.dumps(
         [
             instance.id
@@ -4939,10 +4958,11 @@ def work_type_request_search(request):
     previous_data = request.GET.urlencode()
     field = request.GET.get("field")
     f = WorkTypeRequestFilter(request.GET)
-    work_typ_requests = (
-        filtersubordinates(request, f.qs, "base.add_worktyperequest")
-        if not request.user.has_perm("base.view_worktyperequest")
-        else f.qs
+    work_typ_requests = rows_or_own(
+        request.user,
+        f.qs,
+        filtersubordinates(request, f.qs, "base.add_worktyperequest"),
+        "base.view_worktyperequest",
     )
     employee_work_requests = list(WorkTypeRequest.objects.filter(employee_id=employee))
     subordinates_work_requests = list(work_typ_requests)
@@ -5129,7 +5149,9 @@ def work_type_request_cancel(request, id):
 
     if not (
         is_reportingmanger(request, work_type_request)
-        or request.user.has_perm("base.cancel_worktyperequest")
+        or holds_permission_on(
+            request.user, "base.cancel_worktyperequest", work_type_request
+        )
         or work_type_request.employee_id == request.user.employee_get
         and work_type_request.approved == False
     ):
@@ -5179,7 +5201,9 @@ def work_type_request_bulk_cancel(request):
             and not work_type_request.canceled
             and (
                 is_reportingmanger(request, work_type_request)
-                or request.user.has_perm("base.cancel_worktyperequest")
+                or holds_permission_on(
+                    request.user, "base.cancel_worktyperequest", work_type_request
+                )
                 or work_type_request.employee_id == request.user.employee_get
                 and work_type_request.approved == False
             )
@@ -5221,8 +5245,12 @@ def work_type_request_approve(request, id):
     if not (
         (
             is_reportingmanger(request, work_type_request)
-            or request.user.has_perm("base.approve_worktyperequest")
-            or request.user.has_perm("base.change_worktyperequest")
+            or holds_permission_on(
+                request.user, "base.approve_worktyperequest", work_type_request
+            )
+            or holds_permission_on(
+                request.user, "base.change_worktyperequest", work_type_request
+            )
         )
         and not work_type_request.approved
     ):
@@ -5274,8 +5302,12 @@ def work_type_request_bulk_approve(request):
             work_type_request is not None
             and (
                 is_reportingmanger(request, work_type_request)
-                or request.user.has_perm("base.approve_worktyperequest")
-                or request.user.has_perm("base.change_worktyperequest")
+                or holds_permission_on(
+                    request.user, "base.approve_worktyperequest", work_type_request
+                )
+                or holds_permission_on(
+                    request.user, "base.change_worktyperequest", work_type_request
+                )
             )
             and not work_type_request.approved
             and not work_type_request.canceled
@@ -5653,10 +5685,9 @@ def shift_request_view(request):
         "base.view_shiftrequest",
     )
     allocated_requests = ShiftRequest.objects.filter(reallocate_to__isnull=False)
-    if not request.user.has_perm("base.view_shiftrequest"):
-        allocated_requests = allocated_requests.filter(
-            Q(reallocate_to=employee) | Q(employee_id=employee)
-        )
+    allocated_requests = allocated_requests.filter(
+        Q(reallocate_to=employee) | Q(employee_id=employee)
+    )
     allocated_shift_requests = allocated_shift_requests | allocated_requests
 
     requests_ids = json.dumps(
@@ -5749,10 +5780,13 @@ def shift_request_search(request):
     allocated_shift_requests = filtersubordinates(
         request, f.filter(reallocate_to__isnull=False), "base.add_shiftrequest"
     )
-    if not request.user.has_perm("base.view_shiftrequest"):
-        allocated_shift_requests = allocated_shift_requests | f.filter(
-            Q(reallocate_to=employee) | Q(employee_id=employee)
-        )
+    allocated_shift_requests = rows_or_own(
+        request.user,
+        f.filter(reallocate_to__isnull=False),
+        allocated_shift_requests
+        | f.filter(Q(reallocate_to=employee) | Q(employee_id=employee)),
+        "base.view_shiftrequest",
+    )
 
     requests_ids = json.dumps(
         [
@@ -5862,7 +5896,7 @@ def _may_moderate_request_comment(request, comment, parent):
     employee = user.employee_get
     if employee is not None and employee == comment.employee_id:
         return True
-    if user.has_perm("base.delete_baserequestfile"):
+    if holds_permission_on(user, "base.delete_baserequestfile", comment):
         return True
     return employee is not None and bool(check_manager(employee, parent.employee_id))
 
@@ -6042,7 +6076,7 @@ def shift_request_cancel(request, id):
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
     if not (
         is_reportingmanger(request, shift_request)
-        or request.user.has_perm("base.cancel_shiftrequest")
+        or holds_permission_on(request.user, "base.cancel_shiftrequest", shift_request)
         or shift_request.employee_id == request.user.employee_get
         and shift_request.approved == False
     ):
@@ -6150,7 +6184,9 @@ def shift_request_bulk_cancel(request):
             and not shift_request.canceled
             and (
                 is_reportingmanger(request, shift_request)
-                or request.user.has_perm("base.cancel_shiftrequest")
+                or holds_permission_on(
+                    request.user, "base.cancel_shiftrequest", shift_request
+                )
                 or shift_request.employee_id == request.user.employee_get
                 and shift_request.approved == False
             )
@@ -6200,8 +6236,8 @@ def shift_request_approve(request, id):
     if not (
         (
             is_reportingmanger(request, shift_request)
-            or user.has_perm("base.approve_shiftrequest")
-            or user.has_perm("base.change_shiftrequest")
+            or holds_permission_on(user, "base.approve_shiftrequest", shift_request)
+            or holds_permission_on(user, "base.change_shiftrequest", shift_request)
         )
         and not shift_request.approved
     ):
@@ -6294,8 +6330,12 @@ def shift_request_bulk_approve(request):
             shift_request is not None
             and (
                 is_reportingmanger(request, shift_request)
-                or request.user.has_perm("base.approve_shiftrequest")
-                or request.user.has_perm("base.change_shiftrequest")
+                or holds_permission_on(
+                    request.user, "base.approve_shiftrequest", shift_request
+                )
+                or holds_permission_on(
+                    request.user, "base.change_shiftrequest", shift_request
+                )
             )
             and not shift_request.approved
             and not shift_request.canceled
@@ -6795,6 +6835,10 @@ def update_announcement_expire_days(request):
     if request.method == "POST":
         setting_id = request.POST.get("setting_id")
         days = request.POST.get("days")
+        setting = AnnouncementExpire.objects.filter(id=setting_id).first()
+        if setting is not None and not may_write_record(request.user, setting):
+            messages.error(request, _("Select a company to change this setting."))
+            return HorillaRedirect(request)
         updated = AnnouncementExpire.objects.filter(id=setting_id).update(days=days)
         if updated:
             messages.success(request, _("Default expire days updated."))
@@ -7081,6 +7125,7 @@ def _history_tracking_settings_context(request, company):
 
 @login_required
 @permission_required("horilla_audit.change_historytrackingfields")
+@company_setting
 def history_field_settings(request):
     """
     Save Work Information Tracking settings for the currently selected company.
@@ -7151,6 +7196,7 @@ def history_field_settings(request):
 @login_required
 @hx_request_required
 @permission_required("horilla_audit.change_accountblockunblock")
+@shared_setting
 def enable_account_block_unblock(request):
     if request.method == "POST":
         enabled = request.POST.get("enable_block_account") == "on"
@@ -7175,6 +7221,7 @@ def enable_account_block_unblock(request):
 @login_required
 @hx_request_required
 @permission_required("employee.change_employee")
+@shared_setting
 def enable_profile_edit_feature(request):
 
     if request.method == "POST":
@@ -7235,6 +7282,7 @@ def default_export_access_settings_view(request):
 @login_required
 @hx_request_required
 @permission_required("base.change_defaultexportpermission")
+@company_setting
 def enable_default_export_access(request):
     if request.method == "POST":
         enabled = request.POST.get("enable_export_access") == "on"
@@ -7259,6 +7307,7 @@ def enable_default_export_access(request):
 @login_required
 @hx_request_required
 @permission_required("base.change_forcepasswordchangesetting")
+@company_setting
 def enable_force_password_change(request):
     """
     Turn the forced password change for new employees on or off for the
@@ -7297,6 +7346,7 @@ def enable_force_password_change(request):
 
 @login_required
 @permission_required("base.change_companylanguagesetting")
+@company_setting
 def update_language_settings(request):
     """
     Handles the "Enable Languages" form on the System Preferences page.
@@ -7348,13 +7398,19 @@ def shift_select(request):
     shifts = ShiftRequest.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("base.view_shiftrequest"):
+        if holds_everywhere(request.user, "base.view_shiftrequest"):
             shifts = ShiftRequest.objects.all()
         else:
             shifts = ShiftRequest.objects.filter(
                 employee_id__employee_user_id=request.user
             ) | ShiftRequest.objects.filter(
                 employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            shifts = rows_or_own(
+                request.user,
+                ShiftRequest.objects.all(),
+                shifts,
+                "base.view_shiftrequest",
             )
 
     shift_ids = [str(shift.id) for shift in shifts]
@@ -7397,13 +7453,19 @@ def work_type_select(request):
     work_types = WorkTypeRequest.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("base.view_worktyperequest"):
+        if holds_everywhere(request.user, "base.view_worktyperequest"):
             work_types = WorkTypeRequest.objects.all()
         else:
             work_types = WorkTypeRequest.objects.filter(
                 employee_id__employee_user_id=request.user
             ) | WorkTypeRequest.objects.filter(
                 employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            work_types = rows_or_own(
+                request.user,
+                WorkTypeRequest.objects.all(),
+                work_types,
+                "base.view_worktyperequest",
             )
 
     work_ids = [str(work.id) for work in work_types]
@@ -8645,6 +8707,7 @@ def reorder_dashboard_charts(request):
 
 @login_required
 @permission_required("base.add_biometricattendance")
+@company_setting(methods=("GET",))
 def activate_biometric_attendance(request):
     if request.method == "GET":
         is_installed = request.GET.get("is_installed")
@@ -8792,9 +8855,12 @@ def _resolve_holiday_company(value, selected_company=None):
         return None, _(
             "Company is required and must match the selected company '{}'."
         ).format(selected_company.company)
+    user = getattr(getattr(_thread_locals, "request", None), "user", None)
     if not name:
+        if user is not None and not may_write_company(user, None):
+            return None, _("Company is required.")
         return None, None
-    company = Company.objects.filter(company__iexact=name).first()
+    company = companies_to_choose(user).filter(company__iexact=name).first()
     if company is None:
         return None, _("Company '{}' does not exist.").format(name)
     if selected_company and company.pk != selected_company.pk:
@@ -9169,6 +9235,9 @@ def holiday_update(request, obj_id):
     else:
         previous_data = unquote(query_string)
     holiday = Holidays.objects.get(id=obj_id)
+    if not may_write_record(request.user, holiday):
+        messages.error(request, _("This holiday is used by other companies too."))
+        return HorillaRedirect(request)
     form = HolidayForm(instance=holiday)
     if request.method == "POST":
         form = HolidayForm(request.POST, instance=holiday)
@@ -9199,8 +9268,12 @@ def holiday_delete(request, obj_id):
     """
     query_string = request.GET.urlencode()
     try:
-        Holidays.objects.get(id=obj_id).delete()
-        messages.success(request, _("Holidays deleted successfully.."))
+        holiday = Holidays.objects.get(id=obj_id)
+        if may_write_record(request.user, holiday):
+            holiday.delete()
+            messages.success(request, _("Holidays deleted successfully.."))
+        else:
+            messages.error(request, _("This holiday is used by other companies too."))
     except Holidays.DoesNotExist:
         messages.error(request, _("Holidays not found."))
     except ProtectedError:
@@ -9224,7 +9297,12 @@ def bulk_holiday_delete(request):
             ids = json.loads(ids[0])
         except ValueError:
             ids = []
-    deleted_count = Holidays.objects.filter(id__in=ids).delete()[0]
+    allowed = [
+        holiday.pk
+        for holiday in Holidays.objects.filter(id__in=ids)
+        if may_write_record(request.user, holiday)
+    ]
+    deleted_count = Holidays.objects.filter(id__in=allowed).delete()[0]
     messages.success(
         request, _("{} Holidays have been successfully deleted.".format(deleted_count))
     )
@@ -9389,6 +9467,11 @@ def company_leave_update(request, id):
     POST : return company leave view template
     """
     company_leave = CompanyLeaves.objects.get(id=id)
+    if not may_write_record(request.user, company_leave):
+        messages.error(
+            request, _("This weekly off day is used by other companies too.")
+        )
+        return HorillaRedirect(request)
     form = CompanyLeaveForm(instance=company_leave)
     if request.method == "POST":
         form = CompanyLeaveForm(request.POST, instance=company_leave)
@@ -9419,8 +9502,14 @@ def company_leave_delete(request, id):
     """
     query_string = request.GET.urlencode()
     try:
-        CompanyLeaves.objects.get(id=id).delete()
-        messages.success(request, _("Company leave deleted successfully.."))
+        company_leave = CompanyLeaves.objects.get(id=id)
+        if may_write_record(request.user, company_leave):
+            company_leave.delete()
+            messages.success(request, _("Company leave deleted successfully.."))
+        else:
+            messages.error(
+                request, _("This weekly off day is used by other companies too.")
+            )
     except CompanyLeaves.DoesNotExist:
         messages.error(request, _("Company leave not found."))
     except ProtectedError:

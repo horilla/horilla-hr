@@ -803,3 +803,14 @@ def escapejs_template(value):
     escapes ``$``, which ``escapejs`` leaves alone and which starts ``${...}``.
     """
     return mark_safe(escapejs(value).replace("$", "\\u0024"))
+
+
+@register.filter("may_write_record")
+def may_write_record_filter(record):
+    """May the signed-in user change or delete this record, which can count for several
+    companies?"""
+    from horilla.company_scope import may_write_record
+    from horilla.horilla_middlewares import _thread_locals
+
+    request = getattr(_thread_locals, "request", None)
+    return request is None or may_write_record(request.user, record)

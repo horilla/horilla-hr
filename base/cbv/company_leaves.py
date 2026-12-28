@@ -14,6 +14,8 @@ from django.utils.translation import gettext_lazy as _
 from base.filters import CompanyLeaveFilter
 from base.forms import CompanyLeaveForm
 from base.models import CompanyLeaves
+from horilla.company_scope import may_write_record
+from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     AddOrChangePermissionMixin,
     login_required,
@@ -140,6 +142,15 @@ class CompanyleaveFormView(AddOrChangePermissionMixin, HorillaFormView):
     form_class = CompanyLeaveForm
     model = CompanyLeaves
     new_display_title = _("Create Weekly Off Days")
+
+    def dispatch(self, request, *args, **kwargs):
+        row = CompanyLeaves.objects.filter(pk=self.kwargs.get("pk")).first()
+        if row is not None and not may_write_record(request.user, row):
+            messages.error(
+                request, _("This weekly off day is used by other companies too.")
+            )
+            return HorillaRedirect(request)
+        return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
