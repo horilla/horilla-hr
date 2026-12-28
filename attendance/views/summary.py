@@ -77,6 +77,7 @@ from horilla.decorators import hx_request_required, login_required, manager_can_
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.readable_rows import readable_rows
 
 # ---------------------------------------------------------------------------
 # Internal helpers
@@ -1506,8 +1507,11 @@ def attendance_monthly_summary(request):
         "selected_companies": Company.objects.filter(
             pk__in=request.GET.getlist("employee_work_info__company_id")
         ),
-        "selected_reporting_managers": Employee.objects.filter(
-            pk__in=request.GET.getlist("employee_work_info__reporting_manager_id")
+        "selected_reporting_managers": readable_rows(
+            request,
+            Employee.objects.filter(
+                pk__in=request.GET.getlist("employee_work_info__reporting_manager_id")
+            ),
         ),
         "selected_tags": EmployeeTag.objects.filter(
             pk__in=request.GET.getlist("employee_work_info__tags")

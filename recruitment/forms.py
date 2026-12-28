@@ -1598,6 +1598,13 @@ class StageChangeForm(forms.ModelForm):
             "stage_id",
         ]
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A candidate moves between the stages of their own recruitment.
+        self.fields["stage_id"].queryset = Stage.objects.filter(
+            recruitment_id=self.instance.recruitment_id_id
+        )
+
 
 class LinkedInAccountForm(KeepSavedSecretsMixin, BaseModelForm):
     """

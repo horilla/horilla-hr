@@ -14,14 +14,13 @@ from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.context_processors import intial_notice_period
 from base.methods import closest_numbers, eval_validate, paginator_qry, sortby
 from base.models import Department, JobPosition
 from base.views import general_settings
 from employee.models import Employee
-from horilla.http.values import request_values
 from horilla import horilla_middlewares
 from horilla.decorators import (
     hx_request_required,
@@ -32,8 +31,10 @@ from horilla.decorators import (
 )
 from horilla.group_by import group_by_queryset as group_by
 from horilla.http.response import HorillaRedirect
+from horilla.http.values import request_values
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.privilege import can_modify_employee_account
+from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -82,6 +83,7 @@ from offboarding.scope import (
     CHANGE_PERM,
     can_manage_offboarding_employee,
     can_update_employee_task,
+    can_view_offboarding,
     managed_offboarding_ids,
     manages_offboarding,
     manages_offboarding_task,
@@ -90,7 +92,6 @@ from offboarding.scope import (
     visible_offboarding_employees,
     visible_offboardings,
 )
-from horilla.write_rules import own_write_rule
 
 logger = logging.getLogger(__name__)
 
@@ -549,6 +550,12 @@ def change_stage(request):
             request,
             _("Some employees were not moved: you do not manage that change."),
         )
+    # Both answers below are the board of that offboarding.
+    if not (
+        request.user.has_perm(CHANGE_PERM)
+        or can_view_offboarding(request.user, stage.offboarding_id)
+    ):
+        return HttpResponse()
     employees = _movable_to_stage(request, employees, stage)
 
     blocked_message = _blocked_required_tasks_message(employees, stage)

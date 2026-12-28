@@ -639,8 +639,11 @@ def get_key_instances(model, data_dict, filter_class=None):
                         related_model.objects.filter(**{field_name: related_id})
                     ).first()
 
-                    # Store the filtered instance back in data_dict
-                    data_dict[related_name] = [str(filtered_instance)]
+                    # Store the filtered instance back in data_dict; a record
+                    # the user may not read is named by its kind.
+                    data_dict[related_name] = [
+                        str(filtered_instance or related_model._meta.verbose_name)
+                    ]
 
     # Get all the fields in the argument model
     model_fields = model._meta.get_fields()
@@ -778,7 +781,7 @@ def get_key_instances(model, data_dict, filter_class=None):
     if "id" in data_dict:
         id = data_dict["id"][0]
         object = readable_in_this_request(model.objects.filter(id=id)).first()
-        object = str(object)
+        object = str(object or model._meta.verbose_name)
         del data_dict["id"]
         data_dict["Object"] = [object]
     keys_to_remove = [

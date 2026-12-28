@@ -221,6 +221,7 @@ class FilterTagTests(RecordsCase):
             with self.subTest(model=model, tags=tags):
                 for user in (self.employee_user, self.manager_user):
                     self.assertNotIn(NAME, str(self.names(user, model, tags)))
+                    self.assertNotIn("None", self.names(user, model, tags))
                 self.assertIn(NAME, str(self.names(self.super_user, model, tags)))
 
     def test_a_recruitment_manager_sees_the_names_of_the_own_recruitment(self):

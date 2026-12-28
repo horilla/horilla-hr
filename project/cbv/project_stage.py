@@ -71,8 +71,12 @@ class ProjectStageCreateForm(HorillaFormView):
                 request.GET.get("project"),
                 self.kwargs.get("project_id"),
             )
-            if value and str(value).isdigit()
+            if value
         ]
+        if not all(
+            str(value).isascii() and str(value).isdecimal() for value in project_ids
+        ):
+            return HorillaRedirect(request, message=_("Something went wrong!"))
         projects = list(Project.objects.filter(id__in=project_ids))
         if len(projects) != len({str(value) for value in project_ids}):
             return HorillaRedirect(request, message=_("Something went wrong!"))

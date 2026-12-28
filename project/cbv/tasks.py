@@ -369,8 +369,10 @@ class TaskCreateForm(HorillaFormView):
         to those who may add tasks to it, or who edit a task it already holds."""
         for key in ("dynamic_project", "project_id"):
             value = request.GET.get(key)
-            if not value or not str(value).isdigit():
+            if not value or value == "dynamic_create":
                 continue
+            if not (value.isascii() and value.isdecimal()):
+                return False
             project = Project.objects.filter(pk=value).first()
             if project is None or can_manage_project_content(
                 request.user, project, "project.add_task"

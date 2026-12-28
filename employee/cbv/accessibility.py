@@ -463,7 +463,11 @@ def export_data_accessibility(
     """
     To export individual employee data
     """
-    return any(apps.is_installed(app) for app in ("leave", "payroll", "attendance"))
+    if not any(apps.is_installed(app) for app in ("leave", "payroll", "attendance")):
+        return False
+    return request.user.has_perm("employee.change_employee") or check_manager(
+        request.user.employee_get, instance
+    )
 
 
 def allocations_accessibility(

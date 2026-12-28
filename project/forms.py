@@ -14,7 +14,7 @@ from base.forms import ModelForm
 from base.models import Company
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
-from project.methods import employees_for_project
+from project.methods import employees_for_project, visible_tasks
 
 from .models import *
 
@@ -317,6 +317,10 @@ class TaskAllForm(ModelForm):
             else:
                 projects = Project.objects.filter(id=self.instance.project.id)
             self.fields["project"].queryset = projects
+        # The stages of the projects this form offers, and of no other project.
+        self.fields["stage"].queryset = ProjectStage.objects.filter(
+            project__in=projects.values("pk")
+        )
 
         # Task Managers/Members must belong to the same company as the project
         project_value = self.data.get("project") if self.data else None
@@ -382,6 +386,10 @@ class TimeSheetForm(ModelForm):
                 | Q(task__task_managers=employee)
             ).distinct()
             self.fields["project_id"].queryset = projects
+            self.fields["task_id"].queryset = Task.objects.filter(
+                Q(pk__in=visible_tasks(request.user).values("pk"))
+                | Q(pk=self.instance.task_id_id)
+            )
 
 
 class TimesheetInTaskForm(ModelForm):

@@ -305,6 +305,7 @@
                                     class="oh-sticky-table__td oh-sticky-table__right"
                                 >
                                     <div class="oh-btn-group">
+                                        {% if perms.employee.change_employee or request.user|check_manager:emp %}
                                         {% if "leave"|app_installed or "payroll"|app_installed or "attendance"|app_installed %}
                                             <button
                                                 type="button"
@@ -318,6 +319,7 @@
                                             >
                                                 <ion-icon name="download-outline"></ion-icon>
                                             </button>
+                                        {% endif %}
                                         {% endif %}
 
                                         <button

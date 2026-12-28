@@ -134,6 +134,19 @@ def _offboardings(request, employee, queryset):
     )
 
 
+def _offboarding_stages(request, employee, queryset):
+    from offboarding.models import Offboarding
+
+    readable = _offboardings(request, employee, Offboarding.objects.all())
+    return queryset.filter(offboarding_id__in=readable.values("pk"))
+
+
+def _document_requests(request, employee, queryset):
+    from horilla_documents.access import visible_document_requests
+
+    return visible_document_requests(request, queryset)
+
+
 def _tickets(request, employee, queryset):
     """The same people as ``helpdesk.methods.can_view_ticket``."""
     from helpdesk.models import DepartmentManager
@@ -226,11 +239,14 @@ ROW_RULES = {
     "leave.compensatoryleaverequest": _own_and_reports,
     "leave.leaveallocationrequest": _own_and_reports,
     "leave.leaverequest": _own_and_reports,
+    "horilla_documents.documentrequest": _document_requests,
     "offboarding.offboarding": _offboardings,
+    "offboarding.offboardingstage": _offboarding_stages,
     "onboarding.onboardingstage": _onboarding_stages,
     "onboarding.onboardingtask": _onboarding_tasks,
     "payroll.contract": _own,
     "payroll.payslip": _own,
+    "pms.employeekeyresult": _performance,
     "pms.employeeobjective": _performance,
     "pms.feedback": _performance,
     "pms.keyresult": _key_results,
@@ -249,6 +265,11 @@ ROW_RULES = {
     "recruitment.stage": _recruitment_stages,
     "recruitment.surveytemplate": _for_recruiters,
 }
+
+
+def has_row_rule(model):
+    """Is there a rule for the rows of ``model``, for whoever has no permission?"""
+    return model._meta.label_lower in ROW_RULES
 
 
 def readable_rows(request, queryset, permission=None):

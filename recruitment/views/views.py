@@ -2283,6 +2283,14 @@ def candidate_update(request, cand_id, **kwargs):
                         + "</script>"
                     )
                 return redirect(path)
+        if not any(request.user.has_perm(perm) for perm in edit_perms):
+            # The recruitments the user may move the candidate to (checked above).
+            # Narrowed for the page only: clean() reads the posted recruitment.
+            field = form.fields["recruitment_id"]
+            field.queryset = field.queryset.filter(
+                Q(pk=current_recruitment_id)
+                | Q(pk__in=visible_recruitments(request.user).values("pk"))
+            )
         onboarding_container_mode = _onboarding_container_request(request)
         return render(
             request,

@@ -670,8 +670,25 @@ class TimeSheetFormView(HorillaFormView):
             self.form.fields["project_id"].queryset = projects
         return context
 
+    def _may_save(self, form):
+        """The rule of ``_may_log`` on what the form read from the request: it also
+        accepts an id that is written in another way."""
+        task = form.cleaned_data.get("task_id")
+        employee = form.cleaned_data.get("employee_id")
+        project = form.cleaned_data.get("project_id")
+        if task is None or employee is None:
+            return False
+        if project is not None and project.pk != task.project_id:
+            return False
+        perm = (
+            "project.change_timesheet" if form.instance.pk else "project.add_timesheet"
+        )
+        return can_log_time(self.request.user, employee, task, perm)
+
     def form_valid(self, form: TimeSheetForm) -> HttpResponse:
         if form.is_valid():
+            if not self._may_save(form):
+                return handle_no_permission(self.request)
             if form.instance.pk:
                 message = _(f"{self.form.instance} Updated")
             else:

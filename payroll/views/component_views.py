@@ -612,7 +612,7 @@ def view_single_deduction(request, deduction_id):
 
 @login_required
 @hx_request_required
-@permission_required("payroll.view_allowance")
+@permission_required("payroll.view_deduction")
 def filter_deduction(request):
     """
     This method is used search the deduction

@@ -8,6 +8,7 @@ import uuid
 
 from django import forms
 from django.core.exceptions import ValidationError
+from django.db.models import Q
 from django.forms import ModelForm
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
@@ -17,6 +18,7 @@ from base.methods import (
     check_manager,
     filtersubordinatesemployeemodel,
     is_reportingmanager,
+    own_people_ids,
     reload_queryset,
 )
 from base.models import Company
@@ -776,12 +778,16 @@ class FeedbackForm(HorillaModelForm):
                 perm="pms.add_feedback",
             )
 
-        self.fields["employee_id"].queryset = (
-            employee_queryset | Employee.objects.filter(employee_user_id=request.user)
-        )
         self.fields["employee_id"].widget.attrs["onchange"] = "get_collegues($(this))"
 
         reload_queryset(self.fields)
+        # After reload_queryset, which offers every active employee again.
+        self.fields["employee_id"].queryset = Employee.objects.filter(
+            Q(pk__in=employee_queryset.values("pk"))
+            | Q(employee_user_id=user)
+            | Q(pk=self.instance.employee_id_id),
+            is_active=True,
+        )
         # The choices follow the person the review is about: their key results
         # and the people who report to them.
         reviewed = self._reviewed_employee()
@@ -1324,6 +1330,18 @@ class EmployeeBonusPointForm(HorillaModelForm):
             if employee:
                 self.fields["employee_id"].queryset = employee
                 self.initial["employee_id"] = employee.first()
+        # The people clean() accepts, and the one the record is about.
+        perm = (
+            "pms.change_employeebonuspoint"
+            if self.instance.pk
+            else "pms.add_employeebonuspoint"
+        )
+        if not request.user.has_perm(perm):
+            self.fields["employee_id"].queryset = self.fields[
+                "employee_id"
+            ].queryset.filter(
+                Q(pk__in=own_people_ids(request)) | Q(pk=self.instance.employee_id_id)
+            )
 
     def clean(self):
         cleaned_data = super().clean()

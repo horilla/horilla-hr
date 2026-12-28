@@ -24,6 +24,18 @@ class ManagerRouteTests(PeopleCase):
                 response = self.client_as(persona).get(url, **self.HTMX)
                 self.assertEqual(response.status_code, 200)
 
+    def test_the_export_button_is_offered_to_those_who_may_use_it(self):
+        for persona, offered in (
+            ("employee", set()),
+            ("manager_of_one", {self.report.pk}),
+            ("hr_manager", {self.report.pk, self.colleague.pk}),
+        ):
+            page = self.body(self.client_as(persona), reverse("employees-list"))
+            for person in (self.report, self.colleague):
+                with self.subTest(persona=persona, person=person.pk):
+                    url = reverse("export-data-employee", args=[person.pk])
+                    self.assertEqual(url in page, person.pk in offered)
+
     def test_the_forecast_of_a_rotation(self):
         shift = make_shift("Forecast Shift")
         rotating = RotatingShift.objects.create(

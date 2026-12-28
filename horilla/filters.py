@@ -17,7 +17,7 @@ from django_filters.filterset import FILTER_FOR_DBFIELD_DEFAULTS
 
 from base.methods import reload_queryset
 from horilla.horilla_middlewares import _thread_locals
-from horilla.readable_rows import readable_in_this_request
+from horilla.readable_rows import has_row_rule, readable_in_this_request
 from horilla_views.templatetags.generic_template_filters import getattribute
 from horilla_widgets.generic_ajax import register_ajax_field
 from horilla_widgets.widgets.select_widgets import HorillaAjaxSelectWidget
@@ -192,6 +192,22 @@ class HorillaPaginator(Paginator):
         return self.page
 
 
+class ReadableChoiceIterator(forms.models.ModelChoiceIterator):
+    """
+    The options of a select in a filter: the rows the caller may see by name. They are
+    read when the page is written, since some filters are made before any request. The
+    filter itself still applies as asked.
+    """
+
+    @property
+    def queryset(self):
+        return readable_in_this_request(self._rows)
+
+    @queryset.setter
+    def queryset(self, rows):
+        self._rows = rows
+
+
 class HorillaFilterSet(FilterSet):
     """
     HorillaFilterSet
@@ -318,6 +334,7 @@ class HorillaFilterSet(FilterSet):
         for key, value in self.verbose_name.items():
             self.form.fields[key].label = value
         self._apply_ajax_fields()
+        self._limit_select_options()
         # custom_filter_fields/custom_filter_rows: the Advanced section's
         # "+ Add filter" builder (see _build_custom_filter_fields,
         # _extract_custom_filter_rows below). Built here so every
@@ -391,6 +408,18 @@ class HorillaFilterSet(FilterSet):
                 ]
             else:
                 field.queryset = field.queryset.none()
+
+    def _limit_select_options(self):
+        """A select that writes its options into the page follows the same rule as
+        one that searches for them (see horilla.readable_rows)."""
+        for name, field in self.form.fields.items():
+            if (
+                name not in self.ajax_fields
+                and isinstance(field, forms.ModelChoiceField)
+                and has_row_rule(field.queryset.model)
+            ):
+                field.iterator = ReadableChoiceIterator
+                field.widget.choices = field.choices
 
     def _build_custom_filter_fields(self):
         """

@@ -222,6 +222,15 @@ class OnboardingViewTaskForm(ModelForm):
             label=_("Task Managers"),
         )
         reload_queryset(self.fields)
+        # A task of a stage is for the candidates of that recruitment.
+        stage = self.initial.get("stage_id")
+        self.fields["candidates"].queryset = (
+            self.fields["candidates"].queryset.filter(
+                recruitment_id=stage.recruitment_id_id
+            )
+            if isinstance(stage, OnboardingStage)
+            else Candidate.objects.none()
+        )
 
 
 class OnboardingTaskForm(ModelForm):
@@ -453,6 +462,13 @@ class StageChangeForm(forms.ModelForm):
         fields = [
             "onboarding_stage_id",
         ]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A candidate moves between the stages of their own recruitment.
+        self.fields["onboarding_stage_id"].queryset = OnboardingStage.objects.filter(
+            recruitment_id__candidate=self.instance.candidate_id_id
+        )
 
     def clean(self):
         cleaned_data = super().clean()

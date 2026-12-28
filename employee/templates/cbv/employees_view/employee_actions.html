@@ -1,6 +1,7 @@
 {% load i18n basefilters horillafilters %}
 
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
+	{% if perms.employee.change_employee or request.user|check_manager:instance %}
 	{% if "leave"|app_installed or "payroll"|app_installed or "attendance"|app_installed %}
         <button
             type="button"
@@ -14,6 +15,7 @@
         >
             <ion-icon name="download-outline"></ion-icon>
         </button>
+	{% endif %}
 	{% endif %}
 
 	{% if perms.employee.change_employee or request.user|check_manager:instance %}

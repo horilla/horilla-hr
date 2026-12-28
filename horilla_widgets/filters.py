@@ -8,7 +8,7 @@ import django_filters
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 
-from base.methods import filtersubordinatesemployeemodel
+from base.methods import filtersubordinatesemployeemodel, own_people_ids
 from base.models import (
     Company,
     Department,
@@ -228,9 +228,22 @@ class EmployeePickerFilter(django_filters.FilterSet):
         field_name=f"{WORK_INFO}date_joining", lookup_expr="lte"
     )
 
+    # Questions about personal data: about everybody with the view permission, else
+    # about the caller and their reports. The employee list has the same rule.
+    PRIVATE_FILTERS = ("gender", "country", "joined_from", "joined_till")
+
     class Meta:
         model = Employee
         fields = []
+
+    def filter_queryset(self, queryset):
+        """Narrow the people when a private filter is used without the permission."""
+        queryset = super().filter_queryset(queryset)
+        if not any(self.form.cleaned_data.get(name) for name in self.PRIVATE_FILTERS):
+            return queryset
+        if self.request is None or self.request.user.has_perm("employee.view_employee"):
+            return queryset
+        return queryset.filter(pk__in=own_people_ids(self.request))
 
     def filter_name_or_badge(self, queryset, name, value):
         """Match a comma-separated list of names or badge ids."""
