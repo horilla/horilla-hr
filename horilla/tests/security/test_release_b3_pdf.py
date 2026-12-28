@@ -15,7 +15,8 @@ from django.urls import reverse
 from PIL import Image
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from horilla.pdf import PDFError, html_to_pdf, image_source
+from base.methods import generate_pdf
+from horilla.pdf import PDFError, _prepared, html_to_pdf, image_source
 from horilla.testkit.factories import make_payslip
 from horilla.tests.security.base import SecurityProofCase
 from horilla_documents.models import Document
@@ -143,26 +144,40 @@ class MediaPictureTests(SecurityProofCase):
         settings.enable()
         self.addCleanup(settings.disable)
 
-    def test_a_private_picture_is_shown_to_its_readers_only(self):
+    def test_a_private_picture_is_not_put_into_a_letter(self):
+        """Not by anybody: the letter goes to somebody else than its writer."""
         document = Document.objects.create(
             title="Passport",
             employee_id=self.colleague,
             document=ContentFile(picture(), name="passport.png"),
         )
         page = f'<p>Text</p><img src="/media/{document.document.name}">'
-        for reader, shown in (
-            (self.users["colleague"], 1),
-            (self.users["superuser"], 1),
-            (self.users["employee"], 0),
-            (None, 0),
-        ):
-            with self.subTest(reader=str(reader)):
-                self.assertEqual(pictures(html_to_pdf(page, user=reader)), shown)
+        for persona in ("superuser", "colleague"):
+            client = self.client_as(persona)
+            client.get("/")
+            with self.subTest(persona=persona):
+                content = generate_pdf(page, {}, title="Letter").content
+                self.assertIn("Text", text(content))
+                self.assertEqual(pictures(content), 0)
+
+    def test_only_pictures_of_a_sensible_kind_and_size(self):
+        small, eps = io.BytesIO(), io.BytesIO()
+        Image.new("RGB", (20, 20), "red").save(small, "JPEG")
+        Image.new("RGB", (20, 20), "red").save(eps, "EPS")
+        for content, shown in ((small, 1), (eps, 0)):
+            data = base64.b64encode(content.getvalue()).decode()
+            page = f'<p>Text</p><img src="data:image/png;base64,{data}">'
+            self.assertEqual(pictures(html_to_pdf(page)), shown)
+            if shown:
+                with mock.patch("horilla.pdf.MAX_IMAGE_PIXELS", 100):
+                    self.assertEqual(pictures(html_to_pdf(page)), 0)
+                with mock.patch("horilla.pdf.MAX_IMAGES", 2):
+                    self.assertEqual(_prepared(page * 5).count("<img"), 2)
 
     def test_a_way_out_of_the_media_folder_is_refused(self):
         page = '<p>Text</p><img src="/media/base/company/icon/../../../x.png">'
         with mock.patch.object(default_storage, "open", side_effect=AssertionError):
-            content = html_to_pdf(page, user=self.users["superuser"])
+            content = html_to_pdf(page)
         self.assertEqual(pictures(content), 0)
 
     def test_the_logo_of_the_company(self):

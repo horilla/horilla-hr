@@ -591,7 +591,7 @@ class PayslipPDFAPIView(APIView):
 
         if request.GET.get("format", "").lower() == "pdf":
             try:
-                pdf_bytes = html_to_pdf(html, user=user)
+                pdf_bytes = html_to_pdf(html)
             except PDFError:
                 return Response(
                     {"detail": _("The PDF could not be made.")},

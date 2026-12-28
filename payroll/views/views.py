@@ -1552,18 +1552,15 @@ def generate_payslip_pdf(template_path, context, html=False):
         HttpResponse: A response with the generated PDF file or raw HTML.
     """
 
-    from horilla.horilla_middlewares import _thread_locals
-
     try:
         # Render the HTML content from the template and context
         html_content = render_to_string(template_path, context)
-        request = getattr(_thread_locals, "request", None)
 
         # Return raw HTML if requested
         if html:
             return HttpResponse(html_content, content_type="text/html")
 
-        pdf = html_to_pdf(html_content, user=getattr(request, "user", None))
+        pdf = html_to_pdf(html_content)
 
         # Return an HttpResponse containing the PDF content
         response = HttpResponse(pdf, content_type="application/pdf")

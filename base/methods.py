@@ -1750,13 +1750,11 @@ def check_chart_permission(request, charts):
 
 
 def template_pdf(template, context={}, html=False, filename="payslip.pdf"):
-    """The HTML ``template`` as a PDF response, for the person signed in."""
-    from horilla.horilla_middlewares import _thread_locals
+    """The HTML ``template`` as a PDF response."""
     from horilla.pdf import PDFError, html_to_pdf
 
-    user = getattr(getattr(_thread_locals, "request", None), "user", None)
     try:
-        pdf = html_to_pdf(template, user=user)
+        pdf = html_to_pdf(template)
     except PDFError:
         return HttpResponse(_("The PDF could not be made."), status=500)
     response = HttpResponse(pdf, content_type="application/pdf")

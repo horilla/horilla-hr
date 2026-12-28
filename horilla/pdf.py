@@ -5,7 +5,9 @@ HTML to PDF, for payslips, letters and mail attachments.
 laid out by MuPDF, which runs no scripts and opens nothing by itself: no web address, no
 file of the server, no style sheet of another site. A picture is therefore put into the
 page here, and only from three places: the page itself (``data:``), the static files of
-the application, and the media files the reader may open.
+the application, and the media files that are open to everybody (logos, profile
+pictures). A letter is read by somebody else than the person who makes it, so the rights
+of the person signed in do not count.
 
 Styles are simple CSS: text, colours, borders, tables. There is no flexbox and no grid,
 so a template for a PDF uses tables for its layout.
@@ -34,7 +36,10 @@ PAPER = pymupdf.paper_rect("a4")
 PIXELS = {"pt": 96 / 72, "mm": 96 / 25.4, "cm": 96 / 2.54, "in": 96}
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
 MAX_IMAGE_SIDE = 1600
+MAX_IMAGES = 50
+IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "WEBP", "BMP")
 
 BASE_CSS = """
 @page { margin: 38px 38px 57px; }
@@ -80,12 +85,9 @@ class PDFError(Exception):
     """The document could not be made."""
 
 
-def html_to_pdf(html, *, user=None, page_numbers=True):
-    """
-    The bytes of the PDF. ``user`` is who reads the document; without one, only the
-    media files that are open to everybody are shown.
-    """
-    markup = _prepared(html, user)
+def html_to_pdf(html, *, page_numbers=True):
+    """The bytes of the PDF."""
+    markup = _prepared(html)
     try:
         with _one_at_a_time:
             return _laid_out(markup, page_numbers)
@@ -133,7 +135,7 @@ def _laid_out(markup, page_numbers):
     return paper.tobytes(garbage=3, deflate=True)
 
 
-def _prepared(html, user):
+def _prepared(html):
     """The page with its pictures inside and without the parts that are not printed."""
     soup = BeautifulSoup(html or "", "html.parser")
     for tag in soup.find_all(DROPPED_TAGS):
@@ -141,8 +143,8 @@ def _prepared(html, user):
             tag.unwrap()
         else:
             tag.decompose()
-    for image in soup.find_all("img"):
-        source = _picture(image.get("src") or "", user)
+    for number, image in enumerate(soup.find_all("img")):
+        source = _picture(image.get("src") or "") if number < MAX_IMAGES else None
         if source:
             image["src"] = source
         else:
@@ -192,7 +194,7 @@ def _old_attributes(soup):
         tag.name = "div"
 
 
-def _picture(source, user):
+def _picture(source):
     """The picture behind ``source`` as ``data:`` text, or None."""
     source = source.strip()
     if source.startswith("data:"):
@@ -205,7 +207,7 @@ def _picture(source, user):
             return None
     name = _media_name(source)
     if name:
-        return _as_data(_media_file(name, user))
+        return _as_data(_media_file(name))
     if source.startswith(settings.STATIC_URL):
         return _as_data(_static_file(source[len(settings.STATIC_URL) :]))
     path = urlsplit(source).path if _is_own_address(source) else ""
@@ -242,11 +244,10 @@ def _media_name(source):
     return name
 
 
-def _media_file(name, user):
-    from base.media_access import is_open_media, user_can_access_media
+def _media_file(name):
+    from base.media_access import is_open_media
 
-    allowed = user_can_access_media(user, name) if user else is_open_media(name)
-    if not allowed:
+    if not is_open_media(name):
         return None
     try:
         with default_storage.open(name, "rb") as handle:
@@ -265,11 +266,13 @@ def _static_file(name):
 
 
 def _as_data(content):
-    """Any picture Pillow reads, as PNG; None for something else."""
+    """A picture of one of ``IMAGE_FORMATS`` as PNG; None for something else."""
     if not content or len(content) > MAX_IMAGE_BYTES:
         return None
     try:
-        with Image.open(io.BytesIO(content)) as image:
+        with Image.open(io.BytesIO(content), formats=IMAGE_FORMATS) as image:
+            if image.width * image.height > MAX_IMAGE_PIXELS:
+                return None
             image.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE))
             picture = image.convert("RGBA")
         buffer = io.BytesIO()
