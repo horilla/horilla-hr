@@ -23,6 +23,7 @@ from django.views import View
 
 from base.context_processors import intial_notice_period
 from base.methods import eval_validate
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.http.response import HorillaRedirect
 from horilla.methods import (
     get_horilla_model_class,
@@ -685,7 +686,7 @@ def offboarding_pipeline_actions(request, offboarding):
                 """,
             }
         )
-    if request.user.has_perm("offboarding.delete_offboarding"):
+    if holds_permission_on(request.user, "offboarding.delete_offboarding", offboarding):
         actions.append(
             {
                 "action": _("Delete"),
@@ -1101,10 +1102,15 @@ class OffboardingKanbanView(OffboardingBoardMixin, HorillaKanbanView):
 
     def get_kanban_writable_queryset(self):
         queryset = self.get_queryset()
-        if self.request.user.has_perm(CHANGE_PERM):
+        if holds_everywhere(self.request.user, CHANGE_PERM):
             return queryset
-        return queryset.filter(
-            stage_id__offboarding_id__in=managed_offboarding_ids(self.request.user)
+        return rows_or_own(
+            self.request.user,
+            queryset,
+            queryset.filter(
+                stage_id__offboarding_id__in=managed_offboarding_ids(self.request.user)
+            ),
+            CHANGE_PERM,
         )
 
     def kanban_move_item(self):
@@ -1327,7 +1333,9 @@ class OffboardingEmployeeList(HorillaListView):
             )
         context["header_attrs"] = header_attrs
         if stage and (
-            self.request.user.has_perm("offboarding.add_offboardingtask")
+            holds_permission_on(
+                self.request.user, "offboarding.add_offboardingtask", stage
+            )
             or stage.offboarding_id_id in managed_offboarding_ids(self.request.user)
         ):
             context["columns"].append(
@@ -1367,16 +1375,16 @@ class OffboardingEmployeeList(HorillaListView):
 
     def may_move_employees(self, stage):
         user = self.request.user
-        return user.has_perm(
-            CHANGE_PERM
+        return holds_permission_on(
+            user, CHANGE_PERM, stage
         ) or stage.offboarding_id_id in managed_offboarding_ids(user)
 
     def updatable_tasks(self, stage):
         """The tasks of ``stage`` whose status the caller may set."""
         user = self.request.user
         tasks = OffboardingTask.objects.filter(stage_id=stage)
-        if user.has_perm(CHANGE_PERM) or user.has_perm(
-            "offboarding.change_employeetask"
+        if holds_permission_on(user, CHANGE_PERM, stage) or holds_permission_on(
+            user, "offboarding.change_employeetask", stage
         ):
             return list(tasks)
         return [task for task in tasks if manages_offboarding_task(user, task)]
@@ -1508,14 +1516,19 @@ def visible_employee_tasks(request):
     Employee tasks the requesting user is allowed to see
     """
     queryset = EmployeeTask.objects.all()
-    if request.user.has_perm("offboarding.view_offboarding"):
+    if holds_everywhere(request.user, "offboarding.view_offboarding"):
         return queryset
     employee = request.user.employee_get
-    return queryset.filter(
-        Q(task_id__managers=employee)
-        | Q(task_id__stage_id__managers=employee)
-        | Q(task_id__stage_id__offboarding_id__managers=employee)
-    ).distinct()
+    return rows_or_own(
+        request.user,
+        queryset,
+        queryset.filter(
+            Q(task_id__managers=employee)
+            | Q(task_id__stage_id__managers=employee)
+            | Q(task_id__stage_id__offboarding_id__managers=employee)
+        ).distinct(),
+        "offboarding.view_offboarding",
+    )
 
 
 @method_decorator(login_required, name="dispatch")

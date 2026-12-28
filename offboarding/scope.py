@@ -21,6 +21,7 @@ from django.db import transaction
 from django.db.models import Q
 
 from employee.models import Employee
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.privilege import can_modify_employee_account
 from offboarding.models import (
     Offboarding,
@@ -41,7 +42,7 @@ def can_add_to_offboarding(user, offboarding):
     """May ``user`` add employees to ``offboarding``?"""
     if offboarding is None:
         return False
-    if user.has_perm(ADD_PERM):
+    if holds_permission_on(user, ADD_PERM, offboarding):
         return True
     employee = _employee(user)
     return employee is not None and offboarding.managers.filter(pk=employee.pk).exists()
@@ -72,7 +73,7 @@ def managed_offboarding_ids(user):
 def manages_offboarding(user, offboarding, perm):
     """May ``user`` change the set-up of ``offboarding`` (its stages and their
     order)? The permission ``perm``, or being one of its managers."""
-    if user.has_perm(perm):
+    if holds_permission_on(user, perm, offboarding):
         return True
     employee = _employee(user)
     return employee is not None and offboarding.managers.filter(pk=employee.pk).exists()
@@ -96,7 +97,7 @@ def visible_offboardings(user, queryset=None):
     stage or a task) and the one they are leaving through."""
     if queryset is None:
         queryset = Offboarding.objects.all()
-    if user.has_perm("offboarding.view_offboarding"):
+    if holds_everywhere(user, "offboarding.view_offboarding"):
         return queryset
     employee = _employee(user)
     if employee is None:
@@ -107,7 +108,9 @@ def visible_offboardings(user, queryset=None):
             "stage_id__offboarding_id", flat=True
         )
     )
-    return queryset.filter(pk__in=ids)
+    return rows_or_own(
+        user, queryset, queryset.filter(pk__in=ids), "offboarding.view_offboarding"
+    )
 
 
 def can_view_offboarding(user, offboarding):
@@ -124,7 +127,7 @@ def scope_stage_move(user, employees, stage):
     # A stage move never crosses offboardings: the pipeline only offers the
     # stages of the employee's own offboarding.
     employees = employees.filter(stage_id__offboarding_id=stage.offboarding_id_id)
-    if not user.has_perm(CHANGE_PERM):
+    if not holds_permission_on(user, CHANGE_PERM, stage):
         if stage.offboarding_id_id not in managed_offboarding_ids(user):
             employees = employees.none()
         elif stage.type == "archived":
@@ -184,23 +187,28 @@ def may_cross_archived_stage(user, leaver, stage):
     current = leaver.stage_id
     if current == stage or not (is_archived_stage(current) or is_archived_stage(stage)):
         return True
-    return user.has_perm(CHANGE_PERM) and can_modify_employee_account(
-        user, leaver.employee_id, CHANGE_PERM
-    )
+    return holds_permission_on(
+        user, CHANGE_PERM, leaver
+    ) and can_modify_employee_account(user, leaver.employee_id, CHANGE_PERM)
 
 
 def visible_offboarding_employees(user, queryset):
     """The part of ``queryset`` (OffboardingEmployee) ``user`` may see: all of it
     with the view permission, otherwise the caller's own record and the records
     of the offboardings they manage (directly, through a stage or a task)."""
-    if user.has_perm("offboarding.view_offboarding"):
+    if holds_everywhere(user, "offboarding.view_offboarding"):
         return queryset
     employee = _employee(user)
     if employee is None:
         return queryset.none()
-    return queryset.filter(
-        Q(stage_id__offboarding_id__in=_readable_offboarding_ids(user))
-        | Q(employee_id=employee)
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(stage_id__offboarding_id__in=_readable_offboarding_ids(user))
+            | Q(employee_id=employee)
+        ),
+        "offboarding.view_offboarding",
     )
 
 
@@ -208,7 +216,7 @@ def can_view_offboarding_employee(user, offboarding_employee):
     """May ``user`` open the offboarding record of an employee? The view
     permission, the employee themselves, or a manager of that offboarding, of
     one of its stages or of one of its tasks."""
-    if user.has_perm("offboarding.view_offboarding"):
+    if holds_permission_on(user, "offboarding.view_offboarding", offboarding_employee):
         return True
     employee = _employee(user)
     if employee is None:
@@ -236,7 +244,7 @@ def can_manage_offboarding_employee(user, offboarding_employee, perm):
     of its stages or of one of its tasks. The leaver is not included."""
     if offboarding_employee is None:
         return False
-    if user.has_perm(perm):
+    if holds_permission_on(user, perm, offboarding_employee):
         return True
     employee = _employee(user)
     stage = offboarding_employee.stage_id
@@ -273,7 +281,7 @@ def can_update_employee_task(user, employee_task):
     """May ``user`` change the status of one assigned task? The permission, the
     leaver the task is assigned to, or a manager of the task, its stage or its
     offboarding."""
-    if user.has_perm("offboarding.change_employeetask"):
+    if holds_permission_on(user, "offboarding.change_employeetask", employee_task):
         return True
     employee = _employee(user)
     if employee is None:

@@ -12,6 +12,11 @@ from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import TemplateView
 
+from horilla.company_scope import (
+    holds_permission_on,
+    work_in_company_of,
+    work_where_held,
+)
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla_views.generic.cbv.views import (
     HorillaCardView,
@@ -205,7 +210,7 @@ class SurveyTabs(HorillaTabView):
     def get(self, request, *args, **kwargs):
         self.survey = get_object_or_404(Survey, pk=kwargs.get("pk"))
         if not (
-            request.user.has_perm("surveys.view_survey")
+            holds_permission_on(request.user, "surveys.view_survey", self.survey)
             or can_manage(request.user, self.survey)
         ):
             return HttpResponseForbidden()
@@ -271,7 +276,7 @@ class InvitationsList(HorillaListView):
     def dispatch(self, request, *args, **kwargs):
         survey = get_object_or_404(Survey, pk=kwargs.get("pk"))
         if not (
-            request.user.has_perm("surveys.view_survey")
+            holds_permission_on(request.user, "surveys.view_survey", survey)
             or can_manage(request.user, survey)
         ):
             return HttpResponseForbidden()
@@ -293,6 +298,12 @@ class SurveyFormView(HorillaFormView):
 
     def dispatch(self, request, *args, **kwargs):
         perm = "surveys.change_survey" if kwargs.get("pk") else "surveys.add_survey"
+        if kwargs.get("pk"):
+            work_in_company_of(
+                request.user, Survey.objects.filter(pk=kwargs["pk"]).first()
+            )
+        else:
+            work_where_held(request.user, perm)
         if not request.user.has_perm(perm):
             messages.error(request, _("You do not have permission for this."))
             return HttpResponse(
@@ -557,6 +568,7 @@ class SaveToLibraryView(HorillaFormView):
 
     def dispatch(self, request, *args, **kwargs):
         self.survey = Survey.objects.filter(pk=kwargs.get("survey_pk")).first()
+        work_in_company_of(request.user, self.survey)
         allowed = (
             self.survey is not None
             and request.user.has_perm("surveys.add_questionnaire")

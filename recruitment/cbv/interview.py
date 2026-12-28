@@ -13,6 +13,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import RecordAccessMixin, login_required
 from horilla_views.generic.cbv.views import (
@@ -122,12 +123,18 @@ class InterviewLIstView(HorillaListView):
             queryset: Filtered queryset based on user permissions and employee ID.
         """
         queryset = super().get_queryset()
-        if self.request.user.has_perm("recruitment.view_interviewschedule"):
+        if holds_everywhere(self.request.user, "recruitment.view_interviewschedule"):
             queryset = queryset.all().order_by("-interview_date")
         else:
             queryset = queryset.filter(
                 employee_id=self.request.user.employee_get.id
             ).order_by("-interview_date")
+            queryset = rows_or_own(
+                self.request.user,
+                queryset.all().order_by("-interview_date"),
+                queryset,
+                "recruitment.view_interviewschedule",
+            )
 
         return queryset
 

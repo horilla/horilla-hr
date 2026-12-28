@@ -11,6 +11,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_permission_on
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     check_feature_enabled,
@@ -289,7 +290,9 @@ class ResignationLettersFormView(HorillaFormView):
         if pk:
             instance = ResignationLetter.objects.filter(pk=pk).first()
             if instance and not (
-                request.user.has_perm("offboarding.change_resignationletter")
+                holds_permission_on(
+                    request.user, "offboarding.change_resignationletter", instance
+                )
                 or instance.employee_id == request.user.employee_get
             ):
                 return render(request, "no_perm.html")

@@ -10,6 +10,7 @@ from django.shortcuts import render
 from django.utils.translation import gettext as _
 
 from employee.models import Employee
+from horilla.company_scope import rows_or_own, work_where_held
 from horilla.decorators import login_required
 from horilla.methods import handle_no_permission
 from recruitment.methods import (
@@ -24,6 +25,7 @@ def _has_recruitment_permission(request):
     """Return True if the user may access the recruitment dashboard."""
     user = request.user
     if user.is_superuser or user.has_perm("recruitment.view_recruitment"):
+        work_where_held(user, "recruitment.view_recruitment")
         return True
     employee = Employee.objects.filter(employee_user_id=user).first()
     return employee is not None and (
@@ -479,15 +481,17 @@ def recruitment_upcoming_interviews(request):
             interview_date__gte=from_date,
             interview_date__lte=to_date,
         )
-        if not request.user.has_perm("recruitment.view_interviewschedule"):
-            scheduled = scheduled.filter(
-                Q(candidate_id__in=visible_candidates(request.user).values("pk"))
-                | Q(
-                    pk__in=InterviewSchedule.objects.filter(
-                        employee_id=request.user.employee_get
-                    ).values("pk")
-                )
+        own = scheduled.filter(
+            Q(candidate_id__in=visible_candidates(request.user).values("pk"))
+            | Q(
+                pk__in=InterviewSchedule.objects.filter(
+                    employee_id=request.user.employee_get
+                ).values("pk")
             )
+        )
+        scheduled = rows_or_own(
+            request.user, scheduled, own, "recruitment.view_interviewschedule"
+        )
         qs = scheduled.select_related(
             "candidate_id", "candidate_id__stage_id"
         ).order_by("interview_date", "interview_time")[:15]

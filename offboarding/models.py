@@ -15,7 +15,7 @@ from django.utils.timesince import timesince
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company
 from employee.models import Employee
 from horilla import horilla_middlewares
@@ -90,6 +90,7 @@ class OffboardingStage(HorillaModel):
     offboarding_id = models.ForeignKey(Offboarding, on_delete=models.CASCADE)
     managers = models.ManyToManyField(Employee)
     sequence = models.IntegerField(default=0, editable=False)
+    objects = CompanyRowsManager("offboarding_id__company_id")
 
     def __str__(self) -> str:
         return str(self.title)
@@ -726,6 +727,7 @@ class OffboardingTask(HorillaModel):
         blank=True,
     )
     is_required = models.BooleanField(default=False, verbose_name=_("Required"))
+    objects = CompanyRowsManager("stage_id__offboarding_id__company_id")
 
     class Meta:
         unique_together = ["title", "stage_id"]
@@ -760,6 +762,9 @@ class EmployeeTask(HorillaModel):
             HorillaAuditInfo,
         ],
     )
+    objects = CompanyRowsManager(
+        "employee_id__employee_id__employee_work_info__company_id"
+    )
 
     class Meta:
         unique_together = ["employee_id", "task_id"]
@@ -788,6 +793,9 @@ class ExitReason(HorillaModel):
         OffboardingEmployee, on_delete=models.CASCADE
     )
     attachments = models.ManyToManyField(OffboardingStageMultipleFile)
+    objects = CompanyRowsManager(
+        "offboarding_employee_id__employee_id__employee_work_info__company_id"
+    )
 
 
 class OffboardingNote(HorillaModel):
@@ -807,6 +815,9 @@ class OffboardingNote(HorillaModel):
     )
     stage_id = models.ForeignKey(
         OffboardingStage, on_delete=models.PROTECT, null=True, editable=False
+    )
+    objects = CompanyRowsManager(
+        "employee_id__employee_id__employee_work_info__company_id"
     )
 
     class Meta:
@@ -856,6 +867,9 @@ class ResignationComment(HorillaModel):
         auto_now_add=True,
         verbose_name=_("Created At"),
         null=True,
+    )
+    objects = CompanyRowsManager(
+        "request_id__employee_id__employee_work_info__company_id"
     )
 
     def __str__(self) -> str:

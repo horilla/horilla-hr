@@ -8,6 +8,7 @@ named permission may; so may the people who manage the record.
 
 from django.db.models import Q
 
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from recruitment.models import Candidate, Recruitment
 
 
@@ -19,7 +20,7 @@ def manages_recruitment(user, recruitment, perm=None):
     """A permission holder or one of the recruitment's managers."""
     if recruitment is None:
         return False
-    if perm and user.has_perm(perm):
+    if perm and holds_permission_on(user, perm, recruitment):
         return True
     employee = _employee(user)
     return bool(
@@ -31,7 +32,7 @@ def manages_stage(user, stage, perm=None):
     """A permission holder, a manager of the stage or of its recruitment."""
     if stage is None:
         return False
-    if perm and user.has_perm(perm):
+    if perm and holds_permission_on(user, perm, stage):
         return True
     employee = _employee(user)
     if employee is None:
@@ -45,7 +46,7 @@ def manages_task(user, task, perm=None):
     """A permission holder, a manager of the task or of its stage."""
     if task is None:
         return False
-    if perm and user.has_perm(perm):
+    if perm and holds_permission_on(user, perm, task):
         return True
     employee = _employee(user)
     if employee is None:
@@ -60,7 +61,7 @@ def manages_candidate(user, candidate, perm=None):
     stage the candidate is in."""
     if candidate is None:
         return False
-    if perm and user.has_perm(perm):
+    if perm and holds_permission_on(user, perm, candidate):
         return True
     if manages_recruitment(user, candidate.recruitment_id):
         return True
@@ -77,17 +78,22 @@ def visible_onboarding_candidates(user, queryset=None, prefix=""):
     """``queryset`` of candidates (or of rows pointing at one through
     ``prefix``, e.g. ``"candidate_id__"``) narrowed to the ones ``user`` may read."""
     queryset = Candidate.objects.all() if queryset is None else queryset
-    if any(user.has_perm(perm) for perm in VIEW_PERMS):
+    if holds_everywhere(user, *VIEW_PERMS):
         return queryset
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return queryset.none()
     rec = f"{prefix}recruitment_id__"
-    return queryset.filter(
-        Q(**{f"{rec}recruitment_managers": employee})
-        | Q(**{f"{rec}onboarding_stage__employee_id": employee})
-        | Q(**{f"{rec}onboarding_stage__onboarding_task__employee_id": employee})
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(**{f"{rec}recruitment_managers": employee})
+            | Q(**{f"{rec}onboarding_stage__employee_id": employee})
+            | Q(**{f"{rec}onboarding_stage__onboarding_task__employee_id": employee})
+        ).distinct(),
+        *VIEW_PERMS,
+    )
 
 
 def can_view_onboarding_candidate(user, candidate):
@@ -115,16 +121,21 @@ def visible_onboarding_recruitments(user, queryset=None):
     """The recruitments whose onboarding ``user`` may read: all of them with a
     view permission, otherwise those they manage or have a stage or task in."""
     queryset = Recruitment.objects.all() if queryset is None else queryset
-    if any(user.has_perm(perm) for perm in VIEW_PERMS):
+    if holds_everywhere(user, *VIEW_PERMS):
         return queryset
     employee = _employee(user)
     if employee is None:
         return queryset.none()
-    return queryset.filter(
-        Q(recruitment_managers=employee)
-        | Q(onboarding_stage__employee_id=employee)
-        | Q(onboarding_stage__onboarding_task__employee_id=employee)
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(recruitment_managers=employee)
+            | Q(onboarding_stage__employee_id=employee)
+            | Q(onboarding_stage__onboarding_task__employee_id=employee)
+        ).distinct(),
+        *VIEW_PERMS,
+    )
 
 
 def can_view_onboarding_recruitment(user, recruitment):

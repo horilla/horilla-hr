@@ -14,6 +14,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.models import Department, JobPosition
 from employee.models import EmployeeWorkInformation
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import login_required
 from recruitment.decorators import manager_can_enter
 from recruitment.methods import counted_candidates, visible_recruitments
@@ -362,7 +363,9 @@ def get_open_position(request):
     # accounts, are for those who work on them; anyone else gets the public
     # fields of a published one.
     employee = getattr(request.user, "employee_get", None)
-    privileged = request.user.has_perm("recruitment.view_recruitment") or (
+    privileged = holds_permission_on(
+        request.user, "recruitment.view_recruitment", recruitment_obj
+    ) or (
         employee is not None
         and (
             recruitment_obj.recruitment_managers.filter(pk=employee.pk).exists()

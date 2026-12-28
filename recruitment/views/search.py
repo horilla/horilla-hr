@@ -11,6 +11,7 @@ from django.core.paginator import Paginator
 from django.shortcuts import render
 
 from base.methods import get_key_instances, sortby
+from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla.decorators import (
     hx_request_required,
     is_recruitment_manager,
@@ -189,12 +190,18 @@ def filter_survey(request):
         for manager in i.recruitment_managers.all():
             if request.user.employee_get == manager:
                 ids.append(i.id)
-    if request.user.has_perm("recruitment.view_recruitmentsurvey"):
+    if holds_everywhere(request.user, "recruitment.view_recruitmentsurvey"):
         questions = RecruitmentSurvey.objects.all()
     else:
         questions = RecruitmentSurvey.objects.filter(
             template_id__recruitment__in=ids
         ).distinct()
+        questions = rows_or_own(
+            request.user,
+            RecruitmentSurvey.objects.all(),
+            questions,
+            "recruitment.view_recruitmentsurvey",
+        )
 
     previous_data = request.GET.urlencode()
     filter_obj = SurveyFilter(request.GET, questions)

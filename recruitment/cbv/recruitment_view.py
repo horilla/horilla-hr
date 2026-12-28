@@ -17,6 +17,11 @@ from django.utils.translation import gettext_lazy as _
 
 from base.models import IntegrationApps
 from base.widgets import RichTextEditor
+from horilla.company_scope import (
+    holds_permission_on,
+    work_in_company_of,
+    work_where_held,
+)
 from horilla.decorators import hx_request_required
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
@@ -693,7 +698,9 @@ class RecruitmentForm(HorillaFormView):
         or being a manager of that recruitment."""
         user = request.user
         if not pk:
+            work_where_held(user, "recruitment.add_recruitment")
             return user.has_perm("recruitment.add_recruitment")
+        work_in_company_of(user, Recruitment.objects.filter(pk=pk).first())
         if user.has_perm("recruitment.change_recruitment"):
             return True
         employee = getattr(user, "employee_get", None)
@@ -717,7 +724,9 @@ class RecruitmentForm(HorillaFormView):
             instance is not None
             and instance.pk
             and hasattr(data, "setlist")
-            and not self.request.user.has_perm("recruitment.change_recruitment")
+            and not holds_permission_on(
+                self.request.user, "recruitment.change_recruitment", instance
+            )
         ):
             data = data.copy()
             data.setlist(
@@ -776,8 +785,8 @@ class RecruitmentForm(HorillaFormView):
                 )
                 return self.form_invalid(form)
             recruitment_managers = self.request.POST.getlist("recruitment_managers")
-            if recruitment_managers and self.request.user.has_perm(
-                "recruitment.change_recruitment"
+            if recruitment_managers and holds_permission_on(
+                self.request.user, "recruitment.change_recruitment", recruitment
             ):
                 recruitment.recruitment_managers.set(recruitment_managers)
             if recruitment.publish_in_linkedin and recruitment.linkedin_account_id:
@@ -853,8 +862,6 @@ class AddCandidateFormView(HorillaFormView):
         recruitment (the rule the pipeline's "Add Candidate" action shows by)."""
         from recruitment.cbv.accessibility import _manages_stage
 
-        if request.user.has_perm("recruitment.add_candidate"):
-            return True
         stage_id = request.GET.get("stage_id")
         if request.method == "POST":
             stage_id = request.POST.get("stage_id") or stage_id
@@ -863,9 +870,18 @@ class AddCandidateFormView(HorillaFormView):
             if str(stage_id or "").isdigit()
             else None
         )
+        rec_id = request.GET.get("rec_id")
+        target = stage or (
+            Recruitment.objects.filter(pk=rec_id).first()
+            if str(rec_id or "").isdigit()
+            else None
+        )
+        work_in_company_of(request.user, target)
+        if holds_permission_on(request.user, "recruitment.add_candidate", target):
+            work_where_held(request.user, "recruitment.add_candidate")
+            return True
         if stage is not None:
             return _manages_stage(request, stage)
-        rec_id = request.GET.get("rec_id")
         employee = getattr(request.user, "employee_get", None)
         return bool(
             employee
@@ -888,13 +904,13 @@ class AddCandidateFormView(HorillaFormView):
         form carries, so a caller without ``add_candidate`` must manage that
         recruitment, and the stage must belong to it."""
         user = self.request.user
-        if user.has_perm("recruitment.add_candidate"):
-            return True
         from recruitment.cbv.accessibility import _manages_stage
 
         # The form fixes the recruitment from the URL it was opened with.
         recruitment = getattr(form.instance, "recruitment_id", None)
         stage = form.cleaned_data.get("stage_id")
+        if holds_permission_on(user, "recruitment.add_candidate", stage or recruitment):
+            return True
         if recruitment is None or stage is None:
             return False
         if stage.recruitment_id_id != recruitment.pk:
@@ -931,6 +947,7 @@ class RecruitmentFormDuplicate(RecruitmentForm):
 
     def may_open(self, request, pk):
         # The pk names the original; what is created is a new recruitment.
+        work_where_held(request.user, "recruitment.add_recruitment")
         return request.user.has_perm("recruitment.add_recruitment")
 
     def init_form(self, *args, data={}, files={}, instance=None, **kwargs):

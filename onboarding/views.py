@@ -52,6 +52,7 @@ from base.models import HorillaMailTemplate, JobPosition
 from employee.models import Employee, EmployeeBankDetails, EmployeeWorkInformation
 from horilla import settings
 from horilla.base_address import mail_base_address
+from horilla.company_scope import holds_permission_on, rows_or_own, work_where_held
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
@@ -1099,12 +1100,14 @@ def onboarding_view(request):
     filter_obj = RecruitmentFilter(request.GET)
     # is active filteration not providing on pipeline
     recruitments = filter_obj.qs
-    if not request.user.has_perm("onboarding.view_onboardingstage"):
-        recruitments = recruitments.filter(
-            is_active=True, recruitment_managers__in=[request.user.employee_get]
-        ) | recruitments.filter(
-            onboarding_stage__employee_id__in=[request.user.employee_get]
-        )
+    own = recruitments.filter(
+        is_active=True, recruitment_managers__in=[request.user.employee_get]
+    ) | recruitments.filter(
+        onboarding_stage__employee_id__in=[request.user.employee_get]
+    )
+    recruitments = rows_or_own(
+        request.user, recruitments, own, "onboarding.view_onboardingstage"
+    )
     employee_tasks = request.user.employee_get.onboarding_task.all()
     for task in employee_tasks:
         if task.stage_id and task.stage_id.recruitment_id not in recruitments:
@@ -1156,12 +1159,14 @@ def kanban_view(request):
     filter_obj = RecruitmentFilter(request.GET)
     # is active filteration not providing on pipeline
     recruitments = filter_obj.qs
-    if not request.user.has_perm("onboarding.view_onboardingstage"):
-        recruitments = recruitments.filter(
-            is_active=True, recruitment_managers__in=[request.user.employee_get]
-        ) | recruitments.filter(
-            onboarding_stage__employee_id__in=[request.user.employee_get]
-        )
+    own = recruitments.filter(
+        is_active=True, recruitment_managers__in=[request.user.employee_get]
+    ) | recruitments.filter(
+        onboarding_stage__employee_id__in=[request.user.employee_get]
+    )
+    recruitments = rows_or_own(
+        request.user, recruitments, own, "onboarding.view_onboardingstage"
+    )
     employee_tasks = request.user.employee_get.onboarding_task.all()
     for task in employee_tasks:
         if task.stage_id and task.stage_id.recruitment_id not in recruitments:
@@ -1884,8 +1889,12 @@ def onboard_candidate_chart(request):
     background_color = []
     border_color = []
     recruitments = Recruitment.objects.filter(closed=False, is_active=True)
-    if not request.user.has_perm("recruitment.view_candidate"):
-        recruitments = visible_onboarding_recruitments(request.user, recruitments)
+    recruitments = rows_or_own(
+        request.user,
+        recruitments,
+        visible_onboarding_recruitments(request.user, recruitments),
+        "recruitment.view_candidate",
+    )
     for recruitment in recruitments:
         red = random.randint(0, 255)
         green = random.randint(0, 255)
@@ -2083,7 +2092,9 @@ def stage_name_update(request, stage_id):
     stage_obj = get_object_or_404(OnboardingStage, id=stage_id)
     employee = getattr(request.user, "employee_get", None)
     if not (
-        request.user.has_perm("onboarding.change_onboardingstage")
+        holds_permission_on(
+            request.user, "onboarding.change_onboardingstage", stage_obj
+        )
         or (
             employee
             and (
@@ -2196,6 +2207,8 @@ def task_report(request):
     # another employee's task report is for holders of the view permission
     if not employee_id or not request.user.has_perm("onboarding.view_onboardingtask"):
         employee_id = request.user.employee_get.id
+    else:
+        work_where_held(request.user, "onboarding.view_onboardingtask")
     my_tasks = OnboardingTask.objects.filter(
         employee_id__id=employee_id,
         candidates__is_active=True,

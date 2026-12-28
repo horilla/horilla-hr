@@ -22,7 +22,9 @@ from base.models import Department, JobPosition
 from base.views import general_settings
 from employee.models import Employee
 from horilla import horilla_middlewares
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.decorators import (
+    company_setting,
     hx_request_required,
     login_required,
     manager_can_enter,
@@ -552,7 +554,7 @@ def change_stage(request):
         )
     # Both answers below are the board of that offboarding.
     if not (
-        request.user.has_perm(CHANGE_PERM)
+        holds_permission_on(request.user, CHANGE_PERM, stage)
         or can_view_offboarding(request.user, stage.offboarding_id)
     ):
         return HttpResponse()
@@ -898,7 +900,7 @@ def task_assign(request):
     if not task or not task.stage_id:
         return HorillaRedirect(request, message=_("Task not found"))
     if not (
-        request.user.has_perm("offboarding.add_employeetask")
+        holds_permission_on(request.user, "offboarding.add_employeetask", task)
         or manages_offboarding_task(request.user, task)
     ):
         return handle_no_permission(request)
@@ -956,9 +958,13 @@ def delete_task(request):
     """
     task_ids = request_values(request).getlist("task_ids")
     tasks = OffboardingTask.objects.filter(id__in=task_ids)
-    if not request.user.has_perm("offboarding.delete_offboardingtask"):
+    everything = tasks
+    if not holds_everywhere(request.user, "offboarding.delete_offboardingtask"):
         tasks = tasks.filter(
             stage_id__offboarding_id__in=managed_offboarding_ids(request.user)
+        )
+        tasks = rows_or_own(
+            request.user, everything, tasks, "offboarding.delete_offboardingtask"
         )
     if tasks:
         tasks.delete()
@@ -1068,11 +1074,15 @@ def search_resignation_request(request):
         if query_string:
             redirect_url = f"{redirect_url}?{query_string}"
         return redirect(redirect_url)
-    if request.user.has_perm("offboarding.view_resignationletter"):
-        letters = LetterFilter(request.GET).qs
-    else:
-        letters = ResignationLetter.objects.filter(
-            employee_id__employee_user_id=request.user
+    letters = LetterFilter(request.GET).qs
+    if not holds_everywhere(request.user, "offboarding.view_resignationletter"):
+        letters = rows_or_own(
+            request.user,
+            letters,
+            ResignationLetter.objects.filter(
+                employee_id__employee_user_id=request.user
+            ),
+            "offboarding.view_resignationletter",
         )
     field = request.GET.get("field")
     data_dict = parse_qs(request.GET.urlencode())
@@ -1202,12 +1212,13 @@ def delete_resignation_request(request):
     This method is used to delete resignation letter instance
     """
     ids = request_values(request).getlist("letter_ids")
-    if request.user.has_perm("offboarding.delete_resignationletter"):
-        ResignationLetter.objects.filter(id__in=ids).delete()
-    else:
-        ResignationLetter.objects.filter(
-            id__in=ids, employee_id__employee_user_id=request.user
-        ).delete()
+    letters = ResignationLetter.objects.filter(id__in=ids)
+    rows_or_own(
+        request.user,
+        letters,
+        letters.filter(employee_id__employee_user_id=request.user),
+        "offboarding.delete_resignationletter",
+    ).delete()
     messages.success(request, _("Resignation letter deleted"))
     if request.META.get("HTTP_REFERER") and request.META.get("HTTP_REFERER").endswith(
         "employee-profile/"
@@ -1261,7 +1272,9 @@ def create_resignation_request(request):
             )
             return HorillaRedirect(request)
         if not (
-            request.user.has_perm("offboarding.change_resignationletter")
+            holds_permission_on(
+                request.user, "offboarding.change_resignationletter", instance
+            )
             or instance.employee_id == request.user.employee_get
         ):
             return render(request, "no_perm.html")
@@ -1526,6 +1539,7 @@ def decide_resignation_cancellation_request(request, id, action):
 @login_required
 @hx_request_required
 @permission_required("offboarding.add_offboardinggeneralsetting")
+@company_setting
 def enable_resignation_request(request):
     """
     Enable disable resignation letter feature
@@ -1814,7 +1828,9 @@ def _can_access_resignation_comments(request, letter):
     Who may read/write comments on a resignation letter: the employee who
     filed it, their reporting manager, or HR with change permission.
     """
-    if request.user.has_perm("offboarding.change_resignationletter"):
+    if holds_permission_on(
+        request.user, "offboarding.change_resignationletter", letter
+    ):
         return True
     try:
         employee = request.user.employee_get
@@ -1943,8 +1959,8 @@ def delete_resignation_comment(request, comment_id):
     letter = comment.request_id
     if not _can_access_resignation_comments(request, letter):
         return HttpResponse()
-    if comment.employee_id != request.user.employee_get and not request.user.has_perm(
-        "offboarding.change_resignationletter"
+    if comment.employee_id != request.user.employee_get and not holds_permission_on(
+        request.user, "offboarding.change_resignationletter", letter
     ):
         messages.error(request, _("You don't have permission to delete this comment."))
     else:
@@ -1971,7 +1987,11 @@ def delete_resignation_comment_file(request):
     """
     ids = request_values(request).getlist("ids")
     files = ResignationFile.objects.filter(id__in=ids)
-    if not request.user.has_perm("offboarding.change_resignationletter"):
+    everything = files
+    if not holds_everywhere(request.user, "offboarding.change_resignationletter"):
         files = files.filter(resignationcomment__employee_id=request.user.employee_get)
+        files = rows_or_own(
+            request.user, everything, files, "offboarding.change_resignationletter"
+        )
     files.delete()
     return HttpResponse()

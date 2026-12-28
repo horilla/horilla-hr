@@ -22,6 +22,12 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_POST
 
 from base.methods import closest_numbers
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    work_in_company_of,
+)
 from horilla.decorators import (
     hx_request_required,
     is_recruitment_manager,
@@ -30,6 +36,7 @@ from horilla.decorators import (
 )
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.write_rules import own_write_rule
 from recruitment.filters import SurveyFilter
 from recruitment.forms import (
     AddQuestionForm,
@@ -55,7 +62,6 @@ from recruitment.models import (
 )
 from recruitment.pipeline_grouper import group_by_queryset
 from recruitment.views.paginator_qry import paginator_qry
-from horilla.write_rules import own_write_rule
 
 # candidate_survey() writes uploads under MEDIA_ROOT with the extension the
 # uploader chose, on a public, unauthenticated endpoint. MEDIA_ROOT sits
@@ -103,7 +109,9 @@ def survey_form(request):
         )
         return HorillaRedirect(request, message=message)
     if not (
-        request.user.has_perm("recruitment.view_recruitmentsurvey")
+        holds_permission_on(
+            request.user, "recruitment.view_recruitmentsurvey", recruitment
+        )
         or can_view_recruitment(request.user, recruitment)
     ):
         return handle_no_permission(request)
@@ -299,12 +307,18 @@ def view_question_template(request):
         for manager in i.recruitment_managers.all():
             if request.user.employee_get == manager:
                 ids.append(i.id)
-    if request.user.has_perm("recruitment.view_recruitmentsurvey"):
+    if holds_everywhere(request.user, "recruitment.view_recruitmentsurvey"):
         questions = RecruitmentSurvey.objects.all()
     else:
         questions = RecruitmentSurvey.objects.filter(
             template_id__recruitment__in=ids
         ).distinct()
+        questions = rows_or_own(
+            request.user,
+            RecruitmentSurvey.objects.all(),
+            questions,
+            "recruitment.view_recruitmentsurvey",
+        )
     # See the matching fix/comment in recruitment/views/search.py's
     # filter_survey() - group_by_queryset() already paginates correctly, but
     # the unused (0-question) templates it can't see get appended afterward
@@ -686,6 +700,7 @@ def create_template(request):
     instance = None
     if title:
         instance = SurveyTemplate.objects.filter(title=title).first()
+        work_in_company_of(request.user, instance)
     form = TemplateForm(instance=instance)
     if request.method == "POST":
         form = TemplateForm(request.POST, instance=instance)

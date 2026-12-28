@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import (
     HorillaListView,
@@ -173,14 +174,19 @@ def visible_candidate_tasks(request):
         .values("candidate_id")
     )
     queryset = CandidateTask.objects.filter(candidate_id__in=pipeline_candidates)
-    if request.user.has_perm("onboarding.view_candidatetask"):
+    if holds_everywhere(request.user, "onboarding.view_candidatetask"):
         return queryset
     employee = request.user.employee_get
-    return queryset.filter(
-        Q(onboarding_task_id__employee_id=employee)
-        | Q(stage_id__employee_id=employee)
-        | Q(candidate_id__recruitment_id__recruitment_managers=employee)
-    ).distinct()
+    return rows_or_own(
+        request.user,
+        queryset,
+        queryset.filter(
+            Q(onboarding_task_id__employee_id=employee)
+            | Q(stage_id__employee_id=employee)
+            | Q(candidate_id__recruitment_id__recruitment_managers=employee)
+        ).distinct(),
+        "onboarding.view_candidatetask",
+    )
 
 
 @method_decorator(login_required, name="dispatch")

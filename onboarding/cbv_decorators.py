@@ -1,4 +1,5 @@
 from employee.models import Employee
+from horilla.company_scope import holds_permission_on
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import decorator_with_arguments
@@ -79,9 +80,9 @@ def all_manager_can_enter(function, perm):
 def can_view_onboarding_candidate(user, candidate):
     """The view permission, or a manager of the candidate's recruitment, of the
     onboarding stage they are in, or of one of their onboarding tasks."""
-    if user.has_perm("recruitment.view_recruitment") or user.has_perm(
-        "recruitment.view_candidate"
-    ):
+    if holds_permission_on(
+        user, "recruitment.view_recruitment", candidate
+    ) or holds_permission_on(user, "recruitment.view_candidate", candidate):
         return True
     employee = Employee.objects.filter(employee_user_id=user).first()
     if employee is None:

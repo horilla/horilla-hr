@@ -31,7 +31,7 @@ from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company, Department, JobPosition
 from employee.models import Employee
 from horilla.models import HorillaModel
@@ -624,6 +624,7 @@ class SurveyAnswer(models.Model):
         SurveyQuestion, on_delete=models.CASCADE, related_name="answers"
     )
     value = models.JSONField(null=True, blank=True)
+    objects = CompanyRowsManager("response__survey__company_id")
 
     class Meta:
         unique_together = [("response", "question")]

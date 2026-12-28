@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import rows_or_own, work_where_held
 from horilla.decorators import login_required
 from horilla.methods import handle_no_permission
 from onboarding.access import (
@@ -24,6 +25,7 @@ def _has_onboarding_permission(request):
     """Return True if the user may access the onboarding dashboard."""
     user = request.user
     if user.is_superuser or user.has_perm("onboarding.view_onboardingstage"):
+        work_where_held(user, "onboarding.view_onboardingstage")
         return True
     try:
         employee = user.employee_get
@@ -54,11 +56,10 @@ def _parse_period(request):
 def _of_visible_candidates(request, queryset):
     """The rows (each with a ``candidate_id``) of the candidates the user may
     read in onboarding."""
-    if any(request.user.has_perm(perm) for perm in VIEW_PERMS):
-        return queryset
-    return queryset.filter(
+    own = queryset.filter(
         candidate_id__in=visible_onboarding_candidates(request.user).values("pk")
     )
+    return rows_or_own(request.user, queryset, own, *VIEW_PERMS)
 
 
 def _onboarding_candidates_in_period(request):

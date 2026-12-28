@@ -1097,12 +1097,16 @@ class AddQuestionForm(Form):
         queryset=SurveyTemplate.objects.all(), label="Templates"
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        reload_queryset(self.fields)
+
     def save(self):
         """
         Manual save/adding of questions to the templates
         """
         for question in self.cleaned_data["question_ids"]:
-            question.template_id.add(*self.data["template_ids"])
+            question.template_id.add(*self.cleaned_data["template_ids"])
 
     def as_p(self, *args, **kwargs):
         """

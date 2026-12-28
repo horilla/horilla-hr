@@ -64,8 +64,16 @@ from employee.models import Employee, EmployeeWorkInformation
 from employee.views import get_content_type
 from horilla import settings
 from horilla.base_address import mail_base_address
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    rows_with_permission,
+    work_where_held,
+)
 from horilla.decorators import (
     any_permission_required,
+    company_setting,
     hx_request_required,
     logger,
     login_required,
@@ -1562,7 +1570,7 @@ def stage_title_update(request, stage_id):
     stage_obj = get_object_or_404(Stage, id=stage_id)
     employee = getattr(request.user, "employee_get", None)
     if not (
-        request.user.has_perm("recruitment.change_stage")
+        holds_permission_on(request.user, "recruitment.change_stage", stage_obj)
         or (
             employee
             and (
@@ -1729,12 +1737,18 @@ def interview_filter_view(request):
 
     previous_data = request.GET.urlencode()
 
-    if request.user.has_perm("recruitment.view_interviewschedule"):
+    if holds_everywhere(request.user, "recruitment.view_interviewschedule"):
         interviews = InterviewSchedule.objects.all().order_by("-interview_date")
     else:
         interviews = InterviewSchedule.objects.filter(
             employee_id=request.user.employee_get.id
         ).order_by("-interview_date")
+        interviews = rows_or_own(
+            request.user,
+            InterviewSchedule.objects.all().order_by("-interview_date"),
+            interviews,
+            "recruitment.view_interviewschedule",
+        )
 
     if request.GET.get("sortby"):
         interviews = sortby(request, interviews, "sortby")
@@ -1765,12 +1779,18 @@ def interview_view(request):
     """
     previous_data = request.GET.urlencode()
 
-    if request.user.has_perm("recruitment.view_interviewschedule"):
+    if holds_everywhere(request.user, "recruitment.view_interviewschedule"):
         interviews = InterviewSchedule.objects.all().order_by("-interview_date")
     else:
         interviews = InterviewSchedule.objects.filter(
             employee_id=request.user.employee_get.id
         ).order_by("-interview_date")
+        interviews = rows_or_own(
+            request.user,
+            InterviewSchedule.objects.all().order_by("-interview_date"),
+            interviews,
+            "recruitment.view_interviewschedule",
+        )
 
     form = InterviewFilter(request.GET, queryset=interviews)
     page_number = request.GET.get("page")
@@ -2058,7 +2078,9 @@ def scheduled_interview_tab(request, pk, **kwargs):
     employee = Employee.objects.get(id=pk)
     interviews = InterviewSchedule.objects.filter(employee_id=employee)
     if not (
-        request.user.has_perm("recruitment.view_interviewschedule")
+        holds_permission_on(
+            request.user, "recruitment.view_interviewschedule", employee
+        )
         or request.user == employee.employee_user_id
         or check_manager(request.user.employee_get, employee)
     ):
@@ -2192,7 +2214,10 @@ def candidate_update(request, cand_id, **kwargs):
                 if (
                     recruitment is not None
                     and recruitment.pk != current_recruitment_id
-                    and not any(request.user.has_perm(perm) for perm in edit_perms)
+                    and not any(
+                        holds_permission_on(request.user, perm, recruitment)
+                        for perm in edit_perms
+                    )
                     and not works_on_recruitment(request.user, recruitment)
                 ):
                     return handle_no_permission(request)
@@ -2283,7 +2308,7 @@ def candidate_update(request, cand_id, **kwargs):
                         + "</script>"
                     )
                 return redirect(path)
-        if not any(request.user.has_perm(perm) for perm in edit_perms):
+        if not holds_everywhere(request.user, *edit_perms):
             # The recruitments the user may move the candidate to (checked above).
             # Narrowed for the page only: clean() reads the posted recruitment.
             field = form.fields["recruitment_id"]
@@ -2317,6 +2342,8 @@ def candidate_conversion(request, cand_id, **kwargs):
         and request.user.has_perm("recruitment.change_candidate")
     ):
         return handle_no_permission(request)
+    work_where_held(request.user, "recruitment.change_candidate")
+    work_where_held(request.user, "employee.add_employee")
     candidate_obj = Candidate.find(cand_id)
 
     if not candidate_obj:
@@ -3394,6 +3421,11 @@ def to_skill_zone(request, cand_id):
         messages.info(request, _("You don't have permission."))
         return HorillaRedirect(request)
 
+    work_where_held(
+        request.user,
+        "recruitment.change_candidate",
+        "recruitment.add_skillzonecandidate",
+    )
     candidate = Candidate.objects.get(id=cand_id)
     template = "skill_zone_cand/to_skill_zone_form.html"
     form = ToSkillZoneForm(
@@ -3530,6 +3562,7 @@ def get_mail_log(request, pk):
 @login_required
 @hx_request_required
 @permission_required("recruitment.add_recruitmentgeneralsetting")
+@company_setting
 def candidate_self_tracking(request):
     """
     This method is used to update the recruitment general setting
@@ -3556,6 +3589,7 @@ def candidate_self_tracking(request):
 @login_required
 @hx_request_required
 @permission_required("recruitment.add_recruitmentgeneralsetting")
+@company_setting
 def candidate_self_tracking_rating_option(request):
     """
     This method is used to enable/disable the selt tracking rating field
@@ -3582,6 +3616,7 @@ def candidate_self_tracking_rating_option(request):
 @login_required
 @hx_request_required
 @permission_required("recruitment.add_recruitmentgeneralsetting")
+@company_setting
 def default_probation_period(request):
     """
     This method is used to update the recruitment general setting's default
@@ -4804,7 +4839,7 @@ def matching_resumes(request, rec_id):
     if not recruitment:
         return HttpResponse()
     if not (
-        request.user.has_perm("recruitment.add_candidate")
+        holds_permission_on(request.user, "recruitment.add_candidate", recruitment)
         or recruitment_manages(request, recruitment)
     ):
         return handle_no_permission(request)
@@ -4875,7 +4910,7 @@ def matching_resume_completion(request):
     # may work on (Resume itself has no company scope)
     recruitment = Recruitment.objects.filter(id=resume_obj.recruitment_id_id).first()
     if recruitment is None or not (
-        request.user.has_perm("recruitment.add_candidate")
+        holds_permission_on(request.user, "recruitment.add_candidate", recruitment)
         or recruitment_manages(request, recruitment)
     ):
         return handle_no_permission(request)
@@ -5012,7 +5047,9 @@ def document_create(request, id):
             document = form.save(commit=False)
             # A document uploaded by a user who is allowed to add documents
             # (admin / permitted employee) needs no further review.
-            if request.user.has_perm("recruitment.add_candidatedocument"):
+            if holds_permission_on(
+                request.user, "recruitment.add_candidatedocument", document
+            ):
                 document.status = "approved"
             document.save()
             messages.success(request, _("Document created successfully."))
@@ -5112,11 +5149,15 @@ def candidate_documents_visible_to(request):
     scoped to their own session id. Mirrors the scoping employee/views.py
     already applies to document_delete.
     """
-    queryset = CandidateDocument.objects.all()
     if request.user.is_authenticated and request.user.has_perm(
         "recruitment.view_candidatedocument"
     ):
-        return queryset
+        return rows_with_permission(
+            request.user,
+            CandidateDocument.objects.all(),
+            "recruitment.view_candidatedocument",
+        )
+    queryset = CandidateDocument.objects.all()
 
     candidate_id = request.session.get("candidate_id")
     if candidate_id is None:

@@ -35,7 +35,7 @@ from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company, JobPosition
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
@@ -668,6 +668,7 @@ class RecruitmentVacancy(models.Model):
             "Empty Means Not Specified: No Number Of Places Was Set For This Position."
         ),
     )
+    objects = CompanyRowsManager("recruitment_id__company_id")
 
     class Meta:
         unique_together = [("recruitment_id", "job_position_id")]
@@ -2298,6 +2299,7 @@ class CandidateRating(HorillaModel):
     rating = models.IntegerField(
         validators=[MinValueValidator(0), MaxValueValidator(5)]
     )
+    objects = CompanyRowsManager("candidate_id__recruitment_id__company_id")
 
     class Meta:
         unique_together = ["employee_id", "candidate_id"]
@@ -2456,6 +2458,7 @@ class Resume(models.Model):
         Recruitment, on_delete=models.CASCADE, related_name="resume"
     )
     is_candidate = models.BooleanField(default=False)
+    objects = CompanyRowsManager("recruitment_id__company_id")
 
     def __str__(self):
         return f"{self.recruitment_id} - Resume {self.pk}"
@@ -2510,6 +2513,7 @@ class CandidateDocument(HorillaModel):
     reject_reason = models.TextField(
         blank=True, null=True, max_length=255, verbose_name=_("Rejection Reason")
     )
+    objects = CompanyRowsManager("candidate_id__recruitment_id__company_id")
 
     def __str__(self):
         return f"{self.candidate_id} - {self.title}"

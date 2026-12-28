@@ -17,6 +17,7 @@ from django.utils.decorators import method_decorator
 from django.utils.http import urlencode
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_permission_on, work_where_held
 from horilla.decorators import hx_request_required
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission, pin_posted_choice
@@ -104,10 +105,14 @@ def recruitment_pipeline_actions(request, rec):
     Order, Close/Reopen, Delete) the user is allowed to perform on the
     given recruitment.
     """
-    change_perm = request.user.has_perm("recruitment.change_recruitment")
-    add_cand_perm = request.user.has_perm("recruitment.add_candidate")
-    delete_perm = request.user.has_perm("recruitment.delete_recruitment")
-    add_stage_perm = request.user.has_perm("recruitment.add_stage")
+    change_perm = holds_permission_on(
+        request.user, "recruitment.change_recruitment", rec
+    )
+    add_cand_perm = holds_permission_on(request.user, "recruitment.add_candidate", rec)
+    delete_perm = holds_permission_on(
+        request.user, "recruitment.delete_recruitment", rec
+    )
+    add_stage_perm = holds_permission_on(request.user, "recruitment.add_stage", rec)
     rec_manager_perm = recruitment_manages(request.user, rec)
 
     actions = []
@@ -1042,10 +1047,11 @@ class CandidateCard(RecruitmentAccessMixin, HorillaKanbanView):
     def get_kanban_writable_queryset(self):
         """Candidates the user holds change_candidate for, or whose recruitment
         or current stage they manage."""
-        queryset = self.get_queryset()
         user = self.request.user
         if user.has_perm("recruitment.change_candidate"):
-            return queryset
+            work_where_held(user, "recruitment.change_candidate")
+            return self.get_queryset()
+        queryset = self.get_queryset()
         employee = user.employee_get
         queryset = queryset.filter(
             Q(recruitment_id__recruitment_managers=employee)

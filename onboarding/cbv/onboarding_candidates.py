@@ -13,6 +13,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.models import HorillaMailTemplate
 from employee.cbv.employee_profile import EmployeeProfileView
+from horilla.company_scope import holds_permission_on
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     hx_request_required,
@@ -296,7 +297,9 @@ class CandidateProfileTasks(HorillaListView):
         if candidate is None:
             return HttpResponse()
         if not (
-            request.user.has_perm("onboarding.view_onboardingtask")
+            holds_permission_on(
+                request.user, "onboarding.view_onboardingtask", candidate
+            )
             or can_view_onboarding_tasks(request.user, candidate)
         ):
             return handle_no_permission(request)

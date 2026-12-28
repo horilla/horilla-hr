@@ -30,7 +30,7 @@ from horilla.http.response import HorillaRedirect
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
 from surveys import answers as answer_rules
-from surveys.access import can_manage, can_view_results
+from surveys.access import can_manage, can_view, can_view_results
 from surveys.library import load_standard
 from surveys.models import (
     Survey,
@@ -54,9 +54,7 @@ def _survey_for(request, pk, check):
 
 @login_required
 def survey_detail(request, pk):
-    survey, denied = _survey_for(
-        request, pk, lambda u, s: u.has_perm("surveys.view_survey") or can_manage(u, s)
-    )
+    survey, denied = _survey_for(request, pk, can_view)
     if denied:
         return denied
     return render(
@@ -73,9 +71,7 @@ def survey_detail(request, pk):
 
 @login_required
 def questions_tab(request, pk):
-    survey, denied = _survey_for(
-        request, pk, lambda u, s: u.has_perm("surveys.view_survey") or can_manage(u, s)
-    )
+    survey, denied = _survey_for(request, pk, can_view)
     if denied:
         return denied
     return render(
@@ -119,9 +115,7 @@ def delete_question(request, pk):
 
 @login_required
 def audience_tab(request, pk):
-    survey, denied = _survey_for(
-        request, pk, lambda u, s: u.has_perm("surveys.view_survey") or can_manage(u, s)
-    )
+    survey, denied = _survey_for(request, pk, can_view)
     if denied:
         return denied
     invited = survey.invitations.count()

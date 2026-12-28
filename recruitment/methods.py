@@ -1,3 +1,5 @@
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
+
 """
 methods.py
 
@@ -87,23 +89,28 @@ def visible_recruitments(user, queryset=None):
     from recruitment.models import Recruitment
 
     queryset = Recruitment.objects.all() if queryset is None else queryset
-    if user.has_perm("recruitment.view_recruitment"):
+    if holds_everywhere(user, "recruitment.view_recruitment"):
         return queryset
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return queryset.none()
-    return queryset.filter(
-        Q(recruitment_managers=employee) | Q(stage_set__stage_managers=employee)
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(recruitment_managers=employee) | Q(stage_set__stage_managers=employee)
+        ).distinct(),
+        "recruitment.view_recruitment",
+    )
 
 
 def can_view_recruitment(user, recruitment):
     """The single-record form of ``visible_recruitments``."""
     if recruitment is None:
         return False
-    return user.has_perm("recruitment.view_recruitment") or works_on_recruitment(
-        user, recruitment
-    )
+    return holds_permission_on(
+        user, "recruitment.view_recruitment", recruitment
+    ) or works_on_recruitment(user, recruitment)
 
 
 def counted_candidates(user, queryset=None):
@@ -114,9 +121,14 @@ def counted_candidates(user, queryset=None):
     from recruitment.models import Candidate
 
     queryset = Candidate.objects.all() if queryset is None else queryset
-    if user.has_perm("recruitment.view_recruitment"):
+    if holds_everywhere(user, "recruitment.view_recruitment"):
         return queryset
-    return queryset.filter(recruitment_id__in=visible_recruitments(user).values("pk"))
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(recruitment_id__in=visible_recruitments(user).values("pk")),
+        "recruitment.view_recruitment",
+    )
 
 
 def visible_candidates(user, queryset=None):
@@ -128,15 +140,20 @@ def visible_candidates(user, queryset=None):
     from recruitment.models import Candidate
 
     queryset = Candidate.objects.all() if queryset is None else queryset
-    if user.has_perm("recruitment.view_candidate"):
+    if holds_everywhere(user, "recruitment.view_candidate"):
         return queryset
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return queryset.none()
-    return queryset.filter(
-        Q(recruitment_id__recruitment_managers=employee)
-        | Q(recruitment_id__stage_set__stage_managers=employee)
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            Q(recruitment_id__recruitment_managers=employee)
+            | Q(recruitment_id__stage_set__stage_managers=employee)
+        ).distinct(),
+        "recruitment.view_candidate",
+    )
 
 
 def can_view_candidate(user, candidate):
@@ -161,7 +178,12 @@ def with_readable_mail_log(user, candidates):
     from recruitment.models import Candidate
 
     candidates = [candidate for candidate in candidates if candidate.email]
-    if not candidates or user.has_perm("recruitment.view_candidate"):
+    allowed = {
+        candidate.pk
+        for candidate in candidates
+        if holds_permission_on(user, "recruitment.view_candidate", candidate)
+    }
+    if len(allowed) == len(candidates):
         return candidates
 
     own, personal, work = Q(), Q(), Q()
@@ -189,7 +211,8 @@ def with_readable_mail_log(user, candidates):
     return [
         candidate
         for candidate in candidates
-        if candidate.email.lower() not in taken
+        if candidate.pk in allowed
+        or candidate.email.lower() not in taken
         and not hidden.get(candidate.email.lower(), set()) - {candidate.pk}
     ]
 
@@ -197,7 +220,7 @@ def with_readable_mail_log(user, candidates):
 def mail_belongs_to(user, candidate, log):
     """May this mail, sent to the address of ``candidate``, be one of theirs? A
     mail from before the record existed went to somebody else."""
-    return user.has_perm("recruitment.view_candidate") or bool(
+    return holds_permission_on(user, "recruitment.view_candidate", candidate) or bool(
         candidate.created_at and log.created_at >= candidate.created_at
     )
 
@@ -209,7 +232,7 @@ def candidate_mail_log(user, candidate):
     if not with_readable_mail_log(user, [candidate]):
         return EmailLog.objects.none()
     logs = EmailLog.objects.filter(to__iexact=candidate.email).order_by("-created_at")
-    if user.has_perm("recruitment.view_candidate"):
+    if holds_permission_on(user, "recruitment.view_candidate", candidate):
         return logs
     if not candidate.created_at:
         return logs.none()
@@ -224,7 +247,7 @@ def can_manage_candidate_notes(request, candidate, perm="recruitment.change_stag
     """
     if candidate is None:
         return False
-    if request.user.has_perm(perm):
+    if holds_permission_on(request.user, perm, candidate):
         return True
     return works_on_recruitment(request.user, candidate.recruitment_id)
 
@@ -302,7 +325,7 @@ def can_view_interview(user, interview):
     """
     if interview is None:
         return False
-    if user.has_perm("recruitment.view_interviewschedule"):
+    if holds_permission_on(user, "recruitment.view_interviewschedule", interview):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
@@ -321,7 +344,7 @@ def can_manage_note_file(request, stage_file, perm="recruitment.change_stagenote
     )
     if not notes:
         # A file on no note has no candidate: permission holders only.
-        return request.user.has_perm(perm)
+        return holds_permission_on(request.user, perm, stage_file)
     return any(
         can_manage_candidate_notes(request, note.candidate_id, perm) for note in notes
     )
@@ -334,7 +357,7 @@ def can_manage_recruitment(request, recruitment, perm="recruitment.change_recrui
     """
     if recruitment is None:
         return False
-    if request.user.has_perm(perm):
+    if holds_permission_on(request.user, perm, recruitment):
         return True
     return recruitment_manages(request, recruitment)
 
@@ -358,7 +381,7 @@ def can_move_candidate(request, candidate, stage=None):
         return False
     if stage is not None and stage.recruitment_id_id != candidate.recruitment_id_id:
         return False
-    if request.user.has_perm("recruitment.change_candidate"):
+    if holds_permission_on(request.user, "recruitment.change_candidate", candidate):
         return True
     employee = getattr(request.user, "employee_get", None)
     if employee is None or candidate.recruitment_id is None:
@@ -380,15 +403,20 @@ def manageable_candidates(request, perm="recruitment.change_candidate", queryset
     from recruitment.models import Candidate
 
     candidates = Candidate.objects.all() if queryset is None else queryset
-    if request.user.has_perm(perm):
+    if holds_everywhere(request.user, perm):
         return candidates
     employee = getattr(request.user, "employee_get", None)
     if employee is None:
         return candidates.none()
-    return candidates.filter(
-        Q(recruitment_id__recruitment_managers=employee)
-        | Q(recruitment_id__stage_set__stage_managers=employee)
-    ).distinct()
+    return rows_or_own(
+        request.user,
+        candidates,
+        candidates.filter(
+            Q(recruitment_id__recruitment_managers=employee)
+            | Q(recruitment_id__stage_set__stage_managers=employee)
+        ).distinct(),
+        perm,
+    )
 
 
 def visible_pool_candidates(user, queryset=None):
@@ -399,9 +427,14 @@ def visible_pool_candidates(user, queryset=None):
     from recruitment.models import SkillZoneCandidate
 
     queryset = SkillZoneCandidate.objects.all() if queryset is None else queryset
-    if user.has_perm("recruitment.view_skillzonecandidate"):
+    if holds_everywhere(user, "recruitment.view_skillzonecandidate"):
         return queryset
-    return queryset.filter(candidate_id__in=visible_candidates(user).values("pk"))
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(candidate_id__in=visible_candidates(user).values("pk")),
+        "recruitment.view_skillzonecandidate",
+    )
 
 
 def can_manage_talent_pool(request, pool, perm):
@@ -413,7 +446,7 @@ def can_manage_talent_pool(request, pool, perm):
 
     if pool is None:
         return False
-    if request.user.has_perm(perm):
+    if holds_permission_on(request.user, perm, pool):
         return True
     if not is_stagemanager(request):
         return False
@@ -434,13 +467,18 @@ def visible_survey_questions(user, queryset=None):
     from recruitment.models import RecruitmentSurvey
 
     queryset = RecruitmentSurvey.objects.all() if queryset is None else queryset
-    if user.has_perm("recruitment.view_recruitmentsurvey"):
+    if holds_everywhere(user, "recruitment.view_recruitmentsurvey"):
         return queryset
-    return queryset.filter(
-        template_id__recruitment__recruitment_managers=getattr(
-            user, "employee_get", None
-        )
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            template_id__recruitment__recruitment_managers=getattr(
+                user, "employee_get", None
+            )
+        ).distinct(),
+        "recruitment.view_recruitmentsurvey",
+    )
 
 
 def visible_survey_templates(user, queryset=None):
@@ -448,10 +486,16 @@ def visible_survey_templates(user, queryset=None):
     from recruitment.models import SurveyTemplate
 
     queryset = SurveyTemplate.objects.all() if queryset is None else queryset
-    if user.has_perm("recruitment.view_recruitmentsurvey") or user.has_perm(
-        "recruitment.view_surveytemplate"
+    if holds_everywhere(
+        user, "recruitment.view_recruitmentsurvey", "recruitment.view_surveytemplate"
     ):
         return queryset
-    return queryset.filter(
-        recruitment__recruitment_managers=getattr(user, "employee_get", None)
-    ).distinct()
+    return rows_or_own(
+        user,
+        queryset,
+        queryset.filter(
+            recruitment__recruitment_managers=getattr(user, "employee_get", None)
+        ).distinct(),
+        "recruitment.view_recruitmentsurvey",
+        "recruitment.view_surveytemplate",
+    )

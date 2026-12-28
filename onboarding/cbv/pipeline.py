@@ -19,6 +19,12 @@ from django.views import View
 from django.views.generic import TemplateView
 
 from base.methods import eval_validate
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    work_where_held,
+)
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission, pin_posted_choice
 from horilla_views.cbv_methods import (
@@ -173,9 +179,9 @@ def recruitment_pipeline_actions_onboarding(request, rec):
     pipeline content's own header instead).
     """
     actions = []
-    if request.user.has_perm("onboarding.add_onboardingstage") or recruitment_manages(
-        request, rec
-    ):
+    if holds_permission_on(
+        request.user, "onboarding.add_onboardingstage", rec
+    ) or recruitment_manages(request, rec):
         actions.append(
             {
                 "action": _("Add Stage"),
@@ -614,7 +620,7 @@ class CandidateList(HorillaListView):
         user = self.request.user
         return (
             manages_stage(user, stage, "onboarding.change_candidatestage")
-            or user.has_perm("recruitment.change_recruitment")
+            or holds_permission_on(user, "recruitment.change_recruitment", recruitment)
             or recruitment_manages(self.request, recruitment)
             or stage_manages(user, stage)
         )
@@ -969,13 +975,17 @@ class CandidateKanbanView(OnboardingRecruitmentMixin, HorillaKanbanView):
         manages; holders of the view permission see every candidate."""
         queryset = super().get_queryset()
         user = self.request.user
-        if not user.has_perm("recruitment.view_recruitment"):
+        everything = queryset
+        if not holds_everywhere(user, "recruitment.view_recruitment"):
             employee = user.employee_get
             queryset = queryset.filter(
                 Q(recruitment_id__recruitment_managers=employee)
                 | Q(onboarding_stage__onboarding_stage_id__employee_id=employee)
                 | Q(candidate_task__onboarding_task_id__employee_id=employee)
             ).distinct()
+            queryset = rows_or_own(
+                user, everything, queryset, "recruitment.view_recruitment"
+            )
         self.queryset = queryset
         return queryset
 
@@ -986,10 +996,11 @@ class CandidateKanbanView(OnboardingRecruitmentMixin, HorillaKanbanView):
     def get_kanban_writable_queryset(self):
         """Candidates the user may move: every one with the change permission,
         otherwise those of a recruitment or current stage they manage."""
-        queryset = self.get_queryset()
         user = self.request.user
         if user.has_perm("recruitment.change_candidate"):
-            return self._within_target_recruitment(queryset)
+            work_where_held(user, "recruitment.change_candidate")
+            return self._within_target_recruitment(self.get_queryset())
+        queryset = self.get_queryset()
         employee = user.employee_get
         queryset = queryset.filter(
             Q(recruitment_id__recruitment_managers=employee)
