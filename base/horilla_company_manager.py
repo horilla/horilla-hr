@@ -399,11 +399,27 @@ class CompanyOfEitherManager(CompanyRowsManager):
             if ids is None:
                 return rows
         for path in self.company_paths:
-            named = path.split("__")[0]
             reached = self.model._base_manager.filter(
                 Q(**{f"{path}__in": list(ids)}) | Q(**{f"{path}__isnull": True})
             )
-            rows = rows.filter(
-                Q(**{f"{named}__isnull": True}) | Q(pk__in=reached.values("pk"))
-            )
+            rows = rows.filter(pk__in=reached.values("pk"))
         return rows
+
+
+class AttachmentManager(CompanyOfEitherManager):
+    """
+    For a file that other records hold in a many-to-many field (the files of a
+    comment, a note, a claim). It belongs to the companies of those records; a file
+    that nothing holds yet is in reach of everyone.
+    """
+
+    @property
+    def company_paths(self):
+        from horilla.company_scope import company_paths
+
+        return tuple(
+            f"{relation.name}__{path}"
+            for relation in self.model._meta.related_objects
+            if relation.many_to_many
+            for path in company_paths(relation.related_model)
+        )

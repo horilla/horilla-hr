@@ -35,7 +35,11 @@ from django.utils.safestring import mark_safe
 from django.utils.text import slugify
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from base.models import Company, JobPosition
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
@@ -2005,6 +2009,7 @@ class RejectedCandidate(HorillaModel):
 
 class StageFiles(HorillaModel):
     files = models.FileField(upload_to=upload_path, blank=True, null=True)
+    objects = AttachmentManager()
 
     def __str__(self):
         return self.files.name.split("/")[-1]

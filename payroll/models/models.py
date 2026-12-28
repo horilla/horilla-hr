@@ -22,7 +22,11 @@ from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import ngettext
 
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from base.methods import get_nth_month_same_date
 from base.models import (
     Company,
@@ -4380,7 +4384,7 @@ class ReimbursementMultipleAttachment(models.Model):
     """
 
     attachment = models.FileField(upload_to=upload_path)
-    objects = models.Manager()
+    objects = AttachmentManager()
 
 
 class Reimbursement(HorillaModel):
@@ -4714,7 +4718,7 @@ class Reimbursement(HorillaModel):
 
 class ReimbursementFile(models.Model):
     file = models.FileField(upload_to=upload_path)
-    objects = models.Manager()
+    objects = AttachmentManager()
 
 
 class ReimbursementrequestComment(HorillaModel):

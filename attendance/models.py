@@ -30,7 +30,11 @@ from attendance.methods.utils import (
     validate_time_format,
     validate_time_in_minutes,
 )
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from base.models import Company, EmployeeShift, EmployeeShiftDay, Roster, WorkType
 from employee.models import Employee
 
@@ -1240,6 +1244,7 @@ class Attendance(HorillaModel):
 
 class AttendanceRequestFile(HorillaModel):
     file = models.FileField(upload_to=upload_path)
+    objects = AttachmentManager()
 
 
 class AttendanceRequestComment(HorillaModel):

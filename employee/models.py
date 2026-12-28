@@ -25,7 +25,7 @@ from django.utils.translation import gettext_lazy as _
 from PIL import Image
 
 from accessibility.accessibility import ACCESSBILITY_FEATURE
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import AttachmentManager, HorillaCompanyManager
 from base.models import (
     Company,
     Department,
@@ -1186,7 +1186,7 @@ class EmployeeBankDetails(HorillaModel):
 
 class NoteFiles(HorillaModel):
     files = models.FileField(upload_to=upload_path, blank=True, null=True)
-    objects = models.Manager()
+    objects = AttachmentManager()
 
     def __str__(self):
         return self.files.name.split("/")[-1]
@@ -1225,6 +1225,7 @@ class PolicyMultipleFile(HorillaModel):
     """
 
     attachment = models.FileField(upload_to=upload_path)
+    objects = AttachmentManager()
 
     @property
     def _attachment_name(self):

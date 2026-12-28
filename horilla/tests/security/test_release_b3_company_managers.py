@@ -1,6 +1,7 @@
 """Every model that belongs to a company returns the rows of the caller's companies."""
 
 from django.apps import apps
+from django.db.models import FileField
 from django.test import SimpleTestCase
 
 from base.horilla_company_manager import (
@@ -93,6 +94,19 @@ class EveryModelTests(SimpleTestCase):
             if fields and model._meta.label not in PLAIN:
                 missing[model._meta.label] = fields
         self.assertEqual(missing, {})
+
+    def test_a_file_other_records_hold_has_the_company_of_those_records(self):
+        missing = []
+        for model in self.models():
+            holds_file = any(isinstance(f, FileField) for f in model._meta.fields)
+            holders = [
+                relation.related_model
+                for relation in model._meta.related_objects
+                if relation.many_to_many and company_paths(relation.related_model)
+            ]
+            if holds_file and holders and not company_paths(model):
+                missing.append(model._meta.label)
+        self.assertEqual(missing, [])
 
     def test_the_list_of_exceptions_is_current(self):
         scoped = [

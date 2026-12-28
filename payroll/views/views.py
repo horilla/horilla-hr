@@ -2008,7 +2008,10 @@ def delete_reimbursement_comment_file(request):
     records = ReimbursementFile.objects.filter(id__in=ids)
     everything = records
     if not holds_everywhere(request.user, "payroll.delete_reimbursementfile"):
-        records = records.filter(employee_id__employee_user_id=request.user)
+        # The files on the caller's own comments.
+        records = records.filter(
+            reimbursementrequestcomment__employee_id__employee_user_id=request.user
+        )
         records = rows_or_own(
             request.user, everything, records, "payroll.delete_reimbursementfile"
         )

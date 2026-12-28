@@ -15,7 +15,11 @@ from django.utils.timesince import timesince
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from base.models import Company
 from employee.models import Employee
 from horilla import horilla_middlewares
@@ -150,6 +154,7 @@ class OffboardingStageMultipleFile(HorillaModel):
     """
 
     attachment = models.FileField(upload_to=upload_path)
+    objects = AttachmentManager()
 
 
 class OffboardingEmployee(HorillaModel):
@@ -849,7 +854,7 @@ class ResignationFile(models.Model):
     """
 
     file = models.FileField(upload_to=upload_path)
-    objects = models.Manager()
+    objects = AttachmentManager()
 
 
 class ResignationComment(HorillaModel):

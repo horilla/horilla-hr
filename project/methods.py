@@ -448,11 +448,14 @@ def can_delete_timesheet(user, timesheet):
 def can_log_time(user, employee, task, perm):
     """May ``user`` save a timesheet entry for ``employee`` on ``task``?
 
-    A holder of ``perm`` may log for anyone. Otherwise the task must be one
-    the user works on, and the entry must be the user's own unless the user
-    manages the task or its project (the people the form offers them).
+    A holder of ``perm`` in the company of both may log for anyone. Otherwise the
+    task must be one the user works on, and the entry must be the user's own unless
+    the user manages the task or its project (the people the form offers them).
     """
-    if user.is_superuser or holds_permission_on(user, perm, employee or task):
+    concerned = [record for record in (employee, task) if record is not None]
+    if user.has_perm(perm) and all(
+        holds_permission_on(user, perm, record) for record in concerned
+    ):
         return True
     me = _employee_of(user)
     if me is None or task is None or employee is None:

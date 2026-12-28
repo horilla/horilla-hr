@@ -17,7 +17,11 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
@@ -1797,7 +1801,7 @@ class RosterPublishLog(models.Model):
 
 class BaserequestFile(models.Model):
     file = models.FileField(upload_to=upload_path)
-    objects = models.Manager()
+    objects = AttachmentManager()
 
 
 class WorkTypeRequest(HorillaModel):
@@ -2869,6 +2873,7 @@ class Attachment(models.Model):
     """
 
     file = models.FileField(upload_to=upload_path)
+    objects = AttachmentManager()
 
     def __str__(self):
         return self.file.name

@@ -19,7 +19,11 @@ from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from base.models import (
     Company,
     Department,
@@ -2580,6 +2584,7 @@ class LeaveRequest(HorillaModel):
 
 class LeaverequestFile(models.Model):
     file = models.FileField(upload_to=upload_path)
+    objects = AttachmentManager()
 
 
 class LeaverequestComment(HorillaModel):

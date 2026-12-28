@@ -14,7 +14,11 @@ from django.utils.html import format_html
 from django.utils.text import format_lazy
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
+from base.horilla_company_manager import (
+    AttachmentManager,
+    CompanyRowsManager,
+    HorillaCompanyManager,
+)
 from base.models import Company
 from employee.models import Employee
 from horilla.models import HorillaModel, upload_path
@@ -525,6 +529,7 @@ class ReturnImages(HorillaModel):
     """
 
     image = models.FileField(upload_to=upload_path, blank=True, null=True)
+    objects = AttachmentManager()
 
 
 class AssetAssignment(HorillaModel):
