@@ -74,8 +74,6 @@ class AttendanceActivityListView(HorillaListView):
         (_("Check Out"), "clock_out"),
         (_("Out Date"), "clock_out_date"),
         (_("Duration (HH:MM:SS)"), "duration_format"),
-        (_("Check-In Address"), "check_in_address_col"),
-        (_("Check-Out Address"), "check_out_address_col"),
     ]
 
     header_attrs = {
@@ -97,8 +95,6 @@ class AttendanceActivityListView(HorillaListView):
         (_("Check Out"), "clock_out"),
         (_("Out Date"), "clock_out_date"),
         (_("Duration (HH:MM:SS)"), "duration_format"),
-        (_("Check-In Address"), "check_in_address"),
-        (_("Check-Out Address"), "check_out_address"),
     ]
     # Mirrors AttendanceActivityNavView.nested_group_by_fields -- needed
     # here too since this (List) and Nav are separate classes; see the
@@ -265,9 +261,7 @@ class AttendanceDetailView(RecordAccessMixin, HorillaDetailedView):
         (_("Duration"), "duration_format"),
         (_("Shift"), "employee_id__employee_work_info__shift_id"),
         (_("Work Type"), "employee_id__employee_work_info__work_type_id"),
-        (_("Locations"), "locations_col", True),
     ]
-    cols = {"locations_col": 12}
     action_method = "detail_view_delete_attendance"
 
 
