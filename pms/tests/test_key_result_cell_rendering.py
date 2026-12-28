@@ -25,6 +25,7 @@ class KeyResultCellRenderingTests(SimpleTestCase):
     def test_current_value_preserves_editable_input(self):
         html = render_cell(self.key_result.get_current_value_col())
 
+        self.assertIn("<input", html)
         self.assertIn('type="number"', html)
         self.assertIn('value="7"', html)
         self.assertIn('onchange="delayedProgress(this)"', html)
@@ -32,6 +33,7 @@ class KeyResultCellRenderingTests(SimpleTestCase):
     def test_progress_preserves_markup(self):
         html = render_cell(self.key_result.get_progress_col())
 
+        self.assertIn("<span", html)
         self.assertIn('class="progressPercentage"', html)
         self.assertIn("35%", html)
 
@@ -53,5 +55,6 @@ class KeyResultCellRenderingTests(SimpleTestCase):
         self.key_result.current_value = "<img src=x onerror=alert(1)>"
         html = render_cell(self.key_result.get_current_value_col())
 
+        self.assertIn("<input", html)
         self.assertNotIn("<img", html)
         self.assertIn("&lt;img", html)
