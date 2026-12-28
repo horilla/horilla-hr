@@ -12,6 +12,7 @@ from google_auth_oauthlib.flow import Flow
 from googleapiclient.discovery import build
 
 from base.backends import logger
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import (
     check_integration_enabled,
     login_required,
@@ -220,7 +221,7 @@ if apps.is_installed("recruitment"):
 
         user = request.user
         if not (
-            user.has_perm("recruitment.change_interviewschedule")
+            holds_permission_on(user, "recruitment.change_interviewschedule", interview)
             or user.employee_get in interview.employee_id.all()
         ):
             return JsonResponse(
@@ -309,7 +310,7 @@ if apps.is_installed("pms"):
 
         user = request.user
         if not (
-            user.has_perm("pms.change_meetings")
+            holds_permission_on(user, "pms.change_meetings", meeting)
             or user.employee_get in meeting.manager.all()
         ):
             return JsonResponse(

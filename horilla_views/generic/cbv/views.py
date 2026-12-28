@@ -38,12 +38,13 @@ from base.methods import (
     has_export_access,
     humanize_filter_tags,
 )
+from horilla import write_rules
 
 # from horilla.http import HorillaRedirect
+from horilla.company_scope import work_where_held
 from horilla.filters import FilterSet
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import _thread_locals, get_selected_company
-from horilla import write_rules
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.models import HorillaModel
@@ -248,6 +249,7 @@ def list_view_route(request, handler: str, token: str):
     view.view_id = state["id"]
     view.selected_instances_key_id = state["selected"]
     view.post_bulk_path = f"post-bulk-update-{token}/"
+    view.work_where_allowed(handler)
     return getattr(view, handler)(request)
 
 
@@ -967,6 +969,22 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
         context["import_accessibility"] = self.import_accessibility()
         return context
 
+    def handler_permission(self, handler) -> str:
+        """The permission a bulk update or an import of this list asks for."""
+        action = (
+            "change"
+            if handler in ("serve_bulk_form", "handle_bulk_submission")
+            else "add"
+        )
+        return f"{self.model._meta.app_label}.{action}_{self.model.__name__.lower()}"
+
+    def work_where_allowed(self, handler):
+        """Leave out the companies in which the caller does not hold the permission the
+        request is let in by. Without the permission the list has a rule of its own."""
+        permission = self.handler_permission(handler)
+        if self.request.user.has_perm(permission):
+            work_where_held(self.request.user, permission)
+
     def bulk_update_accessibility(self) -> bool:
         """
         Accessibility method for bulk update
@@ -990,6 +1008,7 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
 
         if not self.bulk_update_accessibility():
             return HttpResponse("You don't have permission")
+        self.work_where_allowed("serve_bulk_form")
         ids = eval_validate(request.POST.get("instance_ids", "[]"))
         form = self.get_bulk_form()
         form.verbose_name = form.verbose_name + f" ({len((ids))} {_('Records')})"
@@ -1005,6 +1024,7 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
         """
         if not self.bulk_update_accessibility():
             return HttpResponse("You don't have permission")
+        self.work_where_allowed("handle_bulk_submission")
 
         instance_ids = request.POST.get("instance_ids", "[]")
         instance_ids = self.bulk_scoped_ids(eval_validate(instance_ids))
@@ -1113,6 +1133,7 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
         if not self.import_accessibility():
             messages.info(request, _("You don't have permission"))
             return HorillaFormView.HttpResponse()
+        self.work_where_allowed("serve_import_sheet")
         ids = eval_validate(request.POST["selected_ids"])
 
         wb = generate_import_excel(
@@ -1139,6 +1160,7 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
             if not self.import_accessibility():
                 messages.info(request, _("You don't have permission"))
                 return HorillaFormView.HttpResponse()
+            self.work_where_allowed("import_records")
             field_column_mapping = {
                 field: get_verbose_name_from_field_path(
                     self.model, field, self.import_related_model_column_mapping

@@ -44,6 +44,12 @@ from base.models import (
 )
 from base.rotation import OFF, cycle_ids, owns_weekoffs, rotation_days
 from employee.models import Employee, EmployeeWorkInformation
+from horilla.company_scope import (
+    companies_to_choose,
+    holds_everywhere,
+    joined_rows,
+    rows_with_permission,
+)
 from horilla.export_safety import export_column_allowed, safe_cell
 from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
@@ -234,7 +240,7 @@ def filtersubordinates(
     """
     user = request.user
 
-    if perm and user.has_perm(perm):
+    if perm and holds_everywhere(user, perm):
         return queryset  # User has permission to view all
 
     if not hasattr(user, "employee_get") or user.employee_get is None:
@@ -249,8 +255,10 @@ def filtersubordinates(
     # Build filter
     filter_ids = sub_ids + [own_id] if sub_ids else [own_id]
 
-    # Return filtered queryset
-    return queryset.filter(**{f"{field}__id__in": filter_ids})
+    own = queryset.filter(**{f"{field}__id__in": filter_ids})
+    if perm and user.has_perm(perm):  # held in some of the companies in reach
+        return joined_rows(queryset, own, rows_with_permission(user, queryset, perm))
+    return own
 
 
 def filter_own_records(request, queryset, perm=None):
@@ -258,10 +266,12 @@ def filter_own_records(request, queryset, perm=None):
     This method is used to filter out subordinates queryset element.
     """
     user = request.user
-    if user.has_perm(perm):
+    if holds_everywhere(user, perm):
         return queryset
-    queryset = queryset.filter(employee_id=request.user.employee_get)
-    return queryset
+    own = queryset.filter(employee_id=request.user.employee_get)
+    if user.has_perm(perm):
+        return joined_rows(queryset, own, rows_with_permission(user, queryset, perm))
+    return own
 
 
 def filter_own_and_subordinate_recordes(request, queryset, perm=None):
@@ -269,7 +279,7 @@ def filter_own_and_subordinate_recordes(request, queryset, perm=None):
     This method is used to filter out subordinates queryset along with own queryset element.
     """
     user = request.user
-    if user.has_perm(perm):
+    if holds_everywhere(user, perm):
         return queryset
     queryset = filter_own_records(request, queryset, perm) | filtersubordinates(
         request, queryset, perm
@@ -282,11 +292,18 @@ def filtersubordinatesemployeemodel(request, queryset, perm=None):
     This method is used to filter out all subordinates in the entire reporting chain.
     """
     user = request.user
-    if user.has_perm(perm):
+    if holds_everywhere(user, perm):
         return queryset
 
     if not request:
         return queryset
+
+    if user.has_perm(perm):  # held in some of the companies in reach
+        return joined_rows(
+            queryset,
+            queryset.filter(pk__in=get_subordinate_employee_ids(request)),
+            rows_with_permission(user, queryset, perm),
+        )
 
     if settings.NESTED_SUBORDINATE_VISIBILITY:
         # Initialize the set of subordinates with the current manager(s)
@@ -350,7 +367,16 @@ def choosesubordinates(request, form, perm):
     and nested subordinate visibility.
     """
     user = request.user
-    if user.has_perm(perm):
+    if holds_everywhere(user, perm):
+        return form
+    if user.has_perm(perm):  # held in some of the companies in reach
+        if "employee_id" in form.fields:
+            everybody = Employee.objects.all()
+            form.fields["employee_id"].queryset = joined_rows(
+                everybody,
+                everybody.filter(pk__in=get_subordinate_employee_ids(request)),
+                rows_with_permission(user, everybody, perm),
+            )
         return form
     manager = Employee.objects.filter(employee_user_id=user).first()
     if not manager:
@@ -438,9 +464,14 @@ def own_people_ids(request):
 def managed_employees(request, queryset, perm="employee.view_employee"):
     """The rows of an Employee queryset for figures and lists about staff: all
     with the view permission, else the people who report to the caller."""
-    if request.user.has_perm(perm):
+    if holds_everywhere(request.user, perm):
         return queryset
-    return queryset.filter(pk__in=get_subordinate_employee_ids(request))
+    own = queryset.filter(pk__in=get_subordinate_employee_ids(request))
+    if request.user.has_perm(perm):
+        return joined_rows(
+            queryset, own, rows_with_permission(request.user, queryset, perm)
+        )
+    return own
 
 
 def can_view_shift_request(user, shift_request):
@@ -470,10 +501,10 @@ def employees_in_scope(request, employee_ids, perm, include_self=False):
     ``choosesubordinates`` applies to an employee dropdown, enforced on the
     server for the ids that were actually submitted.
     """
-    if request.user.has_perm(perm):
+    if holds_everywhere(request.user, perm):
         return True
     employee = getattr(request.user, "employee_get", None)
-    if employee is None:
+    if employee is None and not request.user.has_perm(perm):
         return False
     allowed = {
         str(pk)
@@ -481,16 +512,26 @@ def employees_in_scope(request, employee_ids, perm, include_self=False):
             request, nested=settings.NESTED_SUBORDINATE_VISIBILITY
         )
     }
-    if include_self:
+    if include_self and employee is not None:
         allowed.add(str(employee.id))
+    if request.user.has_perm(perm):  # held in some of the companies in reach
+        allowed.update(
+            str(pk)
+            for pk in rows_with_permission(
+                request.user,
+                Employee._base_manager.filter(
+                    pk__in=[pk for pk in employee_ids if str(pk).isdigit()]
+                ),
+                perm,
+            ).values_list("pk", flat=True)
+        )
     return all(str(pk) in allowed for pk in employee_ids)
 
 
 def choosesubordinatesemployeemodel(request, form, perm):
-    user = request.user
-    if user.has_perm(perm):
-        return form
-    manager = Employee.objects.filter(employee_user_id=user).first()
+    if request.user.has_perm(perm):
+        return choosesubordinates(request, form, perm)
+    manager = Employee.objects.filter(employee_user_id=request.user).first()
     queryset = Employee.objects.filter(employee_work_info__reporting_manager_id=manager)
 
     form.fields["employee_id"].queryset = queryset
@@ -1174,14 +1215,8 @@ def reload_queryset(fields):
         if model_name == "Company":
             if selected_company and selected_company != "all":
                 field.queryset = model.objects.filter(id=selected_company)
-            elif selected_company == "all" and request:
-                allowed = getattr(request, "allowed_company_ids", None)
-                if allowed is not None:
-                    field.queryset = model.objects.filter(id__in=allowed)
-                else:
-                    field.queryset = model.objects.all()
             else:
-                field.queryset = model.objects.all()
+                field.queryset = companies_to_choose()
         elif (filters := model_filters.get(model_name)) is not None:
             field.queryset = model.objects.filter(**filters)
         elif model_name == "Permission":

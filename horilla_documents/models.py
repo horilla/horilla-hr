@@ -11,6 +11,7 @@ from django.utils.translation import gettext as _
 
 from base.horilla_company_manager import HorillaCompanyManager
 from employee.models import Employee
+from horilla.company_scope import holds_permission_on
 from horilla.models import HorillaModel, upload_path
 from horilla_views.cbv_methods import render_template
 
@@ -198,7 +199,7 @@ class Document(HorillaModel):
         uploaded by someone else, and ``user`` lacks ``perm``. Such an employee
         may view the document but not edit or delete it.
         """
-        if not self.is_admin_uploaded() or user.has_perm(perm):
+        if not self.is_admin_uploaded() or holds_permission_on(user, perm, self):
             return False
         return self.employee_id.employee_user_id_id == user.pk
 

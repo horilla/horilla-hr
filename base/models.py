@@ -17,7 +17,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
@@ -1784,7 +1784,7 @@ class RosterPublishLog(models.Model):
         verbose_name=_("Total Employees"),
     )
 
-    objects = models.Manager()
+    objects = CompanyRowsManager("department__company_id")
 
     class Meta:
         verbose_name = _("Roster Publish Log")
@@ -2025,7 +2025,9 @@ class WorkTypeRequestComment(HorillaModel):
     employee_id = models.ForeignKey(Employee, on_delete=models.CASCADE)
     comment = models.TextField(null=True, verbose_name=_("Comment"))
     files = models.ManyToManyField(BaserequestFile, blank=True)
-    objects = models.Manager()
+    objects = CompanyRowsManager(
+        "request_id__employee_id__employee_work_info__company_id"
+    )
 
     def __str__(self) -> str:
         return f"{self.comment}"
@@ -2342,7 +2344,9 @@ class ShiftRequestComment(HorillaModel):
     employee_id = models.ForeignKey(Employee, on_delete=models.CASCADE)
     files = models.ManyToManyField(BaserequestFile, blank=True)
     comment = models.TextField(null=True, verbose_name=_("Comment"))
-    objects = models.Manager()
+    objects = CompanyRowsManager(
+        "request_id__employee_id__employee_work_info__company_id"
+    )
 
     def __str__(self) -> str:
         return f"{self.comment}"
@@ -2999,7 +3003,7 @@ class AnnouncementComment(HorillaModel):
     announcement_id = models.ForeignKey(Announcement, on_delete=models.CASCADE)
     employee_id = models.ForeignKey(Employee, on_delete=models.CASCADE)
     comment = models.TextField(null=True, verbose_name=_("Comment"), max_length=255)
-    objects = models.Manager()
+    objects = CompanyRowsManager("announcement_id__company_id")
 
 
 class AnnouncementView(models.Model):
@@ -3012,7 +3016,7 @@ class AnnouncementView(models.Model):
     viewed = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, null=True)
 
-    objects = models.Manager()
+    objects = CompanyRowsManager("announcement__company_id")
 
     def announcement_viewed_by_col(self):
         """
@@ -3907,6 +3911,7 @@ class PenaltyAccounts(HorillaModel):
         editable=False,
         verbose_name=_("Additional Info"),
     )
+    objects = CompanyRowsManager("employee_id__employee_work_info__company_id")
 
     def get_delete_url(self):
         """
@@ -4152,10 +4157,8 @@ class ForcePasswordChangeSetting(HorillaModel):
 # User.add_to_class("is_new_employee", models.BooleanField(default=False))
 
 
-from base.registration.models import (  # noqa: E402,F401
-    InstallRegistration,
-    SupportMessage,
-)
+from base.registration.models import InstallRegistration  # noqa: E402,F401
+from base.registration.models import SupportMessage
 
 # Installation intelligence is part of the core app, not an optional one: the model, the
 # terms screen, the reports and the settings page are all wired in from `base`.

@@ -6,11 +6,17 @@ These places take the id, or the text to search for, from the address, so the ru
 belongs to the model and not to the page. A holder of the view permission of the model
 (or of the change permission: the edit form shows the record) gets every row. Anybody
 else gets every row of the ``SHARED_MODELS``, the rows that ``ROW_RULES`` returns, or,
-for a model named in neither, no rows.
+for a model named in neither, no rows. Companies: the ones the caller works in.
 """
 
 from django.db.models import Q
 
+from horilla.company_scope import (
+    holds_everywhere,
+    joined_rows,
+    own_companies,
+    rows_with_permission,
+)
 from horilla.horilla_middlewares import _thread_locals
 
 # How the company is organised and what its requests are about: names that are on the
@@ -18,7 +24,6 @@ from horilla.horilla_middlewares import _thread_locals
 SHARED_MODELS = frozenset(
     {
         "asset.assetcategory",
-        "base.company",
         "base.department",
         "base.employeeshift",
         "base.employeetype",
@@ -281,18 +286,23 @@ def readable_rows(request, queryset, permission=None):
     meta = queryset.model._meta
     user = request.user
     if permission:
-        return queryset if user.has_perm(permission) else queryset.none()
-    if meta.label_lower in SHARED_MODELS or any(
-        user.has_perm(f"{meta.app_label}.{action}_{meta.model_name}")
-        for action in ("view", "change")
-    ):
+        return rows_with_permission(user, queryset, permission)
+    if meta.label_lower == "base.company":
+        return own_companies(user, queryset)
+    own_perms = [
+        f"{meta.app_label}.{action}_{meta.model_name}" for action in ("view", "change")
+    ]
+    if meta.label_lower in SHARED_MODELS or holds_everywhere(user, *own_perms):
         return queryset
+    held = rows_with_permission(user, queryset, *own_perms)
     rule = ROW_RULES.get(meta.label_lower)
     employee = getattr(user, "employee_get", None)
     if rule is None or employee is None:
-        return queryset.none()
+        return held
     rows = rule(request, employee, queryset.model._default_manager.all())
-    return queryset.filter(pk__in=rows.values("pk"))
+    if not any(user.has_perm(perm) for perm in own_perms):
+        return queryset.filter(pk__in=rows.values("pk"))
+    return joined_rows(queryset, rows, held)
 
 
 def readable_in_this_request(queryset):

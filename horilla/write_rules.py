@@ -35,6 +35,8 @@ from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_permission_on, other_companies, work_where_held
+
 WRITE_METHODS = ("POST", "PUT", "PATCH")
 
 # Decorators that test permissions and nothing else.
@@ -181,6 +183,11 @@ def rule_passed(function, decorator, args=(), kwargs=None):
                 request, decorator, args, kwargs, view_args, view_kwargs
             )
         declare_write_rule(request, name, perms, passes_without)
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated:
+            held = [perm for perm in perms if user.has_perm(perm)]
+            if held:
+                work_where_held(user, *held)
         return function(*view_args, **view_kwargs)
 
     return passed
@@ -228,9 +235,10 @@ def default_permission(model, instance=None):
     return f"{model._meta.app_label}.{action}_{model._meta.model_name}"
 
 
-def _counts(user, rule, model, editing):
+def _counts(user, rule, model, instance):
     """Whether a declared rule that let the caller in is a rule for this write."""
     name, perms, passes_without = rule
+    editing = bool(instance is not None and instance.pk)
     own_add = f"{model._meta.app_label}.add_{model._meta.model_name}"
     if name in PERMISSION_RULES:
         for perm in perms:
@@ -239,7 +247,7 @@ def _counts(user, rule, model, editing):
                 continue
             if editing and perm == own_add:
                 continue
-            if user.has_perm(perm):
+            if holds_permission_on(user, perm, instance):
                 return True
         return False
     if perms and all(perm.split(".", 1)[1].startswith("view_") for perm in perms):
@@ -252,14 +260,14 @@ def _counts(user, rule, model, editing):
 def form_write_allowed(request, model, instance=None):
     """
     May the caller of ``request`` save a form of ``model``? Call it only when
-    ``is_guarded_write(request)``.
+    ``is_guarded_write(request)``. The permission counts in the company of the
+    record.
     """
     user = request.user
-    editing = bool(instance is not None and instance.pk)
-    if user.has_perm(default_permission(model, instance)):
+    if holds_permission_on(user, default_permission(model, instance), instance):
         return True
     return any(
-        _counts(user, rule, model, editing) for rule in declared_write_rules(request)
+        _counts(user, rule, model, instance) for rule in declared_write_rules(request)
     )
 
 
@@ -287,3 +295,15 @@ class WriteRuleFormMixin:
     def save(self, *args, **kwargs):
         refuse_unpermitted_write(self)
         return super().save(*args, **kwargs)
+
+    def _save_m2m(self):
+        """A record of several companies stays with the ones the caller cannot see."""
+        name = "company_id"
+        several = (
+            name in self.cleaned_data
+            and self._meta.model._meta.get_field(name).many_to_many
+        )
+        kept = other_companies(self.instance) if several else ()
+        super()._save_m2m()
+        if kept:
+            getattr(self.instance, name).add(*kept)

@@ -134,6 +134,7 @@ class SelectTests(RecordsCase):
         labels = set(SHARED_MODELS) | set(ROW_RULES)
         for label in labels:
             apps.get_model(label)  # a rule for a model that exists
+        labels.add("base.company")  # the own companies, see readable_rows
 
         class Everything:
             """A request of a user with every permission."""
@@ -142,6 +143,7 @@ class SelectTests(RecordsCase):
 
             class user:
                 pk = None
+                is_authenticated = is_superuser = True
                 has_perm = staticmethod(lambda perm: True)
 
         by_permission = set()

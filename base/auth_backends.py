@@ -25,7 +25,11 @@ from django.conf import settings
 from django.contrib.auth.backends import ModelBackend
 from django.contrib.auth.models import Permission
 
-from horilla.horilla_middlewares import _thread_locals, get_selected_company
+from horilla.horilla_middlewares import (
+    _thread_locals,
+    current_company_ids,
+    get_selected_company,
+)
 
 
 class CompanyScopedBackend(ModelBackend):
@@ -39,6 +43,8 @@ class CompanyScopedBackend(ModelBackend):
         assignments = user_obj.company_group_assignments.all()
         if company_id is not None:
             assignments = assignments.filter(company_id=company_id)
+        elif current_company_ids.get() is not None:
+            assignments = assignments.filter(company_id__in=current_company_ids.get())
         return Permission.objects.filter(
             group__company_assignments__in=assignments
         ).distinct()
@@ -109,6 +115,9 @@ def get_write_company_id(user):
     """
     assigned = get_assigned_company_ids(user)
     pool = assigned or get_allowed_company_ids(user)
+    in_scope = current_company_ids.get()  # where this page's permission is held
+    if in_scope is not None:
+        pool = pool & set(in_scope)
     if not pool:
         return None
     try:

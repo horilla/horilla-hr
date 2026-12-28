@@ -47,6 +47,11 @@ from openpyxl.drawing.image import Image
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from horilla.company_scope import (
+    holds_permission_on,
+    work_in_company_of,
+    work_where_held,
+)
 from horilla.config import logger
 from horilla.export_safety import safe_cell
 from horilla.horilla_middlewares import _thread_locals
@@ -310,6 +315,7 @@ class RecordAccessMixin:
             obj = model.objects.filter(pk=pk).first()
             if obj is None and self.refuse_missing:
                 return handle_no_permission(request)
+            work_in_company_of(request.user, obj)
             if obj is not None and not type(self).record_rule(request.user, obj):
                 return handle_no_permission(request)
             if obj is not None:
@@ -329,7 +335,7 @@ def employee_record_rule(perm, allow_self=True):
         from base.methods import check_manager
         from horilla.decorators import resolve_target_employee
 
-        if user.has_perm(perm):
+        if holds_permission_on(user, perm, obj):
             return True
         employee = getattr(user, "employee_get", None)
         target = resolve_target_employee(obj)
@@ -365,9 +371,13 @@ class AddOrChangePermissionMixin:
 
     def dispatch(self, request, *args, **kwargs):
         perm = self.get_required_permission()
+        pk, model = self.kwargs.get("pk"), getattr(self, "model", None)
+        if pk and model is not None:
+            work_in_company_of(request.user, model.objects.filter(pk=pk).first())
         if perm and not request.user.has_perm(perm):
             return handle_no_permission(request)
         if perm:
+            work_where_held(request.user, perm)
             declare_write_rule(request, "AddOrChangePermissionMixin", (perm,))
         return super().dispatch(request, *args, **kwargs)
 
@@ -433,6 +443,7 @@ def record_rule_required(rule, model="employee.Employee", pk_kwarg="pk"):
             )
             if instance is None:
                 raise Http404
+            work_in_company_of(request.user, instance)
             if not record_rule_allows(request, rule, instance):
                 return handle_no_permission(request)
             return view(request, *args, **kwargs)
@@ -483,6 +494,7 @@ def owner_can_enter(
                 messages.error(request, _("Sorry, something went wrong!"))
                 return HorillaRedirect(request)
 
+        work_in_company_of(request.user, employee)
         if employee is None:
             # No such record, or one that belongs to nobody: only a holder of
             # the permission reaches the view, which answers "not found".
@@ -535,6 +547,7 @@ def allocation_manager_can_enter(function):
             )
             if not allocation_accessibility(request, employee):
                 return handle_no_permission(request)
+        work_in_company_of(request.user, employee)
         return function(request, *args, **kwargs)
 
     return _function

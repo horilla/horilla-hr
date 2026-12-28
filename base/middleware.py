@@ -32,7 +32,11 @@ from employee.models import (
     EmployeeBankDetails,
     EmployeeWorkInformation,
 )
-from horilla.horilla_middlewares import _thread_locals, set_selected_company
+from horilla.horilla_middlewares import (
+    _thread_locals,
+    current_company_ids,
+    set_selected_company,
+)
 from horilla.methods import get_horilla_model_class
 from horilla_documents.models import DocumentRequest
 
@@ -361,6 +365,7 @@ class CompanyMiddleware:
             # previous request's company. Anonymous requests happen to reset it
             # (see _handle), but nothing guarantees one runs in between.
             set_selected_company(None)
+            current_company_ids.set(None)
 
     def _handle(self, request):
         if not request.user.is_authenticated:

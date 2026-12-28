@@ -1,3 +1,5 @@
+from horilla.company_scope import holds_everywhere, holds_permission_on
+
 """
 horilla_views/history_access.py
 
@@ -59,7 +61,11 @@ def history_scope(user, owner, model, extra_perms=()):
     if user.is_superuser:
         return FULL
     perms = tuple(model_view_permissions(model)) + tuple(extra_perms)
-    if any(user.has_perm(perm) for perm in perms):
+    if owner is None:
+        allowed = holds_everywhere(user, *perms)
+    else:
+        allowed = any(holds_permission_on(user, perm, owner) for perm in perms)
+    if allowed:
         return FULL
     employee = getattr(user, "employee_get", None)
     if employee is None or owner is None:

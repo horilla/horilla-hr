@@ -149,7 +149,9 @@ class HorillaCompanyManager(models.Manager):
     company_filter_path = None
 
     def __new__(cls, related_company_field=None, *args, **kwargs):
-        if cls is HorillaCompanyManager:
+        # The path is kept on a class of its own: Django makes the managers of
+        # reverse relations from the class and calls it without arguments.
+        if cls in (HorillaCompanyManager, CompanyRowsManager):
             cls = type(
                 cls.__name__,
                 (cls,),
@@ -358,3 +360,50 @@ class HorillaCompanyManager(models.Manager):
 
     def entire(self):
         return super().get_queryset()
+
+
+class CompanyRowsManager(HorillaCompanyManager):
+    """
+    The company rule alone, for records that belong to another record (a comment, a
+    file, a task, a stage) and for settings. ``all()`` keeps the rows of people who
+    have left: their comments and their history stay part of the record.
+    """
+
+    def all(self):
+        return self.get_queryset()
+
+
+class CompanyOfEitherManager(CompanyRowsManager):
+    """
+    For a record that names one of several things that belong to a company: an employee,
+    a department or a job position. ``company_paths`` leads from each to its company; a
+    record is in reach when none of them leads to another company only.
+    """
+
+    company_paths = ()
+
+    def get_company_filter_path(self):
+        return None
+
+    def get_queryset(self):
+        rows = super().get_queryset()
+        company = get_selected_company()
+        if not company:
+            return rows
+        ids = [company]
+        if company == "all":
+            request = getattr(_thread_locals, "request", None)
+            ids = current_company_ids.get()
+            if ids is None:
+                ids = getattr(request, "all_my_company_ids", None)
+            if ids is None:
+                return rows
+        for path in self.company_paths:
+            named = path.split("__")[0]
+            reached = self.model._base_manager.filter(
+                Q(**{f"{path}__in": list(ids)}) | Q(**{f"{path}__isnull": True})
+            )
+            rows = rows.filter(
+                Q(**{f"{named}__isnull": True}) | Q(pk__in=reached.values("pk"))
+            )
+        return rows

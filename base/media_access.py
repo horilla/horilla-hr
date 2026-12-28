@@ -29,6 +29,8 @@ from types import SimpleNamespace
 from django.apps import apps
 from django.db import models
 
+from horilla.company_scope import all_my_companies, holds_permission_on
+
 # Files rendered to every signed-in employee across the UI (avatars, icons,
 # announcement and policy attachments). They carry no per-record access rule.
 OPEN_MEDIA_PREFIXES = (
@@ -75,9 +77,15 @@ def _scoped(user, record):
     they work in, otherwise a copy that holds no permission and can only have
     access by taking part in the record.
     """
-    if _in_company(record):
+    inside = _in_company(record)
+    if inside and not all_my_companies(user):
         return user
     participant = copy.copy(user)
+    if inside:
+        participant.has_perm = lambda perm, obj=None: holds_permission_on(
+            user, perm, record
+        )
+        return participant
     participant.is_superuser = False
     participant.has_perm = lambda perm, obj=None: False
     return participant

@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.utils.translation import gettext as _
 
 from employee.models import EmployeeWorkInformation
+from horilla.company_scope import holds_permission_on
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
@@ -33,7 +34,7 @@ def shift_request_change_permission(function=None, *args, **kwargs):
         """
         shift_request = ShiftRequest.objects.get(id=shift_request_id)
         if (
-            request.user.has_perm("base.change_shiftrequest")
+            holds_permission_on(request.user, "base.change_shiftrequest", shift_request)
             or request.user.employee_get
             == shift_request.employee_id.employee_work_info.reporting_manager_id
             or request.user.employee_get == shift_request.employee_id
@@ -59,7 +60,9 @@ def work_type_request_change_permission(function=None, *args, **kwargs):
         """
         work_type_request = WorkTypeRequest.objects.get(id=work_type_request_id)
         if (
-            request.user.has_perm("base.change_worktyperequest")
+            holds_permission_on(
+                request.user, "base.change_worktyperequest", work_type_request
+            )
             or request.user.employee_get
             == work_type_request.employee_id.employee_work_info.reporting_manager_id
             or request.user.employee_get == work_type_request.employee_id

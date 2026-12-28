@@ -1,6 +1,6 @@
 import logging
 import os
-from functools import wraps
+from functools import partial, wraps
 from urllib.parse import urlencode
 
 from django.apps import apps
@@ -13,6 +13,11 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 
 from horilla import settings
+from horilla.company_scope import (
+    holds_permission_on,
+    may_write_company,
+    work_in_company_of,
+)
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.settings import BASE_DIR, TEMPLATES
@@ -131,9 +136,11 @@ def delete_permission(function):
     def _function(request, *args, **kwargs):
         model = kwargs["model"]
         perm = f"{model._meta.app_label}.delete_{model._meta.model_name}"
-        if request.user.has_perm(perm):
+        record = _shared_view_object(model, args, kwargs)
+        work_in_company_of(request.user, record)
+        if holds_permission_on(request.user, perm, record):
             return function(request, *args, **kwargs)
-        target = record_owner(model, _shared_view_object(model, args, kwargs))
+        target = record_owner(model, record)
         if target is not None and can_act_on_employee(request.user, target, perm):
             return function(request, *args, **kwargs)
 
@@ -167,9 +174,11 @@ def duplicate_permission(function):
         model = kwargs["model"]
         perm = f"{model._meta.app_label}.add_{model._meta.model_name}"
         user = request.user
-        if user.has_perm(perm):
+        record = _shared_view_object(model, args, kwargs)
+        work_in_company_of(user, record)
+        if holds_permission_on(user, perm, record):
             return function(request, *args, **kwargs)
-        target = record_owner(model, _shared_view_object(model, args, kwargs))
+        target = record_owner(model, record)
         if target is not None and can_act_on_employee(
             user, target, perm, allow_self=True
         ):
@@ -258,8 +267,8 @@ def resolve_target_employee(obj, employee_path="employee_id"):
 def can_act_on_employee(user, target, perm, allow_self=False, extra=None):
     """May ``user`` perform ``perm`` on a record that belongs to ``target``?
 
-    Allowed when the user holds ``perm`` (company scoping comes from the
-    object's manager), or is the target's own reporting manager. A manager
+    Allowed when the user holds ``perm`` in the company the target works in,
+    or is the target's own reporting manager. A manager
     never acts on their own record through the manager route unless
     ``allow_self`` is set. ``extra(user, target)`` can grant more (for example
     leave approvers).
@@ -267,7 +276,7 @@ def can_act_on_employee(user, target, perm, allow_self=False, extra=None):
     if target is None:
         return False
     employee = getattr(user, "employee_get", None)
-    if user.has_perm(perm):
+    if holds_permission_on(user, perm, target):
         return True
     if employee is None:
         return False
@@ -304,6 +313,7 @@ def scoped_manager_can_enter(
             obj = model_cls.objects.get(pk=kwargs.get(lookup))
         except (model_cls.DoesNotExist, ValueError, TypeError):
             return handle_no_permission(request)
+        work_in_company_of(request.user, obj)
         target = resolve_target_employee(obj, employee_path)
         if not can_act_on_employee(request.user, target, perm, allow_self, extra):
             return handle_no_permission(request)
@@ -486,6 +496,7 @@ def owner_can_enter(
             except:
                 messages.error(request, _("Sorry, something went wrong!"))
                 return HorillaRedirect(request)
+        work_in_company_of(request.user, employee)
         if employee is None:
             # No such record, or one that belongs to nobody: only a holder of
             # the permission reaches the view, which answers "not found".
@@ -506,6 +517,57 @@ def owner_can_enter(
         if can_enter:
             return function(request, *args, **kwargs)
         return render(request, "no_perm.html")
+
+    return _function
+
+
+def _setting_for_everybody(request):
+    messages.error(
+        request,
+        _("This setting applies to all companies. Select a company to change its own."),
+    )
+    return HorillaRedirect(request)
+
+
+def company_setting(function=None, *, methods=("POST",)):
+    """
+    For a view that saves a setting of the selected company, below the permission check.
+    With no company selected it saves the setting of all companies, which takes
+    somebody who may write for each of them.
+    """
+    if function is None:
+        return partial(company_setting, methods=methods)
+
+    @wraps(function)
+    def _function(request, *args, **kwargs):
+        from base.methods import get_session_company
+
+        if (
+            request.method in methods
+            and get_session_company(request) is None
+            and not may_write_company(request.user, None)
+        ):
+            return _setting_for_everybody(request)
+        return function(request, *args, **kwargs)
+
+    return _function
+
+
+def shared_setting(function):
+    """
+    For a view that saves a setting there is only one of in the installation, below the
+    permission check: it takes somebody who may write for every company.
+    """
+
+    @wraps(function)
+    def _function(request, *args, **kwargs):
+        if request.method == "POST" and not may_write_company(request.user, None):
+            messages.error(
+                request,
+                _("Only someone who manages every company can change this setting."),
+            )
+            return HorillaRedirect(request)
+        return function(request, *args, **kwargs)
 
     return _function
 
