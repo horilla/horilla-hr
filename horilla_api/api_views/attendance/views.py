@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta, timezone
 
 from django import template
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.mail import EmailMessage
 from django.db.models import Case, CharField, F, Value, When
 from django.http import QueryDict
@@ -15,6 +16,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from attendance.methods.location import extract_location_from_data, gps_denial_message
 from attendance.methods.utils import clock_in_day
 from attendance.models import (
     Attendance,
@@ -240,6 +242,20 @@ class ClockInAPIView(APIView):
             if denial is not None:
                 return denial
             employee, work_info = employee_exists(request)
+            company = employee.get_company() if employee else None
+            gps_denial = gps_denial_message(request, company, "Check-In")
+            if gps_denial:
+                return Response(
+                    {"error": gps_denial}, status=status.HTTP_400_BAD_REQUEST
+                )
+            try:
+                location_data = extract_location_from_data(
+                    request.data, company=company, resolve_address=False
+                )
+            except ValueError as exc:
+                return Response(
+                    {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST
+                )
             datetime_now = datetime.now()
             if request.__dict__.get("datetime"):
                 datetime_now = request.datetime
@@ -251,18 +267,29 @@ class ClockInAPIView(APIView):
                 if request.__dict__.get("time"):
                     now = request.time.strftime("%H:%M")
                 punch_day = clock_in_day(employee, work_info, date_today, now)
-                clock_in_attendance_and_activity(
-                    employee=employee,
-                    date_today=date_today,
-                    attendance_date=punch_day["attendance_date"],
-                    day=punch_day["day"],
-                    now=now,
-                    shift=punch_day["shift"],
-                    minimum_hour=punch_day["minimum_hour"],
-                    start_time=punch_day["start_time_sec"],
-                    end_time=punch_day["end_time_sec"],
-                    in_datetime=datetime_now,
-                )
+                try:
+                    clock_in_attendance_and_activity(
+                        employee=employee,
+                        date_today=date_today,
+                        attendance_date=punch_day["attendance_date"],
+                        day=punch_day["day"],
+                        now=now,
+                        shift=punch_day["shift"],
+                        minimum_hour=punch_day["minimum_hour"],
+                        start_time=punch_day["start_time_sec"],
+                        end_time=punch_day["end_time_sec"],
+                        in_datetime=datetime_now,
+                        location_data=location_data,
+                    )
+                except ValidationError as exc:
+                    detail = (
+                        exc.message_dict
+                        if hasattr(exc, "message_dict")
+                        else exc.messages
+                    )
+                    return Response(
+                        {"error": detail}, status=status.HTTP_400_BAD_REQUEST
+                    )
                 return Response({"message": "Clocked-In"}, status=200)
             return Response(
                 {
@@ -291,23 +318,45 @@ class ClockOutAPIView(APIView):
         if denial is not None:
             return denial
         if is_clocked_in(request.user):
+            employee = getattr(request.user, "employee_get", None)
+            company = employee.get_company() if employee else None
+            gps_denial = gps_denial_message(request, company, "Check-Out")
+            if gps_denial:
+                return Response(
+                    {"error": gps_denial}, status=status.HTTP_400_BAD_REQUEST
+                )
+            try:
+                location_data = extract_location_from_data(
+                    request.data, company=company, resolve_address=False
+                )
+            except ValueError as exc:
+                return Response(
+                    {"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST
+                )
             current_date = date.today()
             current_time = datetime.now().time()
             current_datetime = datetime.now()
 
             try:
-                clock_out(
-                    Request(
-                        user=request.user,
-                        date=current_date,
-                        time=current_time,
-                        datetime=current_datetime,
-                    )
+                req = Request(
+                    user=request.user,
+                    date=current_date,
+                    time=current_time,
+                    datetime=current_datetime,
                 )
+                req.location_data = location_data
+                clock_out(req)
                 return Response({"message": "Clocked-Out"}, status=200)
 
+            except ValidationError as exc:
+                detail = (
+                    exc.message_dict if hasattr(exc, "message_dict") else exc.messages
+                )
+                return Response(
+                    {"error": detail}, status=status.HTTP_400_BAD_REQUEST
+                )
             except Exception as error:
-                logger.error("Got an error in clock_out", error)
+                logger.error("Got an error in clock_out: %s", error)
             # return Response({"message": "Clocked-Out"}, status=200)
         return Response({"message": "Already clocked-out"}, status=400)
 

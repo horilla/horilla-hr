@@ -1,5 +1,6 @@
 from django.contrib.auth.models import Group
 from django.urls import path, re_path
+from horilla_api.docs import api_documentation_settings_view
 from django.utils.translation import gettext_lazy as _
 from django.views.generic import RedirectView
 
@@ -2076,6 +2077,11 @@ urlpatterns = [
         name="roster-template-download",
     ),
     # ── End Shift Roster ──────────────────────────────────────────────────
+    path(
+        "settings/api-documentation/",
+        api_documentation_settings_view,
+        name="api-documentation-settings",
+    ),
 ]
 
 urlpatterns.append(

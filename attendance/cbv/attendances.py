@@ -95,6 +95,8 @@ class AttendancesListView(HorillaListView):
         (_("At Work"), "attendance_worked_hour"),
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
     default_columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
@@ -103,6 +105,8 @@ class AttendancesListView(HorillaListView):
         (_("Check-Out"), "attendance_clock_out"),
         (_("Shift"), "shift_id"),
         (_("At Work"), "attendance_worked_hour"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
     sortby_mapping = [
         (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
@@ -118,6 +122,8 @@ class AttendancesListView(HorillaListView):
         (_("At Work"), "attendance_worked_hour"),
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
+        (_("Check-In Address"), "check_in_address"),
+        (_("Check-Out Address"), "check_out_address"),
     ]
     records_per_page = 20
     # Mirrors AttendancesNavView.nested_group_by_fields -- needed here too
@@ -680,8 +686,10 @@ class GenericAttendancesDetailView(HorillaDetailedView):
         (_("Min Hour"), "minimum_hour"),
         (_("At Work"), "attendance_worked_hour"),
         (_("Overtime"), "attendance_overtime"),
+        (_("Locations"), "locations_col", True),
         (_("Activities"), "attendance_detail_activity_col", True),
     ]
+    cols = {"locations_col": 12}
 
 
 @method_decorator(login_required, name="dispatch")

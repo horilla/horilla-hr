@@ -195,6 +195,13 @@ def geo_face_accessibility(request, submenu, user_perms, *args, **kwargs):
     return has_geo or has_face
 
 
+def gps_location_accessibility(request, submenu, user_perms, *args, **kwargs):
+    user = request.user
+    return user.has_perm("attendance.change_attendancegeneralsetting") or user.has_perm(
+        "attendance.view_attendancegeneralsetting"
+    )
+
+
 @settings_menu.register
 class AttendanceSettings:
     title = _("Attendance")
@@ -308,6 +315,25 @@ class AttendanceSettings:
                     "text": _("Punch Treatments"),
                     "description": _(
                         "Choose how location and network checks are combined for employees"
+                    ),
+                },
+            ],
+        },
+        {
+            "label": _("GPS Location Tracking"),
+            "url": reverse_lazy("gps-location-settings"),
+            "accessibility": gps_location_accessibility,
+            "search_entries": [
+                {
+                    "text": _("GPS Location Tracking"),
+                    "description": _(
+                        "Capture employees' GPS coordinates and address during check-in and check-out"
+                    ),
+                },
+                {
+                    "text": _("Require GPS Location"),
+                    "description": _(
+                        "Make GPS location mandatory or optional during check-in and check-out"
                     ),
                 },
             ],

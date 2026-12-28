@@ -189,6 +189,10 @@ def default_export_accessibility(request, submenu, user_perms, *args, **kwargs):
 # ---------------------------------------------------------------------------
 
 
+def api_docs_accessibility(request, submenu, user_perms, *args, **kwargs):
+    return request.user.is_superuser or request.user.is_staff
+
+
 @settings_menu.register
 class GeneralSettings:
     title = _("General")
@@ -830,6 +834,23 @@ class IntegrationsSettings:
                 {
                     "text": _("Meta Phone Number ID"),
                     "description": _("WhatsApp Meta phone number identifier"),
+                },
+            ],
+        },
+        {
+            "label": _("REST API & Docs"),
+            "url": reverse_lazy("api-documentation-settings"),
+            "accessibility": api_docs_accessibility,
+            "search_entries": [
+                {
+                    "text": _("REST API & Docs"),
+                    "description": _(
+                        "Open Swagger UI, ReDoc, and JWT authentication instructions"
+                    ),
+                },
+                {
+                    "text": _("Swagger API Documentation"),
+                    "description": _("Interactive OpenAPI documentation at /api/v1/docs/"),
                 },
             ],
         },
