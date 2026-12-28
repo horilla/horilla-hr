@@ -168,6 +168,11 @@ class Document(HorillaModel):
             if apps.is_installed("asset"):
                 from asset.models import Asset, AssetCategory
 
+                # Once per document, not again on each later save.
+                tracking_id = f"DIG_ID0{self.pk}"
+                if Asset._base_manager.filter(asset_tracking_id=tracking_id).exists():
+                    return
+
                 asset_category = AssetCategory.objects.get_or_create(
                     asset_category_name="Digital Asset"
                 )
@@ -180,7 +185,7 @@ class Document(HorillaModel):
                     asset_purchase_cost=0,
                     expiry_date=self.expiry_date,
                     notify_before=self.notify_before,
-                    asset_tracking_id=f"DIG_ID0{self.pk}",
+                    asset_tracking_id=tracking_id,
                 )
 
     def is_admin_uploaded(self):

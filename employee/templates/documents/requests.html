@@ -156,7 +156,7 @@
 									</div>
 								</div>
 								<div class="oh-btn-group">
-										{% if perms.horilla_documents.change_documentrequest %}
+										{% if perms.horilla_documents.change_documentrequest and request.user|may_decide:document %}
 											{% if document.status == "approved" or not document.document %}
 											<a class="oh-btn oh-btn--success w-100 oh-btn--disabled"  onclick="event.stopPropagation()">
 												<ion-icon class="me-1" name="checkmark-outline"></ion-icon>
@@ -164,7 +164,7 @@
 											{% else %}
 											{% comment %} # 918 {% endcomment %}
 											<a type="submit" hx-confirm="{% trans 'Do you want to approve this request' %}"
-												hx-get="{% url 'document-approve' document.id %}" hx-target="this" hx-swap="outerHTML"
+												hx-post="{% url 'document-approve' document.id %}" hx-target="this" hx-swap="outerHTML"
 												hx-vals='{ "refresh_url": "{% url 'document-request-filter-view' %}?{{pd}}&{{document_list.dynamic_name}}={{ document_list.list.number }}" }'
 												hx-on-htmx-after-request="reloadMessage(this);"
 												title="{% trans 'Approve' %}" class="oh-btn oh-btn--success w-100" onclick="event.stopPropagation()">

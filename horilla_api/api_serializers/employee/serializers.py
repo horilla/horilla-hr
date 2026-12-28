@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
@@ -12,6 +13,7 @@ from employee.models import (
 )
 from horilla_api.api_serializers.scoped import ScopedModelSerializer
 from horilla_documents.models import Document, DocumentRequest
+from horilla_documents.uploads import check_document_file
 
 from ...api_methods.employee.methods import get_next_badge_id
 
@@ -215,6 +217,13 @@ class DocumentSerializer(ScopedModelSerializer):
     class Meta:
         model = Document
         fields = "__all__"
+
+    def validate_document(self, value):
+        """Only the known file types, as on the pages."""
+        try:
+            return check_document_file(value)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages)
 
 
 class EmployeeSelectorSerializer(ScopedModelSerializer):

@@ -32,6 +32,7 @@ from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.write_rules import declare_write_rule
 from horilla_documents.access import visible_document_requests, visible_documents
+from horilla_documents.decisions import DocumentDecisionRefused, decide_document
 from horilla_documents.forms import DocumentForm
 from horilla_documents.forms import DocumentRejectCbvForm as RejectForm
 from horilla_documents.forms import DocumentRequestForm, DocumentUpdateForm
@@ -51,18 +52,6 @@ from horilla_views.generic.cbv.views import (
     HorillaNavView,
 )
 from notifications.signals import notify
-
-BLOCKED_EXTENSIONS = {
-    ".html",
-    ".htm",
-    ".js",
-    ".svg",
-    ".xml",
-    ".php",
-    ".py",
-    ".sh",
-    ".exe",
-}
 
 
 def htmx_refresh_document_request_container(request) -> Optional[HttpResponse]:
@@ -180,18 +169,6 @@ class DocumentCreateForm(EmployeeScopeMixin, HorillaFormView):
         return initial
 
     def form_valid(self, form: DocumentForm) -> HttpResponse:
-        uploaded_file = self.request.FILES.get("document")
-        if uploaded_file:
-            ext = os.path.splitext(uploaded_file.name)[1].lower()
-            if ext in BLOCKED_EXTENSIONS:
-                messages.error(
-                    self.request, _("File type %(ext)s is not allowed.") % {"ext": ext}
-                )
-                refreshed = htmx_refresh_document_request_container(self.request)
-                if refreshed is not None:
-                    return refreshed
-                return HorillaRedirect(self.request)
-
         form.save()
         messages.success(self.request, _("Document Uploaded Successfully"))
         refreshed = htmx_refresh_document_request_container(self.request)
@@ -226,12 +203,16 @@ class DocumentRejectCbvForm(HorillaFormView):
 
     def form_valid(self, form: RejectForm) -> HttpResponse:
         if form.is_valid():
-            if self.form.instance.document:
-                self.form.instance.status = "rejected"
-                form.save()
+            try:
+                decide_document(
+                    self.request.user,
+                    form.instance,
+                    "rejected",
+                    form.cleaned_data["reject_reason"],
+                )
                 messages.success(self.request, _("Document request rejected"))
-            else:
-                messages.error(self.request, _("No document uploaded"))
+            except DocumentDecisionRefused as refused:
+                messages.error(self.request, refused.message)
             refreshed = htmx_refresh_document_request_container(self.request)
             if refreshed is not None:
                 return refreshed
@@ -320,19 +301,6 @@ class DocumentUploadForm(DocumentAccessMixin, HorillaFormView):
         return context
 
     def form_valid(self, form: DocumentUpdateForm) -> HttpResponse:
-        uploaded_file = self.request.FILES.get("document")
-
-        if uploaded_file:
-            ext = os.path.splitext(uploaded_file.name)[1].lower()
-            if ext in BLOCKED_EXTENSIONS:
-                messages.error(
-                    self.request, _("File type %(ext)s is not allowed.") % {"ext": ext}
-                )
-                refreshed = htmx_refresh_document_request_container(self.request)
-                if refreshed is not None:
-                    return refreshed
-                return HorillaRedirect(self.request)
-
         if form.is_valid():
             if form.instance.pk:
                 messages.success(self.request, _("Document uploaded successfully"))

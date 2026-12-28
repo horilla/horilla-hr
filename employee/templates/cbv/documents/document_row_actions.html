@@ -1,4 +1,4 @@
-{% load i18n %} {% load employee_filter %}
+{% load basefilters %}{% load i18n %} {% load employee_filter %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     {% if instance.document_request_id and not instance.document %}
         <button
@@ -20,7 +20,7 @@
     {% endif %}
 
     {% if instance.document_request_id %}
-        {% if perms.horilla_documents.change_documentrequest %}
+        {% if perms.horilla_documents.change_documentrequest and request.user|may_decide:instance %}
             {% if not instance.document or instance.status == "approved" %}
                 <button class="oh-btn oh-btn--success oh-btn--sq-sm opacity-50 cursor-not-allowed" disabled title="{% trans 'Approve' %}">
                     <ion-icon name="checkmark-outline"></ion-icon>
@@ -28,7 +28,7 @@
             {% else %}
                 <button
                     class="oh-btn oh-btn--success oh-btn--sq-sm"
-                    hx-get="{% url 'document-approve' instance.id %}"
+                    hx-post="{% url 'document-approve' instance.id %}"
                     title="{% trans 'Approve' %}"
                     onclick="event.stopPropagation()"
                 >

@@ -115,11 +115,11 @@
 
 							<div class="flex gap-1 items-center justify-center">
 								{% if document.document %}
-									{% if perms.horilla_documents.change_documentrequest %}
+									{% if perms.horilla_documents.change_documentrequest and request.user|may_decide:document %}
 										{% if document.status == "requested" %}
 											<button
 												class="oh-btn oh-btn--light-bkg oh-btn--sq-sm bg-success-light text-success-dark hover:bg-success"
-												hx-get="{% url 'document-approve' document.id %}"
+												hx-post="{% url 'document-approve' document.id %}"
 												title="{% trans 'Approve' %}"
 												onclick="event.stopPropagation()"
 											>
@@ -159,7 +159,7 @@
 										{% else %}
 											<button
 												class="oh-btn oh-btn--light-bkg oh-btn--sq-sm bg-success-light text-success-dark hover:bg-success"
-												hx-get="{% url 'document-approve' document.id %}"
+												hx-post="{% url 'document-approve' document.id %}"
 												title="{% trans 'Approve' %}"
 												onclick="event.stopPropagation()"
 											>

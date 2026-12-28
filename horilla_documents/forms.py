@@ -7,7 +7,9 @@ from base.forms import ModelForm
 from base.methods import reload_queryset
 from employee.filters import EmployeeFilter
 from employee.models import Employee
+from horilla.horilla_middlewares import _thread_locals
 from horilla_documents.models import Document, DocumentRequest
+from horilla_documents.uploads import check_document_file, may_register_asset
 from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
@@ -58,7 +60,23 @@ class DocumentRequestForm(ModelForm):
         reload_queryset(self.fields)
 
 
-class DocumentForm(ModelForm):
+class DocumentFileMixin:
+    """The rules for the file and for the digital asset switch of a document form."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = getattr(_thread_locals, "request", None)
+        if not may_register_asset(getattr(request, "user", None)):
+            # Kept as it is on an existing document.
+            self.fields["is_digital_asset"].disabled = True
+            self.fields["is_digital_asset"].widget = forms.HiddenInput()
+
+    def clean_document(self):
+        """Only the known file types."""
+        return check_document_file(self.cleaned_data.get("document"))
+
+
+class DocumentForm(DocumentFileMixin, ModelForm):
     """form to create a new Document"""
 
     class Meta:
@@ -97,7 +115,7 @@ class DocumentForm(ModelForm):
         )
 
 
-class DocumentUpdateForm(ModelForm):
+class DocumentUpdateForm(DocumentFileMixin, ModelForm):
     """form to Update a Document"""
 
     cols = {"document": 12}

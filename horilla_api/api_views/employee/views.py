@@ -36,11 +36,18 @@ from employee.policies import _visible_policies
 from employee.views import can_access_document, work_info_export, work_info_import
 from horilla.company_scope import may_write_record
 from horilla.decorators import check_manager
+from horilla.own_request import is_own_request
 from horilla.privilege import can_modify_employee_account
 from horilla_api.api_decorators.base.decorators import permission_required
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_methods.employee.methods import get_next_badge_id
+from horilla_documents.decisions import (
+    DECISIONS,
+    DocumentDecisionRefused,
+    decide_document,
+)
 from horilla_documents.models import Document, DocumentRequest
+from horilla_documents.uploads import may_register_asset
 from notifications.signals import notify
 
 from ...api_decorators.base.decorators import (
@@ -1050,6 +1057,20 @@ class DocumentAPIView(APIView):
             raise PermissionDenied
         return document
 
+    @staticmethod
+    def asset_switch(request, document=None):
+        """``is_digital_asset`` is only set with the permission to add assets."""
+        if may_register_asset(request.user):
+            return {}
+        return {"is_digital_asset": bool(document and document.is_digital_asset)}
+
+    @staticmethod
+    def owner_after(serializer):
+        """The employee the document belongs to once it is saved."""
+        return serializer.validated_data.get("employee_id") or getattr(
+            serializer.instance, "employee_id", None
+        )
+
     def get(self, request, pk=None):
         if pk:
             document = self.get_object(pk, request)
@@ -1080,11 +1101,16 @@ class DocumentAPIView(APIView):
     def post(self, request):
         serializer = DocumentSerializer(data=request.data)
         if serializer.is_valid():
-            if request.user.has_perm("horilla_documents.add_document"):
-                serializer.save()
-            else:
-                # The approval state is the reviewer's to set, never the uploader's.
-                serializer.save(status="requested", reject_reason=None)
+            kept = self.asset_switch(request)
+            if not request.user.has_perm(
+                "horilla_documents.add_document"
+            ) or is_own_request(
+                request.user, Document(employee_id=self.owner_after(serializer))
+            ):
+                # The approval state is the reviewer's to set, never the uploader's
+                # and never on an own document.
+                kept.update(status="requested", reject_reason=None)
+            serializer.save(**kept)
             try:
                 notify.send(
                     request.user.employee_get,
@@ -1116,13 +1142,21 @@ class DocumentAPIView(APIView):
             )
         serializer = DocumentSerializer(document, data=request.data)
         if serializer.is_valid():
-            if request.user.has_perm("horilla_documents.change_document"):
-                serializer.save()
-            else:
-                # An owner may edit the file, not approve it.
-                serializer.save(
-                    status=document.status, reject_reason=document.reject_reason
+            kept = self.asset_switch(request, document)
+            if (
+                not request.user.has_perm("horilla_documents.change_document")
+                or is_own_request(request.user, document)
+                or is_own_request(
+                    request.user, Document(employee_id=self.owner_after(serializer))
                 )
+            ):
+                # An owner may edit the file, not approve it. A new file waits again.
+                new_file = bool(serializer.validated_data.get("document"))
+                kept.update(
+                    status="requested" if new_file else document.status,
+                    reject_reason=document.reject_reason,
+                )
+            serializer.save(**kept)
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1142,8 +1176,10 @@ class DocumentRequestApproveRejectView(APIView):
     )
     def post(self, request, id, status):
         document = Document.objects.filter(id=id).first()
-        document.status = status
-        document.save()
+        try:
+            decide_document(request.user, document, status)
+        except DocumentDecisionRefused as refused:
+            return Response({"error": refused.message}, status=400)
         return Response({"status": "success"}, status=200)
 
 
@@ -1155,7 +1191,10 @@ class DocumentBulkApproveRejectAPIView(APIView):
         ids = request.data.get("ids", None)
         status = request.data.get("status", None)
         status_code = 200
+        response = []
 
+        if status not in DECISIONS:
+            return Response({"error": _("Invalid status")}, status=400)
         if ids:
             documents = Document.objects.filter(id__in=ids)
             if not request.user.has_perm("horilla_documents.add_document"):
@@ -1170,15 +1209,14 @@ class DocumentBulkApproveRejectAPIView(APIView):
                         if check_manager(employee, document)
                     ]
                 )
-            response = []
             for document in documents:
-                if not document.document:
+                try:
+                    decide_document(request.user, document, status)
+                except DocumentDecisionRefused as refused:
                     status_code = 400
-                    response.append({"id": document.id, "error": _("No documents")})
+                    response.append({"id": document.id, "error": refused.message})
                     continue
                 response.append({"id": document.id, "status": "success"})
-                document.status = status
-                document.save()
         return Response(response, status=status_code)
 
 
