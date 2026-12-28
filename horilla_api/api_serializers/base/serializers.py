@@ -322,6 +322,14 @@ class RotatingShiftAssignSerializer(ScopedModelSerializer):
         return instance
 
 
+def _value_before(employee, field):
+    """
+    The present shift or work type of the employee. A request gives it back when it
+    ends, so it is read here and never taken from the body.
+    """
+    return getattr(getattr(employee, "employee_work_info", None), field, None)
+
+
 class WorkTypeRequestSerializer(ScopedModelSerializer):
     employee_first_name = serializers.CharField(
         source="employee_id.employee_first_name", read_only=True
@@ -337,7 +345,13 @@ class WorkTypeRequestSerializer(ScopedModelSerializer):
     class Meta:
         model = WorkTypeRequest
         fields = "__all__"
-        read_only_fields = ("approved", "canceled", "work_type_changed")
+        read_only_fields = (
+            "approved",
+            "canceled",
+            "work_type_changed",
+            "previous_work_type_id",
+            "is_active",
+        )
 
     def validate(self, attrs):
         request = getattr(horilla_middlewares._thread_locals, "request", None)
@@ -386,6 +400,9 @@ class WorkTypeRequestSerializer(ScopedModelSerializer):
         return attrs
 
     def create(self, validated_data):
+        validated_data["previous_work_type_id"] = _value_before(
+            validated_data.get("employee_id"), "work_type_id"
+        )
         return super().create(validated_data)
 
     def get_previous_work_type_name(self, instance):
@@ -398,6 +415,9 @@ class WorkTypeRequestSerializer(ScopedModelSerializer):
     def update(self, instance, validated_data):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+        instance.previous_work_type_id = _value_before(
+            instance.employee_id, "work_type_id"
+        )
         instance.clean()  # Call clean method before saving the instance
         instance.save()
         return instance
@@ -441,11 +461,15 @@ class ShiftRequestSerializer(ScopedModelSerializer):
         return attrs
 
     def create(self, validated_data):
+        validated_data["previous_shift_id"] = _value_before(
+            validated_data.get("employee_id"), "shift_id"
+        )
         return super().create(validated_data)
 
     def update(self, instance, validated_data):
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
+        instance.previous_shift_id = _value_before(instance.employee_id, "shift_id")
         instance.clean()  # Call clean method before saving the instance
         instance.save()
         return instance
@@ -457,6 +481,8 @@ class ShiftRequestSerializer(ScopedModelSerializer):
             "approved",
             "canceled",
             "shift_changed",
+            "previous_shift_id",
+            "is_active",
             "reallocate_approved",
             "reallocate_canceled",
         )
