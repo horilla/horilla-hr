@@ -25,6 +25,7 @@ from asset.models import (
     AssetReport,
 )
 from base.methods import has_export_access
+from horilla.company_scope import holds_permission_on
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import (
     hx_request_required,
@@ -230,8 +231,9 @@ class AssetReportFormView(HorillaFormView):
     write_rule = "holder of the asset"
 
     def dispatch(self, request, *args, **kwargs):
-        if request.user.is_authenticated and not request.user.has_perm(
-            "asset.change_asset"
+        asset = Asset.objects.filter(pk=kwargs.get("asset_id")).first()
+        if request.user.is_authenticated and not holds_permission_on(
+            request.user, "asset.change_asset", asset
         ):
             holds = AssetAssignment.objects.filter(
                 asset_id=kwargs.get("asset_id"),

@@ -19,7 +19,7 @@ from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
-from base.horilla_company_manager import HorillaCompanyManager
+from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import (
     Company,
     Department,
@@ -2591,6 +2591,9 @@ class LeaverequestComment(HorillaModel):
     employee_id = models.ForeignKey(Employee, on_delete=models.CASCADE)
     files = models.ManyToManyField(LeaverequestFile, blank=True)
     comment = models.TextField(null=True, verbose_name=_("Comment"), max_length=255)
+    objects = CompanyRowsManager(
+        "request_id__employee_id__employee_work_info__company_id"
+    )
 
     def __str__(self) -> str:
         return f"{self.comment}"
@@ -2802,6 +2805,9 @@ class LeaveallocationrequestComment(HorillaModel):
     employee_id = models.ForeignKey(Employee, on_delete=models.CASCADE)
     files = models.ManyToManyField(LeaverequestFile, blank=True)
     comment = models.TextField(null=True, verbose_name=_("Comment"), max_length=255)
+    objects = CompanyRowsManager(
+        "request_id__employee_id__employee_work_info__company_id"
+    )
 
     def __str__(self) -> str:
         return f"{self.comment}"
@@ -3125,6 +3131,9 @@ if apps.is_installed("attendance"):
         employee_id = models.ForeignKey(Employee, on_delete=models.CASCADE)
         files = models.ManyToManyField(LeaverequestFile, blank=True)
         comment = models.TextField(null=True, verbose_name=_("Comment"), max_length=255)
+        objects = CompanyRowsManager(
+            "request_id__employee_id__employee_work_info__company_id"
+        )
 
         def __str__(self) -> str:
             return f"{self.comment}"

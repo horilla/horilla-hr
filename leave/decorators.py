@@ -6,6 +6,7 @@ from django.contrib import messages
 from django.shortcuts import redirect
 from django.utils.translation import gettext_lazy as _
 
+from horilla.company_scope import holds_permission_on
 from horilla.methods import handle_no_permission
 from horilla.write_rules import rule_passed
 from leave.models import LeaveGeneralSetting
@@ -32,7 +33,11 @@ def leave_allocation_change_permission(function=None, *args, **kwargs):
         """
         leave_allocation_request = LeaveAllocationRequest.objects.get(id=req_id)
         if (
-            request.user.has_perm("leave.change_leaveallocationrequest")
+            holds_permission_on(
+                request.user,
+                "leave.change_leaveallocationrequest",
+                leave_allocation_request,
+            )
             or request.user.employee_get
             == leave_allocation_request.employee_id.employee_work_info.reporting_manager_id
             or request.user.employee_get == leave_allocation_request.employee_id
@@ -58,7 +63,11 @@ def leave_allocation_delete_permission(function=None, *args, **kwargs):
         try:
             leave_allocation_request = LeaveAllocationRequest.objects.get(id=req_id)
             if (
-                request.user.has_perm("leave.delete_leaveallocationrequest")
+                holds_permission_on(
+                    request.user,
+                    "leave.delete_leaveallocationrequest",
+                    leave_allocation_request,
+                )
                 or request.user.employee_get
                 == leave_allocation_request.employee_id.employee_work_info.reporting_manager_id
                 or request.user.employee_get == leave_allocation_request.employee_id
@@ -91,7 +100,11 @@ def leave_allocation_reject_permission(function=None, *args, **kwargs):
             if request.user.employee_get == leave_allocation_request.employee_id:
                 return handle_no_permission(request)
             if (
-                request.user.has_perm("leave.change_leaveallocationrequest")
+                holds_permission_on(
+                    request.user,
+                    "leave.change_leaveallocationrequest",
+                    leave_allocation_request,
+                )
                 or request.user.employee_get
                 == leave_allocation_request.employee_id.employee_work_info.reporting_manager_id
             ):

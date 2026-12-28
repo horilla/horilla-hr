@@ -15,6 +15,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from base.methods import filtersubordinates
+from horilla.company_scope import rows_with_permission
 from horilla.decorators import login_required, permission_required
 
 
@@ -33,9 +34,7 @@ def _stock(request):
     """The assets the figures of the stock count: all with the view permission, else none."""
     from asset.models import Asset
 
-    if request.user.has_perm("asset.view_asset"):
-        return Asset.objects.all()
-    return Asset.objects.none()
+    return rows_with_permission(request.user, Asset.objects.all(), "asset.view_asset")
 
 
 def _allocations(request):

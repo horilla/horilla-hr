@@ -131,7 +131,9 @@ from employee.models import (
 )
 from employee.threading import InvitationMailSendThread
 from horilla.base_address import mail_base_address
+from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.decorators import (
+    company_setting,
     hx_request_required,
     logger,
     login_required,
@@ -139,6 +141,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
     scoped_manager_can_enter,
+    shared_setting,
 )
 from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
@@ -477,8 +480,8 @@ def allowances_deductions_tab(request, pk):
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
     if getattr(request.user, "employee_get", None) != employee and not (
-        request.user.has_perm("payroll.view_allowance")
-        and request.user.has_perm("payroll.view_deduction")
+        holds_permission_on(request.user, "payroll.view_allowance", employee)
+        and holds_permission_on(request.user, "payroll.view_deduction", employee)
     ):
         return handle_no_permission(request)
     active_contracts = (
@@ -887,10 +890,17 @@ def document_delete(request, id):
     try:
         document_qs = Document.objects.filter(id=id)
 
-        if not request.user.has_perm("horilla_documents.delete_document"):
+        everything = document_qs
+        if not holds_everywhere(request.user, "horilla_documents.delete_document"):
             document_qs = document_qs.filter(
                 employee_id__employee_user_id=request.user
             ).exclude(document_request_id__isnull=False)
+            document_qs = rows_or_own(
+                request.user,
+                everything,
+                document_qs,
+                "horilla_documents.delete_document",
+            )
 
         document = document_qs.first()
         if document and document.is_locked_for(
@@ -973,7 +983,7 @@ def can_access_document(request, document, perm, restrict_owner=False):
     return (
         owner_ok
         or document.employee_id.get_reporting_manager() == employee
-        or request.user.has_perm(perm)
+        or holds_permission_on(request.user, perm, document)
     )
 
 
@@ -1075,8 +1085,12 @@ def view_file(request, id):
     # portal issue reported as GHSA-p745-9729-g8jw, and it mirrors the scoping
     # document_delete above already applies.
     document_qs = Document.objects.filter(id=id)
-    if not request.user.has_perm("horilla_documents.view_document"):
+    everything = document_qs
+    if not holds_everywhere(request.user, "horilla_documents.view_document"):
         document_qs = document_qs.filter(employee_id__employee_user_id=request.user)
+        document_qs = rows_or_own(
+            request.user, everything, document_qs, "horilla_documents.view_document"
+        )
     document_obj = document_qs.first()
     if document_obj is None:
         return HorillaRedirect(
@@ -1130,15 +1144,21 @@ def decidable_documents(request, ids=None):
     if ids is not None:
         documents = documents.filter(id__in=ids)
     user = request.user
-    if user.has_perm("horilla_documents.change_document") or user.has_perm(
-        "horilla_documents.add_document"
+    if holds_everywhere(
+        user, "horilla_documents.change_document", "horilla_documents.add_document"
     ):
         return documents
     documents = filtersubordinates(
         request, documents, "horilla_documents.change_document"
     )
     employee = getattr(user, "employee_get", None)
-    return documents.exclude(employee_id=employee) if employee else documents.none()
+    return rows_or_own(
+        user,
+        documents,
+        documents.exclude(employee_id=employee) if employee else documents.none(),
+        "horilla_documents.change_document",
+        "horilla_documents.add_document",
+    )
 
 
 @login_required
@@ -1328,7 +1348,9 @@ def may_edit_own_or_report(request, employee_id, perm):
     Yes with ``perm``, and for the caller's reports. The own details follow the
     profile edit switch, as on every other way to change them.
     """
-    if request.user.has_perm(perm):
+    if holds_permission_on(
+        request.user, perm, Employee.objects.filter(pk=employee_id).first()
+    ):
         return True
     if str(employee_id) == str(request.user.employee_get.pk):
         return can_edit_own_profile(request.user)
@@ -1866,7 +1888,7 @@ def employee_view_update(request, obj_id, **kwargs):
     if (
         user
         and user.reporting_manager.filter(employee_id=employee).exists()
-        or request.user.has_perm("employee.change_employee")
+        or holds_permission_on(request.user, "employee.change_employee", employee)
     ):
         form = EmployeeForm(instance=employee)
         work_form = EmployeeWorkInformationForm(
@@ -1880,8 +1902,8 @@ def employee_view_update(request, obj_id, **kwargs):
             request, [employee.id], "employee.change_employeebankdetails"
         )
         bank_form = None
-        if may_change_bank or request.user.has_perm(
-            "employee.view_employeebankdetails"
+        if may_change_bank or holds_permission_on(
+            request.user, "employee.view_employeebankdetails", employee
         ):
             bank_form = EmployeeBankDetailsForm(
                 instance=EmployeeBankDetails.objects.filter(
@@ -2455,7 +2477,7 @@ def employee_update(request, obj_id):
     if bank_info is not None:
         bank_form = EmployeeBankDetailsUpdateForm(instance=bank_info)
     if request.method == "POST":
-        if request.user.has_perm("employee.change_employee"):
+        if holds_permission_on(request.user, "employee.change_employee", employee):
             form = EmployeeForm(request.POST, request.FILES, instance=employee)
             if form.is_valid():
                 form.save()
@@ -2924,7 +2946,7 @@ def replace_employee(request, emp_id):
         # Everything but the designation change ends with archiving the employee,
         # which also ends their login: the same write as employee_archive, so it
         # takes the same permission and the same account rule.
-        if not request.user.has_perm("employee.delete_employee"):
+        if not holds_permission_on(request.user, "employee.delete_employee", employee):
             return handle_no_permission(request)
         if not can_modify_employee_account(
             request.user, employee, "employee.delete_employee"
@@ -3058,7 +3080,7 @@ def get_manager_in(request):
     if save:
         # Showing the records that block an archive needs only view access; the
         # archive / un-archive itself is the same write as employee_archive.
-        if not request.user.has_perm("employee.delete_employee"):
+        if not holds_permission_on(request.user, "employee.delete_employee", employee):
             return handle_no_permission(request)
         # the same account rule as employee_archive: the two are one write
         if not can_modify_employee_account(
@@ -4505,7 +4527,7 @@ def add_bonus_points(request, emp_id):
     # someone else is not enough, and the employee cannot add their own points.
     employee = Employee.objects.filter(id=emp_id).first()
     if not (
-        request.user.has_perm("employee.add_bonuspoint")
+        holds_permission_on(request.user, "employee.add_bonuspoint", employee)
         or (employee and check_manager(request.user.employee_get, employee))
     ):
         return render(request, "no_perm.html")
@@ -4568,7 +4590,9 @@ def redeem_points(request, emp_id):
     # file claims for others. Seeing the points of a report is not enough.
     if getattr(
         request.user, "employee_get", None
-    ) != employee and not request.user.has_perm("payroll.add_reimbursement"):
+    ) != employee and not holds_permission_on(
+        request.user, "payroll.add_reimbursement", employee
+    ):
         return handle_no_permission(request)
 
     avialable_points = 0
@@ -4795,6 +4819,7 @@ def organisation_chart(request):
 @login_required
 @hx_request_required
 @permission_required("payroll.add_encashmentgeneralsettings")
+@shared_setting
 def encashment_condition_create(request):
     """
     Handle the creation and updating of encashment general settings.
@@ -4840,6 +4865,7 @@ def encashment_condition_create(request):
 @login_required
 @hx_request_required
 @permission_required("payroll.change_encashmentgeneralsettings")
+@shared_setting
 def toggle_leave_encashment(request):
     """
     Enable/disable the Leave Encashment section on its own -- kept separate
@@ -4870,6 +4896,7 @@ def toggle_leave_encashment(request):
 @login_required
 @hx_request_required
 @permission_required("payroll.change_encashmentgeneralsettings")
+@shared_setting
 def toggle_encashment_apply_to_all(request):
     """
     "Apply to all employees" on its own -- an instant toggle like the
@@ -4900,6 +4927,7 @@ def toggle_encashment_apply_to_all(request):
 @login_required
 @hx_request_required
 @permission_required("payroll.change_encashmentgeneralsettings")
+@shared_setting
 def encashment_eligibility_settings(request):
     """
     Who Leave Encashment applies to -- saved on its own, separate from both
@@ -4935,6 +4963,7 @@ def encashment_eligibility_settings(request):
 
 @login_required
 @permission_required("employee.add_employeegeneralsetting")
+@company_setting
 def initial_prefix(request):
     """
     This method is used to set the initial prefix using a form.
@@ -4994,7 +5023,10 @@ def employee_get_mail_log(request, pk=None):
         messages.error(request, _("Employee not found."))
         return HorillaRedirect(request)
     tracked_mails = EmailLog.rows_of(
-        employee, by_address=request.user.has_perm("employee.view_employee")
+        employee,
+        by_address=holds_permission_on(
+            request.user, "employee.view_employee", employee
+        ),
     ).order_by("-created_at")
     return render(request, "tabs/mail_log.html", {"tracked_mails": tracked_mails})
 

@@ -20,6 +20,7 @@ from django.utils.translation import gettext as _
 from base.methods import filtersubordinates, managed_employees
 from base.models import ShiftRequest, WorkTypeRequest
 from employee.models import Employee
+from horilla.company_scope import holds_everywhere
 from horilla.decorators import login_required, manager_can_enter
 from horilla_documents.access import visible_documents
 from horilla_documents.models import Document
@@ -87,7 +88,7 @@ def _shift_allocations(request):
     allocated = ShiftRequest.objects.filter(reallocate_to__isnull=False)
     employee = request.user.employee_get
     queryset = filtersubordinates(request, allocated, "base.view_shiftrequest")
-    if not request.user.has_perm("base.view_shiftrequest"):
+    if not holds_everywhere(request.user, "base.view_shiftrequest"):
         allocated = allocated.filter(
             Q(reallocate_to=employee) | Q(employee_id=employee)
         )

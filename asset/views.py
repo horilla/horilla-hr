@@ -58,6 +58,7 @@ from asset.models import (
     AssetServiceRequestNote,
     ReturnImages,
 )
+from base.auth_backends import resolve_company_id_for_new_record
 from base.import_template_data import import_template_frame, write_import_xlsx
 from base.methods import (
     closest_numbers,
@@ -73,6 +74,7 @@ from base.methods import (
 from base.models import Company
 from employee.models import Employee, EmployeeWorkInformation
 from horilla import settings
+from horilla.company_scope import holds_permission_on, may_write_record
 from horilla.decorators import (
     any_permission_required,
     hx_request_required,
@@ -162,7 +164,9 @@ def add_asset_report(request, asset_id=None):
         asset_report_form = AssetReportForm(initial={"asset_id": asset})
     # The person who holds the asset reports on it, or somebody who may change
     # assets. Without an asset in the address only the latter.
-    if not request.user.has_perm("asset.change_asset"):
+    if not holds_permission_on(
+        request.user, "asset.change_asset", asset if asset_id else None
+    ):
         holds = (
             asset_id
             and AssetAssignment.objects.filter(
@@ -1461,6 +1465,13 @@ def _refuse_new_record(user, model, column, name):
         raise PermissionDenied(refused_record_message(model, name))
 
 
+def _give_company(record):
+    """A category or batch a sheet adds belongs to the company it was imported in."""
+    company_id = resolve_company_id_for_new_record()
+    if company_id:
+        record.company_id.add(company_id)
+
+
 def _import_asset_row(row, user):
     asset_name = convert_nan(row["Asset name"])
     asset_description = convert_nan(row["Description"])
@@ -1473,10 +1484,14 @@ def _import_asset_row(row, user):
 
     _refuse_new_record(user, AssetCategory, "asset_category_name", category_name)
     _refuse_new_record(user, AssetLot, "lot_number", lot_number)
-    asset_category, _created = AssetCategory.objects.get_or_create(
+    asset_category, made = AssetCategory.objects.get_or_create(
         asset_category_name=category_name
     )
-    asset_lot_number, _created = AssetLot.objects.get_or_create(lot_number=lot_number)
+    if made:
+        _give_company(asset_category)
+    asset_lot_number, made = AssetLot.objects.get_or_create(lot_number=lot_number)
+    if made:
+        _give_company(asset_lot_number)
     asset = Asset(
         asset_name=asset_name,
         asset_description=asset_description,
@@ -2221,9 +2236,14 @@ def enable_disable_asset_fine(request):
         setting_id = request.POST.get("setting_Id")
         enable = bool(is_checked)
 
-        updated = AssetGeneralSetting.objects.filter(id=setting_id).update(
-            enable_asset_fine=enable
-        )
+        setting = AssetGeneralSetting.objects.filter(id=setting_id).first()
+        updated = setting is not None and may_write_record(request.user, setting)
+        if updated:
+            AssetGeneralSetting.objects.filter(pk=setting.pk).update(
+                enable_asset_fine=enable
+            )
+        else:
+            messages.error(request, _("Select a company to change this setting."))
 
         if updated:
             message = _("Asset fine has been successfully {}.").format(

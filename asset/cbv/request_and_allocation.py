@@ -40,6 +40,11 @@ from asset.models import (
 )
 from base.methods import filtersubordinates
 from employee.models import Employee
+from horilla.company_scope import (
+    holds_permission_on,
+    work_in_company_of,
+    work_where_held,
+)
 from horilla.horilla_middlewares import _thread_locals
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission, horilla_users_with_perms
@@ -974,7 +979,9 @@ class AssetServiceRequestDetailView(HorillaDetailedView):
         if not instance:
             messages.error(request, _("Service request not found."))
             return self.get(request, *args, **kwargs)
-        if not request.user.has_perm("asset.change_assetassignment"):
+        if not holds_permission_on(
+            request.user, "asset.change_assetassignment", instance
+        ):
             messages.error(request, _("You don't have permission."))
             return self.get(request, *args, **kwargs)
 
@@ -1035,7 +1042,9 @@ class AssetRequestCreateForm(HorillaFormView):
             if asset_request:
                 employee = asset_request.requested_employee_id
                 is_owner = request.user.employee_get == employee
-                has_perm = request.user.has_perm("asset.change_assetrequest")
+                has_perm = holds_permission_on(
+                    request.user, "asset.change_assetrequest", asset_request
+                )
                 if not (is_owner or has_perm):
                     messages.error(request, _("You don't have permission."))
                     return HorillaRedirect(request)
@@ -1126,6 +1135,12 @@ class AssetAllocationFormView(HorillaFormView):
     def dispatch(self, request, *args, **kwargs):
         pk = kwargs.get("pk")
         perm = "asset.change_assetassignment" if pk else "asset.add_assetassignment"
+        if pk:
+            work_in_company_of(
+                request.user, AssetAssignment.objects.filter(id=pk).first()
+            )
+        else:
+            work_where_held(request.user, perm)
         if not request.user.has_perm(perm):
             return handle_no_permission(request)
         if pk and not AssetAssignment.objects.filter(id=pk).exists():

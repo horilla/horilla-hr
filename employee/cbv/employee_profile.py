@@ -30,6 +30,7 @@ from employee.history import (
 )
 from employee.models import Employee
 from horilla import settings
+from horilla.company_scope import holds_permission_on
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import login_required, permission_required
@@ -77,7 +78,7 @@ class EmployeeProfileView(HorillaProfileView):
         employee = request.user.employee_get
         pk = obj_id
 
-        if request.user.has_perm("employee.change_employee"):
+        if holds_permission_on(request.user, "employee.change_employee", employee):
             self.actions = [
                 {
                     "title": _("Edit"),

@@ -53,8 +53,15 @@ from base.methods import (
 )
 from base.models import Holidays, PenaltyAccounts
 from employee.models import Employee
+from horilla.company_scope import (
+    holds_everywhere,
+    holds_permission_on,
+    rows_or_own,
+    work_where_held,
+)
 from horilla.decorators import (
     can_act_on_employee,
+    company_setting,
     hx_request_required,
     logger,
     login_required,
@@ -1068,7 +1075,7 @@ def _may_act_on_leave_request(request, leave_request, perm, owner_allowed=False)
     permission, the employee's reporting manager, or a manager a
     multiple-approval condition nominated for this request.
     """
-    if request.user.has_perm(perm):
+    if holds_permission_on(request.user, perm, leave_request):
         return True
     employee = request.user.employee_get
     if owner_allowed and leave_request.employee_id == employee:
@@ -1160,7 +1167,9 @@ def _leave_shortage(request, leave_request, available_leave, result):
     )
     can_reset = bool(
         result.can_reset_now
-        and request.user.has_perm("leave.change_availableleave")
+        and holds_permission_on(
+            request.user, "leave.change_availableleave", leave_request
+        )
         and leave_request.employee_id != request.user.employee_get
     )
     lines = [
@@ -1309,7 +1318,9 @@ def leave_request_approve(request, id, emp_id=None, summary_first=True):
             and request.method == "POST"
             and request.POST.get("reset_now")
             and balance_check.can_reset_now
-            and request.user.has_perm("leave.change_availableleave")
+            and holds_permission_on(
+                request.user, "leave.change_availableleave", leave_request
+            )
         ):
             balance_check = (
                 _reset_to_approve(request, available_leave, leave_request)
@@ -1504,7 +1515,9 @@ def leave_request_bulk_approve(request):
             continue
         if leave_request.status == "requested" and (
             leave_request.start_date >= datetime.today().date()
-            or request.user.has_perm("leave.change_leaverequest")
+            or holds_permission_on(
+                request.user, "leave.change_leaverequest", leave_request
+            )
         ):
             pending.append(leave_request.id)
     for request_id in pending:
@@ -3636,7 +3649,7 @@ def can_view_employee_leave(request, employee):
     *this* employee.
     """
     user = request.user
-    if user.has_perm("leave.view_leaverequest"):
+    if holds_permission_on(user, "leave.view_leaverequest", employee):
         return True
     viewer = getattr(user, "employee_get", None)
     return bool(viewer) and (viewer == employee or check_manager(viewer, employee))
@@ -3725,6 +3738,7 @@ def overall_leave(request):
         request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
     ):
         return JsonResponse({"no_permission": True})
+    work_where_held(request.user, "leave.view_leaverequest")
 
     labels = []
     data = []
@@ -3867,6 +3881,7 @@ def employee_leave_chart(request):
         request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
     ):
         return JsonResponse({"no_permission": True})
+    work_where_held(request.user, "leave.view_leaverequest")
 
     day = date.today()
     if request.GET.get("date"):
@@ -3941,6 +3956,7 @@ def department_leave_chart(request):
         request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
     ):
         return JsonResponse({"no_permission": True})
+    work_where_held(request.user, "leave.view_leaverequest")
 
     from_param = request.GET.get("from_date")
     to_param = request.GET.get("to_date")
@@ -4015,6 +4031,7 @@ def leave_type_chart(request):
         request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
     ):
         return JsonResponse({"no_permission": True})
+    work_where_held(request.user, "leave.view_leaverequest")
 
     day = date.today()
     if request.GET.get("date"):
@@ -4069,6 +4086,7 @@ def leave_over_period(request):
         request.user.is_superuser or request.user.has_perm("leave.view_leaverequest")
     ):
         return JsonResponse({"no_permission": True})
+    work_where_held(request.user, "leave.view_leaverequest")
 
     today = date.today()
     from_param = request.GET.get("from_date")
@@ -4871,9 +4889,9 @@ def _can_decide_leave_allocation(request, leave_allocation_request):
         leave_allocation_request.employee_id, "employee_work_info", None
     )
     manager = work_info.reporting_manager_id if work_info else None
-    return request.user.has_perm("leave.change_leaveallocationrequest") or (
-        manager is not None and request.user.employee_get == manager
-    )
+    return holds_permission_on(
+        request.user, "leave.change_leaveallocationrequest", leave_allocation_request
+    ) or (manager is not None and request.user.employee_get == manager)
 
 
 def _can_delete_leave_allocation(request, leave_allocation_request):
@@ -4951,11 +4969,17 @@ def assigned_leave_select(request):
     employees = AvailableLeave.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("leave.view_availableleave"):
+        if holds_everywhere(request.user, "leave.view_availableleave"):
             employees = AvailableLeave.objects.all()
         else:
             employees = AvailableLeave.objects.filter(
                 employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            employees = rows_or_own(
+                request.user,
+                AvailableLeave.objects.all(),
+                employees,
+                "leave.view_availableleave",
             )
 
     employee_ids = [str(emp.id) for emp in employees]
@@ -4974,17 +4998,18 @@ def assigned_leave_select_filter(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("leave.view_availableleave"):
-            employee_filter = AssignedLeaveFilter(
-                filters, queryset=AvailableLeave.objects.all()
-            )
-        else:
-            employee_filter = AssignedLeaveFilter(
-                filters,
-                queryset=AvailableLeave.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                ),
-            )
+        own = AvailableLeave.objects.filter(
+            employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+        )
+        employee_filter = AssignedLeaveFilter(
+            filters,
+            queryset=rows_or_own(
+                request.user,
+                AvailableLeave.objects.all(),
+                own,
+                "leave.view_availableleave",
+            ),
+        )
 
         # Get the filtered queryset
         filtered_employees = employee_filter.qs
@@ -5042,11 +5067,17 @@ def leave_request_select(request):
     leave_req = LeaveRequest.objects.none()
 
     if page_number == "all":
-        if request.user.has_perm("leave.view_leaverequest"):
+        if holds_everywhere(request.user, "leave.view_leaverequest"):
             leave_req = LeaveRequest.objects.all()
         else:
             leave_req = LeaveRequest.objects.filter(
                 employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+            )
+            leave_req = rows_or_own(
+                request.user,
+                LeaveRequest.objects.all(),
+                leave_req,
+                "leave.view_leaverequest",
             )
 
     req_ids = [str(lev.id) for lev in leave_req]
@@ -5065,17 +5096,15 @@ def leave_request_select_filter(request):
     context = {}
 
     if page_number == "all":
-        if request.user.has_perm("leave.view_leaverequest"):
-            leave_filter = LeaveRequestFilter(
-                filters, queryset=LeaveRequest.objects.all()
-            )
-        else:
-            leave_filter = LeaveRequestFilter(
-                filters,
-                queryset=LeaveRequest.objects.filter(
-                    employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
-                ),
-            )
+        own = LeaveRequest.objects.filter(
+            employee_id__employee_work_info__reporting_manager_id__employee_user_id=request.user
+        )
+        leave_filter = LeaveRequestFilter(
+            filters,
+            queryset=rows_or_own(
+                request.user, LeaveRequest.objects.all(), own, "leave.view_leaverequest"
+            ),
+        )
 
         # Get the filtered queryset
         filtered_leave = leave_filter.qs
@@ -6046,6 +6075,7 @@ def compensatory_leave_settings_view(request):
 
 @login_required
 @permission_required("leave.add_leavegeneralsetting")
+@company_setting
 def enable_compensatory_leave(request):
     """
     This method is used to enable/disable the compensatory leave feature.
@@ -6265,8 +6295,17 @@ if apps.is_installed("attendance"):
                 request, message=_("No leave comment found matching the query.")
             )
         comments = CompensatoryLeaverequestComment.objects.all()
-        if not request.user.has_perm("leave.delete_compensatoryleaverequestcomment"):
+        everything = comments
+        if not holds_everywhere(
+            request.user, "leave.delete_compensatoryleaverequestcomment"
+        ):
             comments = comments.filter(employee_id__employee_user_id=request.user)
+            comments = rows_or_own(
+                request.user,
+                everything,
+                comments,
+                "leave.delete_compensatoryleaverequestcomment",
+            )
         # Only files attached to comments this user may delete: it deleted any
         # LeaverequestFile by id before, for any logged-in user.
         LeaverequestFile.objects.filter(
@@ -6296,15 +6335,21 @@ if apps.is_installed("attendance"):
         """
         if request.GET.get("compensatory"):
             comment = CompensatoryLeaverequestComment.objects.filter(id=comment_id)
-            if not request.user.has_perm(
-                "leave.delete_compensatoryleaverequestcomment"
-            ):
-                comment = comment.filter(employee_id__employee_user_id=request.user)
+            comment = rows_or_own(
+                request.user,
+                comment,
+                comment.filter(employee_id__employee_user_id=request.user),
+                "leave.delete_compensatoryleaverequestcomment",
+            )
             redirect_url = "view-compensatory-leave-comment"
         else:
             comment = LeaverequestComment.objects.filter(id=comment_id)
-            if not request.user.has_perm("leave.delete_leaverequestcomment"):
-                comment = comment.filter(employee_id__employee_user_id=request.user)
+            comment = rows_or_own(
+                request.user,
+                comment,
+                comment.filter(employee_id__employee_user_id=request.user),
+                "leave.delete_leaverequestcomment",
+            )
             redirect_url = "leave-request-view-comment"
         if not comment.exists():
             return HttpResponse()

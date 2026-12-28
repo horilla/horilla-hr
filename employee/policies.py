@@ -35,6 +35,7 @@ from employee.models import (
     Policy,
     PolicyMultipleFile,
 )
+from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.http.response import HorillaRedirect
 from horilla_auth.models import HorillaUser
@@ -46,11 +47,16 @@ def _visible_policies(request, policies):
     Restrict policies to the ones marked visible to all, or specifically
     targeted at the requesting employee via employees/department/job position.
     """
-    if request.user.has_perm("employee.view_policy"):
+    if holds_everywhere(request.user, "employee.view_policy"):
         return policies
     employee = Employee.objects.filter(employee_user_id=request.user).first()
     targeted = Q(filtered_employees=employee) if employee else Q(pk__in=[])
-    return policies.filter(Q(is_visible_to_all=True) | targeted).distinct()
+    return rows_or_own(
+        request.user,
+        policies,
+        policies.filter(Q(is_visible_to_all=True) | targeted).distinct(),
+        "employee.view_policy",
+    )
 
 
 @login_required
@@ -371,16 +377,16 @@ def disciplinary_actions(request):
     This method is used to view all Disciplinaryaction
     """
     employee = Employee.objects.filter(employee_user_id=request.user).first()
-    if request.user.has_perm("employee.view_disciplinaryaction"):
-        dis_actions = DisciplinaryAction.objects.all()
-    else:
-        dis_actions = filtersubordinates(
-            request, DisciplinaryAction.objects.all(), "base.add_disciplinaryaction"
-        ).distinct()
-        dis_actions = (
-            dis_actions
-            | DisciplinaryAction.objects.filter(employee_id=employee).distinct()
-        )
+    dis_actions = filtersubordinates(
+        request, DisciplinaryAction.objects.all(), "base.add_disciplinaryaction"
+    ).distinct()
+    dis_actions = rows_or_own(
+        request.user,
+        DisciplinaryAction.objects.all(),
+        dis_actions
+        | DisciplinaryAction.objects.filter(employee_id=employee).distinct(),
+        "employee.view_disciplinaryaction",
+    )
 
     form = DisciplinaryActionFilter(request.GET, queryset=dis_actions)
     page_number = request.GET.get("page")

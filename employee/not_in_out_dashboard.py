@@ -29,6 +29,7 @@ from base.models import HorillaMailTemplate
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla import settings
+from horilla.company_scope import holds_permission_on
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
@@ -227,11 +228,10 @@ def get_template(request, emp_id):
     """
     if not request.user.has_perm("base.view_horillamailtemplate"):
         return handle_no_permission(request)
-    body = (
-        HorillaMailTemplate.find(emp_id).body
-        if HorillaMailTemplate.find(emp_id)
-        else ""
-    )
+    template = HorillaMailTemplate.find(emp_id)
+    if not holds_permission_on(request.user, "base.view_horillamailtemplate", template):
+        return handle_no_permission(request)
+    body = template.body if template else ""
     return JsonResponse({"body": body})
 
 
