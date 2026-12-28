@@ -1172,7 +1172,8 @@ class AssetAllocationFormView(HorillaFormView):
                         # AssetReassignFormView.
                         decisions.check_change(
                             self.request.user,
-                            AssetAssignment.objects.get(pk=form.instance.pk),
+                            form.instance,
+                            form.cleaned_data["assigned_to_employee_id"],
                         )
                         form.save()
                     else:

@@ -238,6 +238,7 @@ class AssetAllocationAPIView(APIView):
             asset = serializer.validated_data.pop("asset_id", asset_assignment.asset_id)
             item = serializer.validated_data.pop("asset_item_id", None)
             unit = item or asset_assignment.asset_item_id
+            holder = serializer.validated_data.get("assigned_to_employee_id")
             try:
                 with transaction.atomic():
                     if (asset, unit) != (
@@ -245,10 +246,10 @@ class AssetAllocationAPIView(APIView):
                         asset_assignment.asset_item_id,
                     ):
                         serializer.instance = decisions.move_to_asset(
-                            request.user, asset_assignment, asset, item
+                            request.user, asset_assignment, asset, item, holder
                         )
                     else:
-                        decisions.check_change(request.user, asset_assignment)
+                        decisions.check_change(request.user, asset_assignment, holder)
                     serializer.save()
             except decisions.Refused as refused:
                 return _refusal(refused)

@@ -328,6 +328,48 @@ class AllocationTests(AssetCase):
         self.api_put("hr_manager", mine, asset, self.colleague)
         self.assertEqual(self.holders(asset), [self.colleague.pk])
 
+    def test_nobody_moves_an_assignment_to_oneself(self):
+        from auditlog.models import LogEntry
+
+        other = self.asset("Swap")
+        for number, change in enumerate((self.api_put, self.page_edit)):
+            with self.subTest(change.__name__):
+                asset = self.asset(f"Theirs {number}")
+                given = self.give(asset, self.report)
+
+                def move(persona, person):
+                    more = (asset,) if change == self.api_put else ()
+                    change(persona, given, *more, person)
+
+                move("hr_manager", self.hr)
+                self.assertEqual(self.holders(asset), [self.report.pk])
+                if change == self.api_put:
+                    # Not together with another asset either.
+                    change("hr_manager", given, other, self.hr)
+                    self.assertEqual(self.holders(asset), [self.report.pk])
+                    self.assertEqual(self.holders(other), [])
+                move("hr_manager", self.colleague)
+                self.assertEqual(self.holders(asset), [self.colleague.pk])
+                move("superuser", self.superuser)
+                self.assertEqual(self.holders(asset), [self.superuser.pk])
+                notes = [
+                    entry.changes_dict["Decision on the own request"][1]
+                    for entry in LogEntry.objects.get_for_object(self.superuser)
+                    if "Decision on the own request" in entry.changes_dict
+                ]
+                self.assertIn(f"change of asset assignment {given.pk}", notes)
+
+    def test_a_returned_assignment_keeps_its_holder(self):
+        asset = self.asset("Back")
+        given = self.give(asset, self.report)
+        AssetAssignment.objects.filter(pk=given.pk).update(
+            return_date=TODAY, return_status="Healthy"
+        )
+        self.api_put("hr_manager", given, asset, self.colleague)
+        self.page_edit("hr_manager", given, self.colleague)
+        given.refresh_from_db()
+        self.assertEqual(given.assigned_to_employee_id, self.report)
+
     def test_a_replacement_takes_a_free_unit_and_frees_the_first(self):
         for way in ("api", "page"):
             with self.subTest(way):

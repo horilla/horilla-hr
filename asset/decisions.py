@@ -124,21 +124,30 @@ def allocate(user, assignment):
     return assignment
 
 
-def check_change(user, assignment):
-    """Refuse a change of the own assignment. Call it before the change is saved."""
-    if not decide(
-        user,
-        assignment.assigned_to_employee_id,
-        f"change of asset assignment {assignment.pk}",
-    ):
+def check_change(user, assignment, new_holder=None):
+    """
+    Refuse a change of the own assignment, and one that gives the asset to ``user`` or gives a
+    returned one to somebody else. ``new_holder`` is the submitted employee. Call it inside the
+    transaction, before the change is saved; the holder is read again from the database.
+    """
+    stored = _locked(AssetAssignment, assignment.pk)
+    holder = stored.assigned_to_employee_id
+    note = f"change of asset assignment {stored.pk}"
+    if not decide(user, holder, note):
         raise Refused(OWN_ASSIGNMENT, own=True)
+    if new_holder is None or new_holder == holder:
+        return
+    if stored.return_date:
+        raise Refused(ALREADY_RETURNED)
+    if not decide(user, new_holder, note):
+        raise Refused(OWN_ALLOCATION, own=True)
 
 
 @transaction.atomic
-def move_to_asset(user, assignment, asset, item=None):
+def move_to_asset(user, assignment, asset, item=None, new_holder=None):
     """Replace the asset of an open assignment by a free unit of ``asset``."""
     assignment = _locked(AssetAssignment, assignment.pk)
-    check_change(user, assignment)
+    check_change(user, assignment, new_holder)
     if assignment.return_date:
         raise Refused(ALREADY_RETURNED)
     before, unit_before = assignment.asset_id, assignment.asset_item_id
