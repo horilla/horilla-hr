@@ -6,7 +6,7 @@
 </style>
 {% is_manager_of request.user instance as can_manage %}
 <div class="flex items-center justify-center gap-1">
-    {% if request.user|is_reportingmanager or perms.attendance.change_attendance %}
+    {% if request.user|may_decide:instance and request.user|is_reportingmanager or request.user|may_decide:instance and perms.attendance.change_attendance %}
         <a
             href="#"
             class="oh-btn oh-btn--success oh-btn--sq-sm"

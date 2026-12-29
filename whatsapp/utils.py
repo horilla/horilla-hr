@@ -18,6 +18,7 @@ from asset.models import AssetCategory
 from base.models import Company, EmployeeShift, WorkType
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
+from horilla.write_rules import declare_write_rule
 from whatsapp.models import WhatsappCredientials, WhatsappFlowDetails
 
 
@@ -590,6 +591,7 @@ def create_request(
     request.user = employee.employee_user_id
     factory._add_session_and_messages(request)
     _thread_locals.request = request
+    declare_write_rule(request, "own rule: own request sent from the chat")
 
     if attachments:
         for idx, attachment in enumerate(attachments):

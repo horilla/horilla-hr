@@ -18,6 +18,7 @@ from django.urls import reverse
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy
 
+from attendance.methods import decisions
 from attendance.models import AttendanceConflictResolution
 from attendance.views.regularisation_import import XLSX, _scope
 from attendance.views.summary import DAILY_VIEW_MAX_DAYS, build_daily_rows
@@ -479,6 +480,7 @@ def daywise_import(request):
             current[(row["employee"].pk, day)] = c
 
     today = datetime.date.today()
+    noted = set()
     applied = unchanged = 0
     skipped = []
     with transaction.atomic():
@@ -506,6 +508,13 @@ def daywise_import(request):
                     % {"who": employee, "day": f"{day:%d %b}"}
                 )
                 continue
+            if employee.pk not in noted:
+                try:
+                    decisions.regularise(request.user, employee)
+                except decisions.Refused as refused:
+                    skipped.append(f"{employee} {day:%d %b}: {refused.message}")
+                    continue
+                noted.add(employee.pk)
             AttendanceConflictResolution._base_manager.update_or_create(
                 employee_id=employee,
                 date=day,

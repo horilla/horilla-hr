@@ -12,6 +12,7 @@
             >
                 <ion-icon class="me-1" name="checkmark-done-outline"></ion-icon>
             </a>
+        {% elif not request.user|may_decide:instance %}{# decided by a second person #}
         {% elif minot <= instance.overtime_second %}
             <a
                 href="#"

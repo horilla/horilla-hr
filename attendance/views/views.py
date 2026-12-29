@@ -83,6 +83,7 @@ from attendance.forms import (
     LateComeEarlyOutExportForm,
     NewRequestForm,
 )
+from attendance.methods import decisions
 from attendance.methods.utils import (
     Request,
     attendance_day_checking,
@@ -1461,18 +1462,7 @@ def validate_bulk_attendance(request):
                 )
                 continue
 
-            attendance.attendance_validated = True
-            # Recalculate worked hours from attendance activities before validation
-            # to ensure Hours Account reflects actual worked time.
-            # Fixes: https://github.com/horilla/horilla-hr/issues/1055
-            if (
-                not attendance.attendance_worked_hour
-                or attendance.attendance_worked_hour == "00:00"
-            ):
-                at_work_seconds = attendance.get_at_work_from_activities()
-                if at_work_seconds > 0:
-                    attendance.attendance_worked_hour = format_time(at_work_seconds)
-            attendance.save()
+            attendance = decisions.validate(request.user, attendance)
             validate_req_count += 1
 
             # Send notification
@@ -1487,6 +1477,8 @@ def validate_bulk_attendance(request):
                 icon="checkmark",
             )
 
+        except decisions.Refused as refused:
+            error_messages.append(refused.message)
         except Attendance.DoesNotExist:
             error_messages.append(_("Attendance not found"))
         except (OverflowError, ValueError):
@@ -1541,18 +1533,7 @@ def validate_this_attendance(request, obj_id):
                         _("You don't have permission to validate this attendance."),
                     )
                     return attendance_view_redirect(request)
-        attendance.attendance_validated = True
-        # Recalculate worked hours from attendance activities before validation
-        # to ensure Hours Account reflects actual worked time.
-        # Fixes: https://github.com/horilla/horilla-hr/issues/1055
-        if (
-            not attendance.attendance_worked_hour
-            or attendance.attendance_worked_hour == "00:00"
-        ):
-            at_work_seconds = attendance.get_at_work_from_activities()
-            if at_work_seconds > 0:
-                attendance.attendance_worked_hour = format_time(at_work_seconds)
-        attendance.save()
+        attendance = decisions.validate(request.user, attendance)
         urlencode = request.GET.urlencode()
         modified_url = f"/attendance/attendance-view/?{urlencode}"
         messages.success(
@@ -1575,6 +1556,8 @@ def validate_this_attendance(request, obj_id):
             redirect=reverse("view-my-attendance") + f"?id={attendance.id}",
             icon="checkmark",
         )
+    except decisions.Refused as refused:
+        messages.error(request, refused.message)
     except (Attendance.DoesNotExist, ValueError):
         messages.error(request, _("Attendance not found"))
 
@@ -1640,8 +1623,7 @@ def approve_overtime(request, obj_id):
                     _("You don't have permission to approve this overtime."),
                 )
                 return attendance_view_redirect(request)
-        attendance.attendance_overtime_approve = True
-        attendance.save()
+        attendance = decisions.approve_overtime(request.user, attendance)
         urlencode = request.GET.urlencode()
         modified_url = f"/attendance/attendance-view/?{urlencode}"
         messages.success(
@@ -1663,6 +1645,8 @@ def approve_overtime(request, obj_id):
                 redirect=reverse("attendance-overtime-view") + f"?id={attendance.id}",
                 icon="checkmark",
             )
+    except decisions.Refused as refused:
+        messages.error(request, refused.message)
     except (Attendance.DoesNotExist, OverflowError):
         messages.error(request, _("Attendance not found"))
     return attendance_view_redirect(request)
@@ -1706,7 +1690,7 @@ def approve_bulk_overtime(request):
         candidates.append(attendance)
 
     try:
-        otapprove_ids = Attendance.approve_overtime_bulk(candidates, request.user)
+        otapprove_ids = decisions.approve_overtimes(request.user, candidates)
     except Exception:
         # Fall back to one-by-one so a single bad record can't stop the rest.
         logger.exception("Bulk overtime approval failed, approving one by one")
@@ -1716,12 +1700,10 @@ def approve_bulk_overtime(request):
             id__in=[attendance.pk for attendance in candidates]
         ).select_related("employee_id", "employee_id__employee_user_id")
         for attendance in fresh:
-            if attendance.attendance_overtime_approve:
-                continue
             try:
-                with transaction.atomic():
-                    attendance.attendance_overtime_approve = True
-                    attendance.save()
+                attendance = decisions.approve_overtime(request.user, attendance)
+            except decisions.Refused:
+                continue
             except Exception:
                 logger.exception(
                     "Overtime approval failed for attendance %s", attendance.pk

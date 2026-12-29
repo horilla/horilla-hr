@@ -80,7 +80,7 @@
                         {% trans "Edit" %}
                     </a>
                 {% endif %}
-                {% if request.user|is_reportingmanager or perms.attendance.change_attendance %}
+                {% if request.user|may_decide:attendance and request.user|is_reportingmanager or request.user|may_decide:attendance and perms.attendance.change_attendance %}
                     <a
                         href="#"
                         hx-post="{% url 'approve-validate-attendance-request' attendance.id %}"

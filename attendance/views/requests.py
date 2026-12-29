@@ -26,14 +26,9 @@ from attendance.forms import (
     BulkAttendanceRequestForm,
     NewRequestForm,
 )
-from attendance.methods.utils import get_diff_dict, paginator_qry, shift_schedule_today
-from attendance.models import (
-    Attendance,
-    AttendanceActivity,
-    AttendanceLateComeEarlyOut,
-    BatchAttendance,
-)
-from attendance.views.clock_in_out import early_out, late_come
+from attendance.methods import decisions
+from attendance.methods.utils import get_diff_dict, paginator_qry
+from attendance.models import Attendance, AttendanceLateComeEarlyOut, BatchAttendance
 from base.methods import (
     choosesubordinates,
     closest_numbers,
@@ -43,7 +38,7 @@ from base.methods import (
     get_key_instances,
     parse_id_list,
 )
-from base.models import EmployeeShift, EmployeeShiftDay
+from base.models import EmployeeShift
 from employee.models import Employee
 from horilla.company_scope import holds_permission_on, rows_or_own
 from horilla.decorators import (
@@ -61,17 +56,49 @@ from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 
 
-def _clean_requested_data_none_strings(requested_data):
-    """
-    AttendanceRequestForm.clean() stringifies every value before storing
-    requested_data as JSON (see forms.py), turning an absent/None field such
-    as work_type_id or shift_id into the literal string "None" instead of
-    null. Convert any such literal "None" strings back to real None so they
-    don't get passed as-is to a FK field on Attendance.objects.update().
-    """
-    return {
-        key: None if value == "None" else value for key, value in requested_data.items()
-    }
+def _notify_approved(request, attendance):
+    """Tell the employee and the reporting manager that the request is approved."""
+    employee = attendance.employee_id
+    redirect_to = reverse("request-attendance-view") + f"?id={attendance.id}"
+    notify.send(
+        request.user,
+        recipient=employee.employee_user_id,
+        verb=gettext_noop(
+            "Your attendance request for %(attendance_date)s is validated"
+        ),
+        verb_params={"attendance_date": str(attendance.attendance_date)},
+        redirect=redirect_to,
+        icon="checkmark-circle-outline",
+    )
+    work_info = getattr(employee, "employee_work_info", None)
+    if work_info and work_info.reporting_manager_id:
+        notify.send(
+            request.user,
+            recipient=work_info.reporting_manager_id.employee_user_id,
+            verb=gettext_noop(
+                "%(employee_name)s's attendance request for %(attendance_date)s is validated"
+            ),
+            verb_params={
+                "employee_name": str(employee.get_full_name()),
+                "attendance_date": str(attendance.attendance_date),
+            },
+            redirect=redirect_to,
+            icon="checkmark-circle-outline",
+        )
+
+
+def _notify_rejected(request, attendance, redirect_to):
+    """Tell the employee that the request is rejected."""
+    notify.send(
+        request.user,
+        recipient=attendance.employee_id.employee_user_id,
+        verb=gettext_noop(
+            "Your attendance request for %(attendance_date)s is rejected"
+        ),
+        verb_params={"attendance_date": str(attendance.attendance_date)},
+        icon="close-circle-outline",
+        redirect=redirect_to,
+    )
 
 
 @login_required
@@ -497,108 +524,15 @@ def approve_validate_attendance_request(request, attendance_id):
         return HorillaRedirect(
             request, message=_("No Attendance found matching the query.")
         )
-    # Approval needs a second person, even for a permission holder.
-    if (
-        not request.user.is_superuser
-        and attendance.employee_id == request.user.employee_get
-    ):
-        return handle_no_permission(
-            request, message=_("You cannot approve your own attendance request.")
-        )
-
-    prev_attendance_date = attendance.attendance_date
-    prev_attendance_clock_in_date = attendance.attendance_clock_in_date
-    prev_attendance_clock_in = attendance.attendance_clock_in
-    attendance.attendance_validated = True
-    attendance.is_validate_request_approved = True
-    attendance.is_validate_request = False
-    attendance.request_description = None
-    attendance.approved_by = request.user.employee_get
-    attendance.save()
-    if attendance.requested_data is not None:
-        requested_data = _clean_requested_data_none_strings(
-            json.loads(attendance.requested_data)
-        )
-        Attendance.objects.filter(id=attendance_id).update(**requested_data)
-        # DUE TO AFFECT THE OVERTIME CALCULATION ON SAVE METHOD, SAVE THE INSTANCE ONCE MORE
-        attendance = Attendance.objects.get(id=attendance_id)
-        attendance.save()
-    if attendance.request_type == "create_request":
-        attendance.request_type = "created_request"
-        attendance.requested_data = None
-        attendance.save()
-    if (
-        attendance.attendance_clock_out is None
-        or attendance.attendance_clock_out_date is None
-    ):
-        attendance.attendance_validated = True
-        activity = AttendanceActivity.objects.filter(
-            employee_id=attendance.employee_id,
-            attendance_date=prev_attendance_date,
-            clock_in_date=prev_attendance_clock_in_date,
-            clock_in=prev_attendance_clock_in,
-        )
-        if activity:
-            activity.update(
-                employee_id=attendance.employee_id,
-                attendance_date=attendance.attendance_date,
-                clock_in_date=attendance.attendance_clock_in_date,
-                clock_in=attendance.attendance_clock_in,
-            )
-
-        else:
-            AttendanceActivity.objects.create(
-                employee_id=attendance.employee_id,
-                attendance_date=attendance.attendance_date,
-                clock_in_date=attendance.attendance_clock_in_date,
-                clock_in=attendance.attendance_clock_in,
-            )
-
-    # Create late come or early out objects
-    shift = attendance.shift_id
-    day = attendance.attendance_date.strftime("%A").lower()
-    day = EmployeeShiftDay.objects.get(day=day)
-
-    minimum_hour, start_time_sec, end_time_sec = shift_schedule_today(
-        day=day, shift=shift
-    )
-    if attendance.attendance_clock_in:
-        late_come(
-            attendance, start_time=start_time_sec, end_time=end_time_sec, shift=shift
-        )
-    if attendance.attendance_clock_out:
-        early_out(
-            attendance, start_time=start_time_sec, end_time=end_time_sec, shift=shift
-        )
-    messages.success(request, _("Attendance request has been approved"))
-    employee = attendance.employee_id
-    notify.send(
-        request.user,
-        recipient=employee.employee_user_id,
-        verb=gettext_noop(
-            "Your attendance request for %(attendance_date)s is validated"
-        ),
-        verb_params={"attendance_date": str(attendance.attendance_date)},
-        redirect=reverse("request-attendance-view") + f"?id={attendance.id}",
-        icon="checkmark-circle-outline",
-    )
-    if attendance.employee_id.employee_work_info.reporting_manager_id:
-        reporting_manager = (
-            attendance.employee_id.employee_work_info.reporting_manager_id.employee_user_id
-        )
-        notify.send(
-            request.user,
-            recipient=reporting_manager,
-            verb=gettext_noop(
-                "%(employee_name)s's attendance request for %(attendance_date)s is validated"
-            ),
-            verb_params={
-                "employee_name": str(employee.get_full_name()),
-                "attendance_date": str(attendance.attendance_date),
-            },
-            redirect=reverse("request-attendance-view") + f"?id={attendance.id}",
-            icon="checkmark-circle-outline",
-        )
+    try:
+        attendance = decisions.approve_request(request.user, attendance)
+    except decisions.Refused as refused:
+        if refused.own:
+            return handle_no_permission(request, message=refused.message)
+        messages.error(request, refused.message)
+    else:
+        messages.success(request, _("Attendance request has been approved"))
+        _notify_approved(request, attendance)
     if request.headers.get("HX-Request"):
         return HttpResponse(
             f"""
@@ -637,30 +571,19 @@ def cancel_attendance_request(request, attendance_id):
             "attendance.change_attendance",
             allow_self=True,
         ):
-            was_create = attendance.request_type == "create_request"
-            attendance.is_validate_request_approved = False
-            attendance.is_validate_request = False
-            attendance.request_description = None
-            attendance.requested_data = None
-            attendance.request_type = None
-
-            attendance.save()
-            if was_create:
-                attendance.delete()
+            attendance, deleted = decisions.cancel_request(attendance)
+            if deleted:
                 messages.success(request, _("The requested attendance is removed."))
             else:
                 messages.success(request, _("Attendance request has been rejected"))
-            employee = attendance.employee_id
-            notify.send(
-                request.user,
-                recipient=employee.employee_user_id,
-                verb=gettext_noop(
-                    "Your attendance request for %(attendance_date)s is rejected"
-                ),
-                verb_params={"attendance_date": str(attendance.attendance_date)},
-                icon="close-circle-outline",
-                redirect=reverse("request-attendance-view"),
+            _notify_rejected(request, attendance, reverse("request-attendance-view"))
+        else:
+            messages.error(
+                request,
+                _("You don't have permission to reject this attendance request."),
             )
+    except decisions.Refused as refused:
+        messages.error(request, refused.message)
     except (Attendance.DoesNotExist, OverflowError):
         messages.error(request, _("Attendance request not found"))
     if request.headers.get("HX-Request"):
@@ -759,106 +682,14 @@ def bulk_approve_attendance_request(request):
             ),
         )
     for attendance_id in filtered_ids:
-        attendance = Attendance.objects.filter(id=attendance_id).first()
-        if attendance is None or not attendance.is_validate_request:
-            continue  # missing, or already approved / rejected
-        prev_attendance_date = attendance.attendance_date
-        prev_attendance_clock_in_date = attendance.attendance_clock_in_date
-        prev_attendance_clock_in = attendance.attendance_clock_in
-        attendance.attendance_validated = True
-        attendance.is_validate_request_approved = True
-        attendance.is_validate_request = False
-        attendance.request_description = None
-        attendance.approved_by = request.user.employee_get
-        attendance.save()
-        if attendance.requested_data is not None:
-            requested_data = _clean_requested_data_none_strings(
-                json.loads(attendance.requested_data)
-            )
-            Attendance.objects.filter(id=attendance_id).update(**requested_data)
-            # DUE TO AFFECT THE OVERTIME CALCULATION ON SAVE METHOD, SAVE THE INSTANCE ONCE MORE
-            attendance = Attendance.objects.get(id=attendance_id)
-            attendance.save()
-        if (
-            attendance.attendance_clock_out is None
-            or attendance.attendance_clock_out_date is None
-        ):
-            attendance.attendance_validated = True
-            activity = AttendanceActivity.objects.filter(
-                employee_id=attendance.employee_id,
-                attendance_date=prev_attendance_date,
-                clock_in_date=prev_attendance_clock_in_date,
-                clock_in=prev_attendance_clock_in,
-            )
-            if activity:
-                activity.update(
-                    employee_id=attendance.employee_id,
-                    attendance_date=attendance.attendance_date,
-                    clock_in_date=attendance.attendance_clock_in_date,
-                    clock_in=attendance.attendance_clock_in,
-                )
-
-            else:
-                AttendanceActivity.objects.create(
-                    employee_id=attendance.employee_id,
-                    attendance_date=attendance.attendance_date,
-                    clock_in_date=attendance.attendance_clock_in_date,
-                    clock_in=attendance.attendance_clock_in,
-                )
-
-        # Create late come or early out objects
-        shift = attendance.shift_id
-        day = attendance.attendance_date.strftime("%A").lower()
-        day = EmployeeShiftDay.objects.get(day=day)
-
-        minimum_hour, start_time_sec, end_time_sec = shift_schedule_today(
-            day=day, shift=shift
-        )
-        if attendance.attendance_clock_in:
-            late_come(
-                attendance,
-                start_time=start_time_sec,
-                end_time=end_time_sec,
-                shift=shift,
-            )
-        if attendance.attendance_clock_out:
-            early_out(
-                attendance,
-                start_time=start_time_sec,
-                end_time=end_time_sec,
-                shift=shift,
-            )
-
+        try:
+            attendance = decisions.approve_request(request.user, attendance_id)
+        except decisions.Refused as refused:
+            messages.error(request, refused.message)
+            continue
         done += 1
         messages.success(request, _("Attendance request has been approved"))
-        employee = attendance.employee_id
-        notify.send(
-            request.user,
-            recipient=employee.employee_user_id,
-            verb=gettext_noop(
-                "Your attendance request for %(attendance_date)s is validated"
-            ),
-            verb_params={"attendance_date": str(attendance.attendance_date)},
-            redirect=reverse("request-attendance-view") + f"?id={attendance.id}",
-            icon="checkmark-circle-outline",
-        )
-        if attendance.employee_id.employee_work_info.reporting_manager_id:
-            reporting_manager = (
-                attendance.employee_id.employee_work_info.reporting_manager_id.employee_user_id
-            )
-            notify.send(
-                request.user,
-                recipient=reporting_manager,
-                verb=gettext_noop(
-                    "%(employee_name)s's attendance request for %(attendance_date)s is validated"
-                ),
-                verb_params={
-                    "employee_name": str(employee.get_full_name()),
-                    "attendance_date": str(attendance.attendance_date),
-                },
-                redirect=reverse("request-attendance-view") + f"?id={attendance.id}",
-                icon="checkmark-circle-outline",
-            )
+        _notify_approved(request, attendance)
     # Everything selected that wasn't approved (missing, own request, already
     # processed) counts as failed. The browser shows these counts in a result
     # dialog instead of the per-record toasts.
@@ -881,46 +712,32 @@ def bulk_reject_attendance_request(request):
     for attendance_id in ids:
         try:
             attendance = Attendance.objects.get(id=attendance_id)
-            if not attendance.is_validate_request:
-                continue  # already approved / rejected
             if can_act_on_employee(
                 request.user,
                 attendance.employee_id,
                 "attendance.change_attendance",
                 allow_self=True,
             ):
-                was_create = attendance.request_type == "create_request"
-                attendance.is_validate_request_approved = False
-                attendance.is_validate_request = False
-                attendance.request_description = None
-                attendance.requested_data = None
-                attendance.request_type = None
-                attendance.save()
-                if was_create:
-                    attendance.delete()
+                attendance, deleted = decisions.cancel_request(attendance)
+                if deleted:
                     messages.success(request, _("The requested attendance is removed."))
                 else:
                     messages.success(
                         request, _("The requested attendance is rejected.")
                     )
                 done += 1
-                employee = attendance.employee_id
-                notify.send(
-                    request.user,
-                    recipient=employee.employee_user_id,
-                    verb=gettext_noop(
-                        "Your attendance request for %(attendance_date)s is rejected"
-                    ),
-                    verb_params={"attendance_date": str(attendance.attendance_date)},
-                    icon="close-circle-outline",
-                    redirect=reverse("request-attendance-view")
-                    + f"?id={attendance.id}",
+                _notify_rejected(
+                    request,
+                    attendance,
+                    reverse("request-attendance-view") + f"?id={attendance.id}",
                 )
             else:
                 messages.error(
                     request,
                     _("You don't have permission to reject this attendance request."),
                 )
+        except decisions.Refused as refused:
+            messages.error(request, refused.message)
         except (Attendance.DoesNotExist, OverflowError, ValueError):
             messages.error(request, _("Attendance request not found"))
     failed = max(len(set(map(str, ids))) - done, 0)

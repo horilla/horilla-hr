@@ -28,6 +28,7 @@ from django.urls import reverse
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext_lazy as _
 
+from attendance.methods import decisions
 from attendance.models import AttendanceSummaryOverride
 from attendance.views.summary import _parse_date, build_monthly_summary
 from base.import_template_data import write_import_xlsx
@@ -462,6 +463,8 @@ def regularisation_import(request):
     applied, failures = [], []
     for position, record in enumerate(frame.to_dict("records"), start=2):
         employee, counts, note, reason = _check(record, by_badge, period_days, computed)
+        if employee is not None and decisions.own_record(request.user, employee):
+            reason = decisions.OWN_DAY
         if reason:
             failures.append({**record, "Row": position, "Problem": str(reason)})
         elif employee is not None:
@@ -490,7 +493,7 @@ def regularisation_import(request):
         _stash(request, period_from, period_to, applied)
         return redirect(f"{_safe_next(request)}?regularise=1")
 
-    _apply(applied, period_from, period_to)
+    _apply(request.user, applied, period_from, period_to)
     messages.success(
         request,
         _("Stated the month's totals for %(count)s employee(s).")
@@ -520,10 +523,11 @@ def _stash(request, period_from, period_to, applied):
     }
 
 
-def _apply(applied, period_from, period_to):
+def _apply(user, applied, period_from, period_to):
     """Write the overrides. One transaction, as the upload itself is."""
     with transaction.atomic():
         for employee, counts, note in applied:
+            decisions.regularise(user, employee)
             AttendanceSummaryOverride._base_manager.update_or_create(
                 employee_id=employee,
                 from_date=period_from,
@@ -573,6 +577,7 @@ def regularisation_confirm(request):
         )
         for row in rows
         if row["employee"].pk in by_pk
+        and not decisions.own_record(request.user, row["employee"])
     ]
 
     if request.method == "POST":
@@ -580,7 +585,7 @@ def regularisation_confirm(request):
         if request.POST.get("cancel"):
             messages.info(request, _("Nothing was changed."))
         else:
-            _apply(applied, period_from, period_to)
+            _apply(request.user, applied, period_from, period_to)
             messages.success(
                 request,
                 _("Stated the month's totals for %(count)s employee(s).")
