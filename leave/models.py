@@ -13,7 +13,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
 from django.db import models, transaction
-from django.db.models import Q, Sum
+from django.db.models import ProtectedError, Q, Sum
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.html import format_html
@@ -2186,6 +2186,13 @@ class LeaveRequest(HorillaModel):
 
     def save(self, *args, **kwargs):
         self.calculate_effective_requested_days()
+        stored = (
+            LeaveRequest._base_manager.filter(pk=self.pk)
+            .values_list("employee_id", "requested_days")
+            .first()
+            if self.pk
+            else None
+        )
 
         if self.status in ["cancelled", "rejected"]:
             self.leave_clashes_count = 0
@@ -2223,8 +2230,13 @@ class LeaveRequest(HorillaModel):
                         applicable_condition = condition
                         break
 
-        if applicable_condition and self.status == "requested":
+        if self.status == "requested" and (
+            applicable_condition
+            or (stored and stored != (self.employee_id_id, self.requested_days))
+        ):
+            # An approval given for another person or other days does not count here.
             LeaveRequestConditionApproval.objects.filter(leave_request_id=self).delete()
+        if applicable_condition and self.status == "requested":
             sequence = 0
             managers = applicable_condition.approval_managers()
             for manager in managers:
@@ -2635,7 +2647,27 @@ class LeaverequestComment(HorillaModel):
         return f"{self.comment}"
 
 
-class LeaveAllocationRequest(HorillaModel):
+class KeptOnceApproved:
+    """
+    A request whose days are in the balance is not deleted: rejecting it takes the days back first. The state that
+    counts is the stored one, the request may have been decided since it was read.
+    """
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+            stored = (
+                type(self)
+                ._base_manager.select_for_update()
+                .filter(pk=self.pk)
+                .values_list("status", flat=True)
+                .first()
+            )
+            if stored == "approved":
+                raise ProtectedError(_("Approved request can't be deleted."), {self})
+            return super().delete(*args, **kwargs)
+
+
+class LeaveAllocationRequest(KeptOnceApproved, HorillaModel):
     leave_type_id = models.ForeignKey(
         LeaveType, on_delete=models.PROTECT, verbose_name=_("Leave type")
     )
@@ -2976,7 +3008,7 @@ class RestrictLeave(HorillaModel):
 
 if apps.is_installed("attendance"):
 
-    class CompensatoryLeaveRequest(HorillaModel):
+    class CompensatoryLeaveRequest(KeptOnceApproved, HorillaModel):
         leave_type_id = models.ForeignKey(
             LeaveType, on_delete=models.PROTECT, verbose_name="Leave type"
         )
