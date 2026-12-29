@@ -619,7 +619,6 @@ urlpatterns = [
         document_request.DocumentUploadForm.as_view(),
         name="file-upload",
     ),
-    # path("file-upload/<int:id>", views.file_upload, name="file-upload"),
     path("view-file/<int:id>/", views.view_file, name="view-file"),
     path("document-create/", views.document_create, name="document-create"),
     path(
@@ -652,7 +651,6 @@ urlpatterns = [
         document_request.DocumentRejectCbvForm.as_view(),
         name="document-reject",
     ),
-    # path("document-reject/<int:id>", views.document_reject, name="document-reject"),
     path(
         "document-request-view/",
         views.document_request_view,

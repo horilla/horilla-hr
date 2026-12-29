@@ -32,7 +32,11 @@ from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.write_rules import declare_write_rule
 from horilla_documents.access import visible_document_requests, visible_documents
-from horilla_documents.decisions import DocumentDecisionRefused, decide_document
+from horilla_documents.decisions import (
+    DocumentDecisionRefused,
+    decide_document,
+    status_after_edit,
+)
 from horilla_documents.forms import DocumentForm
 from horilla_documents.forms import DocumentRejectCbvForm as RejectForm
 from horilla_documents.forms import DocumentRequestForm, DocumentUpdateForm
@@ -320,7 +324,9 @@ class DocumentUploadForm(DocumentAccessMixin, HorillaFormView):
                     )
                 except Exception:
                     pass
-            form.instance.status = "requested"
+            form.instance.status = status_after_edit(
+                Document.objects.get(pk=form.instance.pk), form.cleaned_data
+            )
             form.save()
             refreshed = htmx_refresh_document_request_container(self.request)
             if refreshed is not None:

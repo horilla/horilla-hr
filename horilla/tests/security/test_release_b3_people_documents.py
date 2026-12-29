@@ -171,7 +171,7 @@ class DecisionTests(DocumentCase):
         self.assertEqual(self.status(document), "rejected")
 
 
-class ApiWriteTests(DocumentCase):
+class ApiBodyCase(DocumentCase):
     def body(self, employee, **extra):
         return {
             "title": "Identity card",
@@ -192,7 +192,10 @@ class ApiWriteTests(DocumentCase):
         data, kwargs = self.multipart(body)
         return self.api(persona, method, path, data, **kwargs)
 
+
+class ApiWriteTests(ApiBodyCase):
     def test_the_own_document_is_not_saved_as_approved(self):
+        self.request_row.employee_id.add(self.hr)
         response = self.send(
             "hr_manager", "post", "documents/", self.body(self.hr, status="approved")
         )
@@ -226,6 +229,107 @@ class ApiWriteTests(DocumentCase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(self.status(document), "requested")
+
+
+class EditedDocumentTests(ApiBodyCase):
+    """What an edit does to a decision that was taken before it."""
+
+    def row(self, document):
+        return Document.objects.entire().get(pk=document.pk)
+
+    def put(self, persona, document, employee, **values):
+        body = {"title": "Identity card", "employee_id": employee.pk, **values}
+        return self.api(persona, "put", f"documents/{document.pk}/", body)
+
+    def test_the_link_to_the_request_is_kept(self):
+        document = self.document(self.report)
+        self.put("report", document, self.report, document_request_id=None)
+        row = self.row(document)
+        self.assertEqual(row.document_request_id, self.request_row)
+        self.assertEqual(row.status, "requested")
+        self.put(
+            "report",
+            document,
+            self.report,
+            document_request_id=self.request_row.pk,
+        )
+        self.assertEqual(self.status(document), "requested")
+
+    def test_a_document_without_a_request_stays_without(self):
+        for persona, employee in (
+            ("report", self.report),
+            ("hr_manager", self.hr),
+        ):
+            document = self.document(employee, status="approved", request=False)
+            with self.subTest(persona=persona):
+                self.put(
+                    persona,
+                    document,
+                    employee,
+                    document_request_id=self.request_row.pk,
+                )
+                self.assertIsNone(self.row(document).document_request_id)
+
+    def test_a_document_moved_to_oneself_waits(self):
+        document = self.document(self.colleague, status="approved")
+        response = self.put(
+            "hr_manager",
+            document,
+            self.hr,
+            document_request_id=self.request_row.pk,
+            status="approved",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.row(document).employee_id, self.hr)
+        self.assertEqual(self.status(document), "requested")
+
+    def test_new_dates_of_the_owner_wait_again(self):
+        document = self.document(self.report, status="approved")
+        self.put(
+            "report",
+            document,
+            self.report,
+            document_request_id=self.request_row.pk,
+            expiry_date="2099-01-01",
+        )
+        self.assertEqual(self.status(document), "requested")
+
+    def test_the_permission_edits_documents_of_others(self):
+        document = self.document(self.report)
+        response = self.put(
+            "hr_manager",
+            document,
+            self.report,
+            document_request_id=self.request_row.pk,
+            status="approved",
+            expiry_date="2099-01-01",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(self.status(document), "approved")
+        self.put("hr_manager", document, self.report, document_request_id=None)
+        self.assertIsNone(self.row(document).document_request_id)
+
+    def test_the_upload_page_waits_for_a_new_file_only(self):
+        document = self.document(self.report, status="approved")
+        url = reverse("file-upload", args=[document.pk])
+        client = self.client_as("report")
+        client.post(url, {"notify_before": 1}, **self.HTMX)
+        self.assertEqual(self.status(document), "approved")
+        client.post(
+            url, {"document": self.upload("new.pdf"), "notify_before": 1}, **self.HTMX
+        )
+        self.assertEqual(self.status(document), "requested")
+        self.assertIn("new", self.row(document).document.name)
+
+    def test_a_new_document_answers_a_request_made_to_the_employee_once(self):
+        response = self.send("report", "post", "documents/", self.body(self.report))
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertFalse(Document.objects.filter(document__gt="").exists())
+        self.request_row.employee_id.add(self.report)
+        first = self.send("report", "post", "documents/", self.body(self.report))
+        self.assertEqual(first.status_code, 201, first.content)
+        second = self.send("report", "post", "documents/", self.body(self.report))
+        self.assertEqual(second.status_code, 400, second.content)
 
 
 class UploadTests(DocumentCase):

@@ -989,62 +989,6 @@ def can_access_document(request, document, perm, restrict_owner=False):
     )
 
 
-@login_required
-@hx_request_required
-@own_write_rule("own document")
-def file_upload(request, id):
-    """
-    This function is used to upload documents of an employee in employee individual & profile view.
-
-    Parameters:
-    request (HttpRequest): The HTTP request object.
-    id (int): The id of the document.
-
-    Returns: return document_form template
-    """
-
-    document_item = Document.find(id)
-    if document_item is None:
-        return HorillaRedirect(
-            request, message=_("No Document found matching the query.")
-        )
-
-    if not can_access_document(
-        request,
-        document_item,
-        "horilla_documents.change_document",
-        restrict_owner=True,
-    ):
-        return HorillaRedirect(
-            request, message=_("You do not have permission to update this document.")
-        )
-
-    form = DocumentUpdateForm(instance=document_item)
-    if request.method == "POST":
-        form = DocumentUpdateForm(request.POST, request.FILES, instance=document_item)
-        if form.is_valid():
-            form.save()
-            messages.success(request, _("Document uploaded successfully"))
-            try:
-                notify.send(
-                    request.user.employee_get,
-                    recipient=request.user.employee_get.get_reporting_manager().employee_user_id,
-                    verb=gettext_noop("%(employee_get)s uploaded a document"),
-                    verb_params={"employee_get": str(request.user.employee_get)},
-                    redirect=reverse(
-                        "employee-view-individual",
-                        kwargs={"obj_id": request.user.employee_get.id},
-                    ),
-                    icon="chatbox-ellipses",
-                )
-            except:
-                pass
-            return HorillaRedirect(request)
-
-    context = {"form": form, "document": document_item}
-    return render(request, "tabs/htmx/document_form.html", context=context)
-
-
 def get_content_type(file_extension):
     """
     This function retuns the content type of a file

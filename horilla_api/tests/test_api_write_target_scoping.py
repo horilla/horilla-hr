@@ -13,6 +13,7 @@ the same rule GHSA-gc35-jfv9-r3cm established for leave allocations.
 
 import datetime
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -156,7 +157,11 @@ class WriteTargetScopingTests(TestCase):
     # --- documents --------------------------------------------------------
 
     def _document(self, employee):
-        document = Document.objects.create(title="Passport", employee_id=employee)
+        document = Document.objects.create(
+            title="Passport",
+            employee_id=employee,
+            document=SimpleUploadedFile("passport.pdf", b"abc"),
+        )
         # Document.save() approves anything uploaded without a request, so put
         # it back to awaiting approval -- update() skips save().
         Document.objects.filter(pk=document.pk).update(status="requested")
