@@ -1,11 +1,15 @@
 """
-A record that other companies use is not deleted from one company.
+A record that other companies use is not deleted or taken over from one company.
 
 Settings such as job roles, leave types and shifts belong to one company, to several,
 or, without a company, to all of them. The delete permission somebody holds in one
 company is not a permission to take such a record away from the others. Every page and
 API route that deletes one of these records comes through ``refuse_shared_delete``, so
 a new delete page needs no check of its own.
+
+Saving such a record is allowed, but the other companies keep it: a form or an API call
+that names only the caller's company adds or removes nothing for the others, and a
+record of every company does not become the caller's own.
 
 Outside a request (commands, scheduled jobs) and for superusers nothing changes. With
 one company in the installation the caller may write for every company, so nothing
@@ -18,6 +22,7 @@ from functools import wraps
 from django.apps import apps
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import Model, ProtectedError, QuerySet
+from django.db.models.signals import m2m_changed, post_save, pre_save
 from django.utils.translation import gettext_lazy as _
 
 from horilla.company_scope import (
@@ -70,6 +75,8 @@ def refusal_message(record):
 
 def has_own_company(model):
     """Does ``model`` name its company itself, not through a person or a parent?"""
+    if model._meta.auto_created:  # the links of a many-to-many field
+        return False
     try:
         return model._meta.get_field("company_id").is_relation
     except FieldDoesNotExist:
@@ -80,15 +87,16 @@ def is_guarded(model):
     return has_own_company(model) or model._meta.label_lower in SHARED_THROUGH_PEOPLE
 
 
-def _companies_to_delete_in(user, model):
+def _companies_for(user, model, action):
     """
-    The companies whose rows of ``model`` this person may delete; None is all. With one
-    company selected the page has asked for its rule there. With all of them selected it
-    may have asked for all together, so only those count in which the permission is held;
-    without the permission it was a role (a manager), and the page has asked for that.
+    The companies whose rows of ``model`` this person may change or delete (``action``);
+    None is all. With one company selected the page has asked for its rule there. With
+    all of them selected it may have asked for all together, so only those count in which
+    the permission is held; without the permission it was a role (a manager), and the
+    page has asked for that.
     """
     held = companies_where_held(
-        user, f"{model._meta.app_label}.delete_{model._meta.model_name}"
+        user, f"{model._meta.app_label}.{action}_{model._meta.model_name}"
     )
     working = writable_company_ids(user)
     if held is None or working is None:
@@ -98,14 +106,23 @@ def _companies_to_delete_in(user, model):
     return working | held
 
 
+def _others_exist(companies):
+    company = apps.get_model("base", "Company")
+    return company._base_manager.exclude(pk__in=companies).exists()
+
+
 def _companies_of(record):
     """The companies the record names itself, and those its manager reads it by (a job
     role goes by its job position)."""
     companies = record_company_ids(record)
     if has_own_company(type(record)):
-        rows = type(record)._base_manager.filter(pk=record.pk).order_by()
-        companies |= set(rows.values_list("company_id", flat=True))
-    return companies - {None}
+        companies |= _named_companies(record)
+    return companies
+
+
+def _named_companies(record):
+    rows = type(record)._base_manager.filter(pk=record.pk).order_by()
+    return set(rows.values_list("company_id", flat=True)) - {None}
 
 
 def is_shared_with_others(user, record):
@@ -113,7 +130,7 @@ def is_shared_with_others(user, record):
     model = type(record)
     if user.is_superuser or not is_guarded(model):
         return False
-    mine = _companies_to_delete_in(user, model)
+    mine = _companies_for(user, model, "delete")
     if mine is None:
         return False
     companies = _companies_of(record)
@@ -124,8 +141,7 @@ def is_shared_with_others(user, record):
         return not companies <= mine
     if model._meta.label_lower in NOT_SHARED_WITHOUT_COMPANY | SHARED_THROUGH_PEOPLE:
         return False
-    company = apps.get_model("base", "Company")
-    return company._base_manager.exclude(pk__in=mine).exists()
+    return _others_exist(mine)
 
 
 def row_of_another_company(user, records):
@@ -138,7 +154,7 @@ def row_of_another_company(user, records):
         if not record._meta.auto_created:  # the links of a many-to-many field
             by_model[type(record)][record.pk] = record
     for model, rows in by_model.items():
-        mine = _companies_to_delete_in(user, model)
+        mine = _companies_for(user, model, "delete")
         if mine is None:
             return None
         keys = list(rows)
@@ -158,12 +174,20 @@ def row_of_another_company(user, records):
     return None
 
 
+def _caller():
+    """Whoever sent this request, when the rules of this module count for them."""
+    user = getattr(getattr(_thread_locals, "request", None), "user", None)
+    if user is None or not user.is_authenticated or user.is_superuser:
+        return None
+    return user
+
+
 def refuse_shared_delete(model, records):
     """Raise when one of ``records``, about to be deleted in a request, is shared."""
     if not is_guarded(model):
         return
-    user = getattr(getattr(_thread_locals, "request", None), "user", None)
-    if user is None or not user.is_authenticated or user.is_superuser:
+    user = _caller()
+    if user is None:
         return
     for record in records:
         if is_shared_with_others(user, record):
@@ -188,6 +212,92 @@ def queryset_delete(self):
     return _queryset_delete(self)
 
 
+def _with_company(record):
+    """The records of this request that had a company, or were made in it: another
+    company may be chosen for them."""
+    request = _thread_locals.request
+    if not hasattr(request, "_records_with_company"):
+        request._records_with_company = set()
+    return request._records_with_company, (record._meta.label_lower, record.pk)
+
+
+def note_new_record(sender, instance, created, **kwargs):
+    if created and _caller() is not None:
+        known, key = _with_company(instance)
+        known.add(key)
+
+
+def keep_the_company(sender, instance, raw=False, update_fields=None, **kwargs):
+    """For a record that names one company: it stays with a company that is not the
+    caller's, and with all of them when it names none."""
+    user = _caller()
+    if user is None or raw or instance._state.adding or instance.pk is None:
+        return
+    if update_fields is not None and not {"company_id", "company_id_id"} & set(
+        update_fields
+    ):
+        return
+    stored = (
+        sender._base_manager.filter(pk=instance.pk)
+        .values_list("company_id", flat=True)
+        .first()
+    )
+    if stored == instance.company_id_id:
+        return
+    mine = _companies_for(user, sender, "change")
+    if mine is None or stored in mine:
+        return
+    if stored is None:
+        known, key = _with_company(instance)
+        if (
+            key in known
+            or sender._meta.label_lower in NOT_SHARED_WITHOUT_COMPANY
+            or not _others_exist(mine)
+        ):
+            return
+    instance.company_id_id = stored
+
+
+def keep_the_companies(sender, instance, action, reverse, pk_set, **kwargs):
+    """The same for a record that names several companies."""
+    user = _caller()
+    if user is None or reverse or not action.startswith(("pre_", "post_")):
+        return
+    known, key = _with_company(instance)
+    if action.startswith("pre_"):
+        stored = _named_companies(instance)
+        if stored:
+            known.add(key)
+        if action == "pre_clear":
+            instance._cleared_companies = stored
+        return
+    mine = _companies_for(user, type(instance), "change")
+    if mine is None:
+        return
+    if action == "post_add":
+        if pk_set and key not in known and _others_exist(mine):
+            instance.company_id.remove(*pk_set)
+            known.discard(key)
+        return
+    lost = pk_set if action == "post_remove" else instance._cleared_companies
+    if set(lost) - mine:
+        instance.company_id.add(*set(lost) - mine)
+
+
 def connect():
     Model.delete = delete
     QuerySet.delete = queryset_delete
+    for model in apps.get_models():
+        if model._meta.proxy or not has_own_company(model):
+            continue
+        name = f"shared_records.{model._meta.label_lower}"
+        field = model._meta.get_field("company_id")
+        post_save.connect(note_new_record, sender=model, dispatch_uid=name)
+        if field.many_to_many:
+            m2m_changed.connect(
+                keep_the_companies,
+                sender=field.remote_field.through,
+                dispatch_uid=name,
+            )
+        elif field.name == "company_id" and not field.primary_key:
+            pre_save.connect(keep_the_company, sender=model, dispatch_uid=name)

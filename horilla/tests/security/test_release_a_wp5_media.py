@@ -847,12 +847,13 @@ class ExistingFilesByIdTests(MediaCase):
             asset_purchase_cost=1,
             asset_category_id=category,
         )
+        person = make_employee(company=self.company_b, email="b2@test.horilla")
         response = self.client_as(None).post(
             "/api/asset/asset-allocations/",
             data=json.dumps(
                 {
                     "asset_id": asset.pk,
-                    "assigned_to_employee_id": self.other.pk,
+                    "assigned_to_employee_id": person.pk,
                     "assigned_by_employee_id": self.other.pk,
                     "assign_images": [photo.pk],
                     "return_images": [photo.pk],
