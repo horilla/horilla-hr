@@ -194,7 +194,7 @@ class WaitingListTests(UploadCase):
         requests = ("document-request-list", [], {"without_request": 1})
         for persona, shown, pages in (
             ("hr_manager", True, (file_page, profile, requests)),
-            ("manager_of_one", True, (requests,)),
+            ("manager_of_one", True, (file_page, requests)),
             ("report", False, (file_page, profile, requests)),
         ):
             for name, args, query in pages:
@@ -204,3 +204,35 @@ class WaitingListTests(UploadCase):
                     )
                     self.assertContains(response, document.title)
                     self.assertEqual(approve in response.content.decode(), shown)
+
+
+class OpenFileTests(UploadCase):
+    def opens(self, persona, document):
+        response = self.client_as(persona).get(
+            reverse("view-file", args=[document.pk]), **self.HTMX
+        )
+        return "Identity card" in response.content.decode()
+
+    def test_the_manager_opens_the_documents_of_the_reports_only(self):
+        for document in (
+            self.unasked(self.report),
+            self.unasked(self.report, "approved"),
+            self.document(self.report),
+        ):
+            with self.subTest(document=document.pk):
+                self.assertTrue(self.opens("manager_of_one", document))
+                self.assertTrue(self.opens("report", document))
+                self.assertFalse(self.opens("colleague", document))
+                self.assertFalse(self.opens("other_company_employee", document))
+        for employee in (self.colleague, self.hr, self.other):
+            with self.subTest(employee=str(employee)):
+                self.assertFalse(self.opens("manager_of_one", self.unasked(employee)))
+
+    def test_a_report_does_not_open_the_documents_of_the_manager(self):
+        self.assertFalse(self.opens("report", self.unasked(self.manager)))
+
+    def test_a_former_manager_does_not_open_them(self):
+        document = self.unasked(self.report)
+        work = self.report.employee_work_info
+        type(work).objects.filter(pk=work.pk).update(reporting_manager_id=self.hr)
+        self.assertFalse(self.opens("manager_of_one", document))

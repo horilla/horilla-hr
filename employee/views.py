@@ -63,6 +63,7 @@ from base.methods import (
     get_session_company,
     has_export_access,
     managed_employees,
+    own_people_ids,
     parse_id_list,
     sortby,
 )
@@ -1059,7 +1060,8 @@ def view_file(request, id):
     Returns: return view_file template
     """
 
-    # Scoped to the owner unless the caller may view documents generally.
+    # Scoped to the owner and the owner's reporting manager, who decides on the
+    # document, unless the caller may view documents generally.
     # @login_required alone meant any authenticated employee could read any
     # colleague's uploads -- resumes, identity documents, certificates -- by
     # incrementing the id. This is the employee-side twin of the candidate
@@ -1068,7 +1070,7 @@ def view_file(request, id):
     document_qs = Document.objects.filter(id=id)
     everything = document_qs
     if not holds_everywhere(request.user, "horilla_documents.view_document"):
-        document_qs = document_qs.filter(employee_id__employee_user_id=request.user)
+        document_qs = document_qs.filter(employee_id__in=own_people_ids(request))
         document_qs = rows_or_own(
             request.user, everything, document_qs, "horilla_documents.view_document"
         )
