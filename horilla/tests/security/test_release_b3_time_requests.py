@@ -10,6 +10,7 @@ from attendance.models import (
     Attendance,
     AttendanceActivity,
     AttendanceConflictResolution,
+    AttendanceLateComeEarlyOut,
     AttendanceOverTime,
     AttendanceValidationCondition,
 )
@@ -64,6 +65,7 @@ class TimeCase(SecurityProofCase):
 
     def clear(self, person):
         """Start a sub-test without what the one before left."""
+        AttendanceLateComeEarlyOut.objects.filter(employee_id=person).delete()
         Attendance.objects.filter(employee_id=person).delete()
         AttendanceActivity.objects.filter(employee_id=person).delete()
         AttendanceOverTime.objects.filter(employee_id=person).delete()
@@ -97,7 +99,9 @@ class TimeCase(SecurityProofCase):
 
     def api(self, persona):
         client = APIClient()
-        client.force_authenticate(user=self.users[persona])
+        # Read again, as a request does: the one of the fixture remembers older rows.
+        user = self.users[persona]
+        client.force_authenticate(user=type(user).objects.get(pk=user.pk))
         return client
 
     def page(self, persona, name, row, **headers):
