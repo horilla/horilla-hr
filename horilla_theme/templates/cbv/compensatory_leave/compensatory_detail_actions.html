@@ -1,9 +1,9 @@
-{% load i18n basefilters %}
+{% load i18n basefilters leave_decisions %}
 {% is_manager_of request.user instance as can_manage %}
 
 {% if perms.leave.change_compensatoryleaverequest or can_manage %}
 <div class="flex items-center gap-2 flex-wrap">
-	{% if instance.status == 'requested' %}
+	{% if instance.status == 'requested' and instance|may_decide_on:request.user %}
         <a
             type="submit"
             hx-confirm="{% trans 'Are you sure you want to approve ?' %}"

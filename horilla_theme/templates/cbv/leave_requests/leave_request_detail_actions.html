@@ -1,4 +1,4 @@
-{% load i18n static basefilters %}
+{% load i18n static basefilters leave_decisions %}
 {% is_manager_of request.user instance as can_manage %}
 {% with can_change=perms.leave.change_leaverequest can_delete=perms.leave.delete_leaverequest can_penalty=perms.base.change_penaltyaccounts leave_manager=request.user|is_leave_approval_manager %}
 <style>
@@ -28,7 +28,7 @@
 
     {% if instance.status == 'cancel_requested' %}
         {# Approve / Reject Cancellation Buttons #}
-        {% if can_change or can_manage or leave_manager %}
+        {% if can_change and instance|may_decide_on:request.user or can_manage or leave_manager and instance|may_decide_on:request.user %}
             <a
                 href="#"
                 hx-post="{% url 'leave-cancellation-approve' instance.id %}"
@@ -55,7 +55,7 @@
         {% endif %}
     {% else %}
     {# Approve Button #}
-    {% if instance.is_approved and instance.status == 'requested' and can_change or can_manage or leave_manager %}
+    {% if instance.status == 'requested' and instance.is_approved and can_change or instance.status == 'requested' and instance.is_approved and can_manage or instance.status == 'requested' and instance.is_approved and leave_manager %}
         <a
             href="#"
             hx-post="{% url 'request-approve' instance.id %}"
@@ -86,7 +86,7 @@
 
     {# Reject Button #}
     {% if can_change or can_manage or leave_manager %}
-        {% if instance.status == 'requested' or instance.status == 'approved' and instance.end_date >= current_date %}
+        {% if instance|may_reject:request.user and instance.end_date >= current_date %}
             <a
                 type="submit"
                 data-toggle="oh-modal-toggle"
@@ -148,7 +148,7 @@
     {% endif %}
 
     {# Edit Button #}
-    {% if can_manage or can_change or leave_manager %}
+    {% if instance|may_edit:request.user and can_manage or instance|may_edit:request.user and can_change or instance|may_edit:request.user and leave_manager %}
         <button
             class="oh-btn oh-btn--light-bkg {% if instance.end_date < current_date %}oh-btn--disabled{% endif %} px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
             title="{% trans 'Edit' %}"

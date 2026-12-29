@@ -997,6 +997,11 @@ class LeaveAllocationBulkForm(BaseModelForm):
         self.errors.pop("employee_id", None)
         if not employee_ids:
             raise ValidationError({"employee_id": _("Employee not chosen")})
+        days = cleaned_data.get("requested_days")
+        if days is not None and not days > 0:
+            raise ValidationError(
+                {"requested_days": _("The requested days must be more than zero.")}
+            )
         return cleaned_data
 
     def _post_clean(self):
@@ -1053,25 +1058,13 @@ class LeaveAllocationBulkForm(BaseModelForm):
 
     def _approve(self, allocation_request):
         """
-        Add the requested days to the employee's available leave and mark
-        the allocation request as approved, mirroring the logic in
-        leave.views.leave_allocation_request_approve.
+        Approve the request that was just made. The view already refused an
+        allocation of the caller for themselves.
         """
-        employee = allocation_request.employee_id
-        available_leave = employee.available_leave.filter(
-            leave_type_id=allocation_request.leave_type_id
-        ).first()
-        if not available_leave:
-            available_leave = AvailableLeave(
-                leave_type_id=allocation_request.leave_type_id,
-                employee_id=employee,
-            )
-        available_leave.available_days = (
-            available_leave.available_days or 0
-        ) + allocation_request.requested_days
-        available_leave.save()
-        allocation_request.status = "approved"
-        allocation_request.save()
+        from leave.services import approve_allocation
+
+        if approve_allocation(allocation_request).done:
+            allocation_request.status = "approved"
 
 
 class LeaveAllocationRequestRejectForm(forms.Form):

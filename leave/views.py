@@ -76,6 +76,7 @@ from horilla.methods import (
     handle_no_permission,
     remove_dynamic_url,
 )
+from horilla.own_request import employee_of, without_own
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from leave import forecast
@@ -91,14 +92,22 @@ from leave.methods import (
     parse_excel_date,
     request_leave_cancellation,
     reset_available_leave,
-    reset_balance_now,
     run_missed_resets,
 )
 from leave.models import *
 from leave.services import (
-    charge_leave_request,
+    NOT_ENOUGH,
+    approve_allocation,
+    approve_compensatory,
+    approve_leave_request,
     evaluate_leave_type_conditions,
-    refund_leave_days,
+    lock_waiting,
+    may_edit_leave_request,
+    reject_allocation,
+    reject_compensatory,
+    reject_leave_request,
+    save_edited_leave_request,
+    save_new_leave_request,
 )
 from leave.threading import LeaveMailSendThread
 from notifications.signals import notify
@@ -567,26 +576,11 @@ def leave_request_creation(request, type_id=None, emp_id=None):
         form = choosesubordinates(request, form, "leave.add_leaverequest")
         if form.is_valid():
             leave_request = form.save(commit=False)
-            save = True
-
-            if leave_request.leave_type_id.require_approval == "no":
-                employee_id = leave_request.employee_id
-                leave_type_id = leave_request.leave_type_id
-                available_leave = AvailableLeave.objects.get(
-                    leave_type_id=leave_type_id, employee_id=employee_id
-                )
-                leave_request.created_by = request.user.employee_get
-                leave_request.save()
-                charge_leave_request(leave_request, available_leave)
-                leave_request.status = "approved"
+            leave_request.created_by = request.user.employee_get
+            save = save_new_leave_request(leave_request)
+            if not save:
+                messages.error(request, NOT_ENOUGH)
             if save:
-                leave_request.created_by = request.user.employee_get
-                leave_request.save()
-                try:
-                    available_leave.save()
-                except:
-                    pass
-
                 if multiple_approvals_check(leave_request.id):
                     conditional_requests = multiple_approvals_check(leave_request.id)
                     managers = []
@@ -1028,6 +1022,9 @@ def leave_request_update(request, id):
         request, leave_request, "leave.change_leaverequest"
     ):
         return handle_no_permission(request)
+    if not may_edit_leave_request(request.user, leave_request):
+        messages.error(request, _("You can't update this leave request..."))
+        return HorillaRedirect(request)
     if request.method == "POST":
         form = LeaveRequestUpdationForm(
             request.POST, request.FILES, instance=leave_request
@@ -1035,10 +1032,10 @@ def leave_request_update(request, id):
         form = choosesubordinates(request, form, "leave.add_leaverequest")
         if form.is_valid():
             leave_request = form.save(commit=False)
-            save = True
-
+            save, error = save_edited_leave_request(request.user, leave_request)
+            if not save:
+                messages.error(request, error)
             if save:
-                leave_request.save()
                 messages.success(request, _("Leave request is updated successfully.."))
                 with contextlib.suppress(Exception):
                     notify.send(
@@ -1141,6 +1138,7 @@ def leave_request_delete(request, id):
         ):
             return handle_no_permission(request)
         messages.success(request, _("Leave request deleted successfully.."))
+        # Says so itself, in place of the message above, when it can't be deleted any more.
         leave_request.delete()
     except (LeaveRequest.DoesNotExist, OverflowError, ValueError):
         messages.error(request, _("Leave request not found."))
@@ -1181,6 +1179,8 @@ def _leave_shortage(request, leave_request, available_leave, result):
     ]
     if result.balance.resets:
         lines.append([_("Balance On End Date"), _days(result.balance.total)])
+    if result.balance.held_back:
+        lines.append([_("Kept For Later Cycles"), _days(result.balance.held_back)])
     lines.append([_("Short By"), _days(result.shortfall)])
     return {
         "title": str(_("No Available Leave")),
@@ -1197,35 +1197,61 @@ def _leave_shortage(request, leave_request, available_leave, result):
     }
 
 
-def _reset_to_approve(request, available_leave, leave_request):
+def _forecast_summary(request, leave_request):
     """
-    Reset the balance today so a request that doesn't fit can be approved from the fresh one. Rolled back, and
-    ``None`` returned, if it still would not fit. Otherwise returns the new check.
+    The summary of a forecasted leave, shown before it is approved. Nothing is decided here.
     """
-    try:
-        with transaction.atomic():
-            reset_balance_now(
-                available_leave, gettext_noop("Leave reset early to approve a request")
-            )
-            result = forecast.check(
+    available_leave = AvailableLeave.objects.filter(
+        leave_type_id=leave_request.leave_type_id,
+        employee_id=leave_request.employee_id,
+    ).first()
+    if (
+        available_leave is None
+        or leave_request.status != "requested"
+        or not request.headers.get("HX-Request")
+        or request.GET.get("confirm")
+        or not leave_request.approves_ahead
+    ):
+        return HttpResponseNotAllowed(["POST"])
+    return render(
+        request,
+        "leave/leave_request/forecast_approve_summary.html",
+        {
+            "leave_request": leave_request,
+            "report": _forecast_report(
                 available_leave,
                 leave_request.end_date,
                 leave_request.requested_days,
-                exclude=leave_request,
+                leave_request.pk,
+            ),
+            "approve_url": request.path,
+        },
+    )
+
+
+def _tell_after_approval(request, decision):
+    """The approver of the next stage is told it is their turn, or the employee that the leave is approved."""
+    leave_request = decision.record
+    if decision.next_approver:
+        with contextlib.suppress(Exception):
+            notify.send(
+                request.user.employee_get,
+                recipient=decision.next_approver.employee_user_id,
+                verb=gettext_noop("You have a new leave request to validate."),
+                icon="people-circle",
+                redirect=f"/leave/request-view?id={leave_request.id}",
             )
-            if not result.ok:
-                raise ValueError("still short")
-            approver = request.user.employee_get
-            if approver:
-                LeaverequestComment.objects.create(
-                    request_id=leave_request,
-                    employee_id=approver,
-                    comment=_("Balance reset early to approve this request"),
-                )
-            return result
-    except ValueError:
-        available_leave.refresh_from_db()
-        return None
+    if decision.finished:
+        with contextlib.suppress(Exception):
+            notify.send(
+                request.user.employee_get,
+                recipient=leave_request.employee_id.employee_user_id,
+                verb=gettext_noop("Your Leave request has been approved"),
+                icon="people-circle",
+                redirect=reverse("user-request-view") + f"?id={leave_request.id}",
+            )
+        mail_thread = LeaveMailSendThread(request, leave_request, type="approve")
+        mail_thread.start()
 
 
 @login_required
@@ -1273,199 +1299,60 @@ def leave_request_approve(request, id, emp_id=None, summary_first=True):
                 employee_id = emp_id
                 return redirect(f"/employee/employee-view/{employee_id}/")
             return HorillaRedirect(request)
-    leave_type_id = leave_request.leave_type_id
-    try:
-        available_leave = AvailableLeave.objects.get(
-            leave_type_id=leave_type_id, employee_id=employee_id
-        )
-    except AvailableLeave.DoesNotExist:
-        messages.error(
-            request,
-            _("No available leave record found for this employee and leave type."),
-        )
-        if request.headers.get("HX-Request"):
-            response = HttpResponse("", status=200)
-            response["HX-Trigger"] = json.dumps(
-                {
-                    "reloadLeaveRequestList": {"target": "body"},
-                    "horillaMessage": {
-                        "level": "error",
-                        "text": str(
-                            _(
-                                "No available leave record found for this employee and leave type."
-                            )
-                        ),
-                    },
-                }
-            )
-            return response
-        return HorillaRedirect(request)
-
-    send_notification = False
-    approved = False
-    error_message = ""
-    shortage = None
-    if leave_request.status != "approved":
-        # Judged by the balance of the day the leave ends, after any reset before it.
-        balance_check = forecast.check(
-            available_leave,
-            leave_request.end_date,
-            leave_request.requested_days,
-            exclude=leave_request,
-        )
-        if (
-            not balance_check.ok
-            and request.method == "POST"
-            and request.POST.get("reset_now")
-            and balance_check.can_reset_now
-            and holds_permission_on(
-                request.user, "leave.change_availableleave", leave_request
-            )
-        ):
-            balance_check = (
-                _reset_to_approve(request, available_leave, leave_request)
-                or balance_check
-            )
-        if (
-            balance_check.ok
-            and balance_check.ahead
-            and summary_first
+    if request.method != "POST":
+        return _forecast_summary(request, leave_request)
+    decision = approve_leave_request(
+        request.user,
+        leave_request.pk,
+        reset_now=bool(request.POST.get("reset_now")),
+        # A forecasted leave brings the balance forward, so the approver sees the summary first.
+        ask_first=bool(
+            summary_first
             and request.headers.get("HX-Request")
             and not request.GET.get("confirm")
             and not request.POST.get("reset_now")
-        ):
-            # A forecasted leave brings the balance forward, so the approver sees the summary first.
-            if request.GET.get("summary"):
-                return render(
-                    request,
-                    "leave/leave_request/forecast_approve_summary.html",
-                    {
-                        "leave_request": leave_request,
-                        "report": _forecast_report(
-                            available_leave,
-                            leave_request.end_date,
-                            leave_request.requested_days,
-                            leave_request.pk,
-                        ),
-                        "approve_url": request.path,
-                    },
-                )
-            response = HttpResponse("", status=200)
-            response["HX-Trigger"] = json.dumps(
-                {
-                    "leaveForecastSummary": {
-                        "title": str(_("Approve Forecasted Leave")),
-                        "url": request.path + "?summary=1",
-                    }
+        ),
+        carryforward_first=True,
+    )
+    leave_request = decision.record or leave_request
+    if decision.ahead:
+        response = HttpResponse("", status=200)
+        response["HX-Trigger"] = json.dumps(
+            {
+                "leaveForecastSummary": {
+                    "title": str(_("Approve Forecasted Leave")),
+                    "url": request.path + "?summary=1",
                 }
-            )
-            return response
-        if request.method != "POST":
-            return HttpResponseNotAllowed(["POST"])
-        if balance_check.ok:
-            charge_leave_request(
-                leave_request,
-                available_leave,
-                carryforward_first=True,
-                result=balance_check,
-            )
-            leave_request.status = "approved"
-            if not leave_request.multiple_approvals():
-                leave_request.save()
-                available_leave.save()
-                send_notification = True
-                approved = True
-            else:
-                if request.user.is_superuser:
-                    LeaveRequestConditionApproval.objects.filter(
-                        leave_request_id=leave_request
-                    ).update(is_approved=True)
-                    leave_request.save()
-                    available_leave.save()
-                    send_notification = True
-                    approved = True
-                else:
-                    conditional_requests = leave_request.multiple_approvals()
-                    approver = next(
-                        (
-                            manager
-                            for manager in conditional_requests["managers"]
-                            if manager == request.user.employee_get
-                        ),
-                        None,
-                    )
-                    condition_approval = LeaveRequestConditionApproval.objects.filter(
-                        manager_id=approver, leave_request_id=leave_request
-                    ).first()
-                    if condition_approval is None:
-                        error_message = str(
-                            _("You are not an approver for this leave request.")
-                        )
-                        messages.error(request, error_message)
-                    else:
-                        condition_approval.is_approved = True
-                        managers = []
-                        for manager in conditional_requests["managers"]:
-                            managers.append(manager.employee_user_id)
-                        if len(managers) > condition_approval.sequence:
-                            with contextlib.suppress(Exception):
-                                notify.send(
-                                    request.user.employee_get,
-                                    recipient=managers[condition_approval.sequence],
-                                    verb=gettext_noop(
-                                        "You have a new leave request to validate."
-                                    ),
-                                    icon="people-circle",
-                                    redirect=f"/leave/request-view?id={leave_request.id}",
-                                )
-                        condition_approval.save()
-                        approved = True
-                        if approver == conditional_requests["managers"][-1]:
-                            leave_request.save()
-                            available_leave.save()
-                            send_notification = True
-            if approved:
-                messages.success(request, _("Leave request approved successfully.."))
-                if send_notification:
-                    with contextlib.suppress(Exception):
-                        notify.send(
-                            request.user.employee_get,
-                            recipient=leave_request.employee_id.employee_user_id,
-                            verb=gettext_noop("Your Leave request has been approved"),
-                            icon="people-circle",
-                            redirect=reverse("user-request-view")
-                            + f"?id={leave_request.id}",
-                        )
-                    mail_thread = LeaveMailSendThread(
-                        request, leave_request, type="approve"
-                    )
-                    mail_thread.start()
-        else:
-            shortage = _leave_shortage(
-                request, leave_request, available_leave, balance_check
-            )
-            error_message = str(
-                _(f"{employee_id} dont have enough leave days to approve the request..")
-            )
-            if not request.headers.get("HX-Request"):
-                messages.error(request, error_message)
-    else:
-        error_message = str(_("Leave request already approved"))
-        messages.error(request, error_message)
+            }
+        )
+        return response
+    if decision.done:
+        messages.success(request, _("Leave request approved successfully.."))
+        _tell_after_approval(request, decision)
+    elif not decision.shortage or not request.headers.get("HX-Request"):
+        messages.error(request, decision.message)
+
     if request.headers.get("HX-Request"):
         response = HttpResponse("", status=200)
         trigger_data = {"reloadLeaveRequestList": {"target": "body"}}
-        if shortage:
-            trigger_data = {"leaveBalanceShort": shortage}
-        elif approved:
+        if decision.shortage:
+            trigger_data = {
+                "leaveBalanceShort": _leave_shortage(
+                    request,
+                    leave_request,
+                    decision.available_leave,
+                    decision.shortage,
+                )
+            }
+        elif decision.done:
             trigger_data["horillaMessage"] = {
                 "level": "success",
                 "text": str(_("Leave request approved successfully..")),
             }
-        elif error_message:
+        else:
             trigger_data["horillaMessage"] = {
                 "level": "error",
-                "text": error_message,
+                "text": str(decision.message),
             }
         response["HX-Trigger"] = json.dumps(trigger_data)
         return response
@@ -1531,37 +1418,14 @@ def leave_request_bulk_approve(request):
 def _reject_leave_request(request, leave_request, reason):
     """
     Reject one leave request: give the approved days back, record the reason as a
-    comment, notify and mail the employee. Returns False when it was already
-    rejected. Shared by the single and the bulk reject views.
+    comment, notify and mail the employee. Returns the decision, which is false when
+    the request can't be rejected (any more). Shared by the single and the bulk reject
+    views.
     """
-    if leave_request.status in ["rejected", "cancel_requested"]:
-        return False
-    employee_id = leave_request.employee_id
-    leave_type_id = leave_request.leave_type_id
-    available_leave = AvailableLeave.objects.get(
-        leave_type_id=leave_type_id, employee_id=employee_id
-    )
-    refund_leave_days(leave_request, available_leave)
-    leave_request.status = "rejected"
-    leave_request.leave_clashes_count = 0
-
-    if leave_request.multiple_approvals() and not request.user.is_superuser:
-        conditional_requests = leave_request.multiple_approvals()
-        approver = [
-            manager
-            for manager in conditional_requests["managers"]
-            if manager.employee_user_id == request.user
-        ]
-        condition_approval = LeaveRequestConditionApproval.objects.filter(
-            manager_id=approver[0], leave_request_id=leave_request
-        ).first()
-        condition_approval.is_approved = False
-        condition_approval.is_rejected = True
-        condition_approval.save()
-
-    leave_request.reject_reason = reason
-    leave_request.save()
-    available_leave.save()
+    decision = reject_leave_request(request.user, leave_request.pk, reason)
+    if not decision:
+        return decision
+    leave_request = decision.record
     comment = LeaverequestComment()
     comment.request_id = leave_request
     comment.employee_id = request.user.employee_get
@@ -1606,11 +1470,8 @@ def leave_bulk_reject(request):
             request, leave_request, "leave.change_leaverequest"
         ):
             continue
-        try:
-            if _reject_leave_request(request, leave_request, reason):
-                done += 1
-        except (AvailableLeave.DoesNotExist, IndexError, AttributeError):
-            continue  # no leave balance / not an approver: counted as failed
+        if _reject_leave_request(request, leave_request, reason):
+            done += 1
     return with_bulk_result(
         JsonResponse({"message": "Success"}), done, len(request_ids) - done
     )
@@ -1649,22 +1510,22 @@ def leave_request_cancel(request, id, emp_id=None):
         form = RejectForm(request.POST)
         if form.is_valid():
             employee_id = leave_request.employee_id
-            if _reject_leave_request(
+            decision = _reject_leave_request(
                 request, leave_request, form.cleaned_data["reason"]
-            ):
-                messages.success(request, _("Leave request rejected successfully.."))
+            )
+            if decision:
+                level, text = "success", _("Leave request rejected successfully..")
+                messages.success(request, text)
             else:
-                messages.error(request, _("Leave request already rejected."))
+                level, text = "error", decision.message
+                messages.error(request, text)
 
             if request.headers.get("HX-Request"):
                 response = HttpResponse("", status=200)
                 response["HX-Trigger"] = json.dumps(
                     {
                         "reloadLeaveRequestList": {"target": "body"},
-                        "horillaMessage": {
-                            "level": "success",
-                            "text": str(_("Leave request rejected successfully..")),
-                        },
+                        "horillaMessage": {"level": level, "text": str(text)},
                     }
                 )
                 return response
@@ -1806,7 +1667,7 @@ def _decide_cancellation(request, id, approve, reason=""):
     if denied:
         return denied
     leave_request, error = decide_leave_cancellation(
-        id, approve, request.user.employee_get, reason
+        id, approve, request.user.employee_get, reason, user=request.user
     )
     if error:
         return _cancellation_response(request, "error", error)
@@ -2197,16 +2058,15 @@ def leave_assign(request):
     page_reload = AvailableLeave.objects.count() == 0
 
     if request.method == "POST":
+        employee_ids = request.POST.getlist("employee_id")
+        # manager_can_enter admits any manager of anybody; the employees named
+        # here must be the caller's own reports unless they hold the permission.
+        # Asked before the form, whose errors would answer for a stranger too.
+        if not employees_in_scope(request, employee_ids, "leave.add_availableleave"):
+            return handle_no_permission(request)
         form = AssignLeaveForm(request.POST)
         if form.is_valid():
             leave_type_ids = request.POST.getlist("leave_type_id")
-            employee_ids = request.POST.getlist("employee_id")
-            # manager_can_enter admits any manager of anybody; the employees named
-            # here must be the caller's own reports unless they hold the permission.
-            if not employees_in_scope(
-                request, employee_ids, "leave.add_availableleave"
-            ):
-                return handle_no_permission(request)
 
             if leave_type_ids and employee_ids:
                 leave_types = LeaveType.objects.filter(id__in=leave_type_ids)
@@ -2877,12 +2737,12 @@ def leave_request_import(request):
                     with transaction.atomic():
                         leave_request = form.save(commit=False)
                         leave_request.created_by = request.user.employee_get
-                        leave_request.save()
-                        if leave_type.require_approval == "no":
-                            leave_request.no_approval()
-                            leave_request.save()
+                        if not save_new_leave_request(leave_request):
+                            raise ValidationError(NOT_ENOUGH)
                     created += 1
                     continue
+                except ValidationError as exception:
+                    errors["Leave Balance Error"] = " ".join(exception.messages)
                 except Exception as exception:
                     errors["Other Errors"] = str(exception)
             else:
@@ -3224,23 +3084,13 @@ def user_leave_request(request, id):
 
         if form.is_valid():
             leave_request = form.save(commit=False)
-            save = True
             leave_request.leave_type_id = leave_type
             leave_request.employee_id = employee
-
-            if leave_request.leave_type_id.require_approval == "no":
-                employee_id = leave_request.employee_id
-                leave_type_id = leave_request.leave_type_id
-                available_leave = AvailableLeave.objects.get(
-                    leave_type_id=leave_type_id, employee_id=employee_id
-                )
-                charge_leave_request(leave_request, available_leave)
-                leave_request.status = "approved"
-                available_leave.save()
+            leave_request.created_by = employee
+            save = save_new_leave_request(leave_request)
+            if not save:
+                messages.error(request, NOT_ENOUGH)
             if save:
-                leave_request.created_by = employee
-                leave_request.save()
-
                 if multiple_approvals_check(leave_request.id):
                     conditional_requests = multiple_approvals_check(leave_request.id)
                     managers = []
@@ -3319,7 +3169,7 @@ def user_request_update(request, id):
     try:
         if (
             request.user.employee_get == leave_request.employee_id
-            and leave_request.status != "approved"
+            and leave_request.status == "requested"
         ):
             form = UserLeaveRequestForm(
                 employee=leave_request.employee_id, instance=leave_request
@@ -3356,10 +3206,15 @@ def user_request_update(request, id):
                         end_date_breakdown,
                     )
                     if requested_days <= available_total_leave:
-                        leave_request.save()
-                        messages.success(
-                            request, _("Leave request updated successfully..")
+                        saved, error = save_edited_leave_request(
+                            request.user, leave_request
                         )
+                        if saved:
+                            messages.success(
+                                request, _("Leave request updated successfully..")
+                            )
+                        else:
+                            messages.error(request, error)
                     else:
                         form.add_error(
                             None,
@@ -4258,21 +4113,11 @@ def leave_request_create(request):
         if int(form.data["employee_id"]) == int(emp_id):
             if form.is_valid():
                 leave_request = form.save(commit=False)
-                save = True
-
-                if leave_request.leave_type_id.require_approval == "no":
-                    employee_id = leave_request.employee_id
-                    leave_type_id = leave_request.leave_type_id
-                    available_leave = AvailableLeave.objects.get(
-                        leave_type_id=leave_type_id, employee_id=employee_id
-                    )
-                    charge_leave_request(leave_request, available_leave)
-                    leave_request.status = "approved"
-                    available_leave.save()
+                leave_request.created_by = request.user.employee_get
+                save = save_new_leave_request(leave_request)
+                if not save:
+                    messages.error(request, NOT_ENOUGH)
                 if save:
-                    leave_request.created_by = request.user.employee_get
-                    leave_request.save()
-
                     if multiple_approvals_check(leave_request.id):
                         conditional_requests = multiple_approvals_check(
                             leave_request.id
@@ -4645,7 +4490,7 @@ def leave_allocation_request_update(request, req_id):
     form.fields["employee_id"].queryset = form.fields[
         "employee_id"
     ].queryset | Employee.objects.filter(employee_user_id=request.user)
-    if leave_allocation_request.status != "approved":
+    if leave_allocation_request.status == "requested":
         if request.method == "POST":
             form = LeaveAllocationRequestForm(
                 request.POST, request.FILES, instance=leave_allocation_request
@@ -4653,7 +4498,11 @@ def leave_allocation_request_update(request, req_id):
             if form.is_valid():
                 leave_allocation_request = form.save(commit=False)
                 leave_allocation_request.skip_history = False
-                leave_allocation_request.save()
+                with transaction.atomic():
+                    if not lock_waiting(leave_allocation_request):
+                        messages.error(request, _("You can't update this request..."))
+                        return HorillaRedirect(request)
+                    leave_allocation_request.save()
                 messages.success(
                     request, _("Leave allocation request is updated successfully.")
                 )
@@ -4685,31 +4534,12 @@ def leave_allocation_request_update(request, req_id):
 def _approve_leave_allocation(request, leave_allocation_request):
     """
     Approve one leave allocation request: add the days to the employee's
-    balance and notify them. Returns False unless it is still "requested".
+    balance and notify them. The decision is false unless it was still waiting.
     Shared by the single and the bulk approve views.
     """
-    if leave_allocation_request.status != "requested":
-        return False
-    employee = leave_allocation_request.employee_id
-    if (
-        employee.available_leave.all()
-        .filter(leave_type_id=leave_allocation_request.leave_type_id)
-        .exists()
-    ):
-        available_leave = (
-            employee.available_leave.all()
-            .filter(leave_type_id=leave_allocation_request.leave_type_id)
-            .first()
-        )
-    else:
-        available_leave = AvailableLeave(
-            leave_type_id=leave_allocation_request.leave_type_id,
-            employee_id=employee,
-        )
-    available_leave.available_days += leave_allocation_request.requested_days
-    available_leave.save()
-    leave_allocation_request.status = "approved"
-    leave_allocation_request.save()
+    decision = approve_allocation(leave_allocation_request, request.user)
+    if not decision:
+        return decision
     with contextlib.suppress(Exception):
         notify.send(
             request.user.employee_get,
@@ -4719,32 +4549,18 @@ def _approve_leave_allocation(request, leave_allocation_request):
             redirect=reverse("leave-allocation-request-view")
             + f"?id={leave_allocation_request.id}",
         )
-    return True
+    return decision
 
 
 def _reject_leave_allocation(request, leave_allocation_request, reason):
     """
     Reject one leave allocation request (taking back days that were already
-    granted) and notify the employee. Returns False unless it is "requested"
-    or "approved". Shared by the single and the bulk reject views.
+    granted) and notify the employee. The decision is false unless the request was
+    waiting or approved. Shared by the single and the bulk reject views.
     """
-    if leave_allocation_request.status not in ("requested", "approved"):
-        return False
-    leave_allocation_request.reject_reason = reason
-    if leave_allocation_request.status == "approved":
-        leave_type = leave_allocation_request.leave_type_id
-        requested_days = leave_allocation_request.requested_days
-        available_leave = AvailableLeave.objects.filter(
-            leave_type_id=leave_type,
-            employee_id=leave_allocation_request.employee_id,
-        ).first()
-        if available_leave:
-            available_leave.available_days = max(
-                0, available_leave.available_days - requested_days
-            )
-            available_leave.save()
-    leave_allocation_request.status = "rejected"
-    leave_allocation_request.save()
+    decision = reject_allocation(request.user, leave_allocation_request, reason)
+    if not decision:
+        return decision
     with contextlib.suppress(Exception):
         notify.send(
             request.user.employee_get,
@@ -4754,7 +4570,7 @@ def _reject_leave_allocation(request, leave_allocation_request, reason):
             redirect=reverse("leave-allocation-request-view")
             + f"?id={leave_allocation_request.id}",
         )
-    return True
+    return decision
 
 
 @login_required
@@ -4772,10 +4588,12 @@ def leave_allocation_request_approve(request, req_id):
     GET :It returns to the default leave allocation request view template.
     """
     leave_allocation_request = LeaveAllocationRequest.objects.get(id=req_id)
-    if _approve_leave_allocation(request, leave_allocation_request):
+    decision = _approve_leave_allocation(request, leave_allocation_request)
+    if decision:
         messages.success(request, _("Leave allocation request approved successfully"))
     else:
         messages.error(request, _("The leave allocation request can't be approved"))
+        messages.error(request, decision.message)
     return HorillaRedirect(request)
 
 
@@ -4803,12 +4621,16 @@ def leave_allocation_request_reject(request, req_id):
         if request.method == "POST":
             form = LeaveAllocationRequestRejectForm(request.POST)
             if form.is_valid():
-                _reject_leave_allocation(
+                if _reject_leave_allocation(
                     request, leave_allocation_request, form.cleaned_data["reason"]
-                )
-                messages.success(
-                    request, _("Leave allocation request rejected successfully")
-                )
+                ):
+                    messages.success(
+                        request, _("Leave allocation request rejected successfully")
+                    )
+                else:
+                    messages.error(
+                        request, _("The leave allocation request can't be rejected")
+                    )
                 return HorillaRedirect(request)
         return render(
             request,
@@ -5311,6 +5133,8 @@ def _forecast_report(available_leave, end_date, needed, own_request_id=None):
     deductions = []
     if balance.pending:
         deductions.append((_("Waiting Requests"), "-" + _days(balance.pending)))
+    if balance.held_back:
+        deductions.append((_("Kept For Later Cycles"), "-" + _days(balance.held_back)))
     deductions.append((_("This Request"), "-" + _days(needed)))
     fmt_range = "%d %b %Y"
     booked = []
@@ -6597,10 +6421,8 @@ if apps.is_installed("attendance"):
         """
         try:
             comp_leave_req = CompensatoryLeaveRequest.objects.get(id=comp_id)
-            if comp_leave_req.status == "requested":
-                comp_leave_req.status = "approved"
-                comp_leave_req.assign_compensatory_leave_type()
-                comp_leave_req.save()
+            decision = approve_compensatory(request.user, comp_leave_req)
+            if decision:
                 messages.success(request, _("Compensatory leave request approved."))
                 with contextlib.suppress(Exception):
                     notify.send(
@@ -6613,12 +6435,7 @@ if apps.is_installed("attendance"):
                         + f"?id={comp_leave_req.id}",
                     )
             else:
-                messages.info(
-                    request,
-                    _(
-                        "The compensatory leave request is not in the 'requested' status."
-                    ),
-                )
+                messages.info(request, decision.message)
         except:
             messages.error(request, _("Sorry, something went wrong!"))
         if request.GET.get("individual"):
@@ -6653,10 +6470,12 @@ if apps.is_installed("attendance"):
             if request.method == "POST":
                 form = CompensatoryLeaveRequestRejectForm(request.POST)
                 if form.is_valid():
-                    comp_leave_req.reject_reason = form.cleaned_data["reason"]
-                    comp_leave_req.status = "rejected"
-                    comp_leave_req.exclude_compensatory_leave()
-                    comp_leave_req.save()
+                    decision = reject_compensatory(
+                        request.user, comp_leave_req, form.cleaned_data["reason"]
+                    )
+                    if not decision:
+                        messages.error(request, decision.message)
+                        return HorillaRedirect(request)
                     messages.success(request, _("Compensatory Leave request rejected."))
                     with contextlib.suppress(Exception):
                         notify.send(
@@ -7114,6 +6933,7 @@ def leave_request_and_approve(request):
     leave_requests = filtersubordinates(
         request, leave_requests, "leave.change_leaverequest"
     )
+    leave_requests = without_own(request.user, leave_requests)
 
     # Filter the initial query set for multi_approve_requests
     multi_approve_requests = LeaveRequestConditionApproval.objects.filter(
@@ -7151,6 +6971,10 @@ def leave_allocation_approve(request):
     allocation_reqests = filtersubordinates(
         request, allocation_reqests, "leave.view_leaveallocationrequest"
     )
+    # Nobody decides on an own allocation, not even a superuser.
+    employee = employee_of(request.user)
+    if employee:
+        allocation_reqests = allocation_reqests.exclude(employee_id=employee)
     allocation_reqests = paginator_qry(allocation_reqests, page_number)
     allocation_reqests_ids = json.dumps(
         [instance.id for instance in allocation_reqests]

@@ -252,12 +252,12 @@ def filter_conditional_leave_request(request):
         multiple_approval_requests = None
     for instance in multiple_approval_requests:
         if instance.sequence > 1:
-            pre_sequence = instance.sequence - 1
-            leave_request_id = instance.leave_request_id
-            instance = LeaveRequestConditionApproval.objects.filter(
-                leave_request_id=leave_request_id, sequence=pre_sequence
-            ).first()
-            if instance and instance.is_approved:
+            # Their turn comes when every earlier stage is approved.
+            if not LeaveRequestConditionApproval.objects.filter(
+                leave_request_id=instance.leave_request_id,
+                sequence__lt=instance.sequence,
+                is_approved=False,
+            ).exists():
                 leave_request_ids.append(instance.leave_request_id.id)
         else:
             leave_request_ids.append(instance.leave_request_id.id)
@@ -345,19 +345,23 @@ def request_leave_cancellation(leave_request_id, reason, employee):
     return leave_request, None
 
 
-def decide_leave_cancellation(leave_request_id, approve, employee, reason=""):
+def decide_leave_cancellation(
+    leave_request_id, approve, employee, reason="", user=None
+):
     """
     Approve or reject a pending cancellation request.
 
     Approve: the leave becomes "cancelled" and its approved days go back to the
     employee's balance (the same refund a rejection makes). Reject: the leave
     returns to "approved", dates and allocation untouched. Locked rows make
-    concurrent decisions apply only once.
+    concurrent decisions apply only once. With ``user``, the decision of a
+    superuser on an own request is recorded.
     Returns (leave_request, error_message); error_message is None on success.
     """
     from django.db import transaction
     from django.utils.translation import gettext as _
 
+    from horilla.own_request import OWN_REQUEST, decide
     from leave.models import AvailableLeave, LeaveRequest, LeaverequestComment
     from leave.services import refund_leave_days
 
@@ -373,6 +377,12 @@ def decide_leave_cancellation(leave_request_id, approve, employee, reason=""):
             return leave_request, _(
                 "This leave request has no pending cancellation request."
             )
+        if user is not None and not decide(
+            user,
+            leave_request,
+            "cancellation approved" if approve else "cancellation rejected",
+        ):
+            return leave_request, OWN_REQUEST
         if approve:
             available_leave = (
                 AvailableLeave._base_manager.select_for_update()

@@ -1,9 +1,10 @@
-{% load i18n static basefilters %}
+{% load i18n static basefilters leave_decisions %}
 
 {% is_manager_of request.user instance as can_manage %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     {% if perms.leave.change_leaverequest or can_manage or request.user|is_leave_approval_manager %}
         {% if instance.status == 'cancel_requested' %}
+            {% if instance|may_decide_on:request.user %}
             <button
                 type="button"
                 hx-post="{% url 'leave-cancellation-approve' instance.id %}"
@@ -35,6 +36,7 @@
                     class="filter brightness-0 invert"
                 >
             </button>
+            {% endif %}
         {% else %}
             {% if instance.is_approved and instance.status == 'requested' %}
                 <a
@@ -75,7 +77,7 @@
                 </a>
             {% endif %}
 
-            {% if instance.status == 'requested' or instance.status == 'approved' and instance.end_date >= current_date %}
+            {% if instance|may_reject:request.user and instance.end_date >= current_date %}
                 <a
                     type="button"
                     data-toggle="oh-modal-toggle"

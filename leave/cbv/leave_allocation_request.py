@@ -6,6 +6,7 @@ import contextlib
 from typing import Any
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse, reverse_lazy
@@ -35,6 +36,7 @@ from leave.cbv.leave_tab import IndividualLeaveTab
 from leave.filters import LeaveAllocationRequestFilter
 from leave.forms import LeaveAllocationBulkForm, LeaveAllocationRequestForm
 from leave.models import LeaveAllocationRequest
+from leave.services import lock_waiting
 from notifications.signals import notify
 
 
@@ -484,9 +486,14 @@ class LeaveAllocationRequestFormView(EmployeeScopeMixin, HorillaFormView):
     def form_valid(self, form: LeaveAllocationRequestForm) -> HttpResponse:
         if form.is_valid():
             self.form_class(self.request.FILES)
-            instance = form.save()
+            editing = bool(form.instance.pk)
+            with transaction.atomic():
+                if editing and not lock_waiting(form.instance):
+                    messages.error(self.request, _("You can't update this request..."))
+                    return self.HttpResponse()
+                instance = form.save()
             instance.skip_history = False
-            if form.instance.pk:
+            if editing:
                 message = _("Leave allocation request updated")
                 with contextlib.suppress(Exception):
                     notify.send(
@@ -514,7 +521,6 @@ class LeaveAllocationRequestFormView(EmployeeScopeMixin, HorillaFormView):
                         redirect=reverse("leave-allocation-request-view")
                         + f"?id={instance.id}",
                     )
-            instance.save()
             messages.success(self.request, message)
             return self.HttpResponse()
         return super().form_valid(form)
