@@ -1191,18 +1191,18 @@
             <!-- Left: Charts -->
             <div class="am-main">
                 <div class="am-chart-grid" id="am-charts-container">
-                    <!-- Daily attendance rate (colored bar; id kept for prefs) -->
+                    <!-- Daily attendance (colored bar; id kept for prefs) -->
                     <div
                         class="am-chart-card am-chart-card--wide"
                         data-chart-id="calendar_heatmap"
                         data-chart-section="attendance"
-                        data-chart-label="{% trans 'Daily Attendance Rate' %}"
+                        data-chart-label="{% trans 'Daily Attendance' %}"
                         data-chart-wide="1"
                     >
                         <div class="am-chart-card__header">
                             <div>
                                 <div class="am-chart-card__title">
-                                    {% trans "Daily Attendance Rate" %}
+                                    {% trans "Daily Attendance" %}
                                 </div>
                                 <div
                                     class="am-chart-card__subtitle"
@@ -1218,7 +1218,7 @@
                                 <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#f59e0b"></span>{% blocktrans %}50–79%{% endblocktrans %}</span>
                                 <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#f97316"></span>{% blocktrans %}25–49%{% endblocktrans %}</span>
                                 <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#ef4444"></span>{% blocktrans %}Below 25%{% endblocktrans %}</span>
-                                <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#3b82f6"></span>{% trans "No shift" %}</span>
+                                <span class="md-pie-chip"><span class="md-pie-chip__dot" style="background:#3b82f6"></span>{% trans "Nobody expected" %}</span>
                             </div>
                             <div id="chart-calendar"></div>
                         </div>
@@ -2523,7 +2523,7 @@
             }
             loadHoursDistribution();
 
-            // ─── DAILY ATTENDANCE RATE ───
+            // ─── DAILY ATTENDANCE ───
             function loadCalendarHeatmap() {
                 fetchP("{% url 'attendance-dashboard-calendar' %}")
                     .then((r) => r.json())
@@ -2544,11 +2544,11 @@
                         // Bar height is how many came in (employee-days for a
                         // week), so a Saturday with one person in is a short bar.
                         // The colour is the rate of those expected: one in of one
-                        // expected is still green. A day nobody had a shift (a
-                        // Saturday) is blue, the On Time card's colour: whoever came
-                        // in wasn't expected, so it has no rate to judge.
+                        // expected is still green. A day nobody was expected (a
+                        // Saturday, a public holiday) is blue, the On Time card's
+                        // colour: it has no rate to judge.
                         const weekly = data.aggregate === "weekly";
-                        const noShift = (d) => d.count > 0 && d.on_shift === 0;
+                        const nobodyExpected = (d) => d.count > 0 && d.on_shift === 0;
                         renderChart(
                             "calendar",
                             document.querySelector("#chart-calendar"),
@@ -2597,7 +2597,7 @@
                                     },
                                 },
                                 colors: data.days.map((d) =>
-                                    noShift(d)
+                                    nobodyExpected(d)
                                         ? "#3b82f6"
                                         : d.rate >= 80
                                             ? "#22c55e"
@@ -2672,26 +2672,24 @@
                                                 );
                                             }
                                             // Nobody was expected: just how many came in.
-                                            if (noShift(day)) {
+                                            if (nobodyExpected(day)) {
                                                 return (
                                                     prefix +
-                                                    day.count +
-                                                    " " +
-                                                    '{% trans "in"|escapejs %}'
+                                                    (weekly
+                                                        ? '{% trans "{count} days worked"|escapejs %}'
+                                                        : '{% trans "{count} present"|escapejs %}'
+                                                    ).replace("{count}", day.count)
                                                 );
                                             }
                                             // Present of those expected (employee-days for a week).
                                             return (
                                                 prefix +
-                                                day.count +
-                                                " " +
                                                 (weekly
-                                                    ? '{% trans "days worked of"|escapejs %}'
-                                                    : '{% trans "in of"|escapejs %}') +
-                                                " " +
-                                                day.expected +
-                                                " " +
-                                                '{% trans "expected"|escapejs %}' +
+                                                    ? '{% trans "{count} days worked of {expected} expected"|escapejs %}'
+                                                    : '{% trans "{count} present of {expected} expected"|escapejs %}'
+                                                )
+                                                    .replace("{count}", day.count)
+                                                    .replace("{expected}", day.expected) +
                                                 " (" +
                                                 day.rate +
                                                 "%)"

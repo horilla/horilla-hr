@@ -649,7 +649,7 @@ def _group_attendance_stats(request, group_field):
     an expected day counts as present (as top absentees): a day worked on a
     weekend, a holiday or a leave day doesn't make up for a weekday missed.
     A half-day leave day is expected when the employee came in for the other
-    half, as on the Daily Attendance Rate chart, and not counted otherwise.
+    half, as on the Daily Attendance chart, and not counted otherwise.
     Returns {group: {"expected": int, "absent": int}} for groups with at
     least one expected day.
     """

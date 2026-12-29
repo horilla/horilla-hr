@@ -1,5 +1,5 @@
 """
-The Daily Attendance Rate chart counts only who was expected in: employees
+The Daily Attendance chart counts only who was expected in: employees
 with a shift on their working days, less leave, plus whoever came in anyway.
 Employees without a shift never pull the rate down.
 """
