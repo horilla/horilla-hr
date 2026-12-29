@@ -78,6 +78,8 @@ def has_own_company(model):
     """Does ``model`` name its company itself, not through a person or a parent?"""
     if model._meta.auto_created:  # the links of a many-to-many field
         return False
+    if hasattr(model, "instance_type"):  # the earlier versions of a record
+        return False
     try:
         return model._meta.get_field("company_id").is_relation
     except FieldDoesNotExist:

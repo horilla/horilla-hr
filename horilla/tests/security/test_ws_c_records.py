@@ -172,6 +172,7 @@ class SettingsObjectTests(SecurityProofCase):
         from base.models import Department
 
         dept = Department.objects.create(department="WSC Dept 2")
+        dept.company_id.set([self.company_a])  # without a company it is everybody's
         posts(self, "hr_manager", reverse("department-delete", args=[dept.pk]))
         self.assertFalse(Department.objects.filter(pk=dept.pk).exists())
 

@@ -2,6 +2,7 @@
 
 import datetime
 
+from django.apps import apps
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
@@ -9,6 +10,7 @@ from attendance.models import GraceTime
 from base.models import EmployeeShiftSchedule, JobRole, RotatingShift
 from employee.models import EmployeeWorkInformation
 from helpdesk.models import TicketType
+from horilla.shared_records import is_guarded
 from horilla.testkit import factories
 from horilla.tests.security.test_release_a_company_roles import CompanyRoleCase
 from payroll.models.models import FilingStatus
@@ -193,3 +195,12 @@ class OutsideRequestTests(SharedRecordCase):
         role = self.roles["of all"]
         client.post(reverse("job-role-delete", args=[role.pk]), **self.HTMX)
         self.assertKept(role)
+
+
+class EarlierVersionsTests(SharedRecordCase):
+    def test_the_history_of_a_record_is_not_a_shared_record(self):
+        """The history page drops double entries while it is read."""
+        for model in apps.get_models(include_auto_created=True):
+            if hasattr(model, "instance_type"):
+                with self.subTest(model._meta.label):
+                    self.assertFalse(is_guarded(model))

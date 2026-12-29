@@ -95,6 +95,8 @@ class BaseScopedControls(SecurityProofCase):
         self.assertFalse(RotatingShiftAssign.objects.filter(pk=a.pk).exists())
 
     def test_hr_deletes_shift_schedule(self):
+        # Without a company it would belong to every company.
+        self.shift_a.company_id.set([self.company_a])
         sched = EmployeeShiftSchedule.objects.filter(shift_id=self.shift_a).first()
         self.client_as("hr_manager").post(
             f"/employee-shift-schedule-delete/{sched.pk}/", **self.HTMX
