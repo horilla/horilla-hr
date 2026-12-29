@@ -4,6 +4,7 @@ import base64
 import io
 import pathlib
 import tempfile
+import time
 from unittest import mock
 
 import pymupdf
@@ -125,6 +126,41 @@ class PageTests(SimpleTestCase):
             }
         self.assertEqual((sizes["One"], sizes["Two"]), (12, 12))
 
+    def test_a_long_address_is_not_cut(self):
+        address = "https://example.com/" + "x" * 400
+        for page in (f"<p>{address}</p>", f"<table><td>{address}</td></table>"):
+            document = pymupdf.open("pdf", html_to_pdf(page, page_numbers=False))
+            self.assertEqual(document[0].get_text().count("x"), 401)
+
+    def test_deep_nesting_keeps_the_text(self):
+        for start, end in (
+            ("<div>", "</div>"),
+            ("<blockquote>", "</blockquote>"),
+            ("<table><tr><td>", "</td></tr></table>"),
+        ):
+            page = start * 150 + "The last line" + end * 150
+            document = pymupdf.open("pdf", html_to_pdf(page))
+            self.assertIn("The last line", " ".join(document[0].get_text().split()))
+
+    def test_odd_input(self):
+        page = (
+            '<img src="/static/../x"><img src="/static/images"><img src="http://[bad">'
+            f'<p style="width: {"1" * 100000}x">Still \ud800 here</p>'
+        )
+        started = time.monotonic()
+        document = pymupdf.open("pdf", html_to_pdf(page))
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertIn("Still", document[0].get_text())
+        self.assertEqual(document[0].get_images(), [])
+
+    def test_text_that_is_lost_is_an_error(self):
+        with (
+            mock.patch("horilla.pdf._flattened"),
+            self.assertLogs("horilla.pdf", "ERROR"),
+            self.assertRaises(PDFError),
+        ):
+            html_to_pdf("<div>" * 150 + "Text" + "</div>" * 150)
+
     def test_a_document_that_cannot_be_made(self):
         with mock.patch("horilla.pdf._laid_out", side_effect=RuntimeError("inside")):
             with self.assertRaises(PDFError):
@@ -172,7 +208,7 @@ class MediaPictureTests(SecurityProofCase):
                 with mock.patch("horilla.pdf.MAX_IMAGE_PIXELS", 100):
                     self.assertEqual(pictures(html_to_pdf(page)), 0)
                 with mock.patch("horilla.pdf.MAX_IMAGES", 2):
-                    self.assertEqual(_prepared(page * 5).count("<img"), 2)
+                    self.assertEqual(_prepared(page * 5)[0].count("<img"), 2)
 
     def test_a_way_out_of_the_media_folder_is_refused(self):
         page = '<p>Text</p><img src="/media/base/company/icon/../../../x.png">'

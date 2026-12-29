@@ -39,6 +39,9 @@ MAX_IMAGE_BYTES = 10 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 MAX_IMAGE_SIDE = 1600
 MAX_IMAGES = 50
+MAX_DEPTH = 40
+MAX_QUOTES = 6
+LONG_WORD = re.compile(r"\S{60,}")
 IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "WEBP", "BMP")
 
 BASE_CSS = """
@@ -87,10 +90,10 @@ class PDFError(Exception):
 
 def html_to_pdf(html, *, page_numbers=True):
     """The bytes of the PDF."""
-    markup = _prepared(html)
     try:
+        markup, has_text = _prepared(html)
         with _one_at_a_time:
-            return _laid_out(markup, page_numbers)
+            return _laid_out(markup, has_text, page_numbers)
     except Exception as error:
         logger.exception("The PDF could not be made")
         raise PDFError(str(error)) from error
@@ -111,14 +114,17 @@ def image_source(file, fallback=""):
     return _as_data(content) or _as_data(_static_file(fallback)) or ""
 
 
-def _laid_out(markup, page_numbers):
+def _laid_out(markup, has_text, page_numbers):
     pages = pymupdf.open(
-        stream=markup.encode("utf-8"),
+        stream=markup.encode("utf-8", "replace"),
         filetype="html",
         width=PAGE_WIDTH,
         height=PAGE_HEIGHT,
     )
     source = pymupdf.open("pdf", pages.convert_to_pdf())
+    if has_text and not any(page.get_text().strip() for page in source):
+        # The engine leaves out what it cannot lay out, without an error.
+        raise ValueError("nothing of the text could be laid out")
     source.subset_fonts()
     paper = pymupdf.open()
     for number in range(source.page_count):
@@ -136,7 +142,10 @@ def _laid_out(markup, page_numbers):
 
 
 def _prepared(html):
-    """The page with its pictures inside and without the parts that are not printed."""
+    """
+    The page with its pictures inside and without the parts that are not printed, and
+    whether it has text.
+    """
     soup = BeautifulSoup(html or "", "html.parser")
     for tag in soup.find_all(DROPPED_TAGS):
         if tag.name in ("form", "noscript"):
@@ -144,7 +153,12 @@ def _prepared(html):
         else:
             tag.decompose()
     for number, image in enumerate(soup.find_all("img")):
-        source = _picture(image.get("src") or "") if number < MAX_IMAGES else None
+        source = None
+        if number < MAX_IMAGES:
+            try:
+                source = _picture(image.get("src") or "")
+            except Exception:  # an address that cannot be read
+                logger.warning("A picture of the document was left out")
         if source:
             image["src"] = source
         else:
@@ -154,17 +168,47 @@ def _prepared(html):
     for style in soup.find_all("style"):
         style.string = _in_pixels(style.string or "")
     _old_attributes(soup)
+    _flattened(soup)
+    for text in soup.find_all(string=LONG_WORD):
+        if text.parent.name not in ("style", "title"):
+            text.replace_with(LONG_WORD.sub(_with_breaks, text))
+    has_text = bool((soup.body or soup).get_text(strip=True))
     head = soup.head or soup
     base = soup.new_tag("style")
     base.string = BASE_CSS
     head.insert(0, base)
-    return str(soup)
+    return str(soup), has_text
+
+
+def _flattened(soup):
+    """
+    Take away the wrapping of what is nested too deep. The engine drops it with its text,
+    and a long chain of quoted mails leaves no width for the text.
+    """
+    depths = {id(soup): (0, 0)}
+    for tag in soup.find_all(True):
+        depth, quotes = depths[id(tag.parent)]
+        quote = tag.name == "blockquote"
+        if depth >= MAX_DEPTH or (quote and quotes >= MAX_QUOTES):
+            depths[id(tag)] = (depth, quotes)
+            tag["data-flat"] = ""
+        else:
+            depths[id(tag)] = (depth + 1, quotes + quote)
+    for tag in soup.find_all(attrs={"data-flat": True}):
+        del tag["data-flat"]
+        if tag.name not in ("img", "br", "hr"):
+            tag.unwrap()
+
+
+def _with_breaks(word):
+    """A long word, such as a web address, with places where the line can end."""
+    return "\u200b".join(re.findall(r".{1,20}", word[0]))
 
 
 def _in_pixels(css):
     """Lengths in points and millimetres as pixels; the engine takes them all alike."""
     return re.sub(
-        r"(?<![\w.#])(\d*\.?\d+)(pt|mm|cm|in)\b",
+        r"(?<![\w.#])(\d+(?:\.\d+)?|\.\d+)(pt|mm|cm|in)\b",
         lambda found: f"{float(found[1]) * PIXELS[found[2].lower()]:.2f}px",
         css,
         flags=re.IGNORECASE,
@@ -258,11 +302,17 @@ def _media_file(name):
 
 
 def _static_file(name):
-    path = finders.find(unquote(re.split(r"[?#]", name or "", maxsplit=1)[0]) or "-")
-    if not path:
+    try:
+        path = finders.find(
+            unquote(re.split(r"[?#]", name or "", maxsplit=1)[0]) or "-"
+        )
+        if not path:
+            return None
+        with open(path, "rb") as handle:
+            return handle.read(MAX_IMAGE_BYTES + 1)
+    except Exception:  # a folder, or a name outside the static files
+        logger.warning("The picture %s could not be read", name)
         return None
-    with open(path, "rb") as handle:
-        return handle.read(MAX_IMAGE_BYTES + 1)
 
 
 def _as_data(content):
