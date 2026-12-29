@@ -6,6 +6,7 @@ Accessible at /payroll/dashboard/modern/ alongside the existing dashboard.
 
 from datetime import date, timedelta
 
+from dateutil.relativedelta import relativedelta
 from django.db.models import Count, FloatField, Q, Sum
 from django.db.models.functions import Coalesce
 from django.http import JsonResponse
@@ -169,8 +170,7 @@ def payroll_monthly_trend(request):
     months = []
 
     for i in range(5, -1, -1):
-        month_date = today.replace(day=1) - timedelta(days=i * 30)
-        month_start = month_date.replace(day=1)
+        month_start = today.replace(day=1) - relativedelta(months=i)
         if month_start.month == 12:
             month_end = month_start.replace(
                 year=month_start.year + 1, month=1
