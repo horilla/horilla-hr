@@ -18,8 +18,10 @@ import pandas as pd
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Sum
-from django.http import HttpResponse, HttpResponseRedirect, JsonResponse, QueryDict
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.html import format_html
@@ -41,6 +43,7 @@ from base.methods import (
     get_next_month_same_date,
     get_nth_month_same_date,
     has_export_access,
+    parse_id_list,
     sortby,
 )
 from base.models import Company
@@ -58,6 +61,7 @@ from horilla.export_safety import safe_frame, safe_text_cell
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
+from horilla.own_request import OWN_REQUEST, decide
 from horilla.write_rules import own_write_rule
 
 # from leave.models import AvailableLeave
@@ -71,13 +75,20 @@ from payroll.filters import (
     ReimbursementFilter,
 )
 from payroll.forms import component_forms as forms
-from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
+from payroll.methods.access import (
+    can_edit_reimbursement,
+    can_remove_receipts,
+    can_view_reimbursement,
+)
+from payroll.methods.claims import ClaimNotFound, decide_claim, lock_claim
 from payroll.methods.deductions import create_deductions
 from payroll.methods.methods import paginator_qry, payslip_fields, save_payslip
 from payroll.methods.payroll_run import (  # noqa: F401  (re-exported for callers)
+    StructureConfigurationError,
     get_pending_attendance,
     payroll_calculation,
 )
+from payroll.methods.payslip_rules import PayslipClosed, lock_open, why_closed
 from payroll.methods.tax_calc import TaxComputationError
 from payroll.models.models import (
     Allowance,
@@ -863,15 +874,19 @@ def generate_payslip(request):
                     messages.error(request, str(exc))
                     emp_count -= 1
                     continue
+                payslip["payslip"] = payslip
+                try:
+                    instance = save_payslip(
+                        **payslip_fields(
+                            payslip, employee, status="draft", group_name=group_name
+                        )
+                    )
+                except PayslipClosed as exc:
+                    messages.error(request, f"{employee}: {exc}")
+                    emp_count -= 1
+                    continue
                 payslips.append(payslip)
                 json_data.append(payslip["json_data"])
-
-                payslip["payslip"] = payslip
-                instance = save_payslip(
-                    **payslip_fields(
-                        payslip, employee, status="draft", group_name=group_name
-                    )
-                )
                 instances.append(instance)
                 notify.send(
                     request.user.employee_get,
@@ -996,13 +1011,17 @@ def create_payslip(request, new_post_data=None):
                         {"individual_form": form},
                     )
                 payslip_data["payslip"] = payslip
-                payslip_data["instance"] = save_payslip(
-                    **payslip_fields(
-                        payslip_data,
-                        employee,
-                        status=request.GET.get("status") or "draft",
+                try:
+                    payslip_data["instance"] = save_payslip(
+                        **payslip_fields(payslip_data, employee, status="draft")
                     )
-                )
+                except PayslipClosed as exc:
+                    messages.error(request, str(exc))
+                    return render(
+                        request,
+                        "payroll/payslip/create_payslip.html",
+                        {"individual_form": form},
+                    )
                 form = forms.PayslipForm()
                 messages.success(request, _("Payslip Saved"))
                 payslip = payslip_data["instance"]
@@ -1147,12 +1166,24 @@ def payslip_pending_attendance_action(request):
     ):
         return handle_no_permission(request)
 
-    if action == "validate":
-        attendance.attendance_validated = True
-        attendance.save()
-    elif action == "approve_ot":
-        attendance.attendance_overtime_approve = True
-        attendance.save()
+    field = {
+        "validate": "attendance_validated",
+        "approve_ot": "attendance_overtime_approve",
+    }.get(action)
+    with transaction.atomic():
+        attendance = (
+            Attendance._base_manager.select_for_update()
+            .filter(pk=attendance.pk)
+            .first()
+        )
+        if attendance is None:
+            return HttpResponse("")
+        if field and not getattr(attendance, field):
+            if decide(request.user, attendance, "approved"):
+                setattr(attendance, field, True)
+                attendance.save()
+            else:
+                messages.error(request, OWN_REQUEST)
 
     worked = attendance.at_work_second or 0
     overtime = attendance.overtime_second or 0
@@ -1417,6 +1448,54 @@ def send_slip(request):
         return redirect(reverse("payslip-list"))
 
 
+def _pay_with(request, payslip, save_component):
+    """
+    Add a component to an open payslip and work it out again, as one step: when either
+    is refused, both are left as they were. Returns whether it was done; the messages
+    say why not.
+    """
+    employee = payslip.employee_id
+    try:
+        with transaction.atomic():
+            payslip = lock_open(payslip.pk)
+            save_component()
+            data = payroll_calculation(employee, payslip.start_date, payslip.end_date)
+            if not data:
+                raise ValidationError(
+                    _(
+                        "No active contract found for  {} during this payslip period"
+                    ).format(employee)
+                )
+            payslip = save_payslip(**payslip_fields(data, employee, status="draft"))
+            if payslip.sent_to_employee:  # not with these amounts
+                payslip.sent_to_employee = False
+                payslip.save()
+    except ValidationError as error:
+        messages.error(request, " ".join(error.messages))
+        return False
+    except (TaxComputationError, StructureConfigurationError) as error:
+        messages.error(request, str(error))
+        return False
+    messages.success(request, _("Payslip Saved"))
+    notify.send(
+        request.user.employee_get,
+        recipient=employee.employee_user_id,
+        verb=gettext_noop("Payslip has been generated for you."),
+        redirect=reverse("view-created-payslip", kwargs={"payslip_id": payslip.pk}),
+        icon="close",
+    )
+    return True
+
+
+def _cannot_pay_with(request, payslip):
+    """The answer for a payslip that this person or its state does not let be remade."""
+    if not holds_permission_on(request.user, "payroll.add_payslip", payslip):
+        return handle_no_permission(request)
+    if reason := why_closed(payslip):
+        return HorillaRedirect(request, message=reason)
+    return None
+
+
 @login_required
 @permission_required("payroll.add_allowance")
 def add_bonus(request):
@@ -1427,7 +1506,9 @@ def add_bonus(request):
     if payslip_id != "None" and payslip_id:
         instance = Payslip.find(payslip_id)
         if not instance:
-            return HorillaRedirect(request, _("Payslip not found"))
+            return HorillaRedirect(request, message=_("Payslip not found"))
+        if refused := _cannot_pay_with(request, instance):
+            return refused
         form = forms.PayslipAllowanceForm(
             initial={"employee_id": employee_id, "date": instance.start_date}
         )
@@ -1441,39 +1522,27 @@ def add_bonus(request):
         ).first()
         employee = Employee.objects.filter(id=employee_id).first()
         if form.is_valid():
-            form.save()
-            messages.success(request, _("Bonus Added"))
-            if payslip_id != "None" and payslip_id:
-                if contract and contract.contract_start_date <= instance.start_date:
-
-                    new_post_data = QueryDict(mutable=True)
-                    new_post_data.update(
-                        {
-                            "employee_id": instance.employee_id,
-                            "start_date": instance.start_date,
-                            "end_date": instance.end_date,
-                        }
-                    )
-                    instance.delete()
-                    create_payslip(request, new_post_data)
-                    payslip = Payslip.objects.filter(
-                        employee_id=instance.employee_id,
-                        start_date=instance.start_date,
-                        end_date=instance.end_date,
-                    ).first()
-                    return HorillaRedirect(
-                        request,
-                        redirect_to=reverse(
-                            "view-created-payslip", kwargs={"payslip_id": payslip.id}
-                        ),
-                    )
-                else:
-                    messages.warning(
-                        request,
-                        _(
-                            "No active contract found for  {} during this payslip period"
-                        ).format(employee),
-                    )
+            if payslip_id == "None":
+                form.save()
+                messages.success(request, _("Bonus Added"))
+            elif contract and contract.contract_start_date <= instance.start_date:
+                if _pay_with(request, instance, form.save):
+                    messages.success(request, _("Bonus Added"))
+                return HorillaRedirect(
+                    request,
+                    redirect_to=reverse(
+                        "view-created-payslip", kwargs={"payslip_id": instance.pk}
+                    ),
+                )
+            else:
+                form.save()
+                messages.success(request, _("Bonus Added"))
+                messages.warning(
+                    request,
+                    _(
+                        "No active contract found for  {} during this payslip period"
+                    ).format(employee),
+                )
             return HorillaRedirect(request)
 
     return render(
@@ -1490,7 +1559,11 @@ def add_deduction(request):
     payslip_id = request.GET.get("payslip_id")
     if not employee_id or not payslip_id:
         return HorillaRedirect(request, message=_("Missing required parameters."))
-    instance = Payslip.objects.get(id=payslip_id)
+    instance = Payslip.find(payslip_id)
+    if not instance:
+        return HorillaRedirect(request, message=_("Payslip not found"))
+    if refused := _cannot_pay_with(request, instance):
+        return refused
 
     if request.method == "POST":
         form = forms.PayslipDeductionForm(
@@ -1498,37 +1571,21 @@ def add_deduction(request):
             initial={"employee_id": employee_id, "one_time_date": instance.start_date},
         )
         if form.is_valid():
-            # Save the form to create the Deduction instance
-            deduction_instance = form.save(commit=False)
-            deduction_instance.only_show_under_employee = True
-            deduction_instance.save()
 
-            # Now that the Deduction instance is saved, add the related employees
-            deduction_instance.specific_employees.set([instance.employee_id_id])
-            deduction_instance.include_active_employees = False
-            deduction_instance.save()
+            def save_deduction():
+                deduction = form.save(commit=False)
+                deduction.only_show_under_employee = True
+                deduction.save()
+                # Now that it is saved, add the related employees
+                deduction.specific_employees.set([instance.employee_id_id])
+                deduction.include_active_employees = False
+                deduction.save()
 
-            # Now create new payslip by deleting existing payslip
-            new_post_data = QueryDict(mutable=True)
-            new_post_data.update(
-                {
-                    "employee_id": instance.employee_id,
-                    "start_date": instance.start_date,
-                    "end_date": instance.end_date,
-                }
-            )
-            instance.delete()
-            create_payslip(request, new_post_data)
-            payslip = Payslip.objects.filter(
-                employee_id=instance.employee_id,
-                start_date=instance.start_date,
-                end_date=instance.end_date,
-            ).first()
-
+            _pay_with(request, instance, save_deduction)
             return HorillaRedirect(
                 request,
                 redirect_to=reverse(
-                    "view-created-payslip", kwargs={"payslip_id": payslip.id}
+                    "view-created-payslip", kwargs={"payslip_id": instance.pk}
                 ),
             )
 
@@ -1647,18 +1704,11 @@ def delete_loan(request):
     # This 👇 would'nt trigger the delete method in the model
     # loans.delete()
     for loan in loans:
-        if (
-            not loan.settled
-            and not Payslip.objects.filter(
-                installment_ids__in=list(
-                    loan.deduction_ids.values_list("id", flat=True)
-                )
-            ).exists()
-        ):
+        try:
             loan.delete()
             messages.success(request, _("Loan account deleted"))
-        else:
-            messages.error(request, _("Loan account cannot be deleted"))
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
     if request.headers.get("HX-Request"):
         response = HttpResponse("", status=200)
         response["HX-Trigger"] = json.dumps(
@@ -1881,9 +1931,13 @@ def create_reimbursement(request):
     if request.method == "POST":
         form = forms.ReimbursementForm(request.POST, request.FILES, instance=instance)
         if form.is_valid():
-            form.save()
-            messages.success(request, _("Reimbursement saved successfully"))
-            return HorillaRedirect(request)
+            try:
+                form.save()
+            except ValidationError as error:  # decided while the form was open
+                form.add_error(None, error.messages)
+            else:
+                messages.success(request, _("Reimbursement saved successfully"))
+                return HorillaRedirect(request)
     else:
         form = forms.ReimbursementForm(instance=instance)
 
@@ -2037,44 +2091,35 @@ def approve_reimbursements(request):
         return HorillaRedirect(request, message=_("Missing required parameters."))
     if status == "canceled":
         status = "rejected"
-    amount_text = request.POST.get("amount") or request.GET.get("amount")
-    amount = eval_validate(amount_text) if amount_text else 0
-    amount = max(0, amount)
-    reimbursements = Reimbursement.objects.filter(id__in=ids)
-    if status and len(status):
-        for reimbursement in reimbursements:
-            if reimbursement.type == "leave_encashment":
-                reimbursement.amount = amount
-            elif reimbursement.type == "bonus_encashment":
-                reimbursement.amount = amount
-
-            emp = reimbursement.employee_id
-            reimbursement.status = status
-            reimbursement.save()
-            if reimbursement.status == "requested":
-                if not (messages.get_messages(request)._queued_messages):
-                    messages.info(request, _("Please check the data you provided."))
-            else:
-                messages.success(
-                    request,
-                    _(f"Request {reimbursement.get_status_display()} successfully"),
-                )
-        if status == "rejected":
-            notify.send(
-                request.user.employee_get,
-                recipient=emp.employee_user_id,
-                verb=gettext_noop("Your reimbursement request has been rejected."),
-                redirect=reverse("view-reimbursement") + f"?id={reimbursement.id}",
-                icon="checkmark",
-            )
-        else:
-            notify.send(
-                request.user.employee_get,
-                recipient=emp.employee_user_id,
-                verb=gettext_noop("Your reimbursement request has been approved."),
-                redirect=reverse("view-reimbursement") + f"?id={reimbursement.id}",
-                icon="checkmark",
-            )
+    if status not in ("approved", "rejected"):
+        return HorillaRedirect(request, message=_("This is not a valid status."))
+    amount = request.POST.get("amount") or request.GET.get("amount")
+    verb = (
+        gettext_noop("Your reimbursement request has been rejected.")
+        if status == "rejected"
+        else gettext_noop("Your reimbursement request has been approved.")
+    )
+    for claim_id in parse_id_list(ids):
+        try:
+            claim = decide_claim(request.user, claim_id, status, amount)
+        except ClaimNotFound:
+            messages.error(request, _("Reimbursement request not found."))
+            continue
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+            continue
+        messages.success(
+            request,
+            _("Request %(status)s successfully")
+            % {"status": claim.get_status_display()},
+        )
+        notify.send(
+            request.user.employee_get,
+            recipient=claim.employee_id.employee_user_id,
+            verb=verb,
+            redirect=reverse("view-reimbursement") + f"?id={claim.id}",
+            icon="checkmark",
+        )
     if request.headers.get("HX-Request"):
         response = HttpResponse("", status=200)
         response["HX-Trigger"] = json.dumps(
@@ -2092,18 +2137,29 @@ def delete_reimbursements(request):
     This method is used to delete the reimbursements
     """
     ids = request.GET.getlist("ids")
-    reimbursements = Reimbursement.objects.filter(id__in=ids).select_related(
-        "employee_id__employee_user_id"
-    )
+    reimbursements = Reimbursement.objects.filter(
+        id__in=parse_id_list(ids)
+    ).select_related("employee_id__employee_user_id")
     recipients = []
     seen_user_ids = set()
+    deleted = 0
     for reimbursement in reimbursements:
+        if not holds_permission_on(
+            request.user, "payroll.delete_reimbursement", reimbursement
+        ):
+            continue
+        try:
+            reimbursement.delete()
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+            continue
+        deleted += 1
         recipient = getattr(reimbursement.employee_id, "employee_user_id", None)
         if recipient and recipient.id not in seen_user_ids:
             recipients.append(recipient)
             seen_user_ids.add(recipient.id)
-    reimbursements.delete()
-    messages.success(request, _("Reimbursements deleted"))
+    if deleted:
+        messages.success(request, _("Reimbursements deleted"))
     if recipients:
         notify.send(
             request.user.employee_get,
@@ -2162,7 +2218,10 @@ def reimbursement_attachments(request, instance_id):
     return render(
         request,
         "payroll/reimbursement/attachments.html",
-        {"reimbursement": reimbursement},
+        {
+            "reimbursement": reimbursement,
+            "may_remove": can_remove_receipts(request.user, reimbursement),
+        },
     )
 
 
@@ -2175,9 +2234,16 @@ def delete_attachments(request, _reimbursement_id):
     """
     ids = [i for i in request.GET.getlist("ids") if i.isdigit()]
     # Only attachments of the reimbursement the caller was cleared for.
-    reimbursement = Reimbursement.objects.filter(id=_reimbursement_id).first()
-    if reimbursement is not None:
-        reimbursement.other_attachments.filter(id__in=ids).delete()
+    with transaction.atomic():
+        visible = Reimbursement.objects.filter(id=_reimbursement_id).exists()
+        reimbursement = lock_claim(_reimbursement_id) if visible else None
+        if reimbursement and not can_remove_receipts(request.user, reimbursement):
+            messages.error(
+                request, _("The attachments of a decided request cannot be deleted.")
+            )
+            return redirect("view-reimbursement")
+        if reimbursement is not None:
+            reimbursement.other_attachments.filter(id__in=ids).delete()
     messages.success(request, _("Attachment deleted"))
     return redirect("view-reimbursement")
 

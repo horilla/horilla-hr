@@ -13,7 +13,7 @@
 
             <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
                 {% if perms.payroll.change_reimbursement %}
-                    {% if instance.status == 'requested' %}
+                    {% if instance.status == 'requested' and may_approve %}
                         <button
                             type="button"
                             title="{% trans 'Approve' %}"

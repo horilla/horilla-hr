@@ -11,6 +11,6 @@ takes them away again (refused once a payslip carries one, and the list then sho
           data-confirm="{% trans 'Change The Status? Confirming Creates The Pay Lines; Going Back To Draft Removes Them.' %}"
           onchange="payAdjustmentSetStatus(this)">
     <option value="draft" {% if instance.status == "draft" %}selected{% endif %}>{% trans "Draft" %}</option>
-    <option value="approved" {% if instance.status == "approved" %}selected{% endif %}>{% trans "Confirmed" %}</option>
+    <option value="approved" {% if instance.status == "draft" and not may_confirm %}disabled{% endif %} {% if instance.status == "approved" %}selected{% endif %}>{% trans "Confirmed" %}</option>
   </select>
 </div>

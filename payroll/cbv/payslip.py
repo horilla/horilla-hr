@@ -6,6 +6,7 @@ import json
 from typing import Any
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse
@@ -13,11 +14,12 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from base.methods import eval_validate, has_export_access
+from base.methods import has_export_access, parse_id_list
 from employee import views as employee_view
 from employee.cbv.employee_profile import EmployeeProfileView
 from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla.http.response import HorillaRedirect
+from horilla.methods import is_choice
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -36,6 +38,7 @@ from payroll.filters import PayslipFilter
 from payroll.forms import component_forms as forms
 from payroll.methods.methods import payslip_fields, save_payslip
 from payroll.methods.payroll_run import payroll_calculation
+from payroll.methods.payslip_rules import PayslipClosed, that_may_move
 from payroll.methods.tax_calc import TaxComputationError
 from payroll.models.models import Contract, Payslip
 
@@ -76,27 +79,28 @@ class PayslipList(HorillaListView):
     bulk_update_required_fields = ["status"]
 
     def handle_bulk_submission(self, request):
-        """Bulk status changes skip payslips whose batch is approved or paid; the batch moves those."""
-        from payroll.models.payroll_batch import PayrollBatch
-
-        ids = eval_validate(request.POST.get("instance_ids", "[]"))
-        locked = set(
-            Payslip.objects.filter(
-                id__in=ids, payroll_batch__status__in=PayrollBatch.PAYSLIP_STATUS_LOCKED
-            ).values_list("id", flat=True)
-        )
-        if locked:
+        """Bulk status changes skip the payslips that may not go to the status."""
+        ids = parse_id_list(request.POST.get("instance_ids"))
+        status = request.POST.get("status")
+        with transaction.atomic():
+            if is_choice(Payslip, "status", status):  # else the form says so
+                listed = Payslip.objects.filter(id__in=ids)
+                allowed = that_may_move(listed, status)
+                left = listed.count() - len(allowed)
+                ids = allowed
+                if left:
+                    messages.warning(
+                        request,
+                        _(
+                            "%(count)s payslips were left as they are: they are paid, "
+                            "or their batch is approved or paid."
+                        )
+                        % {"count": left},
+                    )
             post = request.POST.copy()
-            post["instance_ids"] = json.dumps([i for i in ids if i not in locked])
+            post["instance_ids"] = json.dumps(ids)
             request.POST = post
-            messages.warning(
-                request,
-                _(
-                    "%(count)s payslips were left as they are: their batch is approved or paid."
-                )
-                % {"count": len(locked)},
-            )
-        return super().handle_bulk_submission(request)
+            return super().handle_bulk_submission(request)
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -513,13 +517,13 @@ class PayrollCreateFormView(HorillaFormView):
                 form.add_error(None, str(exc))
                 return self.form_invalid(form)
             payslip_data["payslip"] = payslip
-            payslip_data["instance"] = save_payslip(
-                **payslip_fields(
-                    payslip_data,
-                    employee,
-                    status=self.request.GET.get("status") or "draft",
+            try:
+                payslip_data["instance"] = save_payslip(
+                    **payslip_fields(payslip_data, employee, status="draft")
                 )
-            )
+            except PayslipClosed as exc:
+                form.add_error(None, str(exc))
+                return self.form_invalid(form)
             form = forms.PayslipForm()
             messages.success(self.request, _("Payslip Saved"))
             payslip = payslip_data["instance"]

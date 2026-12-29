@@ -106,7 +106,7 @@
           </div>
         </div>
         {% endif %}
-        {% if perms.payroll.delete_payslip and batch.status != "paid" %}
+        {% if perms.payroll.delete_payslip and batch.status != "paid" and batch.status != "approved" %}
         <form method="post" action="{% url 'payroll-batch-delete' batch.pk %}"
               onsubmit="return confirm('{% filter escapejs %}{% autoescape off %}{% blocktrans with name=batch.batch_name count=batch.generated_count %}Delete the batch {{ name }} and its {{ count }} payslip(s)? This cannot be undone.{% endblocktrans %}{% endautoescape %}{% endfilter %}');">
           {% csrf_token %}

@@ -517,4 +517,4 @@ class Command(BaseCommand):
             status="paid",
             group_name=f"{start.strftime('%b %Y')} Payroll",
         )
-        save_payslip(**fields)
+        save_payslip(replace_closed=True, **fields)

@@ -64,15 +64,50 @@ class FilingStatusAdmin(admin.ModelAdmin):
     form = FilingStatusAdminForm
 
 
+@admin.register(Payslip)
+class PayslipAdmin(admin.ModelAdmin):
+    """A paid or approved payslip is read here, not changed; see payslip_rules."""
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.closed:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.closed:
+            return False
+        return super().has_delete_permission(request, obj)
+
+
+@admin.register(Reimbursement)
+class ReimbursementAdmin(admin.ModelAdmin):
+    """The decision on a claim is made on its own page, which also makes the payout."""
+
+    readonly_fields = ("status",)
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.status != "requested":
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        # One by one, so that each goes through Reimbursement.delete().
+        if obj is not None and obj.status == "approved":
+            return False
+        return super().has_delete_permission(request, obj)
+
+    def delete_queryset(self, request, queryset):
+        for claim in queryset.exclude(status="approved"):
+            claim.delete()
+
+
 # Register your models here.
 admin.site.register(TaxBracket)
 admin.site.register(Contract)
 admin.site.register(Allowance)
 admin.site.register(Deduction)
-admin.site.register(Payslip)
 admin.site.register(PayrollSettings)
 admin.site.register(LoanAccount)
-admin.site.register(Reimbursement)
 admin.site.register(ReimbursementrequestComment)
 admin.site.register(MultipleCondition)
 admin.site.register(PayslipAutoGenerate)

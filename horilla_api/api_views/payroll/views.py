@@ -2,6 +2,7 @@ import gettext
 from collections import defaultdict
 
 from django.contrib.auth.decorators import permission_required
+from django.core.exceptions import ValidationError
 from django.shortcuts import render
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
@@ -10,7 +11,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.backends import ConfiguredEmailBackend
-from base.methods import eval_validate, filtersubordinates
+from base.methods import filtersubordinates
 from horilla_api.api_methods.base.methods import reject_reason_from
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from payroll.filters import (
@@ -19,6 +20,8 @@ from payroll.filters import (
     DeductionFilter,
     PayslipFilter,
 )
+from payroll.methods.access import can_edit_reimbursement
+from payroll.methods.claims import ClaimNotFound, decide_claim
 from payroll.models.models import (
     Allowance,
     Contract,
@@ -291,7 +294,10 @@ class LoanAccountView(APIView):
     @method_decorator(permission_required("payroll.delete_loanaccount"))
     def delete(self, request, pk):
         loan_account = LoanAccount.objects.get(id=pk)
-        loan_account.delete()
+        try:
+            loan_account.delete()
+        except ValidationError as error:
+            return Response({"error": " ".join(error.messages)}, status=400)
         return Response(status=200)
 
 
@@ -341,17 +347,34 @@ class ReimbursementView(APIView):
 
     @method_decorator(permission_required("payroll.change_reimbursement"))
     def put(self, request, pk):
-        reimbursement = Reimbursement.objects.get(id=pk)
-        serializer = self.serializer_class(instance=reimbursement, data=request.data)
+        reimbursement = Reimbursement.objects.filter(id=pk).first()
+        if reimbursement is None:
+            return Response({"error": _("Reimbursement not found.")}, status=404)
+        if not can_edit_reimbursement(request.user, reimbursement):
+            return Response(
+                {"error": _("Only a request that waits for a decision can be edited.")},
+                status=400,
+            )
+        serializer = self.serializer_class(
+            instance=reimbursement, data=request.data, context={"request": request}
+        )
         if serializer.is_valid():
-            serializer.save()
+            try:
+                serializer.save()
+            except ValidationError as error:  # decided in the meantime
+                return Response({"error": " ".join(error.messages)}, status=400)
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 
     @method_decorator(permission_required("payroll.delete_reimbursement"))
     def delete(self, request, pk):
-        reimbursement = Reimbursement.objects.get(id=pk)
-        reimbursement.delete()
+        reimbursement = Reimbursement.objects.filter(id=pk).first()
+        if reimbursement is None:
+            return Response({"error": _("Reimbursement not found.")}, status=404)
+        try:
+            reimbursement.delete()
+        except ValidationError as error:
+            return Response({"error": " ".join(error.messages)}, status=400)
         return Response(status=200)
 
 
@@ -367,47 +390,19 @@ class ReimbusementApproveRejectView(APIView):
                 {"error": _("You don't have permission to decide on this claim.")},
                 status=403,
             )
-        reimbursement = Reimbursement.objects.filter(id=pk).first()
-        if reimbursement is None:
-            return Response({"error": "Not found"}, status=404)
-
-        # Validated against the model's own choices. The previous version wrote
-        # request.data["status"] through queryset.update(), which skips model
-        # validation entirely, so any string could be stored in the status
-        # column -- including one no view knows how to display. Read off the
-        # field rather than a constant so this cannot drift from the model.
+        # decide_claim checks the status, the state of the claim and the amount. The
+        # claimed amount of an ordinary reimbursement is not taken from here: it is what
+        # the employee filed and the approver reviews. An encashment may be paid with
+        # another amount than the one worked out from the settings.
         status = request.data.get("status")
-        valid_statuses = dict(Reimbursement._meta.get_field("status").choices)
-        if status not in valid_statuses:
-            return Response(
-                {"error": f"status must be one of {sorted(valid_statuses)}"},
-                status=400,
+        try:
+            reimbursement = decide_claim(
+                request.user, pk, status, request.data.get("amount")
             )
-
-        # The claimed amount is NOT taken from the approval request for an
-        # ordinary reimbursement. It is set when the claim is filed and is what
-        # the approver is reviewing; letting the approve call rewrite it means
-        # an approved claim need not resemble the one submitted, and nothing
-        # records the original figure. Reported alongside GHSA-56x4-6268-vg4f,
-        # whose primary finding -- no permission check here at all -- was fixed
-        # separately.
-        #
-        # Encashments are the deliberate exception: their payout is computed at
-        # approval time rather than claimed up front. This mirrors
-        # payroll.views.component_views.approve_reimbursements, which applies
-        # the same rule to the web flow.
-        if reimbursement.type in ("leave_encashment", "bonus_encashment"):
-            raw_amount = request.data.get("amount")
-            if raw_amount:
-                try:
-                    reimbursement.amount = max(0, eval_validate(raw_amount))
-                except (ValueError, SyntaxError):
-                    return Response({"error": "amount must be a number"}, status=400)
-
-        reimbursement.status = status
-        # save(), not queryset.update(): update() bypasses model validation and
-        # the modified_by bookkeeping in HorillaModel.save().
-        reimbursement.save()
+        except ClaimNotFound:
+            return Response({"error": "Not found"}, status=404)
+        except ValidationError as error:
+            return Response({"error": " ".join(error.messages)}, status=400)
         reason = reject_reason_from(request)
         if status == "rejected" and reason:
             ReimbursementrequestComment.objects.create(

@@ -377,7 +377,7 @@ def _save_payslip(employee, start, end):
         status="paid",
         group_name=f"Precise Payroll Demo — {start.strftime('%b %Y')}",
     )
-    save_payslip(**fields)
+    save_payslip(replace_closed=True, **fields)
     return True
 
 

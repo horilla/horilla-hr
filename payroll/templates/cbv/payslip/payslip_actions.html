@@ -34,11 +34,11 @@
 
 		{% if perms.payroll.delete_payslip %}
 			<button
-				{% if instance.status == "paid" %}
+				{% if instance.closed %}
 					type="button"
 					disabled
 					style="opacity: 0.5; cursor: not-allowed;"
-					title="{% trans 'A paid payslip cannot be deleted' %}"
+					title="{{ instance.closed }}"
 				{% else %}
 					hx-confirm="{% trans 'Are you sure you want to delete this payslip?' %}"
 					hx-post="{% url 'delete-payslip' instance.id %}"

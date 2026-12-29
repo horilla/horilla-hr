@@ -358,6 +358,7 @@ def generate_slice(batch, size=SLICE_SIZE):
         StructureConfigurationError,
         payroll_calculation,
     )
+    from payroll.methods.payslip_rules import PayslipClosed
     from payroll.methods.tax_calc import TaxComputationError
     from payroll.models.models import PayrollBatch, PayrollBatchLine
 
@@ -394,9 +395,13 @@ def generate_slice(batch, size=SLICE_SIZE):
                                 save_payslip,
                                 payroll_calculation,
                             )
-                    except (StructureConfigurationError, TaxComputationError) as exc:
+                    except (
+                        PayslipClosed,
+                        StructureConfigurationError,
+                        TaxComputationError,
+                    ) as exc:
                         # Expected, explainable refusals: the engine declining to invent a
-                        # figure. Recorded against the person so it can be fixed.
+                        # figure, or a payslip that is paid already. Recorded against the person so it can be fixed.
                         line.status = PayrollBatchLine.FAILED
                         line.message = str(exc)
                         line.save(update_fields=["status", "message"])

@@ -581,7 +581,7 @@ def normalize_demo_payslips():
             fields = payslip_fields(
                 result, employee, status=status, group_name=group_name
             )
-            saved = save_payslip(**fields)
+            saved = save_payslip(replace_closed=True, **fields)
             # save_payslip finds-or-creates by (employee, start, end): if the
             # dates now match a different, already-existing row (the
             # dynamic backfill's own payslip for the same period, most

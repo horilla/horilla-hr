@@ -10,6 +10,7 @@ not as a separate mechanism next to it.
 """
 
 from django.contrib import messages
+from django.db import transaction
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -36,6 +37,7 @@ from payroll.methods.payslip_edit import (
     tax_explanation,
     taxable_loss_of_pay,
 )
+from payroll.methods.payslip_rules import PayslipClosed, lock_open
 from payroll.models.models import Payslip
 
 
@@ -72,17 +74,23 @@ def edit_payslip_components(request, payslip_id):
     """
     GET renders the edit form; POST applies it.
 
-    Refused once a payslip is paid, matching every other place in this app
-    that treats "paid" as the end of a payslip's story — the record of money
-    that left is not something an edit form should be able to reach back into.
+    Refused once a payslip is paid or its batch is approved, as everywhere else
+    (see payroll/methods/payslip_rules.py) — the record of money that left is not
+    something an edit form should be able to reach back into.
     """
     payslip = get_object_or_404(Payslip, pk=payslip_id)
-
-    if payslip.status == "paid":
-        messages.error(request, _("A paid payslip cannot be edited."))
+    try:
+        with transaction.atomic():
+            return _edit_components(request, lock_open(payslip.pk))
+    except PayslipClosed as reason:
+        messages.error(request, str(reason))
         return HorillaRedirect(
             request, reverse("view-created-payslip", kwargs={"payslip_id": payslip.pk})
         )
+
+
+def _edit_components(request, payslip):
+    """The form of an open payslip, held by the caller, or what was posted from it."""
 
     lines = editable_lines(payslip)
 

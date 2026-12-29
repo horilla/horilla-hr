@@ -28,7 +28,8 @@ Payslip table.
 """
 
 from django.conf import settings
-from django.db import models
+from django.core.exceptions import ValidationError
+from django.db import models, transaction
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
@@ -507,6 +508,29 @@ class PayrollBatch(HorillaModel):
         if not self.pk:
             stamp_company_on_create(self)
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """
+        Refused for an approved or paid batch that holds payslips: without their batch
+        they would count as open again.
+        """
+        from payroll.models.models import Payslip
+
+        with transaction.atomic():
+            stored = (
+                PayrollBatch._base_manager.select_for_update()
+                .filter(pk=self.pk)
+                .first()
+            )
+            if (
+                stored
+                and stored.status in self.PAYSLIP_STATUS_LOCKED
+                and Payslip._base_manager.filter(payroll_batch=stored).exists()
+            ):
+                raise ValidationError(
+                    _("An approved or paid batch with payslips cannot be deleted.")
+                )
+            return super().delete(*args, **kwargs)
 
     def can_transition_to(self, new_status):
         """

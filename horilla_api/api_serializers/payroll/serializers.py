@@ -1,9 +1,9 @@
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
-from employee.models import BonusPoint, Employee
+from employee.models import Employee
 from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
-from leave.models import LeaveType
+from payroll.methods.claims import quantity_problems
 from payroll.models.models import (
     Allowance,
     Contract,
@@ -255,74 +255,39 @@ class ReimbursementSerializer(ScopedModelSerializer):
                 ]
             )
 
+        if instance_type:
+            exclude_fields.append("type")  # stays what it was filed as
+
         # Remove excluded fields from serializer fields
         for field in exclude_fields:
             self.fields.pop(field, None)
 
-    def get_encashable_leaves(self, employee):
-        leaves = LeaveType.objects.filter(
-            employee_available_leave__employee_id=employee,
-            employee_available_leave__total_leave_days__gte=1,
-            is_encashable=True,
-        )
-        return leaves
-
     def validate(self, data):
-        try:
-            employee_id = self.instance.employee_id
-            type = self.instance.type
-            leave_type_id = self.instance.leave_type_id
-        except:
-            employee_id = data["employee_id"]
-            type = data["type"]
-            leave_type_id = (
-                data["leave_type_id"] if data.get("leave_type_id", None) else None
-            )
+        """The checks of the claim form, with the new values and the owner's balance."""
 
-        available_points = BonusPoint.objects.filter(employee_id=employee_id).first()
-        if type == "bonus_encashment":
-            try:
-                bonus_to_encash = self.instance.bonus_to_encash
-            except:
-                bonus_to_encash = data["bonus_to_encash"]
+        def value(field, default=None):
+            return data.get(field, getattr(self.instance, field, default))
 
-            if available_points.points < bonus_to_encash:
-                raise serializers.ValidationError(
-                    {"bonus_to_encash": _("Not enough bonus points to redeem")}
-                )
-            if bonus_to_encash <= 0:
-                raise serializers.ValidationError(
-                    {
-                        "bonus_to_encash": _(
-                            "Points must be greater than zero to redeem."
-                        )
-                    }
-                )
-        if type == "leave_encashment":
-            leave_type_id = leave_type_id
-            encashable_leaves = self.get_encashable_leaves(employee_id)
-            if (leave_type_id is None) or (leave_type_id not in encashable_leaves):
-                raise serializers.ValidationError(
-                    {"leave_type_id": _("This leave type is not encashable")}
-                )
-
+        problems = quantity_problems(
+            value("type", "reimbursement"),
+            value("employee_id"),
+            amount=value("amount"),
+            points=value("bonus_to_encash"),
+            leave_type=value("leave_type_id"),
+            days=value("ad_to_encash", 0),
+            carried=value("cfd_to_encash", 0),
+        )
+        if problems:
+            raise serializers.ValidationError(problems)
         return data
 
     def save(self, **kwargs):
-        multiple_attachment_ids = []
-        request_files = self.context["request"].FILES
-        attachments = request_files.getlist("attachment")
-        if attachments:
-            for attachment in attachments:
-                file_instance = ReimbursementMultipleAttachment()
-                file_instance.attachment = attachment
-                file_instance.save()
-                multiple_attachment_ids.append(file_instance.pk)
-
-        instance = super().save()
-        instance.other_attachments.add(*multiple_attachment_ids)
-
-        return super().save(**kwargs)
+        instance = super().save(**kwargs)
+        for attachment in self.context["request"].FILES.getlist("attachment"):
+            instance.other_attachments.add(
+                ReimbursementMultipleAttachment.objects.create(attachment=attachment)
+            )
+        return instance
 
 
 class TaxBracketSerializer(ScopedModelSerializer):
