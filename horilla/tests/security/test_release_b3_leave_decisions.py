@@ -13,8 +13,9 @@ from django.contrib import admin
 from django.db.models import ProtectedError
 from django.test import RequestFactory
 
-from employee.models import EmployeeWorkInformation
-from horilla.testkit.factories import make_attendance
+from base.models import Department, MultipleApprovalCondition, MultipleApprovalManagers
+from employee.models import Employee, EmployeeWorkInformation
+from horilla.testkit.factories import make_attendance, make_leave_type
 from horilla.tests.security.leave_case import SOON, TODAY, LeaveDecisionCase
 from leave.models import (
     AvailableLeave,
@@ -196,23 +197,62 @@ class ChainTests(LeaveDecisionCase):
             list(filter_conditional_leave_request(request)), [self.request]
         )
 
-    def test_other_days_or_another_person_ask_every_approver_again(self):
-        """No approval given for the request as it was counts for what it became."""
-        for change in ({"days": 4}, {"person": self.colleague}):
-            leave = self.chain(self.leave(self.report), self.manager, self.hr)
+    def test_what_was_not_approved_asks_every_approver_again(self):
+        """An approval counts for the person, type and dates it was given for."""
+        other_type = make_leave_type("Study", 12)
+        self.give(self.report, other_type, 10)
+        self.department_rule(self.manager, self.hr)
+        later = datetime.timedelta(days=7)
+        for change in (
+            {"end_date": SOON + datetime.timedelta(days=5)},
+            {"start_date": SOON + later, "end_date": SOON + later},
+            {"leave_type_id": other_type},
+            {
+                "start_date_breakdown": "first_half",
+                "end_date_breakdown": "first_half",
+            },
+            {"employee_id": Employee.objects.get(pk=self.colleague.pk)},
+        ):
+            leave = self.leave(self.report)
+            self.assertEqual(self.stages(leave), [False, False])
             self.approve("manager_of_one", leave)
-            self.assertTrue(self.stages(leave)[0])
             leave = LeaveRequest.objects.get(pk=leave.pk)
             leave.description = "a corrected text"
             leave.save()
-            self.assertEqual(self.stages(leave), [True, False])
-            if "days" in change:
-                leave.end_date += datetime.timedelta(days=change["days"])
-            else:
-                leave.employee_id = change["person"]
+            self.assertEqual(self.stages(leave), [True, False], change)
+            for name, value in change.items():
+                setattr(leave, name, value)
             leave.save()
-            self.assertNotIn(True, self.stages(leave))
+            self.assertEqual(self.stages(leave), [False, False], change)
+            self.assertEqual(self.status(leave), "requested")
             LeaveRequest._base_manager.filter(pk=leave.pk).delete()
+
+    def test_stages_that_no_rule_asks_for_any_more_go_too(self):
+        leave = self.chain(self.leave(self.report), self.manager, self.hr)
+        self.approve("manager_of_one", leave)
+        leave = LeaveRequest.objects.get(pk=leave.pk)
+        leave.employee_id = self.colleague
+        leave.save()
+        self.assertEqual(self.stages(leave), [])
+
+    def department_rule(self, *managers):
+        """Every leave of the department is approved by ``managers``, in this order."""
+        department = Department.objects.create(department="Field")
+        for person in (self.report, self.colleague):
+            EmployeeWorkInformation.objects.filter(employee_id=person).update(
+                department_id=department
+            )
+        rule = MultipleApprovalCondition.objects.create(
+            department=department,
+            condition_field="requested_days",
+            condition_operator="gt",
+            condition_value="0",
+            company_id=self.company_a,
+        )
+        for sequence, manager in enumerate(managers, start=1):
+            MultipleApprovalManagers.objects.create(
+                condition_id=rule, sequence=sequence, employee_id=manager.pk
+            )
 
     def stages(self, leave):
         return list(
@@ -624,6 +664,27 @@ class AdminSiteTests(LeaveDecisionCase):
         for model in (LeaveRequest, LeaveAllocationRequest, CompensatoryLeaveRequest):
             page, request = self.page(model)
             self.assertIn("status", page.get_readonly_fields(request), model)
+
+    def test_the_stages_of_a_chain_are_only_read(self):
+        leave = self.chain(self.leave(self.report), self.manager, self.hr)
+        page, request = self.page(LeaveRequestConditionApproval)
+        stage = LeaveRequestConditionApproval.objects.first()
+        self.assertFalse(page.has_add_permission(request))
+        self.assertFalse(page.has_change_permission(request, stage))
+        self.assertFalse(page.has_delete_permission(request, stage))
+        # A waiting request is still deleted, with its stages.
+        page, request = self.page(LeaveRequest)
+        self.assertEqual(page.get_deleted_objects([leave], request)[2], set())
+        page.delete_model(request, leave)
+        self.assertFalse(LeaveRequestConditionApproval.objects.exists())
+
+    def test_an_earlier_version_does_not_open_a_decided_request(self):
+        page, request = self.page(LeaveRequest)
+        leave = self.leave(self.report)
+        earlier = LeaveRequest.objects.get(pk=leave.pk)
+        self.approve("hr_manager", leave)
+        self.assertFalse(page.has_change_permission(request, earlier))
+        self.assertFalse(page.has_delete_permission(request, earlier))
 
     def test_a_decided_leave_is_neither_edited_nor_deleted(self):
         page, request = self.page(LeaveRequest)

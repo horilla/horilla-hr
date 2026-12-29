@@ -2184,14 +2184,30 @@ class LeaveRequest(HorillaModel):
         )
         return self.requested_days
 
+    # What a decision on a leave is about. An approval counts for these and no others, and the days follow them.
+    DECIDED_ON = (
+        "employee_id_id",
+        "leave_type_id_id",
+        "start_date",
+        "end_date",
+        "start_date_breakdown",
+        "end_date_breakdown",
+    )
+
+    def differs_from(self, stored):
+        """Does this request ask for something else than ``stored``, the same request as it was?"""
+        return any(
+            getattr(stored, name) != getattr(self, name) for name in self.DECIDED_ON
+        )
+
     def save(self, *args, **kwargs):
         self.calculate_effective_requested_days()
         stored = (
-            LeaveRequest._base_manager.filter(pk=self.pk)
-            .values_list("employee_id", "requested_days")
-            .first()
-            if self.pk
-            else None
+            LeaveRequest._base_manager.filter(pk=self.pk).first() if self.pk else None
+        )
+        # An approval given for another person, type or dates does not count for this request.
+        asks_again = stored is not None and (
+            self.differs_from(stored) or stored.requested_days != self.requested_days
         )
 
         if self.status in ["cancelled", "rejected"]:
@@ -2230,13 +2246,12 @@ class LeaveRequest(HorillaModel):
                         applicable_condition = condition
                         break
 
-        if self.status == "requested" and (
-            applicable_condition
-            or (stored and stored != (self.employee_id_id, self.requested_days))
-        ):
-            # An approval given for another person or other days does not count here.
-            LeaveRequestConditionApproval.objects.filter(leave_request_id=self).delete()
-        if applicable_condition and self.status == "requested":
+        if self.status != "requested":
+            return
+        stages = LeaveRequestConditionApproval.objects.filter(leave_request_id=self)
+        if asks_again:
+            stages.delete()
+        if applicable_condition and not stages.exists():
             sequence = 0
             managers = applicable_condition.approval_managers()
             for manager in managers:

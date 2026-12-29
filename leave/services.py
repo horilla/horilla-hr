@@ -600,17 +600,6 @@ def save_new_leave_request(leave_request):
     return True
 
 
-# What a correction of a leave can change that its days depend on.
-_DAYS_OF_A_LEAVE = (
-    "employee_id_id",
-    "leave_type_id_id",
-    "start_date",
-    "end_date",
-    "start_date_breakdown",
-    "end_date_breakdown",
-)
-
-
 def may_edit_leave_request(user, leave_request):
     """
     May this request still be edited, as far as its state is concerned?
@@ -646,10 +635,7 @@ def save_edited_leave_request(user, leave_request):
             user, stored
         ):
             return False, _("You can't update this leave request...")
-        moved = any(
-            getattr(stored, name) != getattr(leave_request, name)
-            for name in _DAYS_OF_A_LEAVE
-        )
+        moved = leave_request.differs_from(stored)
         if stored.status != "approved" or not moved:
             leave_request.save()
             return True, None
