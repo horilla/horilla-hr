@@ -128,6 +128,33 @@ class ResignationLetterTests(ExitsCase):
         self.assertEqual(self.stored(letter), "cancelled")
         self.assertEqual(self.notes(letter), 1)
 
+    def test_the_buttons_are_not_offered_for_the_own_letter(self):
+        from django.contrib.sessions.backends.db import SessionStore
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+
+        request = RequestFactory().get("/")
+        request.session = SessionStore()
+        request.session.create()
+        request.user = type(self.users["hr_manager"]).objects.get(
+            pk=self.users["hr_manager"].pk
+        )
+        for name in ("actions", "detail_actions"):
+            for employee, offered in ((self.hr, False), (self.report, True)):
+                for status, text in (
+                    ("requested", "val('approved')"),
+                    ("cancellation_requested", "decision-approve"),
+                ):
+                    with self.subTest(name=name, offered=offered, status=status):
+                        letter = self.letter(employee, status)
+                        letter.refresh_from_db()
+                        html = render_to_string(
+                            f"cbv/resignation/{name}.html",
+                            {"instance": letter},
+                            request=request,
+                        )
+                        self.assertEqual(text in html, offered)
+
     def test_a_second_approval_does_not_start_the_exit_again(self):
         letter = self.letter(self.report)
         self.decide("hr_manager", letter, "approved")
