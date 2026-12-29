@@ -2,9 +2,11 @@
 horilla_api/api_serializers/pms/serializers.py
 """
 
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
 from base.models import Company, Department, JobPosition
+from employee.bonus import check_points
 from employee.models import Employee
 from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from pms.access import refuse_out_of_scope
@@ -818,6 +820,14 @@ class EmployeeBonusPointSerializer(ScopedModelSerializer):
     class Meta:
         model = EmployeeBonusPoint
         fields = "__all__"
+
+    def validate_bonus_point(self, value):
+        """The limits of the form."""
+        try:
+            check_points(value)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages)
+        return value
 
     def get_employee_id(self, obj):
         if obj.employee_id:

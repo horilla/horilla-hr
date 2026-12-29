@@ -23,11 +23,13 @@ from base.methods import (
 )
 from base.models import Company
 from base.widgets import RichTextEditor
+from employee.bonus import check_points
 from employee.filters import EmployeeFilter
 from horilla import horilla_middlewares
 from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
+from pms.access import may_give_points
 from pms.models import (
     AnonymousFeedback,
     BonusPointSetting,
@@ -1355,6 +1357,10 @@ class EmployeeBonusPointForm(HorillaModelForm):
             raise forms.ValidationError(
                 {"bonus_point": _("Point should be greater than zero.")}
             )
+        try:
+            check_points(bonus_point)
+        except ValidationError as error:
+            raise forms.ValidationError({"bonus_point": error.messages})
         # Without the permission, only the employees the user manages
         request = getattr(horilla_middlewares._thread_locals, "request", None)
         employee = cleaned_data.get("employee_id")
@@ -1375,6 +1381,12 @@ class EmployeeBonusPointForm(HorillaModelForm):
                         "You can only give bonus points to employees you manage."
                     )
                 }
+            )
+        if request and not may_give_points(
+            request.user, employee, self.instance.employee_id
+        ):
+            raise forms.ValidationError(
+                {"employee_id": _("You can't give bonus points to yourself.")}
             )
         return cleaned_data
 

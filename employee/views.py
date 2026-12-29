@@ -78,6 +78,7 @@ from base.models import (
     WorkTypeRequest,
 )
 from base.views import generate_error_report
+from employee.bonus import add_points, locked_account
 from employee.bulk_update import (
     bulk_update_employees,
     offered_fields,
@@ -154,7 +155,7 @@ from horilla.import_permissions import (
 )
 from horilla.login_address import change_login_address, may_change_login_address
 from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_permission
-from horilla.own_request import without_own
+from horilla.own_request import decide, may_decide, without_own
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_employee_account
 from horilla.week import week_start
@@ -4442,23 +4443,34 @@ def add_bonus_points(request, emp_id):
     ):
         return render(request, "no_perm.html")
 
-    bonus_point = BonusPoint.find(emp_id)
-    if not bonus_point:
+    if employee is None:
         return HorillaRedirect(
             request, message=_("No Bonus Point found matching the query.")
         )
+    if not may_decide(request.user, BonusPoint(employee_id=employee)):
+        return HorillaRedirect(
+            request, message=_("You can't give bonus points to yourself.")
+        )
 
+    may_reduce = holds_permission_on(
+        request.user, "employee.change_bonuspoint", employee
+    )
     form = BonusPointAddForm()
     if request.method == "POST":
         form = BonusPointAddForm(
             request.POST,
             request.FILES,
+            may_reduce=may_reduce,
         )
-        if form.is_valid():
-            form.save(commit=False)
-            bonus_point.points += form.cleaned_data["points"]
-            bonus_point.reason = form.cleaned_data["reason"]
-            bonus_point.save()
+        with transaction.atomic():
+            account = locked_account(employee)
+            form.present_points = account.points
+            saved = form.is_valid()
+            if saved:
+                points = form.cleaned_data["points"]
+                account = add_points(employee, points, form.cleaned_data["reason"])
+                decide(request.user, account, f"{points} points")
+        if saved:
             messages.success(
                 request,
                 _("Added {} points to the bonus account").format(
