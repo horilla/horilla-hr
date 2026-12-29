@@ -5,7 +5,8 @@ This page is used to register PMS models with admins site.
 """
 
 from django.contrib import admin
-from simple_history.admin import SimpleHistoryAdmin
+
+from horilla.history_admin import HistoryAdmin
 
 from .models import (
     AnonymousFeedback,
@@ -30,14 +31,14 @@ from .models import (
 
 objective = [Period]
 feedback = [Question, QuestionTemplate, Feedback, Answer, QuestionOptions]
-admin.site.register(EmployeeObjective, SimpleHistoryAdmin)
-admin.site.register(EmployeeKeyResult, SimpleHistoryAdmin)
+admin.site.register(EmployeeObjective, HistoryAdmin)
+admin.site.register(EmployeeKeyResult, HistoryAdmin)
 admin.site.register(objective)
 admin.site.register(feedback)
 admin.site.register(KeyResult)
 admin.site.register(Objective)
 admin.site.register(KeyResultFeedback)
 admin.site.register(Meetings)
-admin.site.register(Comment, SimpleHistoryAdmin)
+admin.site.register(Comment, HistoryAdmin)
 admin.site.register(BonusPointSetting)
 admin.site.register(EmployeeBonusPoint)

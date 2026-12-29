@@ -5,8 +5,8 @@ models with the Django admin site.
 
 from django.apps import apps
 from django.contrib import admin
-from simple_history.admin import SimpleHistoryAdmin
 
+from horilla.history_admin import HistoryAdmin
 from leave.forms import LeaveTypeAdminForm
 
 from .models import (
@@ -30,7 +30,7 @@ class LeaveTypeAdmin(admin.ModelAdmin):
 admin.site.register(LeaveType, LeaveTypeAdmin)
 admin.site.register(LeaveRequest)
 admin.site.register(AvailableLeave)
-admin.site.register(LeaveAllocationRequest, SimpleHistoryAdmin)
+admin.site.register(LeaveAllocationRequest, HistoryAdmin)
 admin.site.register(LeaveRequestConditionApproval)
 admin.site.register(LeaverequestComment)
 admin.site.register(LeaveallocationrequestComment)

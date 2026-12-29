@@ -5,7 +5,6 @@ This page is used to register the model with admins site.
 """
 
 from django.contrib import admin
-from simple_history.admin import SimpleHistoryAdmin
 
 from employee.models import (
     Actiontype,
@@ -19,6 +18,7 @@ from employee.models import (
     Policy,
     PolicyMultipleFile,
 )
+from horilla.history_admin import HistoryAdmin
 
 # Register your models here.
 
@@ -28,7 +28,7 @@ admin.site.register([EmployeeNote, EmployeeTag, PolicyMultipleFile, Policy, Bonu
 admin.site.register([DisciplinaryAction, Actiontype])
 
 
-class EmployeeWorkInformationAdmin(SimpleHistoryAdmin):
+class EmployeeWorkInformationAdmin(HistoryAdmin):
     list_display = (
         "employee_id",
         "department_id",

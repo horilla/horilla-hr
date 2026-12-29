@@ -5,7 +5,6 @@ This page is used to register base models with admins site.
 """
 
 from django.contrib import admin
-from simple_history.admin import SimpleHistoryAdmin
 
 from base.models import (
     Announcement,
@@ -41,13 +40,14 @@ from base.models import (
     WorkTypeRequest,
     WorkTypeRequestComment,
 )
+from horilla.history_admin import HistoryAdmin
 from horilla.secret_fields import admin_with_secrets
 
 # Register your models here.
 
 admin.site.register(CompanyGroupAssignment)
 admin.site.register(Company)
-admin.site.register(Department, SimpleHistoryAdmin)
+admin.site.register(Department, HistoryAdmin)
 admin.site.register(JobPosition)
 admin.site.register(JobRole)
 admin.site.register(EmployeeShift)
