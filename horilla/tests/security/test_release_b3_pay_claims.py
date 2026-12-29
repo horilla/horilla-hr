@@ -13,7 +13,12 @@ from employee.models import BonusPoint
 from horilla.horilla_middlewares import _thread_locals
 from horilla.tests.security.base import SecurityProofCase
 from leave.models import AvailableLeave, LeaveType
-from payroll.models.models import Allowance, Payslip, Reimbursement
+from payroll.models.models import (
+    Allowance,
+    Payslip,
+    Reimbursement,
+    ReimbursementMultipleAttachment,
+)
 from whatsapp.utils import bonus_point_create
 
 DAY = datetime.date(2026, 11, 10)
@@ -238,6 +243,46 @@ class DecisionTests(ClaimCase):
             self.assertEqual(self.status(claim), "requested")
 
 
+class HalfDayTests(ClaimCase):
+    """What an encashment of leave pays is what it takes from the balance."""
+
+    def test_halves_and_whole_days_pay_what_they_take(self):
+        for days in (0.5, 1):
+            with self.subTest(days=days):
+                claim = self.claim(
+                    "leave_encashment", ad_to_encash=days, cfd_to_encash=0
+                )
+                self.decide("payroll_manager", claim, "approved")
+                self.assertEqual(self.payouts().get().amount, days)
+                self.assertEqual(self.balance(), (10 - days, 4, 100))
+                self.decide("payroll_manager", claim, "rejected")
+
+    def test_the_amount_follows_the_rounded_days(self):
+        claim = self.claim("leave_encashment", ad_to_encash=0.74, cfd_to_encash=0.24)
+        self.assertEqual((claim.ad_to_encash, claim.cfd_to_encash), (0.5, 0))
+        self.assertEqual(claim.amount, 0.5)
+
+    def test_a_claim_without_a_quantity_is_not_paid_but_can_be_rejected(self):
+        for kind, stored in (
+            ("leave_encashment", {"ad_to_encash": 0.24, "cfd_to_encash": 0}),
+            ("leave_encashment", {"ad_to_encash": 0, "cfd_to_encash": 0}),
+            ("bonus_encashment", {"bonus_to_encash": 0}),
+        ):
+            for amount in ("", "500"):
+                with self.subTest(kind=kind, stored=stored, amount=amount):
+                    claim = self.claim(kind)
+                    Reimbursement.objects.filter(pk=claim.pk).update(
+                        amount=0.24, **stored
+                    )
+                    self.decide("payroll_manager", claim, "approved", amount=amount)
+                    self.assertEqual(self.status(claim), "requested")
+                    self.assertEqual(self.payouts().count(), 0)
+                    self.assertEqual(self.balance(), (10, 4, 100))
+                    self.decide("payroll_manager", claim, "rejected")
+                    self.assertEqual(self.status(claim), "rejected")
+                    self.assertEqual(self.balance(), (10, 4, 100))
+
+
 class OwnClaimTests(ClaimCase):
     def notes(self, claim):
         return LogEntry.objects.get_for_object(claim).filter(
@@ -320,6 +365,71 @@ class DeleteTests(ClaimCase):
         self.assertEqual(self.payouts().count(), 0)
         self.assertEqual(self.balance(), (10, 4, 100))
 
+    def test_a_payout_left_by_an_earlier_rejection_stays_until_then(self):
+        claim = self.claim("leave_encashment")
+        self.decide("payroll_manager", claim, "approved")
+        Reimbursement.objects.filter(pk=claim.pk).update(status="rejected")
+        for status in ("rejected", "approved"):
+            self.decide("payroll_manager", claim, status)
+            self.assertEqual(self.status(claim), "rejected")
+        Reimbursement.objects.get(pk=claim.pk).save()
+        self.assertEqual((self.payouts().count(), self.balance()), (1, (7, 3, 100)))
+        claim.refresh_from_db()
+        Payslip.objects.create(
+            employee_id=self.employee,
+            start_date=DAY.replace(day=1),
+            end_date=DAY.replace(day=30),
+            pay_head_data={"allowances": [{"allowance_id": claim.allowance_id_id}]},
+        )
+        self.delete(claim)
+        self.assertTrue(self.exists(claim))
+        self.assertEqual((self.payouts().count(), self.balance()), (1, (7, 3, 100)))
+
+
+class ReceiptTests(ClaimCase):
+    """The receipts of a claim stay as they were when it was decided."""
+
+    def receipt(self, claim):
+        receipt = ReimbursementMultipleAttachment.objects.create(
+            attachment=SimpleUploadedFile("receipt.pdf", b"receipt")
+        )
+        claim.other_attachments.add(receipt)
+        return receipt
+
+    def remove(self, persona, claim, receipt):
+        url = reverse("delete-attachments", args=[claim.pk])
+        self.client_as(persona).post(f"{url}?ids={receipt.pk}")
+        return not ReimbursementMultipleAttachment.objects.filter(
+            pk=receipt.pk
+        ).exists()
+
+    def offered(self, persona, claim):
+        page = self.client_as(persona).get(
+            reverse("reimbursement-attachments", args=[claim.pk]), **self.HTMX
+        )
+        self.assertContains(page, "receipt")
+        return reverse("delete-attachments", args=[claim.pk]) in page.content.decode()
+
+    def test_the_owner_removes_a_receipt_while_the_claim_waits(self):
+        claim = self.claim()
+        receipt = self.receipt(claim)
+        self.assertTrue(self.offered("employee", claim))
+        self.assertTrue(self.remove("employee", claim, receipt))
+
+    def test_the_receipts_of_a_decided_claim_stay(self):
+        for status in ("approved", "rejected"):
+            with self.subTest(status=status):
+                claim = self.claim(person=self.report)
+                receipt = self.receipt(claim)
+                self.decide("payroll_manager", claim, status)
+                self.assertEqual(self.status(claim), status)
+                self.assertFalse(self.offered("report", claim))
+                for persona in ("report", "manager_of_one"):
+                    self.assertFalse(self.remove(persona, claim, receipt))
+                # A holder of the delete permission still can.
+                self.assertTrue(self.offered("payroll_manager", claim))
+                self.assertTrue(self.remove("payroll_manager", claim, receipt))
+
 
 class QuantityTests(ClaimCase):
     """The amounts of a claim are checked for everybody, with the owner's own balance."""
@@ -366,11 +476,18 @@ class QuantityTests(ClaimCase):
         ("leave_encashment", {"ad_to_encash": "-5", "cfd_to_encash": "0"}),
         ("leave_encashment", {"ad_to_encash": "11", "cfd_to_encash": "0"}),
         ("leave_encashment", {"ad_to_encash": "1", "cfd_to_encash": "5"}),
+        ("leave_encashment", {"ad_to_encash": "0.24", "cfd_to_encash": "0"}),
+        ("leave_encashment", {"ad_to_encash": "0.74", "cfd_to_encash": "0"}),
+        ("leave_encashment", {"ad_to_encash": "1", "cfd_to_encash": "0.74"}),
+        ("leave_encashment", {"ad_to_encash": "0", "cfd_to_encash": "0"}),
+        ("bonus_encashment", {"bonus_to_encash": "12.5"}),
     )
     RIGHT = (
         ("reimbursement", {"amount": "900"}),
         ("bonus_encashment", {"bonus_to_encash": "50"}),
         ("leave_encashment", {"ad_to_encash": "2", "cfd_to_encash": "1"}),
+        ("leave_encashment", {"ad_to_encash": "0.5", "cfd_to_encash": "0"}),
+        ("leave_encashment", {"ad_to_encash": "0", "cfd_to_encash": "0.5"}),
     )
 
     def with_type(self, kind, values):

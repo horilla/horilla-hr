@@ -31,6 +31,8 @@ NEXT = {
 }
 NOT_ENOUGH_POINTS = _("The employee does not have that many bonus points to encash.")
 NOT_ENOUGH_DAYS = _("The employee does not have that many leave days to encash.")
+NO_POINTS = _("The request has no bonus points to encash.")
+NO_DAYS = _("The request has no leave days to encash.")
 
 
 class ClaimNotFound(Exception):
@@ -149,9 +151,18 @@ def quantity_problems(
         ):
             if not _is_quantity(wanted):
                 problems[field] = _("Value can't be negative.")
+            elif wanted != half_days(wanted):
+                problems[field] = _("Only whole and half days can be encashed.")
             elif wanted > available:
                 problems[field] = message
+        if not problems and not (days or carried):
+            problems["ad_to_encash"] = _("Enter the days to encash.")
     return problems
+
+
+def half_days(days):
+    """``days`` as they are taken from the balance: in halves, and never negative."""
+    return max(round(days * 2) / 2, 0)
 
 
 def _is_quantity(number):
@@ -171,7 +182,9 @@ def pay_out(claim):
     if claim.type == "bonus_encashment":
         balance = _lock_points(claim)
         points = claim.bonus_to_encash
-        if balance is None or not 0 <= points <= balance.points:
+        if points == 0:
+            raise ValidationError(NO_POINTS)
+        if balance is None or not 0 < points <= balance.points:
             raise ValidationError(NOT_ENOUGH_POINTS)
         balance.points -= points
         balance.reason = "bonus points has been redeemed."
@@ -179,6 +192,8 @@ def pay_out(claim):
     elif claim.type == "leave_encashment":
         balance = _lock_days(claim)
         days, carried = claim.ad_to_encash, claim.cfd_to_encash
+        if days == carried == 0:
+            raise ValidationError(NO_DAYS)
         if (
             balance is None
             or not 0 <= days <= balance.available_days

@@ -75,8 +75,12 @@ from payroll.filters import (
     ReimbursementFilter,
 )
 from payroll.forms import component_forms as forms
-from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
-from payroll.methods.claims import ClaimNotFound, decide_claim
+from payroll.methods.access import (
+    can_edit_reimbursement,
+    can_remove_receipts,
+    can_view_reimbursement,
+)
+from payroll.methods.claims import ClaimNotFound, decide_claim, lock_claim
 from payroll.methods.deductions import create_deductions
 from payroll.methods.methods import paginator_qry, payslip_fields, save_payslip
 from payroll.methods.payroll_run import (  # noqa: F401  (re-exported for callers)
@@ -2214,7 +2218,10 @@ def reimbursement_attachments(request, instance_id):
     return render(
         request,
         "payroll/reimbursement/attachments.html",
-        {"reimbursement": reimbursement},
+        {
+            "reimbursement": reimbursement,
+            "may_remove": can_remove_receipts(request.user, reimbursement),
+        },
     )
 
 
@@ -2227,9 +2234,16 @@ def delete_attachments(request, _reimbursement_id):
     """
     ids = [i for i in request.GET.getlist("ids") if i.isdigit()]
     # Only attachments of the reimbursement the caller was cleared for.
-    reimbursement = Reimbursement.objects.filter(id=_reimbursement_id).first()
-    if reimbursement is not None:
-        reimbursement.other_attachments.filter(id__in=ids).delete()
+    with transaction.atomic():
+        visible = Reimbursement.objects.filter(id=_reimbursement_id).exists()
+        reimbursement = lock_claim(_reimbursement_id) if visible else None
+        if reimbursement and not can_remove_receipts(request.user, reimbursement):
+            messages.error(
+                request, _("The attachments of a decided request cannot be deleted.")
+            )
+            return redirect("view-reimbursement")
+        if reimbursement is not None:
+            reimbursement.other_attachments.filter(id__in=ids).delete()
     messages.success(request, _("Attachment deleted"))
     return redirect("view-reimbursement")
 

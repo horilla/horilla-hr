@@ -21,6 +21,14 @@ def can_edit_reimbursement(user, instance):
     return bool(employee is not None and instance.employee_id_id == employee.pk)
 
 
+def can_remove_receipts(user, instance):
+    """The receipts of a decided claim are what was reviewed: they are removed by
+    holders of the delete permission only, not by the owner or the manager."""
+    return instance.status == "requested" or holds_permission_on(
+        user, "payroll.delete_reimbursement", instance
+    )
+
+
 def can_view_reimbursement(user, instance):
     """A claim and its comments are seen by its owner, the owner's reporting
     manager and holders of the view permission."""

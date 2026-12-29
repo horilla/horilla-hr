@@ -4535,12 +4535,13 @@ class Reimbursement(HorillaModel):
         if self.type == "leave_encashment" and self.leave_type_id is None:
             raise ValidationError({"leave_type_id": "This field is required"})
         if self.type == "leave_encashment":
+            # Rounded first: what is paid is what is taken from the balance.
+            self.cfd_to_encash = claims.half_days(self.cfd_to_encash)
+            self.ad_to_encash = claims.half_days(self.ad_to_encash)
             if self.status == "requested":
                 self.amount = (
                     self.cfd_to_encash + self.ad_to_encash
                 ) * amount_for_leave
-            self.cfd_to_encash = max((round(self.cfd_to_encash * 2) / 2), 0)
-            self.ad_to_encash = max((round(self.ad_to_encash * 2) / 2), 0)
         if self.type == "bonus_encashment":
             if self.status == "requested":
                 self.amount = (self.bonus_to_encash) * amount_for_bonus
