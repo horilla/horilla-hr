@@ -329,6 +329,29 @@ def keep_the_companies(sender, instance, action, reverse, pk_set, **kwargs):
         instance.company_id.add(*set(lost) - mine)
 
 
+def keep_the_people(sender, instance, action, reverse, pk_set, **kwargs):
+    """A payout or an instalment stays with a person of another company, so that nobody
+    makes it their own by changing the people."""
+    user = _caller()
+    if user is None or reverse or not getattr(instance, MADE_BY_THE_SYSTEM):
+        return
+    if action == "pre_clear":
+        instance._cleared_people = set(
+            instance.specific_employees.through._base_manager.filter(
+                **{f"{instance._meta.model_name}_id": instance.pk}
+            ).values_list("employee_id", flat=True)
+        )
+    if action not in ("post_remove", "post_clear"):
+        return
+    mine = _companies_for(user, type(instance), "change")
+    if mine is None:
+        return
+    lost = pk_set if action == "post_remove" else instance._cleared_people
+    people = apps.get_model("employee", "Employee")._base_manager.filter(pk__in=lost)
+    stay = people.exclude(employee_work_info__company_id__in=mine)
+    instance.specific_employees.add(*stay)
+
+
 def connect():
     Model.delete = delete
     QuerySet.delete = queryset_delete
@@ -346,3 +369,11 @@ def connect():
             )
         elif field.name == "company_id" and not field.primary_key:
             pre_save.connect(keep_the_company, sender=model, dispatch_uid=name)
+        if model._meta.label_lower in PEOPLE_FIELDS and hasattr(
+            model, "specific_employees"
+        ):
+            m2m_changed.connect(
+                keep_the_people,
+                sender=model.specific_employees.through,
+                dispatch_uid=name,
+            )

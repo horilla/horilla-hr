@@ -1,6 +1,7 @@
 """A record that other companies use is not deleted from one company."""
 
 import datetime
+from types import SimpleNamespace
 
 from django.apps import apps
 from django.contrib.auth.models import Permission
@@ -10,7 +11,7 @@ from attendance.models import GraceTime
 from base.models import EmployeeShiftSchedule, JobRole, RotatingShift
 from employee.models import EmployeeWorkInformation
 from helpdesk.models import TicketType
-from horilla.horilla_middlewares import set_selected_company
+from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.shared_records import is_guarded, is_shared_with_others
 from horilla.testkit import clear_selected_company, factories
 from horilla.tests.security.test_release_a_company_roles import CompanyRoleCase
@@ -285,6 +286,35 @@ class RecordsForPeopleTests(SharedRecordCase):
         for model in (Allowance, Deduction):
             with self.subTest(model=model.__name__):
                 self.assertTrue(self.shared(self.pay(model, [self.colleague], False)))
+
+    def test_a_payout_stays_with_the_person_of_the_other_company(self):
+        """Without a loan or a claim only its people say whose it is."""
+        request = SimpleNamespace(user=self.adm_user)
+        for model in (Allowance, Deduction):
+            for change in ("set", "clear"):
+                with self.subTest(model=model.__name__, change=change):
+                    record = self.pay(model, [self.other, self.colleague])
+                    record.refresh_from_db()
+                    set_selected_company(self.company_a.pk)
+                    _thread_locals.request = request
+                    try:
+                        if change == "set":
+                            record.specific_employees.set([self.report])
+                        else:
+                            record.specific_employees.clear()
+                    finally:
+                        _thread_locals.request = None
+                        clear_selected_company()
+                    people = set(
+                        record.specific_employees.through._base_manager.filter(
+                            **{f"{model._meta.model_name}_id": record.pk}
+                        ).values_list("employee_id", flat=True)
+                    )
+                    kept = {self.other.pk}
+                    if change == "set":
+                        kept.add(self.report.pk)
+                    self.assertEqual(people, kept)
+                    self.assertTrue(self.shared(record))
 
     def test_a_loan_keeps_its_payout_for_the_person_who_has_it(self):
         loan = LoanAccount.objects.create(
