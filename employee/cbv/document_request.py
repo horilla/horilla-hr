@@ -31,10 +31,15 @@ from horilla.decorators import manager_can_enter
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.write_rules import declare_write_rule
-from horilla_documents.access import visible_document_requests, visible_documents
+from horilla_documents.access import (
+    visible_document_requests,
+    visible_documents,
+    waiting_uploads,
+)
 from horilla_documents.decisions import (
     DocumentDecisionRefused,
     decide_document,
+    reviews_documents_of,
     status_after_edit,
 )
 from horilla_documents.forms import DocumentForm
@@ -173,7 +178,9 @@ class DocumentCreateForm(EmployeeScopeMixin, HorillaFormView):
         return initial
 
     def form_valid(self, form: DocumentForm) -> HttpResponse:
-        form.save()
+        from employee.views import save_upload
+
+        save_upload(self.request, form)
         messages.success(self.request, _("Document Uploaded Successfully"))
         refreshed = htmx_refresh_document_request_container(self.request)
         if refreshed is not None:
@@ -324,8 +331,13 @@ class DocumentUploadForm(DocumentAccessMixin, HorillaFormView):
                     )
                 except Exception:
                     pass
+            before = Document.objects.get(pk=form.instance.pk)
             form.instance.status = status_after_edit(
-                Document.objects.get(pk=form.instance.pk), form.cleaned_data
+                before,
+                form.cleaned_data,
+                # An answer to a request waits, whoever uploads it.
+                reviewer=not before.document_request_id_id
+                and reviews_documents_of(self.request.user, before.employee_id),
             )
             form.save()
             refreshed = htmx_refresh_document_request_container(self.request)
@@ -398,6 +410,16 @@ class DocumentRequestNav(HorillaNavView):
     search_swap_target = "#view-container"
     # Modern slide-over filter panel; DocumentRequestFilter.ajax_fields feeds its AJAX comboboxes.
     modern_filter = True
+
+
+class UploadedDocumentsGroup:
+    """The group of the waiting documents that nobody asked for."""
+
+    id = pk = "Uploads"
+    without_request = True
+
+    def __str__(self):
+        return str(_("Uploaded Without a Request"))
 
 
 @method_decorator(login_required, name="dispatch")
@@ -491,12 +513,20 @@ class DocumentRequestPipelineView(Pipeline):
 
         all_ids = []
         documents = visible_documents(self.request, Document.objects.all())
-        for group in context["groups"]:
+        groups = [
+            (group, documents.filter(document_request_id=group))
+            for group in context["groups"]
+        ]
+        context["uploads_group"] = None
+        if context["groups"].number == 1:
+            uploads = UploadedDocumentsGroup()
+            groups.insert(0, (uploads, waiting_uploads(documents)))
+            context["uploads_group"] = uploads
+        for group, rows in groups:
             group_ids = list(
-                DocumentRequestFilter(
-                    self.request.GET,
-                    queryset=documents.filter(document_request_id=group),
-                ).qs.values_list("pk", flat=True)
+                DocumentRequestFilter(self.request.GET, queryset=rows).qs.values_list(
+                    "pk", flat=True
+                )
             )
             group.filtered_document_count = len(group_ids)
             # Every matching document of the group (all its pages), for the
@@ -513,6 +543,9 @@ class DocumentRequestPipelineView(Pipeline):
         # Every document the header "Select All" checkbox must pick, including
         # those of groups that are collapsed (their rows are not in the page yet).
         context["select_all_ids"] = json.dumps(all_ids)
+        uploads = context["uploads_group"]
+        if uploads and not uploads.filtered_document_count:
+            context["uploads_group"] = None
         context["select_total_count"] = len(all_ids)
 
         context["bulk_select_option"] = True
@@ -584,10 +617,12 @@ class DocumentListView(HorillaListView):
 
     def get_queryset(self, queryset=None, filtered=False, *args, **kwargs):
         queryset = super().get_queryset(queryset, filtered, *args, **kwargs)
-        queryset = visible_documents(self.request, queryset).filter(
+        queryset = visible_documents(self.request, queryset)
+        if self.request.GET.get("without_request"):
+            return waiting_uploads(queryset)
+        return queryset.filter(
             document_request_id__pk=self.request.GET.get("document_request_id")
         )
-        return queryset
 
 
 # The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).

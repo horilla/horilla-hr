@@ -15,6 +15,21 @@ VIEW_DOCUMENT = "horilla_documents.view_document"
 VIEW_REQUEST = "horilla_documents.view_documentrequest"
 
 
+def asked_for_or_uploaded():
+    """The documents of a request, and the uploads that nobody asked for."""
+    return Q(document_request_id__isnull=False) | uploaded_unasked()
+
+
+def uploaded_unasked():
+    """An uploaded file that answers no request."""
+    return Q(document_request_id__isnull=True, document__isnull=False) & ~Q(document="")
+
+
+def waiting_uploads(queryset):
+    """The uploads that nobody asked for and that wait for a decision."""
+    return queryset.filter(uploaded_unasked(), status="requested")
+
+
 def visible_documents(request, queryset):
     """Limit a queryset of Document to the rows the caller may see."""
     user = request.user

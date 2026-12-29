@@ -164,7 +164,13 @@ from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
 from horilla_auth.methods import generate_random_password
 from horilla_auth.models import HorillaUser
 from horilla_documents.access import visible_document_requests, visible_documents
-from horilla_documents.decisions import DocumentDecisionRefused, decide_document
+from horilla_documents.decisions import (
+    DocumentDecisionRefused,
+    decide_document,
+    reviews_documents_of,
+    status_after_edit,
+    status_of_upload,
+)
 from horilla_documents.forms import (
     DocumentForm,
     DocumentRejectForm,
@@ -793,6 +799,29 @@ def document_tab(request, pk):
     return render(request, "tabs/document_tab.html", context=context)
 
 
+def save_upload(request, form):
+    """
+    Save a new document of the upload form. Nobody asked for it, so it waits unless the
+    person who uploads it may decide; the reporting manager is told about a waiting one.
+    """
+    document = form.instance
+    document.status = status_of_upload(request.user, document.employee_id)
+    form.save()
+    manager = document.employee_id.get_reporting_manager()
+    recipient = getattr(manager, "employee_user_id", None)
+    if document.status != "requested" or recipient in (None, request.user):
+        return document
+    notify.send(
+        request.user.employee_get,
+        recipient=recipient,
+        verb=gettext_noop("%(employee_get)s uploaded a document"),
+        verb_params={"employee_get": str(request.user.employee_get)},
+        redirect=reverse("document-request-view"),
+        icon="chatbox-ellipses",
+    )
+    return document
+
+
 @login_required
 @hx_request_required
 @owner_can_enter("horilla_documents.add_document", Employee)
@@ -814,7 +843,7 @@ def document_create(request, emp_id=None):
     if request.method == "POST":
         form = DocumentForm(request.POST, request.FILES)
         if form.is_valid():
-            form.save()
+            save_upload(request, form)
             messages.success(request, _("Document created successfully."))
             return HorillaRedirect(request)
 
@@ -869,6 +898,11 @@ def update_document_title(request, id):
         return HttpResponse("")
     name = request.POST.get("title")
     if request.method == "POST":
+        document.status = status_after_edit(
+            document,
+            {"title": name},
+            reviewer=reviews_documents_of(request.user, document.employee_id),
+        )
         document.title = name
         document.save()
         messages.success(request, _("Document title updated successfully"))
@@ -1154,9 +1188,7 @@ def document_approve(request, id):
 def _decide_documents(request, ids, status, reason=None):
     """Decide on the documents ``ids`` that can be decided; returns how many."""
     decided = 0
-    for document in decidable_documents(request, ids).filter(
-        document_request_id__isnull=False
-    ):
+    for document in decidable_documents(request, ids):
         try:
             decide_document(request.user, document, status, reason)
             decided += 1

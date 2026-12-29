@@ -49,6 +49,7 @@ from horilla_documents.decisions import (
     is_reviewer,
     locked_document,
     status_after_edit,
+    status_of_upload,
 )
 from horilla_documents.models import Document, DocumentRequest
 from horilla_documents.uploads import may_register_asset
@@ -1119,6 +1120,12 @@ class DocumentAPIView(APIView):
                 # and never on an own document.
                 kept["reject_reason"] = None
             kept["status"] = status_after_edit(Document(), values, reviewer)
+            if not values.get("document_request_id") and not (
+                reviewer and "status" in values
+            ):
+                kept["status"] = status_of_upload(
+                    request.user, values.get("employee_id")
+                )
             serializer.save(**kept)
             try:
                 notify.send(

@@ -22,7 +22,7 @@ from base.models import ShiftRequest, WorkTypeRequest
 from employee.models import Employee
 from horilla.company_scope import holds_everywhere
 from horilla.decorators import login_required, manager_can_enter
-from horilla_documents.access import visible_documents
+from horilla_documents.access import asked_for_or_uploaded, visible_documents
 from horilla_documents.models import Document
 
 EMPLOYEE_PERM = "employee.view_employee"
@@ -132,8 +132,7 @@ def employee_kpi_data(request):
                     Document.objects.filter(
                         status="requested",
                         employee_id__is_active=True,
-                        document_request_id__isnull=False,
-                    ),
+                    ).filter(asked_for_or_uploaded()),
                 ).count()
                 if show_documents
                 else None

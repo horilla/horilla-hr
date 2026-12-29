@@ -195,7 +195,7 @@
   </div>
 
   <div class="bg-white p-4 rounded-md shadow-card relative">
-    {% if groups %}
+    {% if groups or uploads_group %}
 
     <div id="docToolbarPanel" class="bg-white rounded-t-md border border-b-0 border-[#EAE8E3] overflow-hidden">
       <div class="flex justify-end items-center flex-wrap gap-2 px-3 py-2 border-b border-[#EAE8E3]">
@@ -237,105 +237,17 @@
     {% endif %}
 
   <div class="accordion-wrapper bg-[#F7F6F3] p-1.5 rounded-b-xl space-y-1.5">
-  {% if not groups %}
+  {% if not groups and not uploads_group %}
   <div class="flex flex-col items-center justify-center py-4">
     <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="120" class="mb-2 opacity-80">
     <p class="text-[#666] text-sm">{% trans "No records available at the moment" %}</p>
   </div>
   {% endif %}
+  {% if uploads_group %}
+  {% include "cbv/documents/_document_group.html" with group=uploads_group %}
+  {% endif %}
   {% for group in groups %}
-  <div id="{{selected_instances_key_name}}{{ group.id }}" data-ids="[]"></div>
-  <div class="accordion-item bg-white border border-[#EAE8E3] rounded-lg overflow-hidden">
-    <button
-      class="accordion-btn w-full flex justify-between gap-3 md:gap-0 items-center flex-wrap px-3.5 py-2 text-sm transition-colors bg-primary-100 text-primary-600 hover:bg-primary-200"
-      data-group-id="{{ group.id }}"
-      data-doc-count="{{ group.filtered_document_count }}"
-      hx-get="{{url}}?{% for parameter in parameters %}{{parameter|format:group}}&{% endfor %}{{request.GET.urlencode}}"
-      hx-target="#docRequest{{ group.id }}"
-      hx-trigger="doRequest"
-      _="on click if isElementVisible(me) trigger doRequest"
-      hx-on:click="toggleDocAccordion(this); rememberDocGroupOpenState(this);"
-    >
-      <div class="flex items-center gap-2.5">
-        {% if group.filtered_document_count %}
-        <span class="inline-flex items-center" onclick="event.stopPropagation()">
-          <input
-            type="checkbox"
-            class="doc-group-select custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer"
-            data-select-ids="{{ group.select_ids }}"
-            title="{% trans 'Select all in this group' %}"
-            onchange="docToggleGroupSelect(this)"
-          >
-        </span>
-        {% endif %}
-        <span
-          class="inline-flex items-center justify-center rounded-full font-semibold min-w-[22px] h-[22px] px-1.5 text-[11px] bg-primary-600 text-white"
-          title="{{ group.filtered_document_count }} {% trans 'Documents' %}"
-        >
-          {{ group.filtered_document_count }}
-        </span>
-        <span class="text-[13.5px] font-semibold text-gray-700">{{ group }}</span>
-      </div>
-      <div class="doc-header-right flex items-center gap-3">
-        {% if group.doc_pages > 1 %}
-        <span data-doc-pager data-pages="{{ group.doc_pages }}" data-page="1">
-          <div class="hlv-pagination inline-flex items-center h-8 gap-0.5 bg-white border border-primary-500 rounded-md px-1 flex-shrink-0">
-            <span role="button" tabindex="0" data-doc-page="first" class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 text-[#ccc] cursor-not-allowed"><i class="fa-solid fa-angles-left"></i></span>
-            <span role="button" tabindex="0" data-doc-page="prev" class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 text-[#ccc] cursor-not-allowed"><i class="fa-solid fa-angle-left"></i></span>
-            <div class="flex items-center gap-1 px-1 h-7 text-xs text-[#666] leading-none">
-              <input
-                type="number"
-                min="1"
-                max="{{ group.doc_pages }}"
-                value="1"
-                data-doc-page-input
-                title="{% trans 'Enter a page number and press Enter' %}"
-                class="w-9 h-6 m-0 py-0 px-1 text-center text-xs leading-6 border border-[#e6e6e6] rounded outline-none focus:border-primary-600 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
-                onclick="this.select()"
-              >
-              <span class="inline-flex items-center h-6 leading-none whitespace-nowrap">/ {{ group.doc_pages }}</span>
-            </div>
-            <span role="button" tabindex="0" data-doc-page="next" class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 text-[#666] hover:bg-[#f5f5f5]"><i class="fa-solid fa-angle-right"></i></span>
-            <span role="button" tabindex="0" data-doc-page="last" class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 text-[#666] hover:bg-[#f5f5f5]"><i class="fa-solid fa-angles-right"></i></span>
-          </div>
-        </span>
-        {% endif %}
-        <span onclick="event.stopPropagation()">
-          <div class="inline-block dropdown-wrapper text-md">
-            <a class="cursor-pointer dropdown-toggle block w-4" title="{% trans 'Actions' %}">
-              <i class="fa-solid fa-ellipsis-vertical"></i>
-            </a>
-            <!-- Dropdown Content -->
-            <div class="dropdown-menu absolute right-[85px] min-w-[100px] bg-white rounded-lg shadow-card py-2 hidden z-50 transition-all duration-200">
-              <ul class="text-xs">
-                {% for action in actions %}
-                  {% if action.accessibility|accessibility:group %}
-                    <li>
-                      <a
-                        class="w-full flex text-left px-3 py-1 text-dark-600 hover:text-primary-600 transition duration-300"
-                        {{action.attrs|format:group|safe}}
-                      >
-                        {{action.action}}
-                      </a>
-                    </li>
-                  {% endif %}
-                {% endfor %}
-              </ul>
-            </div>
-          </div>
-        </span>
-        <span class="w-6 h-6 flex items-center justify-center rounded-full hover:bg-[#F3F2EE] transition-colors shrink-0">
-          <ion-icon class="icon text-sm text-gray-600" name="chevron-down-outline"></ion-icon>
-        </span>
-      </div>
-    </button>
-    <div
-      class="accordion-panel max-h-0 overflow-hidden transition-all duration-300 bg-white text-sm text-gray-700"
-      id="docRequest{{ group.id }}"
-      style="max-height: 0px"
-    >
-    </div>
-  </div>
+  {% include "cbv/documents/_document_group.html" %}
   {% endfor %}
   </div>
   </div>

@@ -47,7 +47,7 @@
                 </a>
             {% endif %}
             {% if document.document %}
-                {% if document.document_request_id and perms.horilla_documents.change_documentrequest and request.user|may_decide:document %}
+                {% if request.user|decides_on_document:document %}
                     {% if document.status == "approved" %}
                         <a class="oh-btn oh-btn--success oh-btn--disabled px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300" title="{% trans 'Approved' %}">
                             <ion-icon name="checkmark-outline"></ion-icon>

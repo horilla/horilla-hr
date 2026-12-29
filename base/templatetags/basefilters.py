@@ -299,6 +299,14 @@ def is_manager_of(user, instance, field_name="employee_id"):
     return getattr(target_employee, "id", None) in cache[manager_id]
 
 
+@register.filter(name="decides_on_document")
+def decides_on_document(user, document):
+    """Are the approve and reject buttons of ``document`` for ``user``?"""
+    from horilla_documents.decisions import decides_on_documents_of
+
+    return decides_on_documents_of(user, document.employee_id)
+
+
 @register.filter(name="may_decide")
 def may_decide(user, record):
     """

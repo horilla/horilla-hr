@@ -19,8 +19,8 @@
         </button>
     {% endif %}
 
-    {% if instance.document_request_id %}
-        {% if perms.horilla_documents.change_documentrequest and request.user|may_decide:instance %}
+    {% if instance.document_request_id or instance.document %}
+        {% if request.user|decides_on_document:instance %}
             {% if not instance.document or instance.status == "approved" %}
                 <button class="oh-btn oh-btn--success oh-btn--sq-sm opacity-50 cursor-not-allowed" disabled title="{% trans 'Approve' %}">
                     <ion-icon name="checkmark-outline"></ion-icon>
