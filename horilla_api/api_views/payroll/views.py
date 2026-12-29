@@ -294,7 +294,10 @@ class LoanAccountView(APIView):
     @method_decorator(permission_required("payroll.delete_loanaccount"))
     def delete(self, request, pk):
         loan_account = LoanAccount.objects.get(id=pk)
-        loan_account.delete()
+        try:
+            loan_account.delete()
+        except ValidationError as error:
+            return Response({"error": " ".join(error.messages)}, status=400)
         return Response(status=200)
 
 

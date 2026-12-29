@@ -3271,8 +3271,14 @@ class PayAdjustment(HorillaModel):
     def status_select(self):
         """The list's Status cell: a Draft / Confirmed dropdown that changes the status in place."""
         return render_template(
-            path="cbv/pay_adjustment/status_select.html", context={"instance": self}
+            path="cbv/pay_adjustment/status_select.html",
+            context={"instance": self, "may_confirm": self.may_be_confirmed()},
         )
+
+    def may_be_confirmed(self):
+        """The person who looks at the entry is somebody else (or a superuser)."""
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        return user is not None and may_decide(user, self)
 
     # ---- workflow ----
     def _generate_line(self):
@@ -3313,14 +3319,28 @@ class PayAdjustment(HorillaModel):
         deduction.specific_employees.add(self.employee_id)
         self.deduction_id = deduction
 
-    def approve(self, approved_by=None):
-        """Draft to Confirmed, making the pay line. Refuses a month that already has a payslip."""
-        from django.db import transaction
+    def _stored(self):
+        """
+        The entry as it is stored now, held until the end of the transaction: the copy in hand
+        can be older than a decision of somebody else.
+        """
+        return (
+            PayAdjustment._base_manager.select_for_update().filter(pk=self.pk).first()
+        )
 
-        if self.status != "draft":
-            raise ValidationError(_("Only A Draft Can Be Confirmed."))
-        self.clean()
+    def approve(self, approved_by=None):
+        """
+        Draft to Confirmed, making the pay line. Refuses a month that already has a payslip, and
+        an entry for the person who confirms it.
+        """
         with transaction.atomic():
+            stored = self._stored()
+            if self.status != "draft" or (stored and stored.status != "draft"):
+                raise ValidationError(_("Only A Draft Can Be Confirmed."))
+            user = getattr(approved_by, "employee_user_id", None)
+            if user is not None and not decide(user, self, "approved"):
+                raise ValidationError(OWN_REQUEST)
+            self.clean()
             self._generate_line()
             self.status = "approved"
             self.approved_by = approved_by
@@ -3332,16 +3352,15 @@ class PayAdjustment(HorillaModel):
         Confirmed back to Draft: the pay line is taken away again. Refused once a payslip carries
         it, since what was paid cannot be un-paid by changing a status.
         """
-        from django.db import transaction
-
-        if self.status != "approved":
-            return
-        if self.is_paid():
-            raise ValidationError(
-                _("It Is Already On A Payslip, So This Cannot Go Back To Draft.")
-            )
         with transaction.atomic():
-            line = self.pay_line()
+            stored = self._stored()
+            if self.status != "approved" or stored is None or stored.status == "draft":
+                return
+            if stored.is_paid():
+                raise ValidationError(
+                    _("It Is Already On A Payslip, So This Cannot Go Back To Draft.")
+                )
+            line = stored.pay_line()
             self.allowance_id = None
             self.deduction_id = None
             self.status = "draft"
@@ -3352,15 +3371,17 @@ class PayAdjustment(HorillaModel):
                 line.delete()
 
     def delete(self, *args, **kwargs):
-        if self.is_paid():
-            raise ValidationError(
-                _("It Is Already On A Payslip, So It Cannot Be Deleted.")
-            )
-        if self.status == "approved":
-            raise ValidationError(
-                _("Move A Confirmed Entry Back To Draft Before Deleting It.")
-            )
-        return super().delete(*args, **kwargs)
+        with transaction.atomic():
+            stored = self._stored() or self
+            if stored.is_paid():
+                raise ValidationError(
+                    _("It Is Already On A Payslip, So It Cannot Be Deleted.")
+                )
+            if stored.status == "approved":
+                raise ValidationError(
+                    _("Move A Confirmed Entry Back To Draft Before Deleting It.")
+                )
+            return super().delete(*args, **kwargs)
 
     @classmethod
     def bulk_change(
@@ -3384,8 +3405,6 @@ class PayAdjustment(HorillaModel):
         pay line already on a payslip, edits to a confirmed entry) is left exactly as it was and named
         in ``problems``; the others still change.
         """
-        from django.db import transaction
-
         updated, problems = 0, []
         for entry in entries:
             tax = taxable if entry.kind == "arrears" else pre_tax
@@ -4362,16 +4381,22 @@ class LoanAccount(HorillaModel):
 
     def delete(self, *args, **kwargs):
         """
-        Method to delete the instance and associated objects.
+        Method to delete the instance and associated objects. Refused for a settled loan and
+        for one with an instalment on a payslip, before anything is deleted.
         """
-        self.deduction_ids.all().delete()
-        if self.allowance_id is not None:
-            self.allowance_id.delete()
-        if not Payslip.objects.filter(
-            installment_ids__in=list(self.deduction_ids.values_list("id", flat=True))
-        ).exists():
+        with transaction.atomic():
+            stored = (
+                LoanAccount._base_manager.select_for_update().filter(pk=self.pk).first()
+            )
+            installments = list(self.deduction_ids.values_list("id", flat=True))
+            if (stored and stored.settled) or Payslip._base_manager.filter(
+                installment_ids__in=installments
+            ).exists():
+                raise ValidationError(_("Loan account cannot be deleted"))
+            self.deduction_ids.all().delete()
+            if self.allowance_id is not None:
+                self.allowance_id.delete()
             super().delete(*args, **kwargs)
-        return
 
     def installment_ratio(self):
         """

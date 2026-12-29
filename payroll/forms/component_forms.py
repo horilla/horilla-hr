@@ -11,6 +11,7 @@ from typing import Any
 from django import forms
 from django.apps import apps
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -26,6 +27,7 @@ from horilla import horilla_middlewares
 from horilla.company_scope import rows_in_company
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
+from horilla.own_request import OWN_REQUEST, may_decide
 from horilla_widgets.forms import HorillaForm, default_select_option_template
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
@@ -2316,6 +2318,13 @@ class PayAdjustmentForm(ModelForm):
                     "status",
                     _("You don't have permission to change the status of an entry."),
                 )
+            elif (
+                user is not None
+                and cleaned.get("status") == "approved"
+                and cleaned.get("employee_id")
+                and not may_decide(user, cleaned["employee_id"])
+            ):
+                self.add_error("status", OWN_REQUEST)
         if (
             self.instance.pk
             and self.instance.status == "approved"
@@ -2348,10 +2357,17 @@ class PayAdjustmentForm(ModelForm):
 
     def save(self, commit=True):
         """Save the entry, then confirm it or send it back to Draft when the status was changed."""
-        instance = super().save(commit=commit)
         target = self.cleaned_data.get("status") or "draft"
-        if commit and target != instance.status:
-            if target == "approved":
+        if not commit:
+            return super().save(commit=False)
+        with transaction.atomic():
+            stored = self.instance.pk and self.instance._stored()
+            if stored and stored.status != self.instance.status:
+                raise ValidationError(
+                    _("This Entry Was Changed In The Meantime. Open It Again.")
+                )
+            instance = super().save()
+            if target == "approved" and instance.status == "draft":
                 request = getattr(horilla_middlewares._thread_locals, "request", None)
                 user = getattr(request, "user", None)
                 instance.approve(approved_by=getattr(user, "employee_get", None))

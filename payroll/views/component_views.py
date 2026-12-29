@@ -61,6 +61,7 @@ from horilla.export_safety import safe_frame, safe_text_cell
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
+from horilla.own_request import OWN_REQUEST, decide
 from horilla.write_rules import own_write_rule
 
 # from leave.models import AvailableLeave
@@ -1161,12 +1162,24 @@ def payslip_pending_attendance_action(request):
     ):
         return handle_no_permission(request)
 
-    if action == "validate":
-        attendance.attendance_validated = True
-        attendance.save()
-    elif action == "approve_ot":
-        attendance.attendance_overtime_approve = True
-        attendance.save()
+    field = {
+        "validate": "attendance_validated",
+        "approve_ot": "attendance_overtime_approve",
+    }.get(action)
+    with transaction.atomic():
+        attendance = (
+            Attendance._base_manager.select_for_update()
+            .filter(pk=attendance.pk)
+            .first()
+        )
+        if attendance is None:
+            return HttpResponse("")
+        if field and not getattr(attendance, field):
+            if decide(request.user, attendance, "approved"):
+                setattr(attendance, field, True)
+                attendance.save()
+            else:
+                messages.error(request, OWN_REQUEST)
 
     worked = attendance.at_work_second or 0
     overtime = attendance.overtime_second or 0
@@ -1687,18 +1700,11 @@ def delete_loan(request):
     # This 👇 would'nt trigger the delete method in the model
     # loans.delete()
     for loan in loans:
-        if (
-            not loan.settled
-            and not Payslip.objects.filter(
-                installment_ids__in=list(
-                    loan.deduction_ids.values_list("id", flat=True)
-                )
-            ).exists()
-        ):
+        try:
             loan.delete()
             messages.success(request, _("Loan account deleted"))
-        else:
-            messages.error(request, _("Loan account cannot be deleted"))
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
     if request.headers.get("HX-Request"):
         response = HttpResponse("", status=200)
         response["HX-Trigger"] = json.dumps(

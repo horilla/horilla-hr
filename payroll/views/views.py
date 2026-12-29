@@ -238,6 +238,9 @@ def bulk_contract_status_update(request):
         ids = []
     all_contracts = Contract.objects.all()
     contracts = all_contracts.filter(id__in=ids)
+    if not is_choice(Contract, "contract_status", status):
+        messages.error(request, _("This is not a valid status."))
+        return HttpResponse("", status=400)
     if not contracts.exists():
         messages.info(request, _("No contracts selected."))
         return redirect("contract-filter")

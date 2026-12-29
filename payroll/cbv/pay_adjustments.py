@@ -209,7 +209,11 @@ class PayAdjustmentFormView(HorillaFormView):
     def form_valid(self, form: PayAdjustmentForm) -> HttpResponse:
         if form.is_valid():
             was_new = not form.instance.pk
-            form.save()
+            try:
+                form.save()
+            except ValidationError as error:  # changed while the form was open
+                form.add_error(None, error.messages)
+                return self.form_invalid(form)
             status = form.instance.status
             if status == "approved":
                 message = _("Entry Confirmed.")
