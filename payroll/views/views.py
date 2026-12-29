@@ -14,6 +14,7 @@ import pandas as pd
 import pdfkit
 from django.conf import settings as pay_settings
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import ProtectedError, Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -48,7 +49,7 @@ from horilla.decorators import (
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
-from horilla.methods import handle_no_permission
+from horilla.methods import handle_no_permission, is_choice
 from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from payroll.context_processors import get_active_employees
@@ -60,6 +61,7 @@ from payroll.forms.component_forms import (
 )
 from payroll.methods.access import can_view_reimbursement
 from payroll.methods.methods import get_total_calendar_days, paginator_qry
+from payroll.methods.payslip_rules import PayslipClosed, set_status, that_may_move
 from payroll.models.models import (
     Contract,
     FilingStatus,
@@ -70,7 +72,6 @@ from payroll.models.models import (
     ReimbursementFile,
     ReimbursementrequestComment,
 )
-from payroll.models.payroll_batch import PayrollBatch
 from payroll.models.tax_models import PayrollSettings
 
 # Create your views here.
@@ -515,14 +516,11 @@ def update_payslip_status(request, payslip_id):
     payslip = Payslip.objects.filter(id=payslip_id).first()
     if not payslip:
         return HorillaRedirect(request, message=_("Payslip not found."))
-    if payslip and payslip.status_locked and status != payslip.status:
-        messages.error(request, payslip.status_lock_message)
-    elif payslip:
-        payslip.status = status
-        payslip.save()
+    try:
+        payslip = set_status(payslip.pk, status)
         messages.success(request, _("Payslip status updated"))
-    else:
-        messages.error(request, _("Payslip not found"))
+    except PayslipClosed as reason:
+        messages.error(request, str(reason))
     if view:
         from .component_views import filter_payslip
 
@@ -548,16 +546,17 @@ def update_payslip_status_no_id(request):
     message = {"type": "success", "message": "Payslip status updated."}
     if request.method == "POST":
         ids = parse_id_list(request.POST.get("ids"))
-        status = request.POST["status"]
+        status = request.POST.get("status")
+        if not is_choice(Payslip, "status", status):
+            return JsonResponse(
+                {"type": "error", "message": str(_("This is not a valid status."))}
+            )
         slips = Payslip.objects.filter(id__in=ids)
-        # Payslips in an approved or paid batch are moved by the batch, not one by one.
-        locked = slips.filter(
-            payroll_batch__status__in=PayrollBatch.PAYSLIP_STATUS_LOCKED
-        )
-        skipped = locked.count()
-        slips = slips.exclude(pk__in=locked.values("pk"))
-        updated = slips.count()
-        slips.update(status=status)
+        with transaction.atomic():
+            allowed = that_may_move(slips, status)
+            updated = len(allowed)
+            skipped = slips.count() - updated
+            Payslip.objects.filter(pk__in=allowed).update(status=status)
         message = {
             "type": "success",
             "message": f"{updated} Payslips status updated.",
@@ -566,7 +565,7 @@ def update_payslip_status_no_id(request):
             message = {
                 "type": "warning" if updated else "error",
                 "message": f"{updated} Payslips status updated. {skipped} left as they are: "
-                "their batch is approved or paid.",
+                "they are paid, or their batch is approved or paid.",
             }
     return JsonResponse(message)
 
@@ -702,11 +701,10 @@ def delete_payslip(request, payslip_id):
     try:
         payslip = Payslip.objects.get(id=payslip_id)
         batch_id = payslip.payroll_batch_id
-        if payslip.status == "paid":
-            messages.error(request, _("A paid payslip cannot be deleted."))
-        else:
-            payslip.delete()
-            messages.success(request, _("Payslip deleted"))
+        payslip.delete()
+        messages.success(request, _("Payslip deleted"))
+    except PayslipClosed as reason:
+        messages.error(request, str(reason))
     except Payslip.DoesNotExist:
         messages.error(request, _("Payslip not found."))
     except ProtectedError:
@@ -1399,14 +1397,6 @@ def payslip_bulk_delete(request):
     for id in ids:
         try:
             payslip = Payslip.objects.get(id=id)
-            if payslip.status == "paid":
-                messages.error(
-                    request,
-                    _("{payslip} is paid and cannot be deleted.").format(
-                        payslip=payslip
-                    ),
-                )
-                continue
             period = f"{payslip.start_date} to {payslip.end_date}"
             payslip.delete()
             messages.success(
@@ -1415,6 +1405,8 @@ def payslip_bulk_delete(request):
                     employee=payslip.employee_id, period=period
                 ),
             )
+        except PayslipClosed as reason:
+            messages.error(request, f"{payslip}: {reason}")
         except Payslip.DoesNotExist:
             messages.error(request, _("Payslip not found."))
         except ProtectedError:

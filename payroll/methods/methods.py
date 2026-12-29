@@ -28,6 +28,7 @@ from horilla.methods import get_horilla_model_class
 from payroll.methods.component_formula import ComponentFormulaError
 from payroll.methods.contract_periods import forced_contract
 from payroll.methods.employer_cost import employer_amount, rules_hold
+from payroll.methods.payslip_rules import lock_open
 from payroll.models.models import Contract, Deduction, Payslip
 
 logger = logging.getLogger(__name__)
@@ -1112,16 +1113,25 @@ def payslip_fields(payslip_data, employee, **extra):
 
 
 @transaction.atomic
-def save_payslip(**kwargs):
+def save_payslip(replace_closed=False, **kwargs):
     """
     This method is used to save the generated payslip
+
+    An existing one for the same period is written over, unless it is closed: then
+    ``PayslipClosed`` is raised. ``replace_closed`` is for the demo data only, which
+    writes the paid payslips of past months again.
     """
     filtered_instance = Payslip.objects.filter(
         employee_id=kwargs["employee"],
         start_date=kwargs["start_date"],
         end_date=kwargs["end_date"],
     ).first()
-    instance = filtered_instance if filtered_instance is not None else Payslip()
+    if filtered_instance is None:
+        instance = Payslip()
+    elif replace_closed:
+        instance = filtered_instance
+    else:
+        instance = lock_open(filtered_instance.pk)
     instance.employee_id = kwargs["employee"]
     # Only when one was given. Assigning kwargs.get() unconditionally meant
     # that regenerating an existing payslip through any path that does not

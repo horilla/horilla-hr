@@ -44,6 +44,7 @@ from horilla.models import HorillaModel, upload_path
 from horilla.own_request import OWN_REQUEST, decide, employee_of, may_decide
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
+from payroll.methods.payslip_rules import PayslipQuerySet, lock_open, why_closed
 from payroll.methods.proration import BASIS_CHOICES
 
 logger = logging.getLogger(__name__)
@@ -3963,6 +3964,13 @@ class SalaryStructure(HorillaModel):
         )
 
 
+class PayslipManager(HorillaCompanyManager.from_queryset(PayslipQuerySet)):
+    """The payslips of the selected company; closed ones stay in a bulk delete."""
+
+    # On the class, for ``batch.payslips`` and ``employee.payslip_set`` too.
+    company_filter_path = "employee_id__employee_work_info__company_id"
+
+
 class Payslip(HorillaModel):
     """
     Payslip model
@@ -4006,7 +4014,7 @@ class Payslip(HorillaModel):
         max_length=20, null=True, default="draft", choices=status_choices
     )
     sent_to_employee = models.BooleanField(null=True, default=False)
-    objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+    objects = PayslipManager()
     installment_ids = models.ManyToManyField(Deduction, editable=False)
     history = HorillaAuditLog(
         related_name="history_set",
@@ -4029,6 +4037,11 @@ class Payslip(HorillaModel):
         """True while the batch this payslip is in is approved or paid: only the batch moves it."""
         batch = self.payroll_batch
         return bool(batch and batch.status in batch.PAYSLIP_STATUS_LOCKED)
+
+    @property
+    def closed(self):
+        """Why it is not changed or deleted any more, or None."""
+        return why_closed(self)
 
     @property
     def status_lock_message(self):
@@ -4138,6 +4151,12 @@ class Payslip(HorillaModel):
             raise ValidationError(_("The data must be in dictionary or querydict type"))
 
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Refused with ``PayslipClosed`` once it is paid or its batch is approved."""
+        with transaction.atomic():
+            lock_open(self.pk)
+            return super().delete(*args, **kwargs)
 
     def get_name(self):
         """

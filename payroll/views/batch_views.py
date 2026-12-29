@@ -148,12 +148,42 @@ def batch_set_status(request, batch_id):
     """
     batch = get_object_or_404(PayrollBatch, pk=batch_id)
     wanted = request.POST.get("status", "")
-
-    allowed, reason = batch.can_transition_to(wanted)
-    if not allowed:
+    with transaction.atomic():
+        batch = _lock_batch(batch)
+        allowed, reason = batch.can_transition_to(wanted)
+        if allowed:
+            _move_batch(batch, wanted)
+    if allowed:
+        messages.success(
+            request,
+            _("Batch marked %(status)s.") % {"status": batch.get_status_display()},
+        )
+    else:
         messages.error(request, reason)
-        return _status_answer(request, batch)
+    return _status_answer(request, batch)
 
+
+def _lock_batch(batch):
+    """The batch as it is stored now, held until the end of the transaction."""
+    locked = PayrollBatch._base_manager.select_for_update().filter(pk=batch.pk).first()
+    if locked is None:
+        raise Http404
+    return locked
+
+
+def _lock_payslips(batch):
+    """The statuses of all payslips of the batch, held until the end of the transaction."""
+    return list(
+        Payslip._base_manager.select_for_update()
+        .filter(payroll_batch=batch)
+        .order_by("pk")
+        .values_list("status", flat=True)
+    )
+
+
+def _move_batch(batch, wanted):
+    """Give the batch, held by the caller, and its payslips the status."""
+    payment_undone = batch.status == PayrollBatch.PAID
     batch.status = wanted
     batch.save(update_fields=["status"])
 
@@ -172,15 +202,13 @@ def batch_set_status(request, batch_id):
         PayrollBatch.APPROVED: "confirmed",
         PayrollBatch.PAID: "paid",
         PayrollBatch.CANCELLED: "draft",
-    }.get(wanted)
-    if mirrored:
-        batch.payslips.update(status=mirrored)
-
-    messages.success(
-        request,
-        _("Batch marked %(status)s.") % {"status": batch.get_status_display()},
-    )
-    return _status_answer(request, batch)
+    }[wanted]
+    # A payslip that was paid on its own stays paid: that money is gone, whatever happens
+    # to the rest of the run. Undoing the payment of the run is the one way back.
+    payslips = batch.payslips.all()
+    if not payment_undone:
+        payslips = payslips.exclude(status="paid")
+    payslips.update(status=mirrored)
 
 
 def _status_answer(request, batch):
@@ -204,7 +232,8 @@ def batch_delete(request, batch_id):
     Delete a run, and with it the payslips it generated.
 
     A paid run is refused: it is the record of money that left the business,
-    and correcting it means another run. Everything short of that is a draft
+    and correcting it means another run. So is an approved one, until it is sent
+    back to review, and one with a payslip that is paid already. Everything short of that is a draft
     somebody ran to see what it looked like, and being unable to throw one away
     is how a list fills with runs nobody trusts.
 
@@ -214,25 +243,33 @@ def batch_delete(request, batch_id):
     """
     batch = get_object_or_404(PayrollBatch, pk=batch_id)
 
-    if batch.status == PayrollBatch.PAID:
-        messages.error(
-            request,
-            _("A paid batch cannot be deleted. Correct it with another batch."),
-        )
-        return HorillaRedirect(
-            request, reverse("payroll-batch-detail", args=[batch.pk])
-        )
-
     if request.method != "POST":
         return HorillaRedirect(
             request, reverse("payroll-batch-detail", args=[batch.pk])
         )
 
-    name = batch.batch_name
-    removed = batch.payslips.count()
     with transaction.atomic():
-        batch.payslips.all().delete()
-        batch.delete()
+        batch = _lock_batch(batch)
+        name = batch.batch_name
+        payslips = _lock_payslips(batch)
+        if batch.status == PayrollBatch.PAID:
+            reason = _("A paid batch cannot be deleted. Correct it with another batch.")
+        elif batch.status == PayrollBatch.APPROVED:
+            reason = _(
+                "An approved batch cannot be deleted. Send it back to review first."
+            )
+        elif "paid" in payslips:
+            reason = _("This batch has a paid payslip, so it cannot be deleted.")
+        else:
+            reason = None
+            batch.payslips.all().delete()
+            batch.delete()
+    if reason:
+        messages.error(request, reason)
+        return HorillaRedirect(
+            request, reverse("payroll-batch-detail", args=[batch_id])
+        )
+    removed = len(payslips)
 
     messages.success(
         request,
@@ -294,25 +331,28 @@ def batch_reopen(request, batch_id):
     if request.method != "POST":
         return HorillaRedirect(request, detail)
 
-    if (
-        batch.status != PayrollBatch.DRAFT
-        or batch.payslips.exclude(status="draft").exists()
-    ):
+    state = None
+    with transaction.atomic():
+        batch = _lock_batch(batch)
+        if batch.status == PayrollBatch.DRAFT and set(_lock_payslips(batch)) <= {
+            "draft"
+        }:
+            state = {
+                "batch_name": batch.batch_name,
+                "period_start": batch.period_start.isoformat(),
+                "period_end": batch.period_end.isoformat(),
+                "employee_ids": list(
+                    batch.lines.values_list("employee_id_id", flat=True)
+                ),
+            }
+            batch.payslips.all().delete()
+            batch.delete()
+    if state is None:
         messages.error(
             request,
             _("Only a draft batch can be sent back to check its inputs."),
         )
         return HorillaRedirect(request, detail)
-
-    state = {
-        "batch_name": batch.batch_name,
-        "period_start": batch.period_start.isoformat(),
-        "period_end": batch.period_end.isoformat(),
-        "employee_ids": list(batch.lines.values_list("employee_id_id", flat=True)),
-    }
-    with transaction.atomic():
-        batch.payslips.all().delete()
-        batch.delete()
 
     request.session[SESSION_KEY] = state
     messages.info(

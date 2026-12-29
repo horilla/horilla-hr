@@ -21,7 +21,7 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Sum
-from django.http import HttpResponse, HttpResponseRedirect, JsonResponse, QueryDict
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
 from django.utils.html import format_html
@@ -79,9 +79,11 @@ from payroll.methods.claims import ClaimNotFound, decide_claim
 from payroll.methods.deductions import create_deductions
 from payroll.methods.methods import paginator_qry, payslip_fields, save_payslip
 from payroll.methods.payroll_run import (  # noqa: F401  (re-exported for callers)
+    StructureConfigurationError,
     get_pending_attendance,
     payroll_calculation,
 )
+from payroll.methods.payslip_rules import PayslipClosed, lock_open, why_closed
 from payroll.methods.tax_calc import TaxComputationError
 from payroll.models.models import (
     Allowance,
@@ -867,15 +869,19 @@ def generate_payslip(request):
                     messages.error(request, str(exc))
                     emp_count -= 1
                     continue
+                payslip["payslip"] = payslip
+                try:
+                    instance = save_payslip(
+                        **payslip_fields(
+                            payslip, employee, status="draft", group_name=group_name
+                        )
+                    )
+                except PayslipClosed as exc:
+                    messages.error(request, f"{employee}: {exc}")
+                    emp_count -= 1
+                    continue
                 payslips.append(payslip)
                 json_data.append(payslip["json_data"])
-
-                payslip["payslip"] = payslip
-                instance = save_payslip(
-                    **payslip_fields(
-                        payslip, employee, status="draft", group_name=group_name
-                    )
-                )
                 instances.append(instance)
                 notify.send(
                     request.user.employee_get,
@@ -1000,13 +1006,17 @@ def create_payslip(request, new_post_data=None):
                         {"individual_form": form},
                     )
                 payslip_data["payslip"] = payslip
-                payslip_data["instance"] = save_payslip(
-                    **payslip_fields(
-                        payslip_data,
-                        employee,
-                        status=request.GET.get("status") or "draft",
+                try:
+                    payslip_data["instance"] = save_payslip(
+                        **payslip_fields(payslip_data, employee, status="draft")
                     )
-                )
+                except PayslipClosed as exc:
+                    messages.error(request, str(exc))
+                    return render(
+                        request,
+                        "payroll/payslip/create_payslip.html",
+                        {"individual_form": form},
+                    )
                 form = forms.PayslipForm()
                 messages.success(request, _("Payslip Saved"))
                 payslip = payslip_data["instance"]
@@ -1421,6 +1431,54 @@ def send_slip(request):
         return redirect(reverse("payslip-list"))
 
 
+def _pay_with(request, payslip, save_component):
+    """
+    Add a component to an open payslip and work it out again, as one step: when either
+    is refused, both are left as they were. Returns whether it was done; the messages
+    say why not.
+    """
+    employee = payslip.employee_id
+    try:
+        with transaction.atomic():
+            payslip = lock_open(payslip.pk)
+            save_component()
+            data = payroll_calculation(employee, payslip.start_date, payslip.end_date)
+            if not data:
+                raise ValidationError(
+                    _(
+                        "No active contract found for  {} during this payslip period"
+                    ).format(employee)
+                )
+            payslip = save_payslip(**payslip_fields(data, employee, status="draft"))
+            if payslip.sent_to_employee:  # not with these amounts
+                payslip.sent_to_employee = False
+                payslip.save()
+    except ValidationError as error:
+        messages.error(request, " ".join(error.messages))
+        return False
+    except (TaxComputationError, StructureConfigurationError) as error:
+        messages.error(request, str(error))
+        return False
+    messages.success(request, _("Payslip Saved"))
+    notify.send(
+        request.user.employee_get,
+        recipient=employee.employee_user_id,
+        verb=gettext_noop("Payslip has been generated for you."),
+        redirect=reverse("view-created-payslip", kwargs={"payslip_id": payslip.pk}),
+        icon="close",
+    )
+    return True
+
+
+def _cannot_pay_with(request, payslip):
+    """The answer for a payslip that this person or its state does not let be remade."""
+    if not holds_permission_on(request.user, "payroll.add_payslip", payslip):
+        return handle_no_permission(request)
+    if reason := why_closed(payslip):
+        return HorillaRedirect(request, message=reason)
+    return None
+
+
 @login_required
 @permission_required("payroll.add_allowance")
 def add_bonus(request):
@@ -1431,7 +1489,9 @@ def add_bonus(request):
     if payslip_id != "None" and payslip_id:
         instance = Payslip.find(payslip_id)
         if not instance:
-            return HorillaRedirect(request, _("Payslip not found"))
+            return HorillaRedirect(request, message=_("Payslip not found"))
+        if refused := _cannot_pay_with(request, instance):
+            return refused
         form = forms.PayslipAllowanceForm(
             initial={"employee_id": employee_id, "date": instance.start_date}
         )
@@ -1445,39 +1505,27 @@ def add_bonus(request):
         ).first()
         employee = Employee.objects.filter(id=employee_id).first()
         if form.is_valid():
-            form.save()
-            messages.success(request, _("Bonus Added"))
-            if payslip_id != "None" and payslip_id:
-                if contract and contract.contract_start_date <= instance.start_date:
-
-                    new_post_data = QueryDict(mutable=True)
-                    new_post_data.update(
-                        {
-                            "employee_id": instance.employee_id,
-                            "start_date": instance.start_date,
-                            "end_date": instance.end_date,
-                        }
-                    )
-                    instance.delete()
-                    create_payslip(request, new_post_data)
-                    payslip = Payslip.objects.filter(
-                        employee_id=instance.employee_id,
-                        start_date=instance.start_date,
-                        end_date=instance.end_date,
-                    ).first()
-                    return HorillaRedirect(
-                        request,
-                        redirect_to=reverse(
-                            "view-created-payslip", kwargs={"payslip_id": payslip.id}
-                        ),
-                    )
-                else:
-                    messages.warning(
-                        request,
-                        _(
-                            "No active contract found for  {} during this payslip period"
-                        ).format(employee),
-                    )
+            if payslip_id == "None":
+                form.save()
+                messages.success(request, _("Bonus Added"))
+            elif contract and contract.contract_start_date <= instance.start_date:
+                if _pay_with(request, instance, form.save):
+                    messages.success(request, _("Bonus Added"))
+                return HorillaRedirect(
+                    request,
+                    redirect_to=reverse(
+                        "view-created-payslip", kwargs={"payslip_id": instance.pk}
+                    ),
+                )
+            else:
+                form.save()
+                messages.success(request, _("Bonus Added"))
+                messages.warning(
+                    request,
+                    _(
+                        "No active contract found for  {} during this payslip period"
+                    ).format(employee),
+                )
             return HorillaRedirect(request)
 
     return render(
@@ -1494,7 +1542,11 @@ def add_deduction(request):
     payslip_id = request.GET.get("payslip_id")
     if not employee_id or not payslip_id:
         return HorillaRedirect(request, message=_("Missing required parameters."))
-    instance = Payslip.objects.get(id=payslip_id)
+    instance = Payslip.find(payslip_id)
+    if not instance:
+        return HorillaRedirect(request, message=_("Payslip not found"))
+    if refused := _cannot_pay_with(request, instance):
+        return refused
 
     if request.method == "POST":
         form = forms.PayslipDeductionForm(
@@ -1502,37 +1554,21 @@ def add_deduction(request):
             initial={"employee_id": employee_id, "one_time_date": instance.start_date},
         )
         if form.is_valid():
-            # Save the form to create the Deduction instance
-            deduction_instance = form.save(commit=False)
-            deduction_instance.only_show_under_employee = True
-            deduction_instance.save()
 
-            # Now that the Deduction instance is saved, add the related employees
-            deduction_instance.specific_employees.set([instance.employee_id_id])
-            deduction_instance.include_active_employees = False
-            deduction_instance.save()
+            def save_deduction():
+                deduction = form.save(commit=False)
+                deduction.only_show_under_employee = True
+                deduction.save()
+                # Now that it is saved, add the related employees
+                deduction.specific_employees.set([instance.employee_id_id])
+                deduction.include_active_employees = False
+                deduction.save()
 
-            # Now create new payslip by deleting existing payslip
-            new_post_data = QueryDict(mutable=True)
-            new_post_data.update(
-                {
-                    "employee_id": instance.employee_id,
-                    "start_date": instance.start_date,
-                    "end_date": instance.end_date,
-                }
-            )
-            instance.delete()
-            create_payslip(request, new_post_data)
-            payslip = Payslip.objects.filter(
-                employee_id=instance.employee_id,
-                start_date=instance.start_date,
-                end_date=instance.end_date,
-            ).first()
-
+            _pay_with(request, instance, save_deduction)
             return HorillaRedirect(
                 request,
                 redirect_to=reverse(
-                    "view-created-payslip", kwargs={"payslip_id": payslip.id}
+                    "view-created-payslip", kwargs={"payslip_id": instance.pk}
                 ),
             )
 

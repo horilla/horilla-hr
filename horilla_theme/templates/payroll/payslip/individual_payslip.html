@@ -79,8 +79,8 @@ working side by side, the CTC break down across the full width beneath them. On 
                     exactly the way changing status already does.
                     {% endcomment %}
                     <a id="payslipEditBtn"
-                       title="{% if instance.status == 'paid' %}{% trans 'A paid payslip cannot be edited' %}{% else %}{% trans 'Edit or add components' %}{% endif %}"
-                       {% if instance.status == "paid" %}aria-disabled="true" style="opacity:.4;pointer-events:none;cursor:not-allowed;"{% endif %}
+                       title="{% if instance.closed %}{{ instance.closed }}{% else %}{% trans 'Edit or add components' %}{% endif %}"
+                       {% if instance.closed %}aria-disabled="true" style="opacity:.4;pointer-events:none;cursor:not-allowed;"{% endif %}
                        hx-get="{% url 'edit-payslip-components' instance.id %}"
                        hx-target="#objectCreateModalTarget"
                        data-toggle="oh-modal-toggle"

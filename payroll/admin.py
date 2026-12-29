@@ -64,6 +64,21 @@ class FilingStatusAdmin(admin.ModelAdmin):
     form = FilingStatusAdminForm
 
 
+@admin.register(Payslip)
+class PayslipAdmin(admin.ModelAdmin):
+    """A paid or approved payslip is read here, not changed; see payslip_rules."""
+
+    def has_change_permission(self, request, obj=None):
+        if obj is not None and obj.closed:
+            return False
+        return super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        if obj is not None and obj.closed:
+            return False
+        return super().has_delete_permission(request, obj)
+
+
 @admin.register(Reimbursement)
 class ReimbursementAdmin(admin.ModelAdmin):
     """The decision on a claim is made on its own page, which also makes the payout."""
@@ -91,7 +106,6 @@ admin.site.register(TaxBracket)
 admin.site.register(Contract)
 admin.site.register(Allowance)
 admin.site.register(Deduction)
-admin.site.register(Payslip)
 admin.site.register(PayrollSettings)
 admin.site.register(LoanAccount)
 admin.site.register(ReimbursementrequestComment)
