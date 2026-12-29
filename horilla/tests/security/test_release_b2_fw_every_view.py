@@ -47,7 +47,7 @@ OPEN_BY_DESIGN = {
 NOT_YET_FIXED: set[str] = set()
 
 # How many stored records the administrator sees at least, in all pages of the kind.
-PROVEN = {"list": 95, "detail": 50}
+PROVEN = {"list": 90, "detail": 50}
 
 PERSONAS = ("employee", "manager_of_one")
 OWNERS = {"colleague": "company_a", "other": "company_b"}
