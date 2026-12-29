@@ -138,6 +138,7 @@ from recruitment.methods import (
     can_view_interview,
     can_view_recruitment,
     candidate_mail_log,
+    decide_candidate_document,
     manageable_candidates,
     recruitment_manages,
     visible_candidates,
@@ -5300,12 +5301,11 @@ def document_approve(request, id):
         request, document_obj.candidate_id, "recruitment.change_candidatedocument"
     ):
         return handle_no_permission(request)
-    if document_obj.document:
-        document_obj.status = "approved"
-        document_obj.save()
-        messages.success(request, _("Document request approved"))
+    refused = decide_candidate_document(request.user, document_obj, "approved")
+    if refused:
+        messages.error(request, refused)
     else:
-        messages.error(request, _("No document uploaded"))
+        messages.success(request, _("Document request approved"))
 
     return HorillaRedirect(request)
 
@@ -5333,11 +5333,13 @@ def document_reject(request, id):
         if request.method == "POST":
             form = CandidateDocumentRejectForm(request.POST, instance=document_obj)
             if form.is_valid():
-                instance = form.save(commit=False)
-                document_obj.reject_reason = instance.reject_reason
-                document_obj.status = "rejected"
-                document_obj.save()
-                messages.error(request, _("Document request rejected"))
+                refused = decide_candidate_document(
+                    request.user,
+                    document_obj,
+                    "rejected",
+                    form.cleaned_data["reject_reason"],
+                )
+                messages.error(request, refused or _("Document request rejected"))
 
                 return HorillaRedirect(request)
     else:

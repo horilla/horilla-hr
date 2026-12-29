@@ -3,6 +3,8 @@ horilla_api/api_views/offboarding/views.py
 """
 
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -14,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.methods import filtersubordinates
+from horilla.company_scope import holds_permission_on
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.offboarding.serializers import (
     EmployeeTaskSerializer,
@@ -29,6 +32,11 @@ from offboarding.filters import (
     PipelineEmployeeFilter,
     PipelineFilter,
     PipelineStageFilter,
+)
+from offboarding.methods import (
+    OWN_LETTER_IN_FORCE,
+    own_letter_in_force,
+    set_resignation_status,
 )
 from offboarding.models import (
     EmployeeTask,
@@ -387,6 +395,16 @@ class ResignationLetterGetCreateAPIView(APIView):
         serializer = ResignationLetterSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
+    @staticmethod
+    def set_status(request, letter, wanted):
+        """Take the decision ``wanted``; a refusal undoes the whole request."""
+        if wanted == letter.status:
+            return
+        _letter, refused = set_resignation_status(request.user, letter, wanted)
+        if refused:
+            raise ValidationError(refused)
+        letter.refresh_from_db()
+
     @permission_required("offboarding.add_resignationletter")
     def post(self, request, employee_id=None, **kwargs):
         data = request.data.copy()
@@ -398,8 +416,24 @@ class ResignationLetterGetCreateAPIView(APIView):
             data["employee_id_write"] = employee_id
         serializer = ResignationLetterSerializer(data=data)
         if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data, status=status.HTTP_201_CREATED)
+            # A new letter waits; another status is a decision on it.
+            wanted = serializer.validated_data.get("status", "requested")
+            if wanted != "requested" and not holds_permission_on(
+                request.user,
+                "offboarding.change_resignationletter",
+                serializer.validated_data.get("employee_id"),
+            ):
+                return Response({"error": _("No permission")}, status=403)
+            try:
+                with transaction.atomic():
+                    letter = serializer.save(status="requested")
+                    self.set_status(request, letter, wanted)
+            except ValidationError as error:
+                return Response({"error": error.messages[0]}, status=400)
+            return Response(
+                ResignationLetterSerializer(letter).data,
+                status=status.HTTP_201_CREATED,
+            )
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -427,8 +461,26 @@ class ResignationLetterGetUpdateDeleteAPIView(APIView):
             letter, data=request.data, partial=True
         )
         if serializer.is_valid():
-            serializer.save()
-            return Response(serializer.data, status=200)
+            values = serializer.validated_data
+            if values.get("employee_id", letter.employee_id) != letter.employee_id:
+                return Response(
+                    {"error": _("The employee of a letter cannot be changed.")},
+                    status=400,
+                )
+            try:
+                with transaction.atomic():
+                    stored = ResignationLetter._base_manager.select_for_update().get(
+                        pk=letter.pk
+                    )
+                    serializer.instance = stored
+                    wanted = values.get("status", stored.status)
+                    letter = serializer.save(status=stored.status)
+                    ResignationLetterGetCreateAPIView.set_status(
+                        request, letter, wanted
+                    )
+            except ValidationError as error:
+                return Response({"error": error.messages[0]}, status=400)
+            return Response(ResignationLetterSerializer(letter).data, status=200)
         return Response(serializer.errors, status=400)
 
     @permission_required("offboarding.delete_resignationletter")
@@ -436,6 +488,8 @@ class ResignationLetterGetUpdateDeleteAPIView(APIView):
         letter = object_check(ResignationLetter, pk)
         if letter is None:
             return Response({"error": _("ResignationLetter not found")}, status=404)
+        if own_letter_in_force(request.user, letter):
+            return Response({"error": OWN_LETTER_IN_FORCE}, status=400)
         try:
             letter.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)

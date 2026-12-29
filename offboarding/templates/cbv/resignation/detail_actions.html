@@ -1,8 +1,8 @@
-{% load i18n %}
+{% load i18n basefilters %}
 {# Detail popup actions: labelled buttons, same layout as the other detail views    #}
 {# (e.g. compensatory leave). Same rules as the list's Actions column.             #}
 <div class="flex items-center gap-2 flex-wrap" onclick="event.stopPropagation()">
-    {% if perms.offboarding.change_resignationletter %}
+    {% if perms.offboarding.change_resignationletter and request.user|may_decide:instance %}
         {# display:contents keeps the form's buttons in the same flex row as Edit/Delete #}
         <form
             hx-post="{% url 'update-letter-status' %}"
