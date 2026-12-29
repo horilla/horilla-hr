@@ -9,6 +9,7 @@ from django.urls import reverse
 from asset.models import AssetAssignment
 from attendance.models import Attendance
 from base import request_decisions
+from base.methods import decided_request_locked
 from base.models import Department, Roster, WorkTypeRequest
 from employee.models import EmployeeWorkInformation
 from helpdesk.models import DepartmentManager
@@ -86,6 +87,41 @@ class SwapTests(RequestCase):
         record.refresh_from_db()
         self.assertEqual(record.requested_date, TODAY + ONE_DAY)
         self.assertFalse(record.reallocate_approved)
+
+    def test_a_no_stays_when_the_days_change(self):
+        record = self.asked("cancel")
+        for way in ("api", "page"):
+            with self.subTest(way):
+                self.edits(record, self.colleague, TODAY + ONE_DAY)[way]()
+                record.refresh_from_db()
+                self.assertEqual(record.requested_date, TODAY + ONE_DAY)
+                self.assertTrue(record.reallocate_canceled)
+
+    def test_an_edit_is_not_saved_over_an_answer(self):
+        locked = "base.cbv.shift_request.decided_request_locked"
+        for way in ("api", "page"):
+            with self.subTest(way):
+                record = self.shift(self.report, reallocate_to=self.colleague)
+
+                def say_no():
+                    request_decisions.answer_reallocation(
+                        self.users["colleague"], record, available=False
+                    )
+
+                def say_no_first(*args, **kwargs):
+                    say_no()
+                    return decided_request_locked(*args, **kwargs)
+
+                late = (
+                    after_reading(ShiftRequestSerializer, say_no)
+                    if way == "api"
+                    else mock.patch(locked, say_no_first)
+                )
+                with late:
+                    self.edits(record, self.colleague)[way]()
+                record.refresh_from_db()
+                self.assertTrue(record.reallocate_canceled)
+                record.delete()
 
     def test_control_the_answer_stays_with_an_unchanged_request(self):
         record = self.asked()

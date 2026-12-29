@@ -108,12 +108,29 @@ def _locked(record):
     return row
 
 
+def decision_of(record):
+    """The decision on ``record``, and for a shift swap the answer of the person asked."""
+    return tuple(
+        getattr(record, name, False)
+        for name in (
+            "approved",
+            "canceled",
+            "reallocate_approved",
+            "reallocate_canceled",
+        )
+    )
+
+
 def lock_waiting(record):
     """
-    Whether the stored request still waits. Its row stays locked for the transaction this
-    is called in, so an edit is not saved over a decision made in the meantime.
+    Whether the stored request still waits, with the answer that ``record`` was read with.
+    Its row stays locked for the transaction this is called in, so an edit is not saved
+    over a decision or an answer made in the meantime.
     """
-    return not (record := _locked(record)).approved and not record.canceled
+    stored = _locked(record)
+    return not (stored.approved or stored.canceled) and decision_of(
+        stored
+    ) == decision_of(record)
 
 
 def _locked_work_info(record):

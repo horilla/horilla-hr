@@ -2552,14 +2552,15 @@ def decided_request_locked(user, model, pk, perm, edited=None):
     """
     if not pk:
         return False
+    from base.request_decisions import decision_of
+
     stored = model._base_manager.select_for_update().filter(pk=pk).first()
-    if stored is None or not (stored.approved or stored.canceled):
+    if stored is None:
         return False
-    if edited is not None and (stored.approved, stored.canceled) != (
-        edited.approved,
-        edited.canceled,
-    ):
+    if edited is not None and decision_of(stored) != decision_of(edited):
         return True
+    if not (stored.approved or stored.canceled):
+        return False
     return not (
         user.has_perm(perm)
         and may_decide(user, stored)

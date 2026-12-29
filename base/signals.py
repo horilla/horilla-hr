@@ -123,10 +123,10 @@ def follow_a_changed_shift_request(sender, instance, raw, **kwargs):
     changed = any(
         getattr(stored, name) != getattr(instance, name) for name in SHIFT_REQUEST_DAYS
     )
-    if stored.reallocate_to_id != instance.reallocate_to_id or (
-        changed and not stored.approved
-    ):
+    if stored.reallocate_to_id != instance.reallocate_to_id:
         instance.reallocate_approved = instance.reallocate_canceled = False
+    elif changed and not stored.approved:
+        instance.reallocate_approved = False  # a no stays a no
     if stored.shift_changed and changed:
         from base.roster_writers import remove_request_rows
 
