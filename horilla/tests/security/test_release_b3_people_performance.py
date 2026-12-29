@@ -111,6 +111,37 @@ class ProgressTests(WorkPmsCase):
     def test_somebody_else_does_not_report(self):
         self.assertEqual(set(self.reaches("employee", True).values()), {False})
 
+    def test_the_controls_follow_the_rule(self):
+        from django.contrib.sessions.backends.db import SessionStore
+        from django.test import RequestFactory
+
+        from horilla.horilla_middlewares import _thread_locals
+
+        before = getattr(_thread_locals, "request", None)
+        self.addCleanup(setattr, _thread_locals, "request", before)
+        for persona, switch, offered in (
+            ("colleague", False, False),
+            ("colleague", True, True),
+            ("manager_of_one", False, True),
+        ):
+            self.switch(switch)
+            request = RequestFactory().get("/")
+            request.session = SessionStore()
+            request.session.create()
+            request.user = type(self.users[persona]).objects.get(
+                pk=self.users[persona].pk
+            )
+            _thread_locals.request = request
+            own = EmployeeObjective.objects.get(pk=self.own.pk)
+            item = type(self.item).objects.get(pk=self.item.pk)
+            for html in (
+                own.status_col(),
+                item.status_col(),
+                str(item.get_current_value_col()),
+            ):
+                with self.subTest(persona=persona, switch=switch, html=html[:40]):
+                    self.assertEqual("<select" in html or "<input" in html, offered)
+
     def test_unknown_status_and_value_are_refused(self):
         self.post(
             "manager_of_one",
