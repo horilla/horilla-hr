@@ -39,7 +39,7 @@
     {% endif %}
 
     {% if perms.payroll.change_reimbursement %}
-        {% if instance.status == 'requested' %}
+        {% if instance.status == 'requested' and may_approve %}
             <button
                 type="button"
                 title="{% trans 'Approve' %}"

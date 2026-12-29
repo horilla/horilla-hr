@@ -21,7 +21,7 @@ from base.forms import Form, ModelForm
 from base.methods import export_field_label, reload_queryset
 from base.models import Company
 from employee.filters import EmployeeFilter
-from employee.models import BonusPoint, Employee
+from employee.models import Employee
 from horilla import horilla_middlewares
 from horilla.company_scope import rows_in_company
 from horilla.horilla_middlewares import _thread_locals
@@ -30,6 +30,7 @@ from horilla_widgets.forms import HorillaForm, default_select_option_template
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 from notifications.signals import notify
+from payroll.methods.claims import quantity_problems
 from payroll.models import tax_models as models
 from payroll.models.models import (
     Allowance,
@@ -1996,6 +1997,8 @@ class ReimbursementForm(ModelForm):
         # after creation, so there's nothing to pick here either.
         if self.fixed_type or self.instance.pk:
             self.fields["type"].widget = forms.HiddenInput()
+        if self.instance.pk:
+            self.fields["type"].disabled = True
 
         self.exclude_fields_by_type(exclude_fields)
 
@@ -2021,12 +2024,11 @@ class ReimbursementForm(ModelForm):
 
     def exclude_fields_by_type(self, exclude_fields):
         """Determine which fields to exclude based on type."""
-        type = (
-            self.data.get("type")
-            if self.data
-            else (self.fixed_type or (self.instance.type if self.instance else None))
-        )
         is_edit = self.instance and self.instance.pk
+        if is_edit:
+            type = self.instance.type
+        else:
+            type = self.data.get("type") if self.data else self.fixed_type
 
         if type == "reimbursement" and (is_edit or self.data or self.fixed_type):
             exclude_fields += [
@@ -2057,78 +2059,29 @@ class ReimbursementForm(ModelForm):
     def clean(self):
         cleaned_data = super().clean()
 
-        type_ = cleaned_data.get("type")
-        employee = cleaned_data.get("employee_id")
-
-        if not type_ or not employee:
+        kind = cleaned_data.get("type")
+        if "employee_id" in self.fields:
+            owner = cleaned_data.get("employee_id")
+        elif self.instance.pk:
+            owner = self.instance.employee_id
+        else:
+            # The field is left out for a person who files own claims only.
+            owner = self.instance.employee_id = self.request.user.employee_get
+        if not kind or not owner:
             return cleaned_data
 
-        if type_ == "bonus_encashment":
-            bonus_to_encash = (
-                self.instance.bonus_to_encash
-                if self.instance.pk
-                else cleaned_data.get("bonus_to_encash")
-            )
-            available_points = BonusPoint.objects.filter(employee_id=employee).first()
-
-            if bonus_to_encash is not None:
-                if bonus_to_encash <= 0:
-                    self.add_error(
-                        "bonus_to_encash", "Points must be greater than zero to redeem."
-                    )
-                elif not available_points or available_points.points < bonus_to_encash:
-                    self.add_error(
-                        "bonus_to_encash", "Not enough bonus points to redeem"
-                    )
-
-        elif type_ == "leave_encashment":
-            leave_type = (
-                self.instance.leave_type_id
-                if self.instance.pk
-                else cleaned_data.get("leave_type_id")
-            )
-            cfd_to_encash = (
-                self.instance.cfd_to_encash
-                if self.instance.pk
-                else cleaned_data.get("cfd_to_encash", 0)
-            )
-            ad_to_encash = (
-                self.instance.ad_to_encash
-                if self.instance.pk
-                else cleaned_data.get("ad_to_encash", 0)
-            )
-
-            if not leave_type:
-                self.add_error("leave_type_id", "This field is required")
-            else:
-                encashable = self.get_encashable_leaves(employee)
-                if leave_type not in encashable:
-                    self.add_error("leave_type_id", "This leave type is not encashable")
-                else:
-                    AvailableLeave = get_horilla_model_class("leave", "availableleave")
-                    available_leave = AvailableLeave.objects.filter(
-                        leave_type_id=leave_type, employee_id=employee
-                    ).first()
-
-                    if available_leave:
-                        if cfd_to_encash < 0:
-                            self.add_error(
-                                "cfd_to_encash", _("Value can't be negative.")
-                            )
-                        elif cfd_to_encash > available_leave.carryforward_days:
-                            self.add_error(
-                                "cfd_to_encash",
-                                _("Not enough carryforward days to redeem"),
-                            )
-
-                        if ad_to_encash < 0:
-                            self.add_error(
-                                "ad_to_encash", _("Value can't be negative.")
-                            )
-                        elif ad_to_encash > available_leave.available_days:
-                            self.add_error(
-                                "ad_to_encash", _("Not enough available days to redeem")
-                            )
+        problems = quantity_problems(
+            kind,
+            owner,
+            amount=cleaned_data.get("amount"),
+            points=cleaned_data.get("bonus_to_encash"),
+            leave_type=cleaned_data.get("leave_type_id"),
+            days=cleaned_data.get("ad_to_encash"),
+            carried=cleaned_data.get("cfd_to_encash"),
+        )
+        for field, message in problems.items():
+            if field not in self.errors:
+                self.add_error(field if field in self.fields else None, message)
 
         return cleaned_data
 

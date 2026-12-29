@@ -1,6 +1,7 @@
 from typing import Any
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.http import HttpResponse
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
@@ -571,7 +572,11 @@ class ReimbursementsFormView(HorillaFormView):
                 message = _("%(title)s updated successfully") % {"title": title}
             else:
                 message = _("%(title)s created successfully") % {"title": title}
-            form.save()
+            try:
+                form.save()
+            except ValidationError as error:  # decided while the form was open
+                messages.error(self.request, " ".join(error.messages))
+                return self.HttpResponse()
             messages.success(self.request, message)
             return self.HttpResponse()
         return super().form_valid(form)

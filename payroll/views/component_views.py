@@ -18,6 +18,8 @@ import pandas as pd
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Sum
 from django.http import HttpResponse, HttpResponseRedirect, JsonResponse, QueryDict
 from django.shortcuts import redirect, render
@@ -41,6 +43,7 @@ from base.methods import (
     get_next_month_same_date,
     get_nth_month_same_date,
     has_export_access,
+    parse_id_list,
     sortby,
 )
 from base.models import Company
@@ -72,6 +75,7 @@ from payroll.filters import (
 )
 from payroll.forms import component_forms as forms
 from payroll.methods.access import can_edit_reimbursement, can_view_reimbursement
+from payroll.methods.claims import ClaimNotFound, decide_claim
 from payroll.methods.deductions import create_deductions
 from payroll.methods.methods import paginator_qry, payslip_fields, save_payslip
 from payroll.methods.payroll_run import (  # noqa: F401  (re-exported for callers)
@@ -1881,9 +1885,13 @@ def create_reimbursement(request):
     if request.method == "POST":
         form = forms.ReimbursementForm(request.POST, request.FILES, instance=instance)
         if form.is_valid():
-            form.save()
-            messages.success(request, _("Reimbursement saved successfully"))
-            return HorillaRedirect(request)
+            try:
+                form.save()
+            except ValidationError as error:  # decided while the form was open
+                form.add_error(None, error.messages)
+            else:
+                messages.success(request, _("Reimbursement saved successfully"))
+                return HorillaRedirect(request)
     else:
         form = forms.ReimbursementForm(instance=instance)
 
@@ -2037,44 +2045,35 @@ def approve_reimbursements(request):
         return HorillaRedirect(request, message=_("Missing required parameters."))
     if status == "canceled":
         status = "rejected"
-    amount_text = request.POST.get("amount") or request.GET.get("amount")
-    amount = eval_validate(amount_text) if amount_text else 0
-    amount = max(0, amount)
-    reimbursements = Reimbursement.objects.filter(id__in=ids)
-    if status and len(status):
-        for reimbursement in reimbursements:
-            if reimbursement.type == "leave_encashment":
-                reimbursement.amount = amount
-            elif reimbursement.type == "bonus_encashment":
-                reimbursement.amount = amount
-
-            emp = reimbursement.employee_id
-            reimbursement.status = status
-            reimbursement.save()
-            if reimbursement.status == "requested":
-                if not (messages.get_messages(request)._queued_messages):
-                    messages.info(request, _("Please check the data you provided."))
-            else:
-                messages.success(
-                    request,
-                    _(f"Request {reimbursement.get_status_display()} successfully"),
-                )
-        if status == "rejected":
-            notify.send(
-                request.user.employee_get,
-                recipient=emp.employee_user_id,
-                verb=gettext_noop("Your reimbursement request has been rejected."),
-                redirect=reverse("view-reimbursement") + f"?id={reimbursement.id}",
-                icon="checkmark",
-            )
-        else:
-            notify.send(
-                request.user.employee_get,
-                recipient=emp.employee_user_id,
-                verb=gettext_noop("Your reimbursement request has been approved."),
-                redirect=reverse("view-reimbursement") + f"?id={reimbursement.id}",
-                icon="checkmark",
-            )
+    if status not in ("approved", "rejected"):
+        return HorillaRedirect(request, message=_("This is not a valid status."))
+    amount = request.POST.get("amount") or request.GET.get("amount")
+    verb = (
+        gettext_noop("Your reimbursement request has been rejected.")
+        if status == "rejected"
+        else gettext_noop("Your reimbursement request has been approved.")
+    )
+    for claim_id in parse_id_list(ids):
+        try:
+            claim = decide_claim(request.user, claim_id, status, amount)
+        except ClaimNotFound:
+            messages.error(request, _("Reimbursement request not found."))
+            continue
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+            continue
+        messages.success(
+            request,
+            _("Request %(status)s successfully")
+            % {"status": claim.get_status_display()},
+        )
+        notify.send(
+            request.user.employee_get,
+            recipient=claim.employee_id.employee_user_id,
+            verb=verb,
+            redirect=reverse("view-reimbursement") + f"?id={claim.id}",
+            icon="checkmark",
+        )
     if request.headers.get("HX-Request"):
         response = HttpResponse("", status=200)
         response["HX-Trigger"] = json.dumps(
@@ -2092,18 +2091,29 @@ def delete_reimbursements(request):
     This method is used to delete the reimbursements
     """
     ids = request.GET.getlist("ids")
-    reimbursements = Reimbursement.objects.filter(id__in=ids).select_related(
-        "employee_id__employee_user_id"
-    )
+    reimbursements = Reimbursement.objects.filter(
+        id__in=parse_id_list(ids)
+    ).select_related("employee_id__employee_user_id")
     recipients = []
     seen_user_ids = set()
+    deleted = 0
     for reimbursement in reimbursements:
+        if not holds_permission_on(
+            request.user, "payroll.delete_reimbursement", reimbursement
+        ):
+            continue
+        try:
+            reimbursement.delete()
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+            continue
+        deleted += 1
         recipient = getattr(reimbursement.employee_id, "employee_user_id", None)
         if recipient and recipient.id not in seen_user_ids:
             recipients.append(recipient)
             seen_user_ids.add(recipient.id)
-    reimbursements.delete()
-    messages.success(request, _("Reimbursements deleted"))
+    if deleted:
+        messages.success(request, _("Reimbursements deleted"))
     if recipients:
         notify.send(
             request.user.employee_get,

@@ -10,9 +10,8 @@ from datetime import date, datetime, timedelta
 
 from django import forms
 from django.apps import apps
-from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.http import QueryDict
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -38,10 +37,11 @@ from base.models import (
     validate_time_format,
 )
 from employee.methods.duration_methods import strtime_seconds
-from employee.models import BonusPoint, Employee, EmployeeWorkInformation
+from employee.models import Employee, EmployeeWorkInformation
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel, upload_path
+from horilla.own_request import OWN_REQUEST, decide, employee_of, may_decide
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
 from payroll.methods.proration import BASIS_CHOICES
@@ -4463,6 +4463,8 @@ class Reimbursement(HorillaModel):
         ordering = ["-id"]
 
     def save(self, *args, **kwargs) -> None:
+        from payroll.methods import claims
+
         request = getattr(horilla_middlewares._thread_locals, "request", None)
         encashment_settings = EncashmentGeneralSettings.objects.first()
         amount_for_leave = 1
@@ -4495,135 +4497,43 @@ class Reimbursement(HorillaModel):
                 ) * amount_for_leave
             self.cfd_to_encash = max((round(self.cfd_to_encash * 2) / 2), 0)
             self.ad_to_encash = max((round(self.ad_to_encash * 2) / 2), 0)
-            assigned_leave = self.leave_type_id.employee_available_leave.filter(
-                employee_id=self.employee_id
-            ).first()
         if self.type == "bonus_encashment":
             if self.status == "requested":
                 self.amount = (self.bonus_to_encash) * amount_for_bonus
-        if self.status != "approved" or self.allowance_id is None:
+        with transaction.atomic():
+            stored = None if self._state.adding else claims.lock_claim(self.pk)
+            old = stored.status if stored else "requested"
+            if stored:
+                # The copy in hand can be older than the payout of the claim.
+                self.allowance_id_id = stored.allowance_id_id
+            if old != self.status:
+                claims.check_next(old, self.status)
+                if self.status == "approved":
+                    self.allowance_id = claims.pay_out(self)
+                    if request and self.approved_by is None:
+                        self.approved_by = employee_of(request.user)
+                elif old == "approved":
+                    claims.take_back(stored)
+                    self.allowance_id = self.approved_by = None
+            elif old == "approved":
+                return
             super().save(*args, **kwargs)
-            if self.status == "approved" and self.allowance_id is None:
-                if self.type == "reimbursement":
-                    proceed = True
-                elif self.type == "bonus_encashment":
-                    proceed = False
-                    bonus_points = BonusPoint.objects.get(employee_id=self.employee_id)
-                    if bonus_points.points >= self.bonus_to_encash:
-                        proceed = True
-                        bonus_points.points -= self.bonus_to_encash
-                        bonus_points.reason = "bonus points has been redeemed."
-                        bonus_points.save()
-                    else:
-                        request = getattr(
-                            horilla_middlewares._thread_locals, "request", None
-                        )
-                        if request:
-                            messages.info(
-                                request,
-                                "The employee don't have that much bonus points to encash.",
-                            )
-                else:
-                    proceed = False
-                    if assigned_leave:
-                        available_days = assigned_leave.available_days
-                        carryforward_days = assigned_leave.carryforward_days
-                        if (
-                            available_days >= self.ad_to_encash
-                            and carryforward_days >= self.cfd_to_encash
-                        ):
-                            proceed = True
-                            assigned_leave.available_days = (
-                                available_days - self.ad_to_encash
-                            )
-                            assigned_leave.carryforward_days = (
-                                carryforward_days - self.cfd_to_encash
-                            )
-                            assigned_leave.save()
-                        else:
-                            request = getattr(
-                                horilla_middlewares._thread_locals, "request", None
-                            )
-                            if request:
-                                messages.info(
-                                    request,
-                                    _(
-                                        "The employee don't have that much leaves \
-                                        to encash in CFD / Available days"
-                                    ),
-                                )
-
-                if proceed:
-                    from payroll.system_components import policy_fields
-
-                    reimbursement = Allowance()
-                    reimbursement.one_time_date = self.allowance_on
-                    reimbursement.title = self.title
-                    reimbursement.only_show_under_employee = True
-                    reimbursement.include_active_employees = False
-                    reimbursement.amount = self.amount
-
-                    # An expense paid back, leave cashed in and bonus points
-                    # cashed in are three different things for tax, and all
-                    # three came through here inheriting is_taxable=True
-                    # because nothing set it. Each now follows its own
-                    # standard component.
-                    for field, value in policy_fields(
-                        (
-                            self.type
-                            if self.type
-                            in {
-                                "reimbursement",
-                                "leave_encashment",
-                                "bonus_encashment",
-                            }
-                            else "reimbursement"
-                        ),
-                        employee=self.employee_id,
-                    ).items():
-                        setattr(reimbursement, field, value)
-
-                    reimbursement.save()
-                    reimbursement.include_active_employees = False
-                    reimbursement.specific_employees.add(self.employee_id)
-                    reimbursement.save()
-                    self.allowance_id = reimbursement
-                    if request:
-                        self.approved_by = request.user.employee_get
-                else:
-                    self.status = "requested"
-                super().save(*args, **kwargs)
-            elif self.status == "rejected" and self.allowance_id is not None:
-                cfd_days = self.cfd_to_encash
-                available_days = self.ad_to_encash
-                if self.type == "leave encashment":
-                    if assigned_leave:
-                        assigned_leave.available_days = (
-                            assigned_leave.available_days + available_days
-                        )
-                        assigned_leave.carryforward_days = (
-                            assigned_leave.carryforward_days + cfd_days
-                        )
-                        assigned_leave.save()
-                    self.allowance_id.delete()
 
     def delete(self, *args, **kwargs):
-        request = getattr(horilla_middlewares._thread_locals, "request", None)
-        if self.status == "approved":
-            message = messages.info(
-                request,
-                _(
-                    f"{self.title} is in approved state,\
-                    it cannot be deleted"
-                ),
-            )
-        else:
-            if self.allowance_id:
-                self.allowance_id.delete()
-            super().delete(*args, **kwargs)
-            message = messages.success(request, _("Reimbursement deleted"))
+        """An approved claim is rejected first; that takes its payout back."""
+        from payroll.methods import claims
 
-        return message
+        with transaction.atomic():
+            stored = claims.lock_claim(self.pk)
+            if stored and stored.status == "approved":
+                raise ValidationError(
+                    _("%(title)s is approved. Reject it before you delete it."),
+                    params={"title": stored.title},
+                )
+            if stored and stored.allowance_id_id:
+                claims.take_back(stored)
+                self.allowance_id = None
+            return super().delete(*args, **kwargs)
 
     def __str__(self):
         return f"{self.title}"
@@ -4661,7 +4571,7 @@ class Reimbursement(HorillaModel):
 
         return render_template(
             path="cbv/reimbursements/actions.html",
-            context={"instance": self},
+            context={"instance": self, "may_approve": self.may_be_approved()},
         )
 
     def amount_col(self):
@@ -4684,6 +4594,11 @@ class Reimbursement(HorillaModel):
             context={"instance": self},
         )
 
+    def may_be_approved(self):
+        """The person who looks at the claim is somebody else (or a superuser)."""
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        return user is not None and may_decide(user, self)
+
     def detail_action_col(self):
         """
         This method for get custom column for actions in detail .
@@ -4691,7 +4606,7 @@ class Reimbursement(HorillaModel):
 
         return render_template(
             path="cbv/reimbursements/detail_actions.html",
-            context={"instance": self},
+            context={"instance": self, "may_approve": self.may_be_approved()},
         )
 
     def reimbursements_detail_view(self):
