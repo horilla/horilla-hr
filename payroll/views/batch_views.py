@@ -233,9 +233,9 @@ def batch_delete(request, batch_id):
 
     A paid run is refused: it is the record of money that left the business,
     and correcting it means another run. So is an approved one, until it is sent
-    back to review, and one with a payslip that is paid already. Everything short of that is a draft
-    somebody ran to see what it looked like, and being unable to throw one away
-    is how a list fills with runs nobody trusts.
+    back to review, and one with a payslip that is paid already. Everything
+    short of that is a draft somebody ran to see what it looked like, and being
+    unable to throw one away is how a list fills with runs nobody trusts.
 
     The payslips go too. They are only in the database because this run put
     them there, and leaving them behind would orphan them into a payslip list

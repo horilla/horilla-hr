@@ -284,6 +284,19 @@ class BatchTests(PayslipCase):
             self.assertFalse(self.exists(batch))
             self.assertEqual(self.state(payslip), [])
 
+    def test_the_delete_dialog_leaves_a_closed_batch(self):
+        yes = {"action": "on", "revert": "on", "confirm": "on"}
+        for status, stays in (("approved", True), ("paid", True), ("draft", False)):
+            with self.subTest(status=status):
+                batch = self.batch(status)
+                payslip = self.payslip("confirmed", batch)
+                query = f"?pk={batch.pk}&model=payroll.PayrollBatch"
+                self.post("generic-delete", yes, query=query)
+                self.assertEqual(self.exists(batch), stays)
+                payslip.refresh_from_db()
+                self.assertEqual(payslip.payroll_batch_id == batch.pk, stays)
+                Payslip._base_manager.all().delete()
+
     def test_the_payment_of_a_single_payslip_survives_the_batch(self):
         """Cancelling or reopening the batch does not turn a paid payslip into a draft."""
         for wanted in ("cancelled", "review", "approved"):
