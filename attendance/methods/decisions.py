@@ -52,10 +52,12 @@ class Refused(Exception):
 def _locked(attendance):
     from attendance.models import Attendance
 
-    # The plain manager: a lock does not go together with the joins of the company manager.
+    # The plain manager and an own order: PostgreSQL refuses a lock together with the joins
+    # of the company manager or of the usual order, which is by the employee's name.
     row = (
         Attendance._base_manager.select_for_update()
         .filter(pk=getattr(attendance, "pk", attendance))
+        .order_by("pk")
         .first()
     )
     if row is None:

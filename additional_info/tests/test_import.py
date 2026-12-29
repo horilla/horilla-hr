@@ -157,7 +157,8 @@ class ColumnTests(TestCase):
     def test_the_options_are_offered_on_the_review_page(self):
         make_dropdown()
         self.assertEqual(
-            EMPLOYEES.suggestions()["additional:Blood Group"], ["A+", "B+", "O-"]
+            EMPLOYEES.suggestions(Context())["additional:Blood Group"],
+            ["A+", "B+", "O-"],
         )
 
 

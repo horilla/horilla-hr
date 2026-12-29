@@ -1033,6 +1033,7 @@ class Attendance(HorillaModel):
                 row["pk"]: row
                 for row in cls._base_manager.select_for_update()
                 .filter(pk__in=[att.pk for att in attendances])
+                .order_by("pk")  # the usual order joins a table, which cannot be locked
                 .values(
                     "pk",
                     "attendance_overtime_approve",

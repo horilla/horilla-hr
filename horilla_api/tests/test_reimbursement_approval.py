@@ -24,6 +24,7 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from employee.models import BonusPoint
 from horilla.testkit import make_company, make_employee, make_user
 from payroll.models.models import Reimbursement
 
@@ -90,7 +91,11 @@ class ReimbursementApprovalIntegrityTests(TestCase):
     def test_encashment_amount_is_still_settable(self):
         """The legitimate exception -- an encashment payout is computed at
         approval time, not claimed. Removing this would break the feature."""
+        BonusPoint.objects.update_or_create(
+            employee_id=self.claimant, defaults={"points": 20}
+        )
         claim = self._claim(claim_type="bonus_encashment", amount=0)
+        type(claim).objects.filter(pk=claim.pk).update(bonus_to_encash=5)
         response = self.client.post(
             ENDPOINT.format(claim.id),
             {"status": "approved", "amount": "250"},
