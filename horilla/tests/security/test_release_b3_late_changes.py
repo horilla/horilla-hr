@@ -6,11 +6,11 @@ from unittest import mock
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
-from asset.models import AssetAssignment, AssetRequest
+from asset.models import AssetAssignment
 from attendance.models import Attendance
 from base import request_decisions
 from base.models import Department, Roster, WorkTypeRequest
-from employee.models import Employee
+from employee.models import EmployeeWorkInformation
 from helpdesk.models import DepartmentManager
 from horilla.tests.security.test_release_b3_people_requests import DAY as ONE_DAY
 from horilla.tests.security.test_release_b3_people_requests import TODAY, RequestCase
@@ -412,3 +412,32 @@ class DepartmentManagerTests(SharedRecordCase):
                         ),
                         {person.pk, self.other.pk},
                     )
+
+    def test_a_manager_without_a_company_is_replaced(self):
+        self.hr_role.permissions.add(
+            *Permission.objects.filter(codename__in=["change_department"])
+        )
+        department = Department.objects.create(department="Own")
+        department.company_id.set([self.company_a])
+        for selected in (self.company_a, "all"):
+            with self.subTest(selected=str(selected)):
+                DepartmentManager._base_manager.all().delete()
+                EmployeeWorkInformation._base_manager.filter(
+                    employee_id=self.colleague
+                ).update(company_id=None)
+                DepartmentManager.objects.create(
+                    department=department, manager=self.colleague
+                )
+                self.selected(selected).post(
+                    reverse("settings-department-update", args=[department.pk]),
+                    {
+                        "department": "Own",
+                        "company_id": [self.company_a.pk],
+                        "manager": self.adm.pk,
+                    },
+                    **self.HTMX,
+                )
+                managers = DepartmentManager.objects.entire().filter(
+                    department=department
+                )
+                self.assertIn(self.adm.pk, managers.values_list("manager", flat=True))
