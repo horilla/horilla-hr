@@ -2,8 +2,8 @@
 Every treatment, end to end, on the real punch endpoints: the browser's clock in and clock out, and the
 mobile punch check, with a fence and an IP list both switched on and an employee set to each treatment.
 
-The browser checks the place and the network; the mobile app only the place (its network is checked only when
-a treatment asks for it, which the employee treatments do not yet).
+The browser checks the place and the network; so does the mobile app, unless the company leaves the network out
+for it, and then only the place counts there.
 """
 
 from django.contrib.messages import get_messages
@@ -35,7 +35,7 @@ def web_allows(mode, place_ok, network_ok):
 
 
 def mobile_allows(mode, place_ok):
-    """The network is not checked on mobile, so only what is left of the treatment counts."""
+    """The network is left out on mobile, so only what is left of the treatment counts."""
     return {
         NONE: True,
         ALL: place_ok,
@@ -99,6 +99,18 @@ class TreatmentEndToEndTests(LegacyBase):
                         self.assertEqual(closed, web_allows(mode, place_ok, network_ok))
 
     def test_the_mobile_punch_follows_the_treatment(self):
+        # the request of ``api_denial`` comes from an address outside the network
+        for mode in (ALL, ANY, LOCATION, NETWORK, NONE):
+            for place, place_ok in ((INSIDE, True), (OUTSIDE, False)):
+                with self.subTest(mode=mode, place=place_ok):
+                    self.treat(mode)
+                    denial = self.api_denial(place)
+                    self.assertEqual(denial is None, web_allows(mode, place_ok, False))
+                    if denial is not None:
+                        self.assertEqual(denial.status_code, 400)
+
+    def test_the_mobile_punch_when_the_company_leaves_the_network_out(self):
+        PunchTreatment.objects.create(company_id=self.acme, check_ip_on_mobile=False)
         for mode in (ALL, ANY, LOCATION, NETWORK, NONE):
             for place, place_ok in ((INSIDE, True), (OUTSIDE, False)):
                 with self.subTest(mode=mode, place=place_ok):

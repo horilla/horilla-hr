@@ -257,7 +257,7 @@ class ValidationTests(TestCase):
         treatment = PunchTreatment.objects.create(company_id=self.company)
         self.assertEqual(treatment.mode, PunchTreatment.ANY)
         self.assertEqual(PunchTreatment.DEFAULT_MODE, PunchTreatment.ANY)
-        self.assertFalse(treatment.check_ip_on_mobile)
+        self.assertTrue(treatment.check_ip_on_mobile)
         self.assertFalse(treatment.is_assigned())
 
     def test_the_company_is_required_by_the_database_itself(self):

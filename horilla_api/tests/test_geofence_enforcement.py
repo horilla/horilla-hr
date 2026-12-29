@@ -65,12 +65,17 @@ class FailClosedTests(SimpleTestCase):
         with patch(EVALUATE, return_value=ALLOWED):
             self.assertIsNone(geofence_denial(_Req(object())))
 
-    def test_no_employee_or_no_company_has_nothing_to_enforce(self):
+    def test_no_employee_has_nothing_to_enforce(self):
         no_employee = SimpleNamespace(user=SimpleNamespace(id=1), data={}, META={})
         with patch(EVALUATE) as evaluate:
             self.assertIsNone(geofence_denial(no_employee))
-            self.assertIsNone(geofence_denial(_Req(None)))
         evaluate.assert_not_called()
+
+    def test_an_employee_without_a_company_has_only_the_check_in_switch(self):
+        with patch(EVALUATE, return_value=ALLOWED) as evaluate:
+            self.assertIsNone(geofence_denial(_Req(None)))
+        self.assertIsNone(evaluate.call_args.kwargs["fence_company"])
+        self.assertIsNone(evaluate.call_args.kwargs["ip_company"])
 
 
 class DenialShapeTests(SimpleTestCase):
