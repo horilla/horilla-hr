@@ -39,12 +39,11 @@ class LeaveTypeGetPaymentPercentageTest(TestCase):
 class LeaveTypePaymentTypeDisplayTest(TestCase):
     def test_paid_display(self):
         lt = _make_leave_type(payment_type="paid")
-        self.assertRegex(lt.payment_type_display(), r"\(100%\)$")
+        self.assertEqual(lt.payment_type_display(), "Paid")
 
     def test_unpaid_display(self):
         lt = _make_leave_type(payment_type="unpaid")
-        # Exactly 0%: a bare "0" would also match "Paid (100%)".
-        self.assertRegex(lt.payment_type_display(), r"\(0%\)$")
+        self.assertEqual(lt.payment_type_display(), "Unpaid")
 
     def test_custom_display(self):
         lt = _make_leave_type(payment_type="custom", payment_percentage=Decimal("33"))
