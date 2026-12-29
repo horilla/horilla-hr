@@ -479,6 +479,21 @@ def issue_grant(manager, employee, via="password"):
     return token
 
 
+def _hold(request):
+    """
+    Lock a request and read it again, inside the transaction of a decision: somebody else may
+    have decided it, or the employee may have replaced it, since the caller read it.
+    """
+    row = (
+        FaceRegistrationRequest._base_manager.select_for_update()
+        .filter(pk=request.pk)
+        .first()
+    )
+    if row is None:
+        raise FaceError("not_pending", str(_("This Request Was Already Decided.")))
+    request.refresh_from_db()
+
+
 def finalize_pending(manager, held, via="password"):
     """
     A manager has just proven who they are for the scan ``held`` is keeping: make it the employee's face.
@@ -489,21 +504,23 @@ def finalize_pending(manager, held, via="password"):
         raise FaceError(
             "not_allowed", str(_("You Are Not Allowed To Authorize This Employee."))
         )
-    now = timezone.now()
-    waiting = held.status in (
-        FaceRegistrationRequest.SCANNED,
-        FaceRegistrationRequest.REQUESTED,
-    )
-    if (
-        not waiting
-        or held.embedding is None
-        or held.expires_at is None
-        or held.expires_at <= now
-    ):
-        raise FaceError(
-            "pending_expired", str(_("This Face Scan Has Expired. Please Scan Again."))
-        )
     with transaction.atomic():
+        _hold(held)
+        now = timezone.now()
+        waiting = held.status in (
+            FaceRegistrationRequest.SCANNED,
+            FaceRegistrationRequest.REQUESTED,
+        )
+        if (
+            not waiting
+            or held.embedding is None
+            or held.expires_at is None
+            or held.expires_at <= now
+        ):
+            raise FaceError(
+                "pending_expired",
+                str(_("This Face Scan Has Expired. Please Scan Again.")),
+            )
         face = EmployeeFaceDetection.objects.filter(
             employee_id=employee
         ).first() or EmployeeFaceDetection(employee_id=employee)
@@ -580,39 +597,43 @@ def decide_request(actor, request, approve, note="", channel=None):
     Approve or reject a registration request. A request that carries the employee's scan (the app sends it with the
     request) registers that face on approval; an older request without one lets the employee capture afterwards.
     """
-    if request.status != FaceRegistrationRequest.REQUESTED:
-        raise FaceError("not_pending", str(_("This Request Was Already Decided.")))
-    if channel and not approval_allowed(request.employee_id, channel):
-        where = _("The Web") if channel == WEB else _("The Mobile App")
-        raise FaceError(
-            "channel_not_allowed",
-            str(_("Requests Cannot Be Approved From %(where)s.") % {"where": where}),
-        )
-    if not can_authorize(actor, request.employee_id):
-        raise FaceError(
-            "not_allowed", str(_("You Are Not Allowed To Decide This Request."))
-        )
-    employee = request.employee_id
-    carries_scan = request.embedding is not None
-    if approve and carries_scan:
-        finalize_pending(actor, request, via=channel or "request")
-        verb = APPROVED_SCAN_VERB
-    else:
-        now = timezone.now()
-        request.decided_by = actor
-        request.decided_at = now
-        request.note = note[:255]
-        if approve:
-            request.status = FaceRegistrationRequest.APPROVED
-            request.expires_at = now + timedelta(hours=APPROVAL_HOURS)
+    with transaction.atomic():
+        _hold(request)
+        if request.status != FaceRegistrationRequest.REQUESTED:
+            raise FaceError("not_pending", str(_("This Request Was Already Decided.")))
+        if channel and not approval_allowed(request.employee_id, channel):
+            where = _("The Web") if channel == WEB else _("The Mobile App")
+            raise FaceError(
+                "channel_not_allowed",
+                str(
+                    _("Requests Cannot Be Approved From %(where)s.") % {"where": where}
+                ),
+            )
+        if not can_authorize(actor, request.employee_id):
+            raise FaceError(
+                "not_allowed", str(_("You Are Not Allowed To Decide This Request."))
+            )
+        employee = request.employee_id
+        carries_scan = request.embedding is not None
+        if approve and carries_scan:
+            finalize_pending(actor, request, via=channel or "request")
+            verb = APPROVED_SCAN_VERB
         else:
-            request.status = FaceRegistrationRequest.REJECTED
-            if request.image:
-                request.image.delete(save=False)
-                request.image = None
-            request.embedding = None
-        request.save()
-        verb = APPROVED_VERB if approve else REJECTED_VERB
+            now = timezone.now()
+            request.decided_by = actor
+            request.decided_at = now
+            request.note = note[:255]
+            if approve:
+                request.status = FaceRegistrationRequest.APPROVED
+                request.expires_at = now + timedelta(hours=APPROVAL_HOURS)
+            else:
+                request.status = FaceRegistrationRequest.REJECTED
+                if request.image:
+                    request.image.delete(save=False)
+                    request.image = None
+                request.embedding = None
+            request.save()
+            verb = APPROVED_VERB if approve else REJECTED_VERB
     log(
         employee,
         "approved" if approve else "rejected",
@@ -665,22 +686,26 @@ def decide_scan(actor, held, approve, channel=WEB):
     Approve or reject a held scan from ``channel`` (the web, where the manager is already signed in). Approving
     makes the scan the employee's face; rejecting throws it away and the employee scans again.
     """
-    if held.status != FaceRegistrationRequest.SCANNED:
-        raise FaceError("not_pending", str(_("This Scan Was Already Handled.")))
-    if not can_authorize(actor, held.employee_id):
-        raise FaceError(
-            "not_allowed", str(_("You Are Not Allowed To Decide This Request."))
-        )
-    if channel and not approval_allowed(held.employee_id, channel):
-        where = _("The Web") if channel == WEB else _("The Mobile App")
-        raise FaceError(
-            "channel_not_allowed",
-            str(_("Requests Cannot Be Approved From %(where)s.") % {"where": where}),
-        )
-    if approve:
-        return finalize_pending(actor, held, via=channel)
-    employee = held.employee_id
-    held.delete()
+    with transaction.atomic():
+        _hold(held)
+        if held.status != FaceRegistrationRequest.SCANNED:
+            raise FaceError("not_pending", str(_("This Scan Was Already Handled.")))
+        if not can_authorize(actor, held.employee_id):
+            raise FaceError(
+                "not_allowed", str(_("You Are Not Allowed To Decide This Request."))
+            )
+        if channel and not approval_allowed(held.employee_id, channel):
+            where = _("The Web") if channel == WEB else _("The Mobile App")
+            raise FaceError(
+                "channel_not_allowed",
+                str(
+                    _("Requests Cannot Be Approved From %(where)s.") % {"where": where}
+                ),
+            )
+        if approve:
+            return finalize_pending(actor, held, via=channel)
+        employee = held.employee_id
+        held.delete()
     log(employee, "rejected", actor=actor, channel=channel, method="assisted")
     return None
 
