@@ -1,13 +1,14 @@
 import logging
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.urls import reverse
 from django.utils.translation import gettext_noop
 
 from base.models import Department, JobPosition
 from employee.models import Employee
 from helpdesk.models import TICKET_STATUS as STATUS_CHOICES
-from helpdesk.models import DepartmentManager
+from helpdesk.models import ClaimRequest, DepartmentManager
 from horilla.company_scope import holds_permission_on
 from notifications.signals import notify
 
@@ -101,8 +102,8 @@ def can_view_ticket(request, ticket):
 
 
 def can_change_ticket(request, ticket):
-    """Who may change a ticket (its status and tags): the people of the ticket
-    and holders of the change permission."""
+    """Who may change a ticket and its tags: the people of the ticket and holders of
+    the change permission. For its status see ``allowed_statuses``."""
     return ticket is not None and (
         holds_permission_on(request.user, "helpdesk.change_ticket", ticket)
         or _works_on_ticket(request, ticket)
@@ -158,6 +159,66 @@ def can_delete_attachment(request, attachment):
 def is_ticket_status(value):
     """Whether ``value`` is one of the statuses a ticket can have."""
     return value in dict(STATUS_CHOICES)
+
+
+CLOSING_STATUSES = ("resolved", "canceled")
+
+
+def allowed_statuses(user, ticket):
+    """
+    The statuses ``user`` may move ``ticket`` to, on the pages, the boards and the API.
+
+    Holders of the change permission and the manager of the department may use any. The
+    people a ticket is assigned to work on it while it is open, and the person who
+    raised it may resolve or cancel it. A closed ticket is reopened by the first two.
+    """
+    others = [value for value, _label in STATUS_CHOICES if value != ticket.status]
+    employee = getattr(user, "employee_get", None)
+    if holds_permission_on(
+        user, "helpdesk.change_ticket", ticket
+    ) or manages_department_of(employee, ticket):
+        return others
+    if employee is None or ticket.status in CLOSING_STATUSES:
+        return []
+    if ticket.assigned_to.filter(pk=employee.pk).exists():
+        return others
+    if ticket.employee_id_id == employee.pk:
+        return list(CLOSING_STATUSES)
+    return []
+
+
+def status_options(user, ticket):
+    """The statuses to show ``user`` in a list: the present one and the allowed ones."""
+    allowed = allowed_statuses(user, ticket)
+    return [
+        (value, label)
+        for value, label in STATUS_CHOICES
+        if value == ticket.status or value in allowed
+    ]
+
+
+def decide_claim(claim, approve):
+    """
+    Approve or reject a claim request. Returns the saved claim, or None when it has
+    been decided already; an approval can still be taken back.
+
+    Claiming needs no second person: everybody who may decide here may also take the
+    ticket at once with "Claim" (``views.claim_ticket``).
+    """
+    with transaction.atomic():
+        claim = (
+            ClaimRequest._base_manager.select_for_update().filter(pk=claim.pk).first()
+        )
+        if claim is None or claim.is_rejected or (approve and claim.is_approved):
+            return None
+        claim.is_approved = approve
+        claim.is_rejected = not approve
+        claim.save()
+        if approve:
+            claim.ticket_id.assigned_to.add(claim.employee_id)
+        else:
+            claim.ticket_id.assigned_to.remove(claim.employee_id)
+    return claim
 
 
 def clean_raised_on(assigning_type, value, ticket=None):

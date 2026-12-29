@@ -21,7 +21,7 @@ from horilla.methods import handle_no_permission
 from horilla_views.cbv_methods import AddOrChangePermissionMixin, RecordAccessMixin
 from horilla_views.generic.cbv import views
 from pms import models
-from pms.access import can_share_feedback
+from pms.access import can_share_feedback, record_own_points
 from pms.filters import BonusPointSettingFilter, EmployeeBonusPointFilter
 from pms.forms import (
     BonusPointSettingForm,
@@ -309,7 +309,7 @@ class EmployeeBonusPointFormView(views.HorillaFormView):
             message = "Bonus Point added"
             if form.instance.pk:
                 message = "Bonus Point updated"
-            form.save()
+            record_own_points(self.request.user, form.save())
             messages.success(self.request, _(message))
             return self.HttpResponse(
                 """
@@ -340,11 +340,8 @@ class EmployeeBonusPointListView(views.HorillaListView):
     model = models.EmployeeBonusPoint
     search_url = reverse_lazy("employee-bonus-point-list-view")
     filter_class = EmployeeBonusPointFilter
-    bulk_update_fields = [
-        "employee_id",
-        "bonus_point",
-        "based_on",
-    ]
+    # Employee and points change the account of the employee: one by one, in the form.
+    bulk_update_fields = ["based_on"]
 
     columns = [
         ("Employee", "employee_id"),

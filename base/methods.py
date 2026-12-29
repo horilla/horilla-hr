@@ -52,6 +52,7 @@ from horilla.company_scope import (
 from horilla.export_safety import export_column_allowed, safe_cell
 from horilla.field_paths import is_valid_field_path
 from horilla.horilla_middlewares import _thread_locals
+from horilla.own_request import may_decide
 from horilla.readable_rows import readable_in_this_request
 from horilla_views.declared_fields import OLDER_SORT_FIELDS
 
@@ -2523,18 +2524,27 @@ def off_employee_ids(employee_ids, day):
     return {pk for pk in employee_ids if not roster.day(pk, day).is_working}
 
 
-def decided_request_locked(user, model, pk, perm):
+def decided_request_locked(user, model, pk, perm, edited=None):
     """True when the stored request ``pk`` is already approved or cancelled and
-    ``user`` does not hold ``perm``.
+    ``user`` may not change it.
 
     An approved request is a decision. Letting its owner edit the dates or the
     shift afterwards would turn one approval into a blank cheque, so only a
-    holder of the change permission may reopen it.
+    holder of the change permission may reopen it, and nobody the own request
+    (a superuser may). ``edited`` is the request with the submitted values: it
+    cannot be moved to the person who edits it either.
     """
-    if not pk or user.has_perm(perm):
+    if not pk:
         return False
-    return (
-        model.objects.filter(pk=pk).filter(Q(approved=True) | Q(canceled=True)).exists()
+    stored = (
+        model.objects.filter(pk=pk).filter(Q(approved=True) | Q(canceled=True)).first()
+    )
+    if stored is None:
+        return False
+    return not (
+        user.has_perm(perm)
+        and may_decide(user, stored)
+        and (edited is None or may_decide(user, edited))
     )
 
 

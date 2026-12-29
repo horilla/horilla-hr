@@ -35,6 +35,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import eval_validate, reload_queryset
 from base.widgets import RichTextEditor
+from employee.bonus import check_points
 from employee.filters import EmployeeFilter
 from employee.models import (
     Actiontype,
@@ -933,9 +934,22 @@ class BonusPointAddForm(ModelForm):
             "reason": forms.TextInput(attrs={"required": "required"}),
         }
 
-    def __init__(self, *args, **kwargs):
+    # The points the employee has; set by the view before the form is checked.
+    present_points = 0
+
+    def __init__(self, *args, may_reduce=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.may_reduce = may_reduce
         self.fields["points"].widget.attrs.pop("min", None)
+
+    def clean_points(self):
+        """
+        Between one and the largest amount. With the permission to change points also
+        a correction downwards, not below zero.
+        """
+        points = self.cleaned_data["points"]
+        check_points(points, -self.present_points if self.may_reduce else 1)
+        return points
 
 
 class BonusPointRedeemForm(ModelForm):

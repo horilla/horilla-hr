@@ -78,6 +78,7 @@ from base.models import (
     WorkTypeRequest,
 )
 from base.views import generate_error_report
+from employee.bonus import add_points, locked_account
 from employee.bulk_update import (
     bulk_update_employees,
     offered_fields,
@@ -154,6 +155,7 @@ from horilla.import_permissions import (
 )
 from horilla.login_address import change_login_address, may_change_login_address
 from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_permission
+from horilla.own_request import decide, may_decide, without_own
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_employee_account
 from horilla.week import week_start
@@ -162,6 +164,7 @@ from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
 from horilla_auth.methods import generate_random_password
 from horilla_auth.models import HorillaUser
 from horilla_documents.access import visible_document_requests, visible_documents
+from horilla_documents.decisions import DocumentDecisionRefused, decide_document
 from horilla_documents.forms import (
     DocumentForm,
     DocumentRejectForm,
@@ -987,62 +990,6 @@ def can_access_document(request, document, perm, restrict_owner=False):
     )
 
 
-@login_required
-@hx_request_required
-@own_write_rule("own document")
-def file_upload(request, id):
-    """
-    This function is used to upload documents of an employee in employee individual & profile view.
-
-    Parameters:
-    request (HttpRequest): The HTTP request object.
-    id (int): The id of the document.
-
-    Returns: return document_form template
-    """
-
-    document_item = Document.find(id)
-    if document_item is None:
-        return HorillaRedirect(
-            request, message=_("No Document found matching the query.")
-        )
-
-    if not can_access_document(
-        request,
-        document_item,
-        "horilla_documents.change_document",
-        restrict_owner=True,
-    ):
-        return HorillaRedirect(
-            request, message=_("You do not have permission to update this document.")
-        )
-
-    form = DocumentUpdateForm(instance=document_item)
-    if request.method == "POST":
-        form = DocumentUpdateForm(request.POST, request.FILES, instance=document_item)
-        if form.is_valid():
-            form.save()
-            messages.success(request, _("Document uploaded successfully"))
-            try:
-                notify.send(
-                    request.user.employee_get,
-                    recipient=request.user.employee_get.get_reporting_manager().employee_user_id,
-                    verb=gettext_noop("%(employee_get)s uploaded a document"),
-                    verb_params={"employee_get": str(request.user.employee_get)},
-                    redirect=reverse(
-                        "employee-view-individual",
-                        kwargs={"obj_id": request.user.employee_get.id},
-                    ),
-                    icon="chatbox-ellipses",
-                )
-            except:
-                pass
-            return HorillaRedirect(request)
-
-    context = {"form": form, "document": document_item}
-    return render(request, "tabs/htmx/document_form.html", context=context)
-
-
 def get_content_type(file_extension):
     """
     This function retuns the content type of a file
@@ -1137,10 +1084,10 @@ def decidable_documents(request, ids=None):
     The documents the caller may approve or reject.
 
     Holders of the document permissions decide on every document. Anyone else
-    (a reporting manager) decides only on documents of their own reports, never
-    on their own.
+    (a reporting manager) decides only on documents of their own reports. Nobody
+    but a superuser decides on an own document.
     """
-    documents = Document.objects.all()
+    documents = without_own(request.user, Document.objects.all())
     if ids is not None:
         documents = documents.filter(id__in=ids)
     user = request.user
@@ -1161,6 +1108,7 @@ def decidable_documents(request, ids=None):
     )
 
 
+@require_POST
 @login_required
 @hx_request_required
 @manager_can_enter("horilla_documents.add_document")
@@ -1177,12 +1125,11 @@ def document_approve(request, id):
 
     document_obj = get_object_or_404(decidable_documents(request), id=id)
     refresh_url = request.GET.get("refresh_url") or request.POST.get("refresh_url")
-    if document_obj.document:
-        document_obj.status = "approved"
-        document_obj.save()
+    try:
+        decide_document(request.user, document_obj, "approved")
         messages.success(request, _("Document request approved"))
-    else:
-        messages.error(request, _("No document uploaded"))
+    except DocumentDecisionRefused as refused:
+        messages.error(request, refused.message)
 
     refreshed = htmx_refresh_document_request_container(request)
     if refreshed is not None:
@@ -1204,43 +1151,18 @@ def document_approve(request, id):
     return HorillaRedirect(request)
 
 
-@login_required
-@hx_request_required
-@manager_can_enter("horilla_documents.add_document")
-def document_reject(request, id):
-    """
-    This function used to view the reject uploaded document.
-    Parameters:
-
-    request (HttpRequest): The HTTP request object.
-    id (int): The id of the document.
-
-    Returns:
-    """
-    document_obj = get_object_or_404(decidable_documents(request), id=id)
-    if not document_obj.document_request_id:
-        messages.error(request, _("Only document requests can be rejected"))
-        return HorillaRedirect(request)
-    form = DocumentRejectForm()
-    if document_obj.document:
-        if request.method == "POST":
-            form = DocumentRejectForm(request.POST, instance=document_obj)
-            if form.is_valid():
-                test = form.save()
-                document_obj.status = "rejected"
-                document_obj.save()
-                messages.error(request, _("Document request rejected"))
-
-                return HorillaRedirect(request)
-    else:
-        messages.error(request, _("No document uploaded"))
-        return HorillaRedirect(request)
-
-    return render(
-        request,
-        "tabs/htmx/reject_form.html",
-        {"form": form, "document_obj": document_obj},
-    )
+def _decide_documents(request, ids, status, reason=None):
+    """Decide on the documents ``ids`` that can be decided; returns how many."""
+    decided = 0
+    for document in decidable_documents(request, ids).filter(
+        document_request_id__isnull=False
+    ):
+        try:
+            decide_document(request.user, document, status, reason)
+            decided += 1
+        except DocumentDecisionRefused:
+            continue
+    return decided
 
 
 @login_required
@@ -1258,16 +1180,8 @@ def document_bulk_approve(request):
     if request.method == "POST":
         ids = request.POST.getlist("ids")
 
-        # Documents with uploaded files
-        approved_docs = (
-            decidable_documents(request, ids)
-            .filter(document_request_id__isnull=False)
-            .exclude(document="")
-        )
-        count_approved = approved_docs.update(status="approved")
-
-        # Documents without uploaded files
-        not_uploaded_count = len(ids) - approved_docs.count()
+        count_approved = _decide_documents(request, ids, "approved")
+        not_uploaded_count = len(ids) - count_approved
 
         if count_approved:
             messages.success(
@@ -1276,7 +1190,9 @@ def document_bulk_approve(request):
 
         if not_uploaded_count:
             messages.info(
-                request, _(f"{not_uploaded_count} document(s) skipped (not uploaded)")
+                request,
+                _("%(count)s document(s) skipped (not uploaded or already decided)")
+                % {"count": not_uploaded_count},
             )
 
     response = htmx_refresh_document_request_container(request)
@@ -1320,12 +1236,7 @@ def document_bulk_reject(request):
 
     if request.method == "POST" and form.is_valid():
         reject_reason = form.cleaned_data["reject_reason"]
-        updated_count = (
-            decidable_documents(request, ids)
-            .filter(document_request_id__isnull=False)
-            .exclude(status="rejected")
-            .update(status="rejected", reject_reason=reject_reason)
-        )
+        updated_count = _decide_documents(request, ids, "rejected", reject_reason)
         messages.success(
             request, _("{} Document request rejected").format(updated_count)
         )
@@ -4532,23 +4443,34 @@ def add_bonus_points(request, emp_id):
     ):
         return render(request, "no_perm.html")
 
-    bonus_point = BonusPoint.find(emp_id)
-    if not bonus_point:
+    if employee is None:
         return HorillaRedirect(
             request, message=_("No Bonus Point found matching the query.")
         )
+    if not may_decide(request.user, BonusPoint(employee_id=employee)):
+        return HorillaRedirect(
+            request, message=_("You can't give bonus points to yourself.")
+        )
 
+    may_reduce = holds_permission_on(
+        request.user, "employee.change_bonuspoint", employee
+    )
     form = BonusPointAddForm()
     if request.method == "POST":
         form = BonusPointAddForm(
             request.POST,
             request.FILES,
+            may_reduce=may_reduce,
         )
-        if form.is_valid():
-            form.save(commit=False)
-            bonus_point.points += form.cleaned_data["points"]
-            bonus_point.reason = form.cleaned_data["reason"]
-            bonus_point.save()
+        with transaction.atomic():
+            account = locked_account(employee)
+            form.present_points = account.points
+            saved = form.is_valid()
+            if saved:
+                points = form.cleaned_data["points"]
+                account = add_points(employee, points, form.cleaned_data["reason"])
+                decide(request.user, account, f"{points} points")
+        if saved:
             messages.success(
                 request,
                 _("Added {} points to the bonus account").format(

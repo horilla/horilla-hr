@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     <form
         hx-post="{% url 'update-letter-status' %}"
@@ -6,7 +6,7 @@
         hx-swap="innerHTML"
         class="flex items-center gap-1"
     >
-        {% if perms.offboarding.change_resignationletter and instance.status == "cancellation_requested" %}
+        {% if perms.offboarding.change_resignationletter and request.user|may_decide:instance and instance.status == "cancellation_requested" %}
             <button
                 type="button"
                 data-swal-url="{% url 'resignation-cancellation-decision' instance.id 'approve' %}" data-swal-kind="decision-approve" onclick="event.stopPropagation();resignationCancelSwal(this)"
@@ -23,7 +23,7 @@
             >
                 <ion-icon name="close-circle-outline"></ion-icon>
             </button>
-        {% elif perms.offboarding.change_resignationletter %}
+        {% elif perms.offboarding.change_resignationletter and request.user|may_decide:instance %}
             {% if instance.status == "requested" %}
                 <button
                     title="{% trans 'Approve' %}"

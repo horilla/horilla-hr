@@ -499,3 +499,47 @@ def visible_survey_templates(user, queryset=None):
         "recruitment.view_recruitmentsurvey",
         "recruitment.view_surveytemplate",
     )
+
+
+def is_own_candidate(user, candidate):
+    """
+    The candidate works here now and is ``user``, who therefore does not decide on the
+    documents (a superuser may).
+    """
+    from horilla.own_request import may_decide
+
+    person = getattr(candidate, "converted_employee_id", None)
+    return person is not None and not may_decide(user, person)
+
+
+def decide_candidate_document(user, document, status, reason=None):
+    """
+    Approve or reject the document of a candidate. Returns the text of a refusal, or
+    None. The same decision is not taken twice. A candidate who works here now does not
+    decide on the own documents (a superuser may, and it is recorded).
+    """
+    from django.db import transaction
+    from django.utils.translation import gettext as _
+
+    from horilla.own_request import OWN_REQUEST, decide
+    from recruitment.models import CandidateDocument
+
+    with transaction.atomic():
+        document = CandidateDocument._base_manager.select_for_update().get(
+            pk=document.pk
+        )
+        if not document.document:
+            return _("No document uploaded")
+        if document.status == status:
+            return _("The document is already %(status)s.") % {
+                "status": document.get_status_display()
+            }
+        # The person the document is about, as the rule for own requests looks it up.
+        document.employee_id = document.candidate_id.converted_employee_id
+        if not decide(user, document, status):
+            return OWN_REQUEST
+        document.status = status
+        if status == "rejected":
+            document.reject_reason = reason
+        document.save()
+    return None

@@ -6,7 +6,7 @@
 
     {# Approve / Reject #}
     {% if perms.base.change_shiftrequest or can_manage %}
-        {% if instance.approved or instance.canceled %}
+        {% if instance.approved or instance.canceled or not request.user|may_decide:instance %}
             <a href="#" class="oh-btn oh-btn--success oh-btn--disabled px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300" title="{% trans 'Approve' %}">
                 <ion-icon name="checkmark-outline"></ion-icon>
                 {% trans "Approve" %}

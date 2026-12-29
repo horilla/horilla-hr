@@ -343,7 +343,7 @@
                                                     onclick="event.stopPropagation();"
                                                 >
                                                     <div class="oh-btn-group">
-                                                        {% if work_type_request.approved == False and work_type_request.canceled == False %}
+                                                        {% if work_type_request.approved == False and work_type_request.canceled == False and request.user|may_decide:work_type_request %}
                                                             <a
                                                                 title="{% trans 'Approve' %}"
                                                                 hx-confirm="{% trans 'Do you want to approve this request?' %}"
@@ -1013,7 +1013,7 @@
                                                     onclick="event.stopPropagation();"
                                                 >
                                                     <div class="oh-btn-group">
-                                                        {% if shift_request.approved == False and shift_request.canceled == False %}
+                                                        {% if shift_request.approved == False and shift_request.canceled == False and request.user|may_decide:shift_request %}
                                                             <a  href="{% url 'shift-request-approve' shift_request.id %}" data-post
                                                                 title="{% trans 'Approve' %}"
                                                                 onclick="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')"

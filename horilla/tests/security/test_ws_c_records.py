@@ -262,11 +262,11 @@ class DocumentDecisionTests(SecurityProofCase):
         own = self._doc(self.manager)
         mine = self._doc(self.report)
         for doc in (theirs, own):
-            self.client_as("manager_of_one").get(
+            self.client_as("manager_of_one").post(
                 reverse("document-approve", args=[doc.pk]), **self.HTMX
             )
             self.assertEqual(self._status(doc), "requested")
-        self.client_as("manager_of_one").get(
+        self.client_as("manager_of_one").post(
             reverse("document-approve", args=[mine.pk]), **self.HTMX
         )
         self.assertEqual(self._status(mine), "approved")
@@ -304,7 +304,7 @@ class DocumentDecisionTests(SecurityProofCase):
     def test_emp07_holder_of_the_permission_decides_on_any_document(self):
         grant_app_permissions(self.hr_user, ["horilla_documents"])
         theirs = self._doc(self.colleague)
-        self.client_as("hr_manager").get(
+        self.client_as("hr_manager").post(
             reverse("document-approve", args=[theirs.pk]), **self.HTMX
         )
         self.assertEqual(self._status(theirs), "approved")

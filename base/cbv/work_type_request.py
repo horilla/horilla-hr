@@ -441,6 +441,7 @@ class WorkTypeFormView(EmployeeScopeMixin, HorillaFormView):
                 WorkTypeRequest,
                 form.instance.pk,
                 "base.change_worktyperequest",
+                edited=form.instance,
             ):
                 messages.info(self.request, _("Can't edit a decided request"))
                 return self.HttpResponse()

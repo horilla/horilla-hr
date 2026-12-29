@@ -114,7 +114,7 @@
 
 
                             <div class="flex justify-center gap-1">
-                                {% if perms.horilla_documents.change_documentrequest %}
+                                {% if perms.horilla_documents.change_documentrequest and request.user|may_decide:document %}
                                     {% if document.status == "approved" or not document.document %}
                                         <button
                                             class="btn-square btn-square1 w-6 h-6  text-xs bg-[#07bd072e] text-[#00c700]  disable" ><i
@@ -122,7 +122,7 @@
                                         {% else %}
                                         <button
                                             hx-confirm="{% trans 'Do you want to approve this request' %}"
-                                            hx-get="{% url 'document-approve' document.id %}"
+                                            hx-post="{% url 'document-approve' document.id %}"
                                             hx-target="this"
                                             hx-swap="outerHTML"
                                             title="{% trans 'Approve' %}"

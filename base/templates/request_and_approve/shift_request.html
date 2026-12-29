@@ -1,3 +1,4 @@
+{% load basefilters %}
 {% load i18n static %}
 
 {% if requests %}
@@ -41,6 +42,7 @@
                     onclick="event.stopPropagation();"
                 >
                     <div class="oh-btn-group float-end">
+                        {% if request.user|may_decide:shift_request %}
                         <a
                             href="/shift-request-approve/{{shift_request.id}}/" data-post
 							onclick="return confirm('{% trans "Do you want to approve this shift request?"|escapejs %}')"
@@ -48,6 +50,7 @@
                             title="{% trans 'Approve' %}"
                             ><ion-icon name="checkmark-outline"></ion-icon
                         ></a>
+                        {% endif %}
 
                         <a
                             href="/shift-request-cancel/{{shift_request.id}}/" data-post

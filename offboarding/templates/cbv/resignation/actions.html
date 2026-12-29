@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 <div style="width: 100%" onclick="event.stopPropagation()">
     <div class="oh-btn-group mb-2">
         {% if perms.offboarding.change_resignationletter %}
@@ -90,7 +90,7 @@
         {% endif %}
     </div>
 
-    {% if perms.offboarding.change_resignationletter and instance.status == "cancellation_requested" %}
+    {% if perms.offboarding.change_resignationletter and request.user|may_decide:instance and instance.status == "cancellation_requested" %}
         <div class="oh-btn-group">
             <button
                 type="button"
@@ -113,7 +113,7 @@
         </div>
     {% endif %}
 
-    {% if perms.offboarding.change_resignationletter and instance.status != "cancellation_requested" %}
+    {% if perms.offboarding.change_resignationletter and request.user|may_decide:instance and instance.status != "cancellation_requested" %}
         <form
             hx-post="{% url 'update-letter-status' %}"
             hx-target="#resignationActionTarget"

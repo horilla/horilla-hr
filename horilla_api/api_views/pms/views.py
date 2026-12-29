@@ -4,6 +4,7 @@ horilla_api/api_views/pms/views.py
 
 from functools import wraps
 
+from django.db import transaction
 from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 from django_filters.rest_framework import DjangoFilterBackend
@@ -12,6 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from horilla.own_request import decide, may_decide
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.pms.serializers import (
     AnonymousFeedbackSerializer,
@@ -33,7 +35,13 @@ from horilla_api.api_serializers.pms.serializers import (
     QuestionTemplateSerializer,
     anonymous_feedback_serializer_for,
 )
-from pms.access import scope_writes, visible_anonymous_feedback, visible_object
+from pms.access import (
+    may_give_points,
+    record_own_points,
+    scope_writes,
+    visible_anonymous_feedback,
+    visible_object,
+)
 from pms.filters import (
     ActualKeyResultFilter,
     ActualObjectiveFilter,
@@ -912,7 +920,18 @@ class FeedbackGetUpdateDeleteAPIView(APIView):
             return Response({"error": _("Feedback not found")}, status=404)
         serializer = FeedbackSerializer(feedback, data=request.data, partial=True)
         if serializer.is_valid():
-            serializer.save()
+            new_status = serializer.validated_data.get("status", feedback.status)
+            if new_status == feedback.status:
+                serializer.save()
+                return Response(serializer.data, status=200)
+            if not may_decide(request.user, feedback):
+                return Response(
+                    {"error": _("The person under review does not change the status.")},
+                    status=403,
+                )
+            with transaction.atomic():
+                decide(request.user, feedback, new_status)
+                serializer.save()
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 
@@ -1321,7 +1340,13 @@ class EmployeeBonusPointGetCreateAPIView(APIView):
             data["employee_id_write"] = employee_id
         serializer = EmployeeBonusPointSerializer(data=data)
         if serializer.is_valid():
-            serializer.save()
+            if not may_give_points(
+                request.user, serializer.validated_data.get("employee_id")
+            ):
+                return Response(
+                    {"error": _("You can't give bonus points to yourself.")}, status=403
+                )
+            record_own_points(request.user, serializer.save())
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1346,7 +1371,15 @@ class EmployeeBonusPointGetUpdateDeleteAPIView(APIView):
             bonus_point, data=request.data, partial=True
         )
         if serializer.is_valid():
-            serializer.save()
+            if not may_give_points(
+                request.user,
+                bonus_point.employee_id,
+                serializer.validated_data.get("employee_id"),
+            ):
+                return Response(
+                    {"error": _("You can't give bonus points to yourself.")}, status=403
+                )
+            record_own_points(request.user, serializer.save())
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 

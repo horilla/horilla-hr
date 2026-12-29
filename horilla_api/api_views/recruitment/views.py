@@ -3,6 +3,8 @@ horilla_api/api_views/recruitment/views.py
 """
 
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -14,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.methods import filtersubordinates
+from horilla.own_request import OWN_REQUEST
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.recruitment.serializers import (
     CandidateDocumentRequestSerializer,
@@ -43,6 +46,7 @@ from recruitment.filters import (
     StageFilter,
     SurveyTemplateFilter,
 )
+from recruitment.methods import decide_candidate_document, is_own_candidate
 from recruitment.models import (
     Candidate,
     CandidateDocument,
@@ -1139,6 +1143,48 @@ class CandidateDocumentRequestGetUpdateDeleteAPIView(APIView):
 
 
 # Candidate Document Views
+def _save_candidate_document(request, serializer):
+    """
+    Save the values, then take the decision named by ``status`` with the rule of the
+    pages. Returns the text of a refusal, or None; a refusal saves nothing.
+    """
+    values = serializer.validated_data
+    try:
+        with transaction.atomic():
+            before = serializer.instance
+            if before is not None:
+                before = CandidateDocument._base_manager.select_for_update().get(
+                    pk=before.pk
+                )
+                serializer.instance = before
+            stored = before.status if before is not None else "requested"
+            wanted = values.get("status")
+            candidate = values.get("candidate_id") or getattr(
+                before, "candidate_id", None
+            )
+            own = is_own_candidate(request.user, candidate)
+            if own and {"document", "candidate_id"} & set(values):
+                # What was approved is no longer what is stored.
+                stored = "requested"
+            document = serializer.save(status=stored)
+            if wanted in (None, stored):
+                return None
+            if wanted == "requested":
+                refused = OWN_REQUEST if own else None
+                document.status = wanted
+                document.save()
+            else:
+                refused = decide_candidate_document(
+                    request.user, document, wanted, document.reject_reason
+                )
+            if refused:
+                raise ValidationError(refused)
+            document.refresh_from_db()
+    except ValidationError as error:
+        return error.messages[0]
+    return None
+
+
 class CandidateDocumentGetCreateAPIView(APIView):
     permission_classes = [IsAuthenticated]
     queryset = CandidateDocument.objects.none()  # For drf-yasg schema generation
@@ -1189,7 +1235,9 @@ class CandidateDocumentGetCreateAPIView(APIView):
             data["document_request_id_write"] = document_request_id
         serializer = CandidateDocumentSerializer(data=data)
         if serializer.is_valid():
-            serializer.save()
+            refused = _save_candidate_document(request, serializer)
+            if refused:
+                return Response({"error": refused}, status=400)
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -1218,7 +1266,9 @@ class CandidateDocumentGetUpdateDeleteAPIView(APIView):
             document, data=request.data, partial=True
         )
         if serializer.is_valid():
-            serializer.save()
+            refused = _save_candidate_document(request, serializer)
+            if refused:
+                return Response({"error": refused}, status=400)
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 

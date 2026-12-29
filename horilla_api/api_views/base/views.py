@@ -12,6 +12,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from base import request_decisions
 from base.filters import (
     RotatingShiftAssignFilters,
     RotatingWorkTypeAssignFilter,
@@ -39,7 +40,6 @@ from base.models import (
     WorkTypeRequestComment,
 )
 from base.views import (
-    is_reportingmanger,
     rotating_work_type_assign_export,
     shift_request_export,
     work_type_request_export,
@@ -138,26 +138,6 @@ def _is_reportingmanger(request, instance):
 
 
 logger = logging.getLogger(__name__)
-
-
-def _revert_work_info(employee, was_approved, **fields):
-    """
-    Put an employee's shift / work type back when a request is cancelled.
-
-    Only a request that had been approved changed anything, so only that
-    one is reverted. Rejecting a still-pending request used to overwrite the
-    employee's current value with the request's "previous" one -- stale if
-    anything changed since the request was made. An employee with no work
-    information has nothing to revert; that used to raise instead.
-    """
-    if not was_approved:
-        return
-    work_info = getattr(employee, "employee_work_info", None)
-    if work_info is None:
-        return
-    for field, value in fields.items():
-        setattr(work_info, field, value)
-    work_info.save()
 
 
 class JobPositionView(APIView):
@@ -515,48 +495,37 @@ class WorkTypeRequestCancelView(APIView):
 
     def put(self, request, pk):
         work_type_request = WorkTypeRequest.find(pk)
-        if (
-            is_reportingmanger(request, work_type_request)
-            or request.user.has_perm("base.cancel_worktyperequest")
-            or work_type_request.employee_id == request.user.employee_get
-            and work_type_request.approved == False
-        ):
-            was_approved = work_type_request.approved
-            work_type_request.canceled = True
-            work_type_request.approved = False
-            _revert_work_info(
-                work_type_request.employee_id,
-                was_approved,
-                work_type_id=work_type_request.previous_work_type_id,
+        if work_type_request is None:
+            return Response({"error": _("WorkTypeRequest not found")}, status=404)
+        try:
+            work_type_request = request_decisions.cancel(
+                request.user, work_type_request
             )
-            work_type_request.save()
-            reason = reject_reason_from(request)
-            if reason:
-                WorkTypeRequestComment.objects.create(
-                    request_id=work_type_request,
-                    employee_id=request.user.employee_get,
-                    comment=reason,
-                )
-            try:
-                notify.send(
-                    request.user.employee_get,
-                    recipient=work_type_request.employee_id.employee_user_id,
-                    verb=gettext_noop("Your work type request has been rejected."),
-                    redirect=f"/employee/work-type-request-view?id={work_type_request.id}",
-                    icon="close",
-                    api_redirect="/api/base/worktype-requests/<int:pk>/",
-                )
-            except Exception:
-                logger.warning(
-                    "Work type request %s rejected, but notifying the "
-                    "employee failed",
-                    work_type_request.id,
-                    exc_info=True,
-                )
-            return Response({"status": "canceled"}, status=200)
-        # Previously answered 200 here too, so a refused rejection looked
-        # identical to a successful one.
-        return Response({"error": _("You don't have permission")}, status=400)
+        except request_decisions.DecisionRefused as refused:
+            return Response({"error": refused.message}, status=400)
+        reason = reject_reason_from(request)
+        if reason:
+            WorkTypeRequestComment.objects.create(
+                request_id=work_type_request,
+                employee_id=request.user.employee_get,
+                comment=reason,
+            )
+        try:
+            notify.send(
+                request.user.employee_get,
+                recipient=work_type_request.employee_id.employee_user_id,
+                verb=gettext_noop("Your work type request has been rejected."),
+                redirect=f"/employee/work-type-request-view?id={work_type_request.id}",
+                icon="close",
+                api_redirect="/api/base/worktype-requests/<int:pk>/",
+            )
+        except Exception:
+            logger.warning(
+                "Work type request %s rejected, but notifying the " "employee failed",
+                work_type_request.id,
+                exc_info=True,
+            )
+        return Response({"status": "canceled"}, status=200)
 
 
 class WorkRequestApproveView(APIView):
@@ -564,50 +533,32 @@ class WorkRequestApproveView(APIView):
 
     def put(self, request, pk):
         work_type_request = WorkTypeRequest.find(pk)
-        if (
-            is_reportingmanger(request, work_type_request)
-            or request.user.has_perm("base.approve_worktyperequest")
-            or request.user.has_perm("base.change_worktyperequest")
-        ) and not work_type_request.approved:
-            """
-            Here the request will be approved, can send mail right here
-            """
-            # Previously fell through and returned None -- a 500 -- when an
-            # overlapping approved request already existed.
-            if work_type_request.is_any_work_type_request_exists():
-                return Response(
-                    {
-                        "error": _(
-                            "An approved work type request already exists "
-                            "during this time period."
-                        )
-                    },
-                    status=400,
-                )
-            work_type_request.approved = True
-            work_type_request.canceled = False
-            work_type_request.save()
-            # Approved and saved: a notification failure is logged, not
-            # reported as a failed approval.
-            try:
-                notify.send(
-                    request.user.employee_get,
-                    recipient=work_type_request.employee_id.employee_user_id,
-                    verb=gettext_noop("Your work type request has been approved."),
-                    redirect=f"/employee/work-type-request-view?id={work_type_request.id}",
-                    icon="checkmark",
-                    api_redirect="/api/base/worktype-requests/<int:pk>/",
-                )
-            except Exception:
-                logger.warning(
-                    "Work type request %s approved, but notifying the "
-                    "employee failed",
-                    work_type_request.id,
-                    exc_info=True,
-                )
-            return Response({"status": "approved"})
-        else:
-            return Response({"error": _("You don't have permission")}, status=400)
+        if work_type_request is None:
+            return Response({"error": _("WorkTypeRequest not found")}, status=404)
+        try:
+            work_type_request = request_decisions.approve(
+                request.user, work_type_request
+            )
+        except request_decisions.DecisionRefused as refused:
+            return Response({"error": refused.message}, status=400)
+        # Approved and saved: a notification failure is logged, not
+        # reported as a failed approval.
+        try:
+            notify.send(
+                request.user.employee_get,
+                recipient=work_type_request.employee_id.employee_user_id,
+                verb=gettext_noop("Your work type request has been approved."),
+                redirect=f"/employee/work-type-request-view?id={work_type_request.id}",
+                icon="checkmark",
+                api_redirect="/api/base/worktype-requests/<int:pk>/",
+            )
+        except Exception:
+            logger.warning(
+                "Work type request %s approved, but notifying the " "employee failed",
+                work_type_request.id,
+                exc_info=True,
+            )
+        return Response({"status": "approved"})
 
 
 class WorkTypeRequestExport(APIView):
@@ -1172,108 +1123,74 @@ class RotatingWorkTypeView(APIView):
         return Response(response, status=status_code)
 
 
+def _decide_shift_request(user, pk, decision):
+    """
+    Take ``decision`` (``approve`` or ``cancel`` of base.request_decisions) on the shift
+    request ``pk``. Returns the saved request and None, or None and the refusal.
+    """
+    shift_request = ShiftRequest.objects.filter(id=pk).first()
+    if shift_request is None:
+        return None, _("ShiftRequest not found")
+    try:
+        return decision(user, shift_request), None
+    except request_decisions.DecisionRefused as refused:
+        return None, refused.message
+
+
+def _decide_shift_requests(request, decision):
+    """``_decide_shift_request`` for the ids of the body; success when all are done."""
+    ids = request.data.get("ids") or []
+    refused = [pk for pk in ids if _decide_shift_request(request.user, pk, decision)[1]]
+    if refused:
+        return Response({"status": "failed"}, status=400)
+    return Response({"status": "success"}, status=200)
+
+
 class ShiftRequestApproveView(APIView):
     permission_classes = [IsAuthenticated]
 
     def put(self, request, pk):
-        shift_request = ShiftRequest.objects.get(id=pk)
-        if (
-            is_reportingmanger(request, shift_request)
-            or request.user.has_perm("base.approve_shiftrequest")
-            or request.user.has_perm("base.change_shiftrequest")
-        ) and not shift_request.approved:
-            """
-            here the request will be approved, can send mail right here
-            """
-            if not shift_request.is_any_request_exists():
-                shift_request.approved = True
-                shift_request.canceled = False
-                shift_request.save()
-                return Response({"status": "success"}, status=200)
-            else:
-                return Response(
-                    {"error": _("Already request exits on same date")}, status=400
-                )
-
-        return Response({"error": _("No permission ")}, status=400)
+        _saved, error = _decide_shift_request(
+            request.user, pk, request_decisions.approve
+        )
+        if error:
+            return Response({"error": error}, status=400)
+        return Response({"status": "success"}, status=200)
 
 
 class ShiftRequestBulkApproveView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        ids = request.data["ids"]
-        length = len(ids)
-        count = 0
-        for id in ids:
-            shift_request = ShiftRequest.objects.get(id=id)
-            if (
-                is_reportingmanger(request, shift_request)
-                or request.user.has_perm("base.approve_shiftrequest")
-                or request.user.has_perm("base.change_shiftrequest")
-            ) and not shift_request.approved:
-                """
-                here the request will be approved, can send mail right here
-                """
-                shift_request.approved = True
-                shift_request.canceled = False
-                shift_request.save()
-                count += 1
-        if length == count:
-            return Response({"status": "success"}, status=200)
-        return Response({"status": "failed"}, status=400)
+        return _decide_shift_requests(request, request_decisions.approve)
 
 
 class ShiftRequestCancelView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, pk):
-
-        shift_request = ShiftRequest.objects.get(id=pk)
-        if (
-            is_reportingmanger(request, shift_request)
-            or request.user.has_perm("base.cancel_shiftrequest")
-            or shift_request.employee_id == request.user.employee_get
-            and shift_request.approved == False
-        ):
-            shift_request.canceled = True
-            shift_request.approved = False
-            shift_request.save()
-            reason = reject_reason_from(request)
-            if reason:
-                # Stored as a comment -- the request model has no reason
-                # field, and comments are what the web shows on a request.
-                ShiftRequestComment.objects.create(
-                    request_id=shift_request,
-                    employee_id=request.user.employee_get,
-                    comment=reason,
-                )
-            return Response({"status": "success"}, status=200)
-        return Response({"status": "failed"}, status=400)
+        shift_request, error = _decide_shift_request(
+            request.user, pk, request_decisions.cancel
+        )
+        if error:
+            return Response({"status": "failed", "error": error}, status=400)
+        reason = reject_reason_from(request)
+        if reason:
+            # Stored as a comment -- the request model has no reason
+            # field, and comments are what the web shows on a request.
+            ShiftRequestComment.objects.create(
+                request_id=shift_request,
+                employee_id=request.user.employee_get,
+                comment=reason,
+            )
+        return Response({"status": "success"}, status=200)
 
 
 class ShiftRequestBulkCancelView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
-        ids = request.data.get("ids", None)
-        length = len(ids)
-        count = 0
-        for id in ids:
-            shift_request = ShiftRequest.objects.get(id=id)
-            if (
-                is_reportingmanger(request, shift_request)
-                or request.user.has_perm("base.cancel_shiftrequest")
-                or shift_request.employee_id == request.user.employee_get
-                and shift_request.approved == False
-            ):
-                shift_request.canceled = True
-                shift_request.approved = False
-                shift_request.save()
-                count += 1
-        if length == count:
-            return Response({"status": "success"}, status=200)
-        return Response({"status": "failed"}, status=400)
+        return _decide_shift_requests(request, request_decisions.cancel)
 
 
 class ShiftRequestDeleteView(APIView):
@@ -1285,22 +1202,27 @@ class ShiftRequestDeleteView(APIView):
         if pk is None:
             try:
                 ids = request.data["ids"]
-                shift_requests = ShiftRequest.objects.filter(id__in=ids)
-                shift_requests.delete()
+                # One by one: the model keeps an approved request.
+                for shift_request in ShiftRequest.objects.filter(id__in=ids):
+                    shift_request.delete()
             except Exception as e:
                 return Response({"status": "failed", "error": str(e)}, status=400)
             return Response({"status": "success"}, status=200)
-        try:
-            shift_request = ShiftRequest.objects.get(id=pk)
-            if not shift_request.approved:
-                raise
-            shift_request.delete()
-
-        except ShiftRequest.DoesNotExist:
+        shift_request = ShiftRequest.objects.filter(id=pk).first()
+        if shift_request is None:
             return Response(
                 {"status": "failed", "error": _("Shift request does not exists")},
                 status=400,
             )
+        if shift_request.approved:
+            return Response(
+                {
+                    "status": "failed",
+                    "error": _("The request entry cannot be deleted."),
+                },
+                status=400,
+            )
+        shift_request.delete()
         return Response({"status": "deleted"}, status=200)
 
 
@@ -1316,13 +1238,16 @@ class ShiftRequestAllocationView(APIView):
 
     @method_decorator(permission_required("base.change_shiftrequest"))
     def post(self, request, id):
-        shift_request = ShiftRequest.objects.get(id=id)
-        if not shift_request.is_any_request_exists():
-            shift_request.reallocate_approved = True
-            shift_request.reallocate_canceled = False
-            shift_request.save()
-            return Response({"status": "success"}, status=200)
-        return Response({"status": "failed"}, status=400)
+        shift_request = ShiftRequest.objects.filter(id=id).first()
+        if shift_request is None:
+            return Response({"status": "failed"}, status=400)
+        try:
+            request_decisions.answer_reallocation(
+                request.user, shift_request, available=True
+            )
+        except request_decisions.DecisionRefused as refused:
+            return Response({"status": "failed", "error": refused.message}, status=400)
+        return Response({"status": "success"}, status=200)
 
 
 class RotatingShiftAssignExport(APIView):

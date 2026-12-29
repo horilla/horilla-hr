@@ -12,14 +12,15 @@ from rest_framework.views import APIView
 from base.methods import is_reportingmanager
 from base.models import Department, JobPosition
 from helpdesk.filter import FAQCategoryFilter, FAQFilter, TicketFilter
+from helpdesk.methods import TICKET_RAISED, TICKET_REPLIED
+from helpdesk.methods import TICKET_STATUS as TICKET_STATUS_CHANGED
 from helpdesk.methods import (
-    TICKET_RAISED,
-    TICKET_REPLIED,
-    TICKET_STATUS,
+    allowed_statuses,
     can_change_comment,
     can_delete_attachment,
     can_delete_comment,
     can_view_ticket,
+    decide_claim,
     is_ticket_allocated_to,
     notify_ticket,
     ticket_of_attachment,
@@ -37,6 +38,7 @@ from helpdesk.models import (
     Ticket,
     TicketType,
 )
+from horilla.company_scope import holds_permission_on
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.helpdesk.serializers import (
     AttachmentSerializer,
@@ -62,27 +64,6 @@ def object_check(cls, pk):
         return obj
     except cls.DoesNotExist:
         return None
-
-
-CLOSING_STATUSES = ("resolved", "canceled")
-
-
-def allowed_statuses(user, ticket):
-    """
-    The statuses ``user`` may move ``ticket`` to. Whoever has the change permission may use any; the person who raised
-    the ticket and the people it is assigned to may resolve or close it, and only while it is still open.
-    """
-    if user.has_perm("helpdesk.change_ticket"):
-        return [value for value, _label in TICKET_STATUS if value != ticket.status]
-    if ticket.status in CLOSING_STATUSES:
-        return []
-    employee = getattr(user, "employee_get", None)
-    if employee is not None and (
-        ticket.employee_id_id == employee.pk
-        or ticket.assigned_to.filter(pk=employee.pk).exists()
-    ):
-        return list(CLOSING_STATUSES)
-    return []
 
 
 # Ticket Type Views
@@ -473,8 +454,8 @@ class TicketChangeStatusAPIView(APIView):
             choice[0] for choice in Ticket._meta.get_field("status").choices
         ]:
             return Response({"error": _("Invalid status")}, status=400)
-        unchanged_by_staff = status_value == ticket.status and request.user.has_perm(
-            "helpdesk.change_ticket"
+        unchanged_by_staff = status_value == ticket.status and holds_permission_on(
+            request.user, "helpdesk.change_ticket", ticket
         )
         if not unchanged_by_staff and status_value not in allowed_statuses(
             request.user, ticket
@@ -491,7 +472,7 @@ class TicketChangeStatusAPIView(APIView):
             notify_ticket(
                 request.user.employee_get,
                 ticket,
-                TICKET_STATUS,
+                TICKET_STATUS_CHANGED,
                 status=ticket.get_status_display(),
             )
         return Response(TicketSerializer(ticket).data, status=200)
@@ -747,12 +728,11 @@ class ClaimRequestApproveAPIView(APIView):
         claim_request = object_check(ClaimRequest, pk)
         if claim_request is None:
             return Response({"error": _("ClaimRequest not found")}, status=404)
-        claim_request.is_approved = True
-        claim_request.is_rejected = False
-        claim_request.save()
-        # Add employee to assigned_to
-        ticket = claim_request.ticket_id
-        ticket.assigned_to.add(claim_request.employee_id)
+        claim_request = decide_claim(claim_request, True)
+        if claim_request is None:
+            return Response(
+                {"error": _("This request has already been decided.")}, status=400
+            )
         return Response(ClaimRequestSerializer(claim_request).data, status=200)
 
 
@@ -767,9 +747,11 @@ class ClaimRequestRejectAPIView(APIView):
         claim_request = object_check(ClaimRequest, pk)
         if claim_request is None:
             return Response({"error": _("ClaimRequest not found")}, status=404)
-        claim_request.is_approved = False
-        claim_request.is_rejected = True
-        claim_request.save()
+        claim_request = decide_claim(claim_request, False)
+        if claim_request is None:
+            return Response(
+                {"error": _("This request has already been decided.")}, status=400
+            )
         return Response(ClaimRequestSerializer(claim_request).data, status=200)
 
 

@@ -542,6 +542,7 @@ class ShiftRequestFormView(EmployeeScopeMixin, HorillaFormView):
                 ShiftRequest,
                 form.instance.pk,
                 "base.change_shiftrequest",
+                edited=form.instance,
             ):
                 messages.info(self.request, _("Can't edit a decided request"))
                 return self.HttpResponse()
@@ -685,6 +686,7 @@ class ShiftAllocationFormView(EmployeeScopeMixin, HorillaFormView):
                 ShiftRequest,
                 form.instance.pk,
                 "base.change_shiftrequest",
+                edited=form.instance,
             ):
                 messages.info(self.request, _("Can't edit a decided request"))
                 return HorillaRedirect(self.request)

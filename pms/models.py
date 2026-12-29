@@ -6,8 +6,8 @@ from dateutil.relativedelta import relativedelta
 from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
-from django.db import models
-from django.db.models import Value
+from django.db import models, transaction
+from django.db.models import Q, Value
 from django.db.models.functions import Concat
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
@@ -16,6 +16,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import CompanyOfEitherManager, HorillaCompanyManager
 from base.models import Company, Department, JobPosition
+from employee.bonus import add_points, locked_account
 from employee.models import BonusPoint, Employee
 from horilla.company_scope import holds_permission_on
 from horilla.horilla_middlewares import _thread_locals
@@ -484,6 +485,8 @@ class EmployeeObjective(HorillaModel):
         """
         For status column
         """
+        from pms.access import can_report_progress
+
         objective_key_result_status = self.STATUS_CHOICES
 
         return render_template(
@@ -491,6 +494,9 @@ class EmployeeObjective(HorillaModel):
             context={
                 "instance": self,
                 "objective_key_result_status": objective_key_result_status,
+                "can_report": can_report_progress(
+                    getattr(_thread_locals, "request", None).user, self
+                ),
             },
         )
 
@@ -723,21 +729,11 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
         """
         For current value column
         """
+        from pms.access import can_report_progress
+
         # request is required
         request = _thread_locals.request
-        if (
-            holds_permission_on(request.user, "pms.change_objective", self)
-            or holds_permission_on(request.user, "pms.change_employeeobjective", self)
-            or holds_permission_on(request.user, "pms.change_employeekeyresult", self)
-            or request.user.employee_get
-            in self.employee_objective_id.objective_id.managers.all()
-            or (
-                self.employee_objective_id.objective_id.self_employee_progress_update
-                and (
-                    self.employee_objective_id.employee_id == request.user.employee_get
-                )
-            )
-        ):
+        if can_report_progress(request.user, self.employee_objective_id):
             col = f"""
                 <input
                     id = "{self.id}"
@@ -765,20 +761,10 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
         """
         For status column
         """
+        from pms.access import can_report_progress
+
         request = _thread_locals.request
-        if (
-            holds_permission_on(request.user, "pms.change_objective", self)
-            or holds_permission_on(request.user, "pms.change_employeeobjective", self)
-            or holds_permission_on(request.user, "pms.change_employeekeyresult", self)
-            or request.user.employee_get
-            in self.employee_objective_id.objective_id.managers.all()
-            or (
-                self.employee_objective_id.objective_id.self_employee_progress_update
-                and (
-                    self.employee_objective_id.employee_id == request.user.employee_get
-                )
-            )
-        ):
+        if can_report_progress(request.user, self.employee_objective_id):
             update_url = reverse(
                 "employee-keyresult-update-status", kwargs={"kr_id": self.pk}
             )
@@ -1739,18 +1725,27 @@ class EmployeeBonusPoint(HorillaModel):
         )
 
     def save(self, *args, **kwargs):
-        super().save(*args, **kwargs)
-        if not BonusPoint.objects.filter(employee_id=self.employee_id).exists():
-            bonus_point = BonusPoint.objects.create(
-                employee_id=self.employee_id,
-                points=self.bonus_point,
-                reason=self.based_on,
+        """
+        The points reach the account of the employee once: a new record adds them, an
+        edit adds the difference, and a change of the employee moves them.
+        """
+        with transaction.atomic():
+            before = (
+                type(self)._base_manager.select_for_update().filter(pk=self.pk).first()
+                if self.pk
+                else None
             )
-        else:
-            bonus_point = BonusPoint.objects.get(employee_id=self.employee_id)
-        bonus_point.points += self.bonus_point
-        bonus_point.reason = self.based_on
-        bonus_point.save()
+            super().save(*args, **kwargs)
+            changes = {}
+            if before is not None and before.employee_id_id:
+                changes[before.employee_id] = -before.bonus_point
+            if self.employee_id_id:
+                changes[self.employee_id] = (
+                    changes.get(self.employee_id, 0) + self.bonus_point
+                )
+            for employee, points in changes.items():
+                if points:
+                    add_points(employee, points, self.based_on)
 
 
 class BonusPointSetting(models.Model):
@@ -1905,18 +1900,29 @@ class BonusPointSetting(models.Model):
             "<=": operator.le,
             ">=": operator.ge,
         }
-        if (
-            operator_mapping[self.conditions](field_1, field_2)
-        ) and not EmployeeBonusPoint.objects.filter(
-            employee_id=employee,
-            instance=instance,
-            based_on=(f"{self.get_bonus_for_display()} {instance}"),
-        ).exists():
+        if employee is None or not operator_mapping[self.conditions](field_1, field_2):
+            return
+        based_on = f"{self.get_bonus_for_display()} {instance}"
+        # The record that was closed, not its title: a new title is not a new closing.
+        # The points paid before are found by the title that was stored then.
+        closed = f"{self.bonus_for}:{instance._meta.label}:{instance.pk}"
+        with transaction.atomic():
+            # One after the other: two saves at the same time pay once.
+            locked_account(employee)
+            if (
+                EmployeeBonusPoint._base_manager.filter(employee_id=employee)
+                .filter(
+                    Q(instance=closed)
+                    | Q(instance=str(instance)[:150], based_on=based_on[:150])
+                )
+                .exists()
+            ):
+                return
             EmployeeBonusPoint(
                 employee_id=employee,
-                based_on=(f"{self.get_bonus_for_display()} {instance}"),
+                based_on=based_on[:150],
                 bonus_point=self.points,
-                instance=instance,
+                instance=closed,
             ).save()
 
     def save(self, *args, **kwargs):

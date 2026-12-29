@@ -1,3 +1,4 @@
+{% load basefilters %}
 {% load i18n static %}
 
 {% if requests %}
@@ -41,6 +42,7 @@
                     onclick="event.stopPropagation();"
                 >
                     <div class="oh-btn-group float-end">
+                        {% if request.user|may_decide:work_type %}
                         <a  hx-confirm="{% trans 'Do you want to approve this request?' %}"
                             hx-post="/work-type-request-approve/{{work_type.id}}/"
                             hx-target="#WorkTypeRequestApproveBody"
@@ -48,6 +50,7 @@
                             class="oh-btn oh-btn--success"
                             ><ion-icon name="checkmark-outline"></ion-icon
                         ></a>
+                        {% endif %}
 
                         <a
                             href="/work-type-request-cancel/{{work_type.id}}/" data-post

@@ -1,4 +1,4 @@
-{% if perms.pms.change_employeeobjective or instance|is_manager_or_owner:request.user %}
+{% if can_report %}
     <select
         name="status"
         id="{{instance.id}}"

@@ -462,11 +462,11 @@ class Ticket(HorillaModel):
         This method is used to get the status column
         """
 
-        from helpdesk.methods import is_department_manager
+        from helpdesk.methods import is_department_manager, status_options
 
         request = getattr(_thread_locals, "request", None)
         options = ""
-        for status, name in TICKET_STATUS:
+        for status, name in status_options(request.user, self):
             selected = "selected" if status == self.status else ""
             options += f"""
                 <option value="{status}" {selected}>

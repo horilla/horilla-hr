@@ -59,6 +59,7 @@ from rest_framework_simplejwt.tokens import UntypedToken
 import horilla.client_ip as client_address
 from accessibility.accessibility import ACCESSBILITY_FEATURE
 from accessibility.models import DefaultAccessibility
+from base import request_decisions
 from base.backends import ConfiguredEmailBackend
 from base.decorators import (
     shift_request_change_permission,
@@ -5147,27 +5148,11 @@ def work_type_request_cancel(request, id):
         messages.error(request, _("Work type request not found."))
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
 
-    if not (
-        is_reportingmanger(request, work_type_request)
-        or holds_permission_on(
-            request.user, "base.cancel_worktyperequest", work_type_request
-        )
-        or work_type_request.employee_id == request.user.employee_get
-        and work_type_request.approved == False
-    ):
-        messages.error(request, _("You don't have permission"))
+    try:
+        work_type_request = request_decisions.cancel(request.user, work_type_request)
+    except request_decisions.DecisionRefused as refused:
+        messages.error(request, refused.message)
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    work_type_request.canceled = True
-    work_type_request.approved = False
-    work_info = EmployeeWorkInformation.objects.filter(
-        employee_id=work_type_request.employee_id
-    )
-    if work_info.exists():
-        work_type_request.employee_id.employee_work_info.work_type_id = (
-            work_type_request.previous_work_type_id
-        )
-        work_type_request.employee_id.employee_work_info.save()
-    work_type_request.save()
     messages.success(request, _("Work type request has been rejected."))
     notify.send(
         request.user.employee_get,
@@ -5196,37 +5181,25 @@ def work_type_request_bulk_cancel(request):
     done = failed = 0
     for id in ids:
         work_type_request = WorkTypeRequest.objects.filter(id=id).first()
-        if (
-            work_type_request is not None
-            and not work_type_request.canceled
-            and (
-                is_reportingmanger(request, work_type_request)
-                or holds_permission_on(
-                    request.user, "base.cancel_worktyperequest", work_type_request
-                )
-                or work_type_request.employee_id == request.user.employee_get
-                and work_type_request.approved == False
-            )
-        ):
-            work_type_request.canceled = True
-            work_type_request.approved = False
-            work_type_request.employee_id.employee_work_info.work_type_id = (
-                work_type_request.previous_work_type_id
-            )
-            work_type_request.employee_id.employee_work_info.save()
-            work_type_request.save()
-            messages.success(request, _("Work type request has been canceled."))
-            notify.send(
-                request.user.employee_get,
-                recipient=work_type_request.employee_id.employee_user_id,
-                verb=gettext_noop("Your work type request has been canceled."),
-                redirect=reverse("work-type-request-view")
-                + f"?id={work_type_request.id}",
-                icon="close",
-            )
-            done += 1
-        else:
+        if work_type_request is None:
             failed += 1
+            continue
+        try:
+            work_type_request = request_decisions.cancel(
+                request.user, work_type_request
+            )
+        except request_decisions.DecisionRefused:
+            failed += 1
+            continue
+        messages.success(request, _("Work type request has been canceled."))
+        notify.send(
+            request.user.employee_get,
+            recipient=work_type_request.employee_id.employee_user_id,
+            verb=gettext_noop("Your work type request has been canceled."),
+            redirect=reverse("work-type-request-view") + f"?id={work_type_request.id}",
+            icon="close",
+        )
+        done += 1
     return with_bulk_result(JsonResponse({"result": done > 0}), done, failed)
 
 
@@ -5242,44 +5215,23 @@ def work_type_request_approve(request, id):
     if not work_type_request:
         messages.error(request, _("Work type request not found."))
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    if not (
-        (
-            is_reportingmanger(request, work_type_request)
-            or holds_permission_on(
-                request.user, "base.approve_worktyperequest", work_type_request
-            )
-            or holds_permission_on(
-                request.user, "base.change_worktyperequest", work_type_request
-            )
-        )
-        and not work_type_request.approved
-    ):
-        messages.error(request, _("You don't have permission"))
-        return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    """
-    Here the request will be approved, can send mail right here
-    """
-    if not work_type_request.is_any_work_type_request_exists():
-        work_type_request.approved = True
-        work_type_request.canceled = False
-        work_type_request.save()
-        messages.success(request, _("Work type request has been approved."))
-        notify.send(
-            request.user.employee_get,
-            recipient=work_type_request.employee_id.employee_user_id,
-            verb=gettext_noop("Your work type request has been approved."),
-            redirect=reverse("work-type-request-view") + f"?id={work_type_request.id}",
-            icon="checkmark",
-        )
-        if is_ajax:
-            return JsonResponse({"result": True})
-    else:
-        messages.error(
-            request,
-            _("An approved work type request already exists during this time period."),
-        )
+    try:
+        work_type_request = request_decisions.approve(request.user, work_type_request)
+    except request_decisions.DecisionRefused as refused:
+        messages.error(request, refused.message)
         if is_ajax:
             return JsonResponse({"result": False})
+        return handle_wtr_redirect(request, work_type_request)
+    messages.success(request, _("Work type request has been approved."))
+    notify.send(
+        request.user.employee_get,
+        recipient=work_type_request.employee_id.employee_user_id,
+        verb=gettext_noop("Your work type request has been approved."),
+        redirect=reverse("work-type-request-view") + f"?id={work_type_request.id}",
+        icon="checkmark",
+    )
+    if is_ajax:
+        return JsonResponse({"result": True})
     return handle_wtr_redirect(request, work_type_request)
 
 
@@ -5297,41 +5249,25 @@ def work_type_request_bulk_approve(request):
     done = failed = 0
     for id in ids:
         work_type_request = WorkTypeRequest.objects.filter(id=id).first()
-        # A rejected (canceled) request stays rejected: bulk approve skips it.
-        if (
-            work_type_request is not None
-            and (
-                is_reportingmanger(request, work_type_request)
-                or holds_permission_on(
-                    request.user, "base.approve_worktyperequest", work_type_request
-                )
-                or holds_permission_on(
-                    request.user, "base.change_worktyperequest", work_type_request
-                )
-            )
-            and not work_type_request.approved
-            and not work_type_request.canceled
-        ):
-            # """
-            # Here the request will be approved, can send mail right here
-            # """
-            work_type_request.approved = True
-            employee_work_info = work_type_request.employee_id.employee_work_info
-            employee_work_info.work_type_id = work_type_request.work_type_id
-            employee_work_info.save()
-            work_type_request.save()
-            messages.success(request, _("Work type request has been approved."))
-            notify.send(
-                request.user.employee_get,
-                recipient=work_type_request.employee_id.employee_user_id,
-                verb=gettext_noop("Your work type request has been approved."),
-                redirect=reverse("work-type-request-view")
-                + f"?id={work_type_request.id}",
-                icon="checkmark",
-            )
-            done += 1
-        else:
+        if work_type_request is None:
             failed += 1
+            continue
+        try:
+            work_type_request = request_decisions.approve(
+                request.user, work_type_request
+            )
+        except request_decisions.DecisionRefused:
+            failed += 1
+            continue
+        messages.success(request, _("Work type request has been approved."))
+        notify.send(
+            request.user.employee_get,
+            recipient=work_type_request.employee_id.employee_user_id,
+            verb=gettext_noop("Your work type request has been approved."),
+            redirect=reverse("work-type-request-view") + f"?id={work_type_request.id}",
+            icon="checkmark",
+        )
+        done += 1
     return with_bulk_result(JsonResponse({"result": done > 0}), done, failed)
 
 
@@ -6074,17 +6010,11 @@ def shift_request_cancel(request, id):
     if not shift_request:
         messages.error(request, _("Shift request not found."))
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    if not (
-        is_reportingmanger(request, shift_request)
-        or holds_permission_on(request.user, "base.cancel_shiftrequest", shift_request)
-        or shift_request.employee_id == request.user.employee_get
-        and shift_request.approved == False
-    ):
-        messages.error(request, _("You don't have permission"))
+    try:
+        shift_request = request_decisions.cancel(request.user, shift_request)
+    except request_decisions.DecisionRefused as refused:
+        messages.error(request, refused.message)
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-    shift_request.canceled = True
-    shift_request.approved = False
-    shift_request.save()
     messages.success(request, _("Shift request rejected"))
     notify.send(
         request.user.employee_get,
@@ -6104,36 +6034,6 @@ def shift_request_cancel(request, id):
     return JsonResponse({"result": True}) if is_ajax else HorillaRedirect(request)
 
 
-def _may_answer_shift_reallocation(request, shift_request, approve):
-    """May this user answer the reallocation of ``shift_request``?
-
-    The employee asked to take the shift answers for themselves, and the
-    permission holders and the reporting managers of the requester or of the
-    asked employee decide. The requester never approves their own request.
-    """
-    user = request.user
-    employee = user.employee_get
-    requester = shift_request.employee_id
-    if approve and requester == employee and not user.is_superuser:
-        return False
-    if employee is not None and shift_request.reallocate_to == employee:
-        return True
-    perms = (
-        ("base.approve_shiftrequest", "base.change_shiftrequest")
-        if approve
-        else ("base.cancel_shiftrequest", "base.change_shiftrequest")
-    )
-    targets = (requester, shift_request.reallocate_to)
-    if not approve and requester == employee:
-        return True
-    return any(
-        can_act_on_employee(user, target, perm)
-        for perm in perms
-        for target in targets
-        if target is not None
-    )
-
-
 @require_POST
 @login_required
 def shift_allocation_request_cancel(request, id):
@@ -6149,13 +6049,14 @@ def shift_allocation_request_cancel(request, id):
         return HorillaRedirect(
             request, message=_("No shift request found matching the query.")
         )
-    if not _may_answer_shift_reallocation(request, shift_request, approve=False):
-        messages.error(request, _("You don't have permission"))
+    try:
+        shift_request = request_decisions.answer_reallocation(
+            request.user, shift_request, available=False
+        )
+    except request_decisions.DecisionRefused as refused:
+        messages.error(request, refused.message)
         return HorillaRedirect(request)
 
-    shift_request.reallocate_canceled = True
-    shift_request.reallocate_approved = False
-    shift_request.save()
     messages.success(request, _("Shift request canceled"))
     notify.send(
         request.user.employee_get,
@@ -6179,22 +6080,23 @@ def shift_request_bulk_cancel(request):
     done = failed = 0
     for id in ids:
         shift_request = ShiftRequest.objects.filter(id=id).first()
-        if (
-            shift_request is not None
-            and not shift_request.canceled
-            and (
-                is_reportingmanger(request, shift_request)
-                or holds_permission_on(
-                    request.user, "base.cancel_shiftrequest", shift_request
-                )
-                or shift_request.employee_id == request.user.employee_get
-                and shift_request.approved == False
-            )
-        ):
-            shift_request.canceled = True
-            shift_request.approved = False
-            shift_request.save()
-            messages.success(request, _("Shift request canceled"))
+        if shift_request is None:
+            failed += 1
+            continue
+        try:
+            shift_request = request_decisions.cancel(request.user, shift_request)
+        except request_decisions.DecisionRefused:
+            failed += 1
+            continue
+        messages.success(request, _("Shift request canceled"))
+        notify.send(
+            request.user.employee_get,
+            recipient=shift_request.employee_id.employee_user_id,
+            verb=gettext_noop("Your shift request has been canceled."),
+            redirect=shift_requests_url(shift_request),
+            icon="close",
+        )
+        if shift_request.reallocate_to:
             notify.send(
                 request.user.employee_get,
                 recipient=shift_request.employee_id.employee_user_id,
@@ -6202,17 +6104,7 @@ def shift_request_bulk_cancel(request):
                 redirect=shift_requests_url(shift_request),
                 icon="close",
             )
-            if shift_request.reallocate_to:
-                notify.send(
-                    request.user.employee_get,
-                    recipient=shift_request.employee_id.employee_user_id,
-                    verb=gettext_noop("Your shift request has been canceled."),
-                    redirect=shift_requests_url(shift_request),
-                    icon="close",
-                )
-            done += 1
-        else:
-            failed += 1
+        done += 1
     return with_bulk_result(JsonResponse({"result": done > 0}), done, failed)
 
 
@@ -6233,27 +6125,12 @@ def shift_request_approve(request, id):
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
 
     user = request.user
-    if not (
-        (
-            is_reportingmanger(request, shift_request)
-            or holds_permission_on(user, "base.approve_shiftrequest", shift_request)
-            or holds_permission_on(user, "base.change_shiftrequest", shift_request)
-        )
-        and not shift_request.approved
-    ):
-        messages.error(request, _("You don't have permission"))
+    try:
+        shift_request = request_decisions.approve(user, shift_request)
+    except request_decisions.DecisionRefused as refused:
+        messages.error(request, refused.message)
         return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
 
-    if shift_request.is_any_request_exists():
-        messages.error(
-            request,
-            _("An approved shift request already exists during this time period."),
-        )
-        return JsonResponse({"result": False}) if is_ajax else HorillaRedirect(request)
-
-    shift_request.approved = True
-    shift_request.canceled = False
-    shift_request.save()
     messages.success(request, _("Shift has been approved."))
 
     recipients = [shift_request.employee_id.employee_user_id]
@@ -6286,30 +6163,24 @@ def shift_allocation_request_approve(request, id):
         return HorillaRedirect(
             request, message=_("No shift request found matching the query.")
         )
-    if not _may_answer_shift_reallocation(request, shift_request, approve=True):
-        messages.error(request, _("You don't have permission"))
+    try:
+        shift_request = request_decisions.answer_reallocation(
+            request.user, shift_request, available=True
+        )
+    except request_decisions.DecisionRefused as refused:
+        messages.error(request, refused.message)
         return HorillaRedirect(request)
 
-    if not shift_request.is_any_request_exists():
-        shift_request.reallocate_approved = True
-        shift_request.reallocate_canceled = False
-        shift_request.save()
-        messages.success(request, _("You are available for shift reallocation."))
-        notify.send(
-            request.user.employee_get,
-            recipient=shift_request.employee_id.employee_user_id,
-            verb=gettext_noop("%(employee_get)s is available for shift reallocation."),
-            verb_params={"employee_get": str(request.user.employee_get)},
-            redirect=shift_requests_url(shift_request),
-            icon="checkmark",
-        )
-        return HorillaRedirect(request)
-    else:
-        messages.error(
-            request,
-            _("An approved shift request already exists during this time period."),
-        )
-        return HorillaRedirect(request)
+    messages.success(request, _("You are available for shift reallocation."))
+    notify.send(
+        request.user.employee_get,
+        recipient=shift_request.employee_id.employee_user_id,
+        verb=gettext_noop("%(employee_get)s is available for shift reallocation."),
+        verb_params={"employee_get": str(request.user.employee_get)},
+        redirect=shift_requests_url(shift_request),
+        icon="checkmark",
+    )
+    return HorillaRedirect(request)
 
 
 @login_required
@@ -6326,36 +6197,23 @@ def shift_request_bulk_approve(request):
     done = failed = 0
     for id in ids:
         shift_request = ShiftRequest.objects.filter(id=id).first()
-        if (
-            shift_request is not None
-            and (
-                is_reportingmanger(request, shift_request)
-                or holds_permission_on(
-                    request.user, "base.approve_shiftrequest", shift_request
-                )
-                or holds_permission_on(
-                    request.user, "base.change_shiftrequest", shift_request
-                )
-            )
-            and not shift_request.approved
-            and not shift_request.canceled
-        ):
-            """
-            here the request will be approved, can send mail right here
-            """
-            shift_request.approved = True
-            shift_request.save()
-            messages.success(request, _("Shifts have been approved."))
-            notify.send(
-                request.user.employee_get,
-                recipient=shift_request.employee_id.employee_user_id,
-                verb=gettext_noop("Your shift request has been approved."),
-                redirect=shift_requests_url(shift_request),
-                icon="checkmark",
-            )
-            done += 1
-        else:
+        if shift_request is None:
             failed += 1
+            continue
+        try:
+            shift_request = request_decisions.approve(request.user, shift_request)
+        except request_decisions.DecisionRefused:
+            failed += 1
+            continue
+        messages.success(request, _("Shifts have been approved."))
+        notify.send(
+            request.user.employee_get,
+            recipient=shift_request.employee_id.employee_user_id,
+            verb=gettext_noop("Your shift request has been approved."),
+            redirect=shift_requests_url(shift_request),
+            icon="checkmark",
+        )
+        done += 1
     return with_bulk_result(JsonResponse({"result": done > 0}), done, failed)
 
 

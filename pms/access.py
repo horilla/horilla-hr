@@ -13,6 +13,7 @@ from django.db.models import Q
 from django.utils.translation import gettext_lazy as _
 
 from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
+from horilla.own_request import decide, may_decide
 from pms.models import (
     AnonymousFeedback,
     Answer,
@@ -390,19 +391,38 @@ def can_share_feedback(user, feedback):
     )
 
 
-def can_update_key_result_progress(user, employee_objective):
-    """The rule the progress controls use: a holder of the change permission,
-    the owner, the owner's reporting manager or a manager of the objective."""
-    if user.is_superuser or holds_permission_on(
-        user, "pms.change_employeekeyresult", employee_objective
+def can_report_progress(user, employee_objective):
+    """
+    Who sets the status of an objective of an employee, and the status and value of
+    its key results: a holder of a change permission, a manager of the objective or
+    the owner's reporting manager. The owner only while the objective lets employees
+    report their own progress.
+    """
+    if any(
+        holds_permission_on(user, perm, employee_objective)
+        for perm in (
+            "pms.change_objective",
+            "pms.change_employeeobjective",
+            "pms.change_employeekeyresult",
+        )
     ):
         return True
     employee = getattr(user, "employee_get", None)
     if employee is None:
         return False
+    objective = employee_objective.objective_id
+    if (
+        objective is not None
+        and objective.self_employee_progress_update
+        and employee_objective.employee_id_id == employee.pk
+    ):
+        return True
     return (
         EmployeeObjective.objects.filter(pk=employee_objective.pk)
-        .filter(_employee_objective_q(employee))
+        .filter(
+            Q(**{f"employee_id__{REPORTS_TO}": employee})
+            | Q(objective_id__managers=employee)
+        )
         .exists()
     )
 
@@ -432,6 +452,21 @@ def can_edit_employee_key_result(user, key_result_or_objective):
         employee
         and employee_objective.objective_id.managers.filter(pk=employee.pk).exists()
     )
+
+
+def may_give_points(user, *employees):
+    """Nobody gives bonus points to themselves; a superuser may, and it is recorded
+    (``record_own_points``)."""
+    return all(
+        may_decide(user, EmployeeBonusPoint(employee_id=employee))
+        for employee in employees
+        if employee is not None
+    )
+
+
+def record_own_points(user, bonus):
+    """Note the points somebody gave to themselves."""
+    decide(user, bonus, f"{bonus.bonus_point} points")
 
 
 def can_archive_objective(user, objective):

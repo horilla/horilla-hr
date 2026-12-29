@@ -61,6 +61,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
+from horilla.own_request import decide, may_decide
 from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_automations.methods.methods import generate_choices
@@ -77,8 +78,8 @@ from pms.access import (
     can_delete_feedback,
     can_edit_employee_key_result,
     can_read_meeting_answers,
+    can_report_progress,
     can_respond_to_meeting,
-    can_update_key_result_progress,
     can_use_key_result,
     can_view,
     feedback_participants,
@@ -1021,7 +1022,6 @@ def kr_table_view(request, emp_objective_id):
 @require_POST
 @login_required
 @hx_request_required
-@owner_can_enter("pms.change_employeeobjective", EmployeeObjective, require_object=True)
 def objective_detailed_view_objective_status(request, id):
     """
     This view is used to  update status of objective in objective detailed view,
@@ -1036,6 +1036,8 @@ def objective_detailed_view_objective_status(request, id):
     if not objective:
         messages.error(request, _("Objective not found."))
         return HorillaRedirect(request)
+    if not can_report_progress(request.user, objective):
+        return handle_no_permission(request)
     status = request.POST.get("objective_status")
     if status not in dict(EmployeeObjective.STATUS_CHOICES):
         messages.error(request, _("Invalid status."))
@@ -1071,9 +1073,7 @@ def objective_detailed_view_key_result_status(request, obj_id, kr_id):
     if not employee_key_result:
         messages.error(request, _("Key result not found."))
         return HorillaRedirect(request)
-    if not can_update_key_result_progress(
-        request.user, employee_key_result.employee_objective_id
-    ):
+    if not can_report_progress(request.user, employee_key_result.employee_objective_id):
         return handle_no_permission(request)
     if status not in dict(EmployeeKeyResult.STATUS_CHOICES):
         messages.error(request, _("Invalid status."))
@@ -1106,19 +1106,22 @@ def objective_detailed_view_current_value(request, kr_id):
         All the history of EmployeeObjective.
     """
     if request.method == "POST":
-        current_value = request.POST.get("current_value")
-        employee_key_result = EmployeeKeyResult.objects.get(id=kr_id)
-        objective = employee_key_result.employee_objective_id
-        employee = request.user.employee_get
-        if not (
-            holds_permission_on(request.user, "pms.change_employeekeyresult", objective)
-            or objective.employee_id == employee
-            or check_manager(employee, objective.employee_id)
+        employee_key_result = get_object_or_404(EmployeeKeyResult, id=kr_id)
+        if not can_report_progress(
+            request.user, employee_key_result.employee_objective_id
         ):
             return render(request, "no_perm.html")
+        try:
+            current_value = max(0, int(request.POST.get("current_value")))
+        except (TypeError, ValueError):
+            messages.error(request, _("Error occurred during current value updation"))
+            return redirect(
+                objective_detailed_view_activity,
+                employee_key_result.employee_objective_id.id,
+            )
         target_value = employee_key_result.target_value
         objective_id = employee_key_result.employee_objective_id.id
-        if int(current_value) < target_value:
+        if current_value < target_value:
             employee_key_result.current_value = current_value
             employee_key_result.save()
             messages.info(
@@ -1128,7 +1131,7 @@ def objective_detailed_view_current_value(request, kr_id):
             )
             return redirect(objective_detailed_view_activity, objective_id)
 
-        elif int(current_value) == target_value:
+        elif current_value == target_value:
             employee_key_result.current_value = current_value
             employee_key_result.status = "Closed"
             employee_key_result.save()
@@ -1143,7 +1146,7 @@ def objective_detailed_view_current_value(request, kr_id):
                 response.content.decode("utf-8") + "<script>location.reload();</script>"
             )
 
-        elif int(current_value) > target_value:
+        elif current_value > target_value:
             messages.warning(request, _("Current value is greater than target value"))
             return redirect(objective_detailed_view_activity, objective_id)
         messages.error(request, _("Error occurred during current value updation"))
@@ -1395,39 +1398,13 @@ def change_employee_objective_status(request):
     if not emp_objective:
         messages.error(request, _("Employee objective not found."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
-    if not (
-        holds_permission_on(request.user, "pms.change_objective", emp_objective)
-        or holds_permission_on(
-            request.user, "pms.change_employeeobjective", emp_objective
-        )
-        or holds_permission_on(
-            request.user, "pms.change_employeekeyresult", emp_objective
-        )
-        or request.user.employee_get in emp_objective.objective_id.managers.all()
-        or (
-            emp_objective.objective_id.self_employee_progress_update
-            and (emp_objective.employee_id == request.user.employee_get)
-        )
-    ):
+    if not can_report_progress(request.user, emp_objective):
         messages.info(request, _("You don't have permission"))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
     status = request_values(request).get("status")
-    if not (
-        holds_permission_on(request.user, "pms.change_objective", emp_objective)
-        or holds_permission_on(
-            request.user, "pms.change_employeeobjective", emp_objective
-        )
-        or holds_permission_on(
-            request.user, "pms.change_employeekeyresult", emp_objective
-        )
-        or request.user.employee_get in emp_objective.objective_id.managers.all()
-        or (
-            emp_objective.objective_id.self_employee_progress_update
-            and (emp_objective.employee_id == request.user.employee_get)
-        )
-    ):
-        messages.info(request, _("You don't have permission."))
+    if status not in dict(EmployeeObjective.STATUS_CHOICES):
+        messages.error(request, _("Invalid status."))
     else:
         if emp_objective.status != status:
             emp_objective.status = status
@@ -2357,10 +2334,13 @@ def feedback_detailed_view_status(request, id):
     """
     status = request.POST.get("feedback_status")
     feedback = get_object_or_404(Feedback, id=id)
-    if not check_permission_feedback_detailed_view(
-        request, feedback, perm="pms.change_feedback"
-    ):
+    if not can_archive_feedback(request.user, feedback):
         messages.info(request, _("You don't have permission."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    if not may_decide(request.user, feedback):
+        messages.error(
+            request, _("The person under review does not change the status.")
+        )
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     if status not in dict(Feedback.STATUS_CHOICES):
         messages.error(request, _("Invalid status."))
@@ -2370,8 +2350,10 @@ def feedback_detailed_view_status(request, id):
         messages.warning(request, _("Feedback is already started"))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
 
-    feedback.status = status
-    feedback.save()
+    with transaction.atomic():
+        decide(request.user, feedback, status)
+        feedback.status = status
+        feedback.save()
     if (feedback.status) == status:
         messages.success(
             request, _("Feedback status updated to  %(status)s") % {"status": _(status)}
@@ -3851,17 +3833,7 @@ def employee_keyresult_update_status(request, kr_id):
             request, message=_("No Employee Key Result found matching the query.")
         )
 
-    if (
-        holds_permission_on(request.user, "pms.change_objective", emp_kr)
-        or holds_permission_on(request.user, "pms.change_employeeobjective", emp_kr)
-        or holds_permission_on(request.user, "pms.change_employeekeyresult", emp_kr)
-        or request.user.employee_get
-        in emp_kr.employee_objective_id.objective_id.managers.all()
-        or (
-            emp_kr.employee_objective_id.objective_id.self_employee_progress_update
-            and (emp_kr.employee_objective_id.employee_id == request.user.employee_get)
-        )
-    ):
+    if can_report_progress(request.user, emp_kr.employee_objective_id):
         status = request.POST.get("key_result_status")
         if status not in dict(EmployeeKeyResult.STATUS_CHOICES):
             messages.error(request, _("Invalid status."))
@@ -3888,20 +3860,7 @@ def key_result_current_value_update(request):
         emp_kr = EmployeeKeyResult.objects.get(
             id=int(request.POST.get("emp_key_result_id"))
         )
-        if (
-            holds_permission_on(request.user, "pms.change_objective", emp_kr)
-            or holds_permission_on(request.user, "pms.change_employeeobjective", emp_kr)
-            or holds_permission_on(request.user, "pms.change_employeekeyresult", emp_kr)
-            or request.user.employee_get
-            in emp_kr.employee_objective_id.objective_id.managers.all()
-            or (
-                emp_kr.employee_objective_id.objective_id.self_employee_progress_update
-                and (
-                    emp_kr.employee_objective_id.employee_id
-                    == request.user.employee_get
-                )
-            )
-        ):
+        if can_report_progress(request.user, emp_kr.employee_objective_id):
             current_value = max(0, current_value)
             emp_kr.current_value = current_value
             emp_kr.save()

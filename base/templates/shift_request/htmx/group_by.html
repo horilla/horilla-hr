@@ -207,7 +207,7 @@
                                                                 onclick="event.stopPropagation()"
                                                             >
                                                                 <div class="oh-btn-group">
-                                                                    {% if shift_request.approved == False and shift_request.canceled == False %}
+                                                                    {% if shift_request.approved == False and shift_request.canceled == False and request.user|may_decide:shift_request %}
                                                                         <a
                                                                             href="{% url 'shift-request-approve' shift_request.id %}" data-post
                                                                             title="{% trans 'Approve' %}"
@@ -688,7 +688,7 @@
                                                                 {% endif %}
 
                                                                 {% if perms.base.change_shiftrequest or request.user|is_reportingmanager %}
-                                                                    {% if shift_request.approved == False and shift_request.canceled == False %}
+                                                                    {% if shift_request.approved == False and shift_request.canceled == False and request.user|may_decide:shift_request %}
                                                                         <a
                                                                             href="/shift-request-approve/{{shift_request.id}}/" data-post
                                                                             onclick="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')"

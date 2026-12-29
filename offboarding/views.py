@@ -64,8 +64,11 @@ from offboarding.forms import (
     TaskForm,
 )
 from offboarding.methods import (
+    OWN_LETTER_IN_FORCE,
     cancel_resignation,
+    decide_resignation,
     decide_resignation_cancellation,
+    own_letter_in_force,
     request_resignation_cancellation,
 )
 from offboarding.models import (
@@ -1213,13 +1216,19 @@ def delete_resignation_request(request):
     """
     ids = request_values(request).getlist("letter_ids")
     letters = ResignationLetter.objects.filter(id__in=ids)
-    rows_or_own(
+    letters = rows_or_own(
         request.user,
         letters,
         letters.filter(employee_id__employee_user_id=request.user),
         "offboarding.delete_resignationletter",
-    ).delete()
-    messages.success(request, _("Resignation letter deleted"))
+    )
+    kept = [
+        letter.pk for letter in letters if own_letter_in_force(request.user, letter)
+    ]
+    if kept:
+        messages.error(request, OWN_LETTER_IN_FORCE)
+    if letters.exclude(pk__in=kept).delete()[0] or not kept:
+        messages.success(request, _("Resignation letter deleted"))
     if request.META.get("HTTP_REFERER") and request.META.get("HTTP_REFERER").endswith(
         "employee-profile/"
     ):
@@ -1340,39 +1349,30 @@ def update_status(request):
             return resignation_reload_script_response()
         return redirect(reverse("resignation-request-view"))
 
+    if status == "approved" and not offboarding_id:
+        messages.error(request, _("Please select an offboarding process"))
+        if request.headers.get("HX-Request"):
+            return resignation_reload_script_response()
+        return redirect(reverse("resignation-request-view"))
+
+    def start_exit(letter):
+        letter.to_offboarding_employee(
+            offboarding, notice_period_starts, notice_period_ends
+        )
+
     letters = ResignationLetter.objects.filter(id__in=ids)
-    # if use update method instead of save then save method will not trigger
     if status in ["approved", "rejected"]:
         for letter in letters:
-            if letter.status == "rejected":
-                messages.error(
-                    request,
-                    _(
-                        "%(name)s's resignation letter is already rejected and cannot be modified."
-                    )
-                    % {"name": letter.employee_id.get_full_name()},
-                )
+            letter, error = decide_resignation(
+                request.user,
+                letter.pk,
+                status,
+                reason=reject_reason,
+                start_exit=start_exit,
+            )
+            if error:
+                messages.error(request, error)
                 continue
-            if letter.status in ("cancelled", "cancellation_requested"):
-                messages.error(
-                    request,
-                    _(
-                        "%(name)s's resignation letter is %(status)s and cannot be approved or rejected here."
-                    )
-                    % {
-                        "name": letter.employee_id.get_full_name(),
-                        "status": letter.get_status_display(),
-                    },
-                )
-                continue
-            letter.status = status
-            if status == "rejected":
-                letter.reject_reason = reject_reason
-            letter.save()
-            if status == "approved":
-                letter.to_offboarding_employee(
-                    offboarding, notice_period_starts, notice_period_ends
-                )
             messages.success(
                 request,
                 _("Resignation request has been %(status)s")
@@ -1490,21 +1490,7 @@ def decide_resignation_cancellation_request(request, id, action):
     if letter is None:
         messages.error(request, _("Resignation request not found."))
         return HorillaRedirect(request)
-    if (
-        not request.user.is_superuser
-        and letter.employee_id.employee_user_id_id == request.user.id
-    ):
-        messages.error(
-            request,
-            _("You cannot decide on the cancellation of your own resignation."),
-        )
-        return HorillaRedirect(request)
-    if letter.status != "cancellation_requested":
-        messages.error(
-            request, _("This resignation request has no pending cancellation request.")
-        )
-        return HorillaRedirect(request)
-    letter, error = decide_resignation_cancellation(id, approve)
+    letter, error = decide_resignation_cancellation(id, approve, request.user)
     if error:
         messages.error(request, error)
         return HorillaRedirect(request)

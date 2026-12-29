@@ -1,5 +1,6 @@
 from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import ProtectedError, Q
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -40,7 +41,17 @@ from horilla.privilege import can_modify_employee_account
 from horilla_api.api_decorators.base.decorators import permission_required
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_methods.employee.methods import get_next_badge_id
+from horilla_documents.decisions import (
+    DECISIONS,
+    DocumentDecisionRefused,
+    check_request_of_employee,
+    decide_document,
+    is_reviewer,
+    locked_document,
+    status_after_edit,
+)
 from horilla_documents.models import Document, DocumentRequest
+from horilla_documents.uploads import may_register_asset
 from notifications.signals import notify
 
 from ...api_decorators.base.decorators import (
@@ -805,7 +816,7 @@ class DisciplinaryActionAPIView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def put(self, request, pk):
-        if permission_check(request, "employee.add_disciplinaryaction") is False:
+        if permission_check(request, "employee.change_disciplinaryaction") is False:
             return Response({"error": _("No permission")}, status=401)
         disciplinary_action = self.get_object(pk)
         serializer = DisciplinaryActionSerializer(
@@ -817,7 +828,7 @@ class DisciplinaryActionAPIView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        if permission_check(request, "employee.add_disciplinaryaction") is False:
+        if permission_check(request, "employee.delete_disciplinaryaction") is False:
             return Response({"error": _("No permission")}, status=401)
         disciplinary_action = self.get_object(pk)
         disciplinary_action.delete()
@@ -1050,6 +1061,13 @@ class DocumentAPIView(APIView):
             raise PermissionDenied
         return document
 
+    @staticmethod
+    def asset_switch(request, document=None):
+        """``is_digital_asset`` is only set with the permission to add assets."""
+        if may_register_asset(request.user):
+            return {}
+        return {"is_digital_asset": bool(document and document.is_digital_asset)}
+
     def get(self, request, pk=None):
         if pk:
             document = self.get_object(pk, request)
@@ -1080,11 +1098,28 @@ class DocumentAPIView(APIView):
     def post(self, request):
         serializer = DocumentSerializer(data=request.data)
         if serializer.is_valid():
-            if request.user.has_perm("horilla_documents.add_document"):
-                serializer.save()
-            else:
-                # The approval state is the reviewer's to set, never the uploader's.
-                serializer.save(status="requested", reject_reason=None)
+            values = serializer.validated_data
+            try:
+                check_request_of_employee(
+                    values.get("document_request_id"), values.get("employee_id")
+                )
+            except DocumentDecisionRefused as refused:
+                return Response(
+                    {"document_request_id": [refused.message]},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            kept = self.asset_switch(request)
+            reviewer = is_reviewer(
+                request.user,
+                request.user.has_perm("horilla_documents.add_document"),
+                values.get("employee_id"),
+            )
+            if not reviewer:
+                # The approval state is the reviewer's to set, never the uploader's
+                # and never on an own document.
+                kept["reject_reason"] = None
+            kept["status"] = status_after_edit(Document(), values, reviewer)
+            serializer.save(**kept)
             try:
                 notify.send(
                     request.user.employee_get,
@@ -1114,17 +1149,28 @@ class DocumentAPIView(APIView):
                 {"error": _("The employee of this record cannot be changed.")},
                 status=status.HTTP_403_FORBIDDEN,
             )
-        serializer = DocumentSerializer(document, data=request.data)
-        if serializer.is_valid():
-            if request.user.has_perm("horilla_documents.change_document"):
-                serializer.save()
-            else:
-                # An owner may edit the file, not approve it.
-                serializer.save(
-                    status=document.status, reject_reason=document.reject_reason
-                )
-            return Response(serializer.data)
-        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+        with transaction.atomic():
+            document = locked_document(document)
+            serializer = DocumentSerializer(document, data=request.data)
+            if not serializer.is_valid():
+                return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+            values = dict(serializer.validated_data)
+            kept = self.asset_switch(request, document)
+            reviewer = is_reviewer(
+                request.user,
+                request.user.has_perm("horilla_documents.change_document"),
+                document.employee_id,
+                values.get("employee_id", document.employee_id),
+            )
+            if not reviewer:
+                # The owner edits the document; the request it answers and the
+                # decision belong to the reviewer.
+                kept["reject_reason"] = document.reject_reason
+                kept["document_request_id"] = document.document_request_id
+                values["document_request_id"] = document.document_request_id
+            kept["status"] = status_after_edit(document, values, reviewer)
+            serializer.save(**kept)
+        return Response(serializer.data)
 
     def delete(self, request, pk):
         document = self.get_object(
@@ -1142,8 +1188,10 @@ class DocumentRequestApproveRejectView(APIView):
     )
     def post(self, request, id, status):
         document = Document.objects.filter(id=id).first()
-        document.status = status
-        document.save()
+        try:
+            decide_document(request.user, document, status)
+        except DocumentDecisionRefused as refused:
+            return Response({"error": refused.message}, status=400)
         return Response({"status": "success"}, status=200)
 
 
@@ -1155,7 +1203,10 @@ class DocumentBulkApproveRejectAPIView(APIView):
         ids = request.data.get("ids", None)
         status = request.data.get("status", None)
         status_code = 200
+        response = []
 
+        if status not in DECISIONS:
+            return Response({"error": _("Invalid status")}, status=400)
         if ids:
             documents = Document.objects.filter(id__in=ids)
             if not request.user.has_perm("horilla_documents.add_document"):
@@ -1170,15 +1221,14 @@ class DocumentBulkApproveRejectAPIView(APIView):
                         if check_manager(employee, document)
                     ]
                 )
-            response = []
             for document in documents:
-                if not document.document:
+                try:
+                    decide_document(request.user, document, status)
+                except DocumentDecisionRefused as refused:
                     status_code = 400
-                    response.append({"id": document.id, "error": _("No documents")})
+                    response.append({"id": document.id, "error": refused.message})
                     continue
                 response.append({"id": document.id, "status": "success"})
-                document.status = status
-                document.save()
         return Response(response, status=status_code)
 
 

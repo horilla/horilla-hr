@@ -7,6 +7,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import filtersubordinates, is_reportingmanager
 from helpdesk.filter import TicketFilter
+from helpdesk.methods import allowed_statuses
 from helpdesk.models import Ticket
 from horilla.company_scope import rows_or_own
 from horilla_views.cbv_methods import login_required
@@ -530,6 +531,17 @@ class TicketCardBase(HorillaKanbanView):
     def has_kanban_change_permission(self):
         # Same rule as change_ticket_status, applied per ticket below.
         return True
+
+    def assign_kanban_values(self, records, order, group=None):
+        """Only the tickets the user may give the status of the column."""
+        if group is not None:
+            records = [
+                ticket
+                for ticket in records
+                if ticket.status == group
+                or group in allowed_statuses(self.request.user, ticket)
+            ]
+        return super().assign_kanban_values(records, order, group=group)
 
     def get_kanban_writable_queryset(self):
         """The ticket's owner or assignee, or a holder of change_ticket."""
