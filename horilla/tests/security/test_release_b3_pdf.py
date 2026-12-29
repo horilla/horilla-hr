@@ -225,6 +225,49 @@ class MediaPictureTests(SecurityProofCase):
         self.assertEqual(image_source(None), "")
 
 
+class ColumnWidthTests(SimpleTestCase):
+    """The text of one column is not printed on the text of the next one."""
+
+    def places(self, html):
+        words = opened(html_to_pdf(html))[0].get_text("words")
+        return {word[4]: word[:4] for word in words}
+
+    def assertBeside(self, html):
+        found = self.places(html)
+        label, value = found["Label-of-this-row"], found["Value"]
+        self.assertGreater(value[0], label[2])
+        self.assertLess(abs(value[1] - label[1]), 5)
+
+    def test_a_width_on_one_of_the_columns(self):
+        row = "<tr><td {}>Label-of-this-row</td><td {}>Value</td></tr>"
+        wide = 'style="width: 100%"'
+        for table, one, two in (
+            (wide, 'style="width: 25%; padding: 0"', 'style="padding: 0"'),
+            (wide, "", 'style="width:75%"'),
+            (wide, 'width="30%"', ""),
+            ('width="100%"', 'width="30%"', ""),
+            ("", 'style="width: 25%"', ""),
+            (wide, 'style="width: 80%"', 'style="width: 70%"'),
+            (wide, 'colspan="0" style="width: 25%"', 'colspan="x"'),
+        ):
+            with self.subTest(table=table, one=one, two=two):
+                self.assertBeside(f"<table {table}>{row.format(one, two)}</table>")
+
+    def test_a_width_in_a_style_sheet(self):
+        self.assertBeside(
+            "<style>/* a */ table { width: 100% } td:hover::x, { width: 3% }"
+            " .label { width: 25%; white-space: nowrap } td { padding: 0 }</style>"
+            '<table><tr><td class="label">Label-of-this-row</td><td>Value</td></tr></table>'
+        )
+
+    def test_a_line_over_all_columns_and_a_table_inside(self):
+        self.assertBeside(
+            '<table><tr><td colspan="2">Whole line of text</td></tr><tr>'
+            '<td width="20%">Side</td><td><table><tr><td width="40%">Label-of-this-row</td>'
+            "<td>Value</td></tr></table></td></tr></table>"
+        )
+
+
 class PayslipTests(SecurityProofCase):
     @classmethod
     def setUpTestData(cls):
@@ -266,6 +309,10 @@ class PayslipTests(SecurityProofCase):
         found = text(page.content)
         self.assertIn(str(self.colleague).strip(), found)
         self.assertIn("3000.00", found)
+        words = [word[:5] for word in opened(page.content)[0].get_text("words")]
+        label = [word for word in words if word[4] == "pay:"][-1]
+        amount = [word for word in words if "3000.00" in word[4]][-1]
+        self.assertGreater(amount[0], label[2])
         refused = self.client_as("employee").get(address)
         self.assertNotEqual(refused.get("Content-Type"), "application/pdf")
 

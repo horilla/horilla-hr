@@ -42,6 +42,10 @@ MAX_IMAGES = 50
 MAX_DEPTH = 40
 MAX_QUOTES = 6
 LONG_WORD = re.compile(r"\S{60,}")
+MAX_SPAN = 50
+RULE = re.compile(r"([^{}]+)\{([^{}]*)\}")
+OWN_WIDTH = re.compile(r"(?<![\w-])width\s*:[^;]*;?", re.IGNORECASE)
+PER_CENT = re.compile(r"(?<![\w-])width\s*:\s*([\d.]+)%", re.IGNORECASE)
 IMAGE_FORMATS = ("PNG", "JPEG", "GIF", "WEBP", "BMP")
 
 BASE_CSS = """
@@ -168,6 +172,7 @@ def _prepared(html):
     for style in soup.find_all("style"):
         style.string = _in_pixels(style.string or "")
     _old_attributes(soup)
+    _column_widths(soup)
     _flattened(soup)
     for text in soup.find_all(string=LONG_WORD):
         if text.parent.name not in ("style", "title"):
@@ -236,6 +241,62 @@ def _old_attributes(soup):
     for tag in soup.find_all("center"):
         add(tag, "text-align: center")
         tag.name = "div"
+
+
+def _column_widths(soup):
+    """
+    Give every cell a width when a column has one in per cent, as a browser shares out
+    the rest. The engine puts the text of the columns on top of each other otherwise.
+    """
+    of_sheets = {}
+    for style in soup.find_all("style"):
+        for names, rule in RULE.findall(style.string or ""):
+            share = PER_CENT.search(rule)
+            if not share:
+                continue
+            try:
+                cells = soup.select(names.strip())
+            except Exception:  # a selector for browsers only
+                continue
+            of_sheets.update({id(cell): share[1] for cell in cells})
+
+    def share_of(cell):
+        own = PER_CENT.search(cell.get("style", ""))
+        attribute = re.fullmatch(r"\s*([\d.]+)%\s*", cell.get("width", ""))
+        found = own or attribute
+        try:
+            return float(found[1] if found else of_sheets.get(id(cell)) or 0)
+        except ValueError:
+            return 0
+
+    for table in soup.find_all("table"):
+        rows, shares, count = [], {}, 0
+        for row in table.find_all("tr"):
+            if row.find_parent("table") is not table:
+                continue
+            column, cells = 0, []
+            for cell in row.find_all(["td", "th"], recursive=False):
+                span = str(cell.get("colspan", ""))
+                span = min(int(span), MAX_SPAN) if span.isdecimal() and int(span) else 1
+                if span == 1 and share_of(cell):
+                    shares.setdefault(column, share_of(cell))
+                cells.append((cell, column, span))
+                column += span
+            count = max(count, column)
+            rows += cells
+        if not shares:
+            continue
+        if not OWN_WIDTH.search(table.get("style", "")):
+            size = re.fullmatch(r"\s*(\d+)(%?)\s*", table.get("width", ""))
+            size = f"{size[1]}{size[2] or 'px'}" if size else "100%"
+            table["style"] = f"width: {size}; {table.get('style', '')}".strip()
+        others = count - len(shares)
+        rest = max(100 - sum(shares.values()), 10 * others) / (others or 1)
+        for cell, column, span in rows:
+            width = sum(shares.get(column + i, rest) for i in range(span))
+            style = OWN_WIDTH.sub("", cell.get("style", ""))
+            cell["style"] = f"width: {min(width, 100):.1f}%; {style}".strip()
+            del cell["width"]
 
 
 def _picture(source):
