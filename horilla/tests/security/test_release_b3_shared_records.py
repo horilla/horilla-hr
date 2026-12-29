@@ -1,0 +1,195 @@
+"""A record that other companies use is not deleted from one company."""
+
+import datetime
+
+from django.contrib.auth.models import Permission
+from django.urls import reverse
+
+from attendance.models import GraceTime
+from base.models import EmployeeShiftSchedule, JobRole, RotatingShift
+from employee.models import EmployeeWorkInformation
+from helpdesk.models import TicketType
+from horilla.testkit import factories
+from horilla.tests.security.test_release_a_company_roles import CompanyRoleCase
+from payroll.models.models import FilingStatus
+
+CONFIRM = {"action": "on", "revert": "on", "confirm": "on"}
+
+
+class SharedRecordCase(CompanyRoleCase):
+    """``adm`` holds every delete permission in company A and none in company B."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.hr_role.permissions.add(
+            *Permission.objects.filter(codename__startswith="delete_")
+        )
+        cls.position = factories.make_job_position()
+        cls.roles = {
+            name: cls.job_role(name, companies)
+            for name, companies in {
+                "of A": [cls.company_a],
+                "of A and B": [cls.company_a, cls.company_b],
+                "of all": [],
+            }.items()
+        }
+        EmployeeWorkInformation._base_manager.filter(employee_id=cls.other).update(
+            job_role_id=cls.roles["of all"]
+        )
+
+    @classmethod
+    def job_role(cls, name, companies):
+        role = JobRole.objects.create(job_role=name, job_position_id=cls.position)
+        role.company_id.set(companies)
+        return role
+
+    def generic(self, client, record, model=None):
+        label = model or record._meta.label
+        url = f"{reverse('generic-delete')}?model={label}&pk={record.pk}"
+        shown = client.get(url, **self.HTMX)
+        client.post(url, CONFIRM, **self.HTMX)
+        return shown
+
+    def assertKept(self, record):
+        self.assertTrue(
+            type(record)._base_manager.filter(pk=record.pk).exists(),
+            f"{record} was deleted",
+        )
+
+    def assertGone(self, record):
+        self.assertFalse(
+            type(record)._base_manager.filter(pk=record.pk).exists(),
+            f"{record} was kept",
+        )
+
+
+class DeleteDialogTests(SharedRecordCase):
+    def test_a_shared_record_stays_with_the_rows_of_the_other_company(self):
+        for selected in (self.company_a, "all"):
+            for name in ("of A and B", "of all"):
+                with self.subTest(selected=str(selected), role=name):
+                    role = self.roles[name]
+                    page = self.generic(self.selected(selected), role)
+                    self.assertKept(role)
+                    self.assertNotContains(page, "deleteConfirmationBody")
+        self.assertTrue(
+            EmployeeWorkInformation._base_manager.filter(
+                employee_id=self.other
+            ).exists()
+        )
+
+    def test_a_record_used_by_the_other_company_stays(self):
+        """It belongs to A alone, but a person of B was given it."""
+        EmployeeWorkInformation._base_manager.filter(employee_id=self.other).update(
+            job_role_id=self.roles["of A"]
+        )
+        self.generic(self.selected(self.company_a), self.roles["of A"])
+        self.assertKept(self.roles["of A"])
+        self.assertTrue(
+            EmployeeWorkInformation._base_manager.filter(
+                employee_id=self.other
+            ).exists()
+        )
+
+    def test_control_the_own_record_goes(self):
+        for selected in (self.company_a, "all"):
+            role = self.job_role("own", [self.company_a])
+            self.generic(self.selected(selected), role)
+            self.assertGone(role)
+
+    def test_control_who_may_delete_in_both_companies_deletes_a_shared_one(self):
+        self.assign(self.company_b, self.hr_role)
+        for company in (self.company_a, "all"):
+            for companies in ([], [self.company_a, self.company_b]):
+                role = self.job_role("both", companies)
+                self.generic(self.selected(company), role)
+                self.assertGone(role)
+
+    def test_control_a_superuser_deletes_a_shared_one(self):
+        role = self.job_role("free", [])
+        self.generic(self.selected(self.company_a, "superuser"), role)
+        self.assertGone(role)
+
+
+class OwnDeletePagesTests(SharedRecordCase):
+    def records(self, company):
+        """One record for each page: (route, record)."""
+        leave_type = factories.make_leave_type(name="Shared leave")
+        shift = factories.make_shift(name="Shared shift")
+        ticket_type = TicketType.objects.create(
+            title="Shared type", type="suggestion", prefix="SHR"
+        )
+        filing = FilingStatus.objects.create(filing_status="Shared status")
+        grace = GraceTime.objects.create(
+            allowed_time="00:10:00", allowed_time_in_secs=600
+        )
+        for record in (leave_type, ticket_type, filing):
+            type(record)._base_manager.filter(pk=record.pk).update(company_id=company)
+        for record in (shift, grace):
+            record.company_id.set([company] if company else [])
+        return [
+            ("type-delete", leave_type),
+            ("ticket-type-delete", ticket_type),
+            ("filing-status-delete", filing),
+            ("delete-grace-time", grace),
+            ("employee-shift-schedule-delete", self.schedule(shift)),
+            ("employee-shift-delete", shift),
+        ]
+
+    def schedule(self, shift):
+        """A schedule names no company; it goes by its shift."""
+        return EmployeeShiftSchedule._base_manager.filter(shift_id=shift).first()
+
+    def test_a_record_of_all_companies_stays(self):
+        client = self.selected(self.company_a)
+        for route, record in self.records(None):
+            with self.subTest(route=route):
+                page = client.post(reverse(route, args=[record.pk]), **self.HTMX)
+                self.assertLess(page.status_code, 500)
+                self.assertKept(record)
+
+    def test_control_the_own_record_goes(self):
+        client = self.selected(self.company_a)
+        for route, record in self.records(self.company_a):
+            with self.subTest(route=route):
+                if route == "employee-shift-delete":  # its schedules protect it
+                    EmployeeShiftSchedule._base_manager.filter(shift_id=record).delete()
+                client.post(reverse(route, args=[record.pk]), **self.HTMX)
+                self.assertGone(record)
+
+    def test_a_rotation_with_people_of_the_other_company_stays(self):
+        from base.models import RotatingShiftAssign
+
+        shift = factories.make_shift(name="Rotating")
+        kept, gone = (
+            RotatingShift.objects.create(name=name, shift1=shift, shift2=shift)
+            for name in ("with B", "with A")
+        )
+        for rotation, person in ((kept, self.other), (gone, self.colleague)):
+            RotatingShiftAssign.objects.create(
+                employee_id=person,
+                rotating_shift_id=rotation,
+                based_on="after",
+                rotate_after_day=7,
+                start_date=datetime.date(2027, 1, 4),
+            )
+        client = self.selected(self.company_a)
+        self.generic(client, kept)
+        self.assertKept(kept)
+        self.generic(client, gone)
+        self.assertGone(gone)
+
+
+class OutsideRequestTests(SharedRecordCase):
+    def test_a_command_or_a_job_is_not_asked(self):
+        role = self.job_role("job", [])
+        JobRole.objects.get(pk=role.pk).delete()
+        self.assertGone(role)
+
+    def test_a_refused_delete_leaves_the_transaction_usable(self):
+        """Pages answer a refusal inside their own transaction."""
+        client = self.selected(self.company_a)
+        role = self.roles["of all"]
+        client.post(reverse("job-role-delete", args=[role.pk]), **self.HTMX)
+        self.assertKept(role)

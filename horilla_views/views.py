@@ -46,6 +46,11 @@ from horilla.export_safety import (
 )
 from horilla.http.response import HorillaRedirect
 from horilla.readable_rows import readable_rows
+from horilla.shared_records import (
+    is_shared_with_others,
+    refusal_message,
+    row_of_another_company,
+)
 from horilla.signals import post_generic_delete, pre_generic_delete
 from horilla_views import models
 from horilla_views.cbv_methods import (
@@ -454,6 +459,8 @@ def delete_dialog_origin(user, label, pk):
     if not record:
         return None, _("Record not found.")
     refusal = delete_refusal(user, record)
+    if not refusal and is_shared_with_others(user, record):
+        refusal = refusal_message(record)
     if refusal:
         return None, refusal
     return record, None
@@ -714,6 +721,10 @@ class HorillaDeleteConfirmationView(View):
                 break
             if instance is not delete_object:
                 refusal = delete_refusal(self.request.user, instance, together=True)
+        if not refusal and is_shared_with_others(self.request.user, delete_object):
+            refusal = refusal_message(delete_object)
+        if not refusal and row_of_another_company(self.request.user, together):
+            refusal = refusal_message(delete_object)
         if refusal:
             messages.error(self.request, refusal)
             return HorillaFormView.HttpResponse()

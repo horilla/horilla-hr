@@ -18,6 +18,9 @@ class BaseConfig(AppConfig):
         from base import checks, delete_rules, sidebar, signals  # noqa: F401
 
         super().ready()
+        from horilla import shared_records
+
+        shared_records.connect()
         check_for_no_permissions_models()
         _start_installation_intelligence()
         from horilla.rate_limit import warn_about_per_process_cache

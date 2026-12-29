@@ -224,6 +224,13 @@ class MissingParameterMiddleware:
         )
 
     def process_exception(self, request, exception):
+        from horilla.shared_records import SharedRecordError
+
+        if isinstance(exception, SharedRecordError):
+            if self._is_script_request(request):
+                return JsonResponse({"error": str(exception)}, status=409)
+            return HorillaRedirect(request, message=str(exception))
+
         if isinstance(exception, (ValueError, TypeError)) and (
             self.INVALID_NUMBER.match(str(exception))
             or self.INVALID_LITERAL.match(str(exception))
