@@ -55,6 +55,23 @@ NOT_SHARED_WITHOUT_COMPANY = frozenset(
 SHARED_THROUGH_PEOPLE = frozenset({"base.rotatingshift", "base.rotatingworktype"})
 # Without a company of its own, such a record goes by the record it belongs to.
 PARENT_FIELDS = {"base.employeeshiftschedule": "shift_id"}
+# Records the system makes for certain people: the payout of a claim or a loan, an
+# instalment, a payroll run. Without a company they go by these people. The mark
+# ``only_show_under_employee`` is in no form and in no API call.
+PEOPLE_FIELDS = {
+    "payroll.allowance": (
+        "specific_employees",
+        "loanaccount__employee_id",
+        "reimbursement__employee_id",
+    ),
+    "payroll.deduction": (
+        "specific_employees",
+        "loanaccount__employee_id",
+        "payslip__employee_id",
+    ),
+    "payroll.payrollbatch": ("lines__employee_id", "payslips__employee_id"),
+}
+MADE_BY_THE_SYSTEM = "only_show_under_employee"
 ROWS_PER_QUERY = 500
 
 
@@ -126,6 +143,23 @@ def _companies_of(record):
     return companies
 
 
+def _companies_of_its_people(record):
+    """The companies of the people the system made this record for; empty when it is not
+    such a record, or when that is not known for each of them."""
+    label = record._meta.label_lower
+    rows = type(record)._base_manager.filter(pk=record.pk).order_by()
+    if hasattr(record, MADE_BY_THE_SYSTEM):
+        rows = rows.filter(**{MADE_BY_THE_SYSTEM: True})
+    companies = set()
+    for path in PEOPLE_FIELDS.get(label, ()):
+        companies |= set(
+            rows.filter(**{f"{path}__isnull": False}).values_list(
+                f"{path}__employee_work_info__company_id", flat=True
+            )
+        )
+    return set() if None in companies else companies
+
+
 def _named_companies(record):
     rows = type(record)._base_manager.filter(pk=record.pk).order_by()
     return set(rows.values_list("company_id", flat=True)) - {None}
@@ -143,11 +177,14 @@ def is_shared_with_others(user, record):
     parent = PARENT_FIELDS.get(model._meta.label_lower)
     if not companies and parent:
         companies = _companies_of(getattr(record, parent))
+    if not companies:
+        companies = _companies_of_its_people(record)
     if companies:
         return not companies <= mine
     if model._meta.label_lower in NOT_SHARED_WITHOUT_COMPANY | SHARED_THROUGH_PEOPLE:
         return False
-    return _others_exist(mine)
+    # A record that went with another one is gone already, for every company.
+    return _others_exist(mine) and model._base_manager.filter(pk=record.pk).exists()
 
 
 def row_of_another_company(user, records):
@@ -255,8 +292,10 @@ def keep_the_company(sender, instance, raw=False, update_fields=None, **kwargs):
         return
     if stored is None:
         known, key = _with_company(instance)
+        people = _companies_of_its_people(instance)
         if (
             key in known
+            or (people and people <= mine)
             or sender._meta.label_lower in NOT_SHARED_WITHOUT_COMPANY
             or not _others_exist(mine)
         ):

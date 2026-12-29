@@ -50,6 +50,8 @@ class AssetRoutes(GetChangesNothingCase):
             asset_category_name="Empty B1"
         )
         cls.lot = AssetLot.objects.create(lot_number="LOT-B1")
+        for record in (cls.empty_category, cls.lot):
+            record.company_id.add(cls.company_a)
         cls.asset = Asset.objects.create(
             asset_name="Laptop B1",
             asset_tracking_id="TRK-B1",
@@ -140,6 +142,7 @@ class AttendanceRoutes(GetChangesNothingCase):
         cls.grace = GraceTime.objects.create(
             allowed_time="00:10:00", allowed_time_in_secs=600
         )
+        cls.grace.company_id.add(cls.company_a)
 
     def attendance(self, row, field):
         from attendance.models import Attendance
@@ -246,6 +249,8 @@ class LeaveRoutes(GetChangesNothingCase):
 
         cls.leave_type = F.make_leave_type(name="Annual B1")
         cls.unused_type = F.make_leave_type(name="Unused B1")
+        cls.unused_type.company_id = cls.company_a
+        cls.unused_type.save()
         cls.balance = F.make_available_leave(
             employee=cls.colleague, leave_type=cls.leave_type
         )
@@ -293,6 +298,7 @@ class LeaveRoutes(GetChangesNothingCase):
             start_date=datetime.date(2027, 6, 1),
             end_date=datetime.date(2027, 6, 2),
             description="freeze",
+            company_id=cls.company_a,
         )
 
     def status(self, row):
@@ -435,10 +441,10 @@ class PayrollRoutes(GetChangesNothingCase):
             employee=cls.colleague, start_date=datetime.date(2026, 1, 1)
         )
         cls.allowance = Allowance.objects.create(
-            title="Allowance B1", is_fixed=True, amount=1
+            title="Allowance B1", is_fixed=True, amount=1, company_id=cls.company_a
         )
         cls.deduction = Deduction.objects.create(
-            title="Deduction B1", is_fixed=True, amount=1
+            title="Deduction B1", is_fixed=True, amount=1, company_id=cls.company_a
         )
 
         def claim(title):
@@ -454,7 +460,9 @@ class PayrollRoutes(GetChangesNothingCase):
         cls.claim_to_approve = claim("approve")
         cls.claim_to_reject = claim("reject")
         cls.claim_to_delete = claim("delete")
-        cls.filing = FilingStatus.objects.create(filing_status="Status B1")
+        cls.filing = FilingStatus.objects.create(
+            filing_status="Status B1", company_id=cls.company_a
+        )
         cls.bracket = TaxBracket.objects.create(
             filing_status_id=cls.filing, min_income=0, max_income=100, tax_rate=1
         )

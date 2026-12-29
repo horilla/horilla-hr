@@ -10,10 +10,12 @@ from attendance.models import GraceTime
 from base.models import EmployeeShiftSchedule, JobRole, RotatingShift
 from employee.models import EmployeeWorkInformation
 from helpdesk.models import TicketType
-from horilla.shared_records import is_guarded
-from horilla.testkit import factories
+from horilla.horilla_middlewares import set_selected_company
+from horilla.shared_records import is_guarded, is_shared_with_others
+from horilla.testkit import clear_selected_company, factories
 from horilla.tests.security.test_release_a_company_roles import CompanyRoleCase
-from payroll.models.models import FilingStatus
+from payroll.models.models import Allowance, Deduction, FilingStatus, LoanAccount
+from payroll.models.payroll_batch import PayrollBatch, PayrollBatchLine
 
 CONFIRM = {"action": "on", "revert": "on", "confirm": "on"}
 
@@ -204,3 +206,99 @@ class EarlierVersionsTests(SharedRecordCase):
             if hasattr(model, "instance_type"):
                 with self.subTest(model._meta.label):
                     self.assertFalse(is_guarded(model))
+
+
+class RecordsForPeopleTests(SharedRecordCase):
+    """Without a company a payout, an instalment or a payroll run belongs to the companies
+    of the people the system made it for."""
+
+    def pay(self, model, people, made=True):
+        record = model.objects.create(title="Pay", is_fixed=True, amount=1)
+        record.specific_employees.set(people)
+        model._base_manager.filter(pk=record.pk).update(only_show_under_employee=made)
+        return record
+
+    def records(self, people, month=10):
+        period = {
+            "period_start": datetime.date(2026, month, 1),
+            "period_end": datetime.date(2026, month, 28),
+        }
+        batch, paid = (
+            PayrollBatch.objects.create(batch_name=name, **period)
+            for name in ("Run", "Paid run")
+        )
+        for person in people:
+            PayrollBatchLine.objects.create(payroll_batch=batch, employee_id=person)
+            payslip = factories.make_payslip(
+                employee=person,
+                start_date=period["period_start"],
+                end_date=period["period_end"],
+                status="draft",
+            )
+            type(payslip)._base_manager.filter(pk=payslip.pk).update(payroll_batch=paid)
+        return [self.pay(Allowance, people), self.pay(Deduction, people), batch, paid]
+
+    def shared(self, record):
+        self.assertIsNone(record.company_id)
+        set_selected_company(self.company_a.pk)
+        self.addCleanup(clear_selected_company)
+        shared = is_shared_with_others(self.adm_user, record)
+        clear_selected_company()
+        return shared
+
+    def test_a_record_for_people_of_the_own_company_is_not_shared(self):
+        for record in self.records([self.colleague]):
+            with self.subTest(record=record._meta.label):
+                self.assertFalse(self.shared(record))
+
+    def test_a_record_for_a_person_of_the_other_company_is_shared(self):
+        for month, people in ((9, [self.other]), (10, [self.colleague, self.other])):
+            for record in self.records(people, month):
+                with self.subTest(record=record._meta.label, people=len(people)):
+                    self.assertTrue(self.shared(record))
+
+    def test_the_last_payslip_goes_and_the_run_of_two_companies_stays(self):
+        _pay, _cut, _batch, paid = self.records([self.colleague])
+        PayrollBatchLine.objects.create(payroll_batch=paid, employee_id=self.other)
+        payslip = paid.payslips.first()
+        self.selected(self.company_a).post(
+            reverse("delete-payslip", args=[payslip.pk]), **self.HTMX
+        )
+        self.assertGone(payslip)
+        self.assertKept(paid)
+
+    def test_a_record_without_people_is_shared(self):
+        for record in self.records([]):
+            with self.subTest(record=record._meta.label):
+                self.assertTrue(self.shared(record))
+
+    def test_a_record_for_a_person_without_a_company_is_shared(self):
+        EmployeeWorkInformation._base_manager.filter(employee_id=self.report).update(
+            company_id=None
+        )
+        for record in self.records([self.colleague, self.report]):
+            with self.subTest(record=record._meta.label):
+                self.assertTrue(self.shared(record))
+
+    def test_an_allowance_that_somebody_set_up_is_shared(self):
+        """Its people can be changed on its page, so they do not decide."""
+        for model in (Allowance, Deduction):
+            with self.subTest(model=model.__name__):
+                self.assertTrue(self.shared(self.pay(model, [self.colleague], False)))
+
+    def test_a_loan_keeps_its_payout_for_the_person_who_has_it(self):
+        loan = LoanAccount.objects.create(
+            title="Loan",
+            employee_id=self.other,
+            loan_amount=100,
+            installments=2,
+            provided_date=datetime.date(2026, 9, 1),
+            installment_start_date=datetime.date(2026, 10, 1),
+        )
+        loan.save()
+        for record in (loan.allowance_id, loan.deduction_ids.first()):
+            with self.subTest(record=record._meta.label):
+                type(record)._base_manager.filter(pk=record.pk).update(company_id=None)
+                record.refresh_from_db()
+                record.specific_employees.set([self.colleague])
+                self.assertTrue(self.shared(record))

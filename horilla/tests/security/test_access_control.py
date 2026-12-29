@@ -914,6 +914,7 @@ class BaseScopedControls(SecurityProofCase):
     def setUpTestData(cls):
         super().setUpTestData()
         cls.shift_a = make_shift("Control Day")
+        cls.shift_a.company_id.add(cls.company_a)
         cls.shift_b = make_shift("Control Night")
         cls.wt_a = WorkType.objects.create(work_type="Control Office")
         cls.wt_b = WorkType.objects.create(work_type="Control Remote")

@@ -208,6 +208,7 @@ def keep_batch_summary_current(sender, instance, created=False, **kwargs):
     """A batch follows the payslips inside it: edits and deletes change its summary, and it goes with its last payslip."""
     if kwargs.get("raw") or created or not instance.payroll_batch_id:
         return
+    from horilla.shared_records import SharedRecordError
     from payroll.methods.batch_run import defer_batch_totals
     from payroll.models.payroll_batch import PayrollBatch
 
@@ -220,6 +221,10 @@ def keep_batch_summary_current(sender, instance, created=False, **kwargs):
         return
     if kwargs.get("signal") is post_delete and not batch.payslips.exists():
         # Its last payslip is gone, so there is nothing left for the batch to describe.
-        batch.delete()
-        return
+        # An old one that other companies use as well stays, empty.
+        try:
+            batch.delete()
+            return
+        except SharedRecordError:
+            pass
     batch.refresh_totals()
