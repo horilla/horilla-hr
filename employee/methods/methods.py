@@ -160,11 +160,13 @@ def dynamic_prefix_sort(item):
     return item[:prefix_length]
 
 
-def get_ordered_badge_ids():
+def get_ordered_badge_ids(employees=None):
     """
-    This method is used to return ordered badge ids
+    The first and last badge id of each prefix, of ``employees`` or of everybody: a
+    badge id is given once in the installation.
     """
-    employees = Employee.objects.entire()
+    if employees is None:
+        employees = Employee.objects.entire()
     data = (
         employees.exclude(badge_id=None)
         .order_by("badge_id")

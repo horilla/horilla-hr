@@ -21,6 +21,15 @@ CONDITIONS = [
 ]
 
 
+def automations_in_reach():
+    """The automations a page may show and change: an automation names no company, so
+    it goes by its mail template. Sending uses all of them."""
+    templates = HorillaMailTemplate.objects.all()
+    return MailAutomation.objects.filter(
+        models.Q(mail_template__isnull=True) | models.Q(mail_template__in=templates)
+    )
+
+
 class MailAutomation(HorillaModel):
     """
     MailAutoMation

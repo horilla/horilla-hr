@@ -24,7 +24,7 @@ from horilla_automations.methods.methods import (
     mark_refresh_pending,
 )
 from horilla_automations.methods.serialize import serialize_form
-from horilla_automations.models import MailAutomation
+from horilla_automations.models import automations_in_reach
 from horilla_automations.signals import REFRESH_METHODS
 from horilla_views.generic.cbv.views import HorillaFormView
 
@@ -81,7 +81,7 @@ def delete_automation(request, pk):
     Automation delete view
     """
     try:
-        MailAutomation.objects.get(id=pk).delete()
+        automations_in_reach().get(id=pk).delete()
         messages.success(request, _("Automation deleted"))
         mark_refresh_pending()
     except Exception as e:

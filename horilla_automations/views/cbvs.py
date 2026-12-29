@@ -9,7 +9,7 @@ from typing import Any
 from django.conf import settings
 from django.contrib import messages
 from django.core import serializers
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
@@ -122,10 +122,16 @@ class AutomationFormView(views.HorillaFormView):
         super().__init__(**kwargs)
         self.view_id = "automation"
 
+    def get_queryset(self):
+        pk = self.kwargs.get("pk")
+        instance = models.automations_in_reach().filter(pk=pk).first()
+        if instance is None and pk:
+            raise Http404
+        return instance
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
-        instance = models.MailAutomation.objects.filter(pk=self.kwargs["pk"]).first()
-        kwargs["instance"] = instance
+        kwargs["instance"] = self.get_queryset()
         return kwargs
 
     def form_valid(self, form: AutomationForm) -> views.HttpResponse:
@@ -204,6 +210,10 @@ class AutomationDetailedView(views.HorillaDetailedView):
     """
 
     model = models.MailAutomation
+
+    def get_queryset(self):
+        return super().get_queryset().filter(pk__in=models.automations_in_reach())
+
     title = _("Detailed View")
     header = {
         "title": "title",

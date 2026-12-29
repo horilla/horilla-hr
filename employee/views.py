@@ -4920,7 +4920,7 @@ def first_last_badge(request):
     """
     This method is used to return the first last badge ids in grouped and ordere
     """
-    badge_ids = get_ordered_badge_ids()
+    badge_ids = get_ordered_badge_ids(Employee.objects.filter())
 
     return render(
         request,
@@ -4989,9 +4989,8 @@ def get_job_positions_hx(request):
         if job_position_id:
             form.fields["job_position_id"].initial = job_position_id
         else:
-            form.fields["job_position_id"].initial = (
-                form.fields["job_position_id"].queryset.first().id
-            )
+            first = job_positions.first()
+            form.fields["job_position_id"].initial = first.pk if first else None
 
     job_position_field_html = render_to_string(
         "cbv/dashboard/job_position_field.html",

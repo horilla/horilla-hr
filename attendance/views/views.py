@@ -3016,7 +3016,10 @@ def _build_applied_filters_summary(filterset, request_get):
                 # Drop values that don't resolve to a real object (stale or
                 # tampered-with query params) instead of showing a raw,
                 # meaningless id.
-                obj = queryset.filter(pk=value).first()
+                # The filter's own list can hold rows of other companies.
+                obj = queryset.filter(
+                    pk__in=queryset.model.objects.filter(pk=value).values("pk")
+                ).first()
                 if obj:
                     display_values.append(str(obj))
             elif choices:
