@@ -68,6 +68,7 @@ from base.models import Company, EmployeeShift
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla import horilla_middlewares
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 
@@ -572,7 +573,7 @@ class AttendanceLateComeEarlyOutForm(BaseModelForm):
         fields = "__all__"
 
 
-class AttendanceValidationConditionForm(forms.ModelForm):
+class AttendanceValidationConditionForm(WriteRuleFormMixin, forms.ModelForm):
     """
     Model form for AttendanceValidationCondition
     """

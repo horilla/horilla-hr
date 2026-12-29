@@ -90,10 +90,13 @@ def is_guarded(model):
 def _companies_for(user, model, action):
     """
     The companies whose rows of ``model`` this person may change or delete (``action``);
-    None is all. With one company selected the page has asked for its rule there. With
-    all of them selected it may have asked for all together, so only those count in which
-    the permission is held; without the permission it was a role (a manager), and the
-    page has asked for that.
+    None is all.
+
+    With one company selected the page has asked for its rule there. A form then shows
+    that company only, so saving counts for that one; deleting also counts for the
+    others in which the permission is held. With all of them selected the page may have
+    asked for all together, so only those count in which the permission is held; without
+    the permission it was a role (a manager), and the page has asked for that.
     """
     held = companies_where_held(
         user, f"{model._meta.app_label}.{action}_{model._meta.model_name}"
@@ -103,7 +106,7 @@ def _companies_for(user, model, action):
         return None
     if all_my_companies(user):
         return held or working
-    return working | held
+    return working | held if action == "delete" else working
 
 
 def _others_exist(companies):

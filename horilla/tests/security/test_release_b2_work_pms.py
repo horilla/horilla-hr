@@ -217,6 +217,14 @@ class SetupRecordTests(WorkPmsCase):
         self.question = Question.objects.create(
             question="What went well?", question_type="1", template_id=self.template
         )
+        self.other_kr = self.key_result("Other result")
+        # Without a company they would belong to every company.
+        for record in (self.period, self.template):
+            record.company_id.set([self.company_a])
+        for record in (self.kr, self.other_kr):
+            type(record)._base_manager.filter(pk=record.pk).update(
+                company_id=self.company_a
+            )
 
     def edits(self):
         """name -> (route, kwargs, data, record, field)"""
@@ -307,7 +315,7 @@ class SetupRecordTests(WorkPmsCase):
             ("question-template-delete", "template_id", self.template),
             ("period-delete", "period_id", self.period),
             ("key-result-delete", "key_id", self.kr),
-            ("delete-key-result", "obj_id", self.key_result("Other result")),
+            ("delete-key-result", "obj_id", self.other_kr),
         ):
             with self.subTest(route):
                 self.post("manager_of_one", route, **{kwarg: record.pk})

@@ -26,6 +26,7 @@ from base.widgets import RichTextEditor
 from employee.bonus import check_points
 from employee.filters import EmployeeFilter
 from horilla import horilla_middlewares
+from horilla.write_rules import WriteRuleFormMixin
 from horilla_widgets.forms import _clean_multi_select_ids
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
@@ -873,7 +874,7 @@ class FeedbackForm(HorillaModelForm):
         return cleaned_data
 
 
-class QuestionTemplateForm(ModelForm):
+class QuestionTemplateForm(WriteRuleFormMixin, ModelForm):
     """
     Form for creating or updating a question template instance
     """
@@ -1064,7 +1065,7 @@ class ObjectiveCommentForm(ModelForm):
         reload_queryset(self.fields)
 
 
-class PeriodForm(ModelForm):
+class PeriodForm(WriteRuleFormMixin, ModelForm):
     """
     A form for creating or updating a Period object.
     """

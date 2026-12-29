@@ -112,6 +112,18 @@ class SeveralCompaniesTests(SharedSaveCase):
                     if selected != "all":
                         self.assertNotEqual(before, after, "the change was not saved")
 
+    def test_a_company_the_form_does_not_show_stays(self):
+        """Also for somebody with the permission in both, and for a superuser."""
+        self.assign(self.company_b, self.hr_role)
+        for persona in ("adm", "superuser"):
+            client = self.selected(self.company_a, persona)
+            for url, record, data in self.pages():
+                with self.subTest(url=url, persona=persona):
+                    client.post(
+                        url, {**data, "company_id": self.company_a.pk}, **self.HTMX
+                    )
+                    self.assertShared(record)
+
     def test_the_other_company_keeps_the_record_over_the_api(self):
         api = self.api()
         for url, record, data in (
