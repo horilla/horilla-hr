@@ -7,17 +7,20 @@ import json
 import re
 import uuid
 from datetime import date, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from django import forms
 from django.apps import apps
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
 from base.forms import ModelForm as BaseModelForm
 from base.methods import (
+    employees_in_scope,
     export_field_label,
     filtersubordinatesemployeemodel,
     reload_queryset,
@@ -953,7 +956,8 @@ class LeaveAllocationRequestForm(BaseModelForm):
 class LeaveAllocationBulkForm(BaseModelForm):
     """
     Form to quickly allocate leave to multiple employees at once, optionally
-    approving the allocation immediately.
+    approving the allocation immediately. ``user`` is the person who does it: they
+    choose among the employees in their reach, and the approval is their decision.
     """
 
     verbose_name = _("Bulk Allocate Leave")
@@ -972,7 +976,8 @@ class LeaveAllocationBulkForm(BaseModelForm):
     requested_days = forms.FloatField(required=True, label=_("Requested Days"))
     is_approved = forms.BooleanField(required=False, label=_("Approve"))
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user, **kwargs):
+        self.user = user
         super().__init__(*args, **kwargs)
         _exclude_compensatory_leave_types(self)
 
@@ -986,17 +991,27 @@ class LeaveAllocationBulkForm(BaseModelForm):
 
     def clean(self):
         """
-        Validate that at least one employee was picked.
-
-        employee_id is a multi-select posted as repeated values, so the
-        ModelForm's own single-value validation for the field is dropped
-        (self.errors.pop) and the list is checked here instead.
+        The employees chosen, as rows: the checks of the view and ``save`` use these
+        and never what was posted.
         """
         cleaned_data = super().clean()
-        employee_ids = self.data.getlist("employee_id")
-        self.errors.pop("employee_id", None)
-        if not employee_ids:
+        if not self.data.getlist("employee_id"):
+            self.errors.pop("employee_id", None)
             raise ValidationError({"employee_id": _("Employee not chosen")})
+        employees = cleaned_data.get("employee_id")
+        if employees is not None and not employees_in_scope(
+            SimpleNamespace(user=self.user),
+            [employee.pk for employee in employees],
+            "leave.add_leaveallocationrequest",
+        ):
+            raise ValidationError(
+                {"employee_id": _("Select employees you may allocate leave to.")}
+            )
+        days = cleaned_data.get("requested_days")
+        if days is not None and not days > 0:
+            raise ValidationError(
+                {"requested_days": _("The requested days must be more than zero.")}
+            )
         return cleaned_data
 
     def _post_clean(self):
@@ -1031,47 +1046,29 @@ class LeaveAllocationBulkForm(BaseModelForm):
         return
 
     def save(self, commit=True):
-        employee_ids = self.data.getlist("employee_id")
-        leave_type = self.cleaned_data["leave_type_id"]
-        requested_days = self.cleaned_data["requested_days"]
-        description = self.cleaned_data["description"]
-        is_approved = self.cleaned_data.get("is_approved")
+        """
+        One request for each employee chosen, approved when asked for. All of them or
+        none: a ValidationError says which one could not be approved.
+        """
+        from leave.services import approve_allocation
 
         created_requests = []
-        for employee in Employee.objects.filter(id__in=employee_ids):
-            allocation_request = LeaveAllocationRequest(
-                employee_id=employee,
-                leave_type_id=leave_type,
-                requested_days=requested_days,
-                description=description,
-            )
-            allocation_request.save()
-            if is_approved:
-                self._approve(allocation_request)
-            created_requests.append(allocation_request)
+        with transaction.atomic():
+            for employee in self.cleaned_data["employee_id"]:
+                allocation_request = LeaveAllocationRequest(
+                    employee_id=employee,
+                    leave_type_id=self.cleaned_data["leave_type_id"],
+                    requested_days=self.cleaned_data["requested_days"],
+                    description=self.cleaned_data["description"],
+                )
+                allocation_request.save()
+                if self.cleaned_data.get("is_approved"):
+                    decision = approve_allocation(self.user, allocation_request)
+                    if not decision:
+                        raise ValidationError(f"{employee}: {decision.message}")
+                    allocation_request = decision.record
+                created_requests.append(allocation_request)
         return created_requests
-
-    def _approve(self, allocation_request):
-        """
-        Add the requested days to the employee's available leave and mark
-        the allocation request as approved, mirroring the logic in
-        leave.views.leave_allocation_request_approve.
-        """
-        employee = allocation_request.employee_id
-        available_leave = employee.available_leave.filter(
-            leave_type_id=allocation_request.leave_type_id
-        ).first()
-        if not available_leave:
-            available_leave = AvailableLeave(
-                leave_type_id=allocation_request.leave_type_id,
-                employee_id=employee,
-            )
-        available_leave.available_days = (
-            available_leave.available_days or 0
-        ) + allocation_request.requested_days
-        available_leave.save()
-        allocation_request.status = "approved"
-        allocation_request.save()
 
 
 class LeaveAllocationRequestRejectForm(forms.Form):

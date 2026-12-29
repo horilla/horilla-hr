@@ -48,7 +48,12 @@ from leave.filters import LeaveRequestFilter
 from leave.forms import LeaveRequestCreationForm, LeaveRequestExportForm
 from leave.methods import filter_conditional_leave_request
 from leave.models import AvailableLeave, LeaveRequest, LeaveType
-from leave.services import charge_leave_request
+from leave.services import (
+    NOT_ENOUGH,
+    may_edit_leave_request,
+    save_edited_leave_request,
+    save_new_leave_request,
+)
 from leave.threading import LeaveMailSendThread
 from leave.views import multiple_approvals_check
 from notifications.signals import notify
@@ -572,6 +577,9 @@ class LeaveRequestFormView(EmployeeScopeMixin, HorillaFormView):
             self.request, instance, "leave.change_leaverequest", owner_allowed=True
         ):
             return None
+        # A decided leave is corrected by somebody with the permission, not by its employee.
+        if instance and not may_edit_leave_request(self.request.user, instance):
+            return None
         return instance
 
     def get_initial(self) -> dict:
@@ -668,10 +676,12 @@ class LeaveRequestFormView(EmployeeScopeMixin, HorillaFormView):
         if form.is_valid():
             if form.instance.pk:
                 leave_request = form.save(commit=False)
-                save = True
-
+                save, error = save_edited_leave_request(
+                    self.request.user, leave_request
+                )
+                if not save:
+                    messages.error(self.request, error)
                 if save:
-                    leave_request.save()
                     messages.success(
                         self.request, _("Leave request is updated successfully")
                     )
@@ -690,23 +700,11 @@ class LeaveRequestFormView(EmployeeScopeMixin, HorillaFormView):
 
             else:
                 leave_request = form.save(commit=False)
-                save = True
-
-                if leave_request.leave_type_id.require_approval == "no":
-                    employee_id = leave_request.employee_id
-                    leave_type_id = leave_request.leave_type_id
-                    available_leave = AvailableLeave.objects.get(
-                        leave_type_id=leave_type_id, employee_id=employee_id
-                    )
-                    leave_request.created_by = self.request.user.employee_get
-                    leave_request.save()
-                    charge_leave_request(leave_request, available_leave)
-                    leave_request.status = "approved"
-                    available_leave.save()
+                leave_request.created_by = self.request.user.employee_get
+                save = save_new_leave_request(leave_request)
+                if not save:
+                    messages.error(self.request, NOT_ENOUGH)
                 if save:
-                    leave_request.created_by = self.request.user.employee_get
-                    leave_request.save()
-
                     if multiple_approvals_check(leave_request.id):
                         conditional_requests = multiple_approvals_check(
                             leave_request.id

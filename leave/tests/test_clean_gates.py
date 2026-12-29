@@ -75,6 +75,8 @@ class LeaveAllocationBulkFormCleanTests(TestCase):
 
         company = make_company("Bulk Alloc Co")
         self.employee = make_employee(company=company, email="bulk-alloc@test.horilla")
+        self.employee.employee_user_id.is_superuser = True
+        self.employee.employee_user_id.save()
         self.leave_type = LeaveType.objects.create(
             name="Casual Bulk Alloc", total_days=10
         )
@@ -89,7 +91,7 @@ class LeaveAllocationBulkFormCleanTests(TestCase):
         data["requested_days"] = "2"
         data["description"] = "bulk allocation"
         data.setlist("employee_id", [str(i) for i in employee_ids])
-        return LeaveAllocationBulkForm(data)
+        return LeaveAllocationBulkForm(data, user=self.employee.employee_user_id)
 
     def test_no_employee_selected_is_rejected(self):
         form = self._form([])

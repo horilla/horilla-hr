@@ -1,9 +1,9 @@
-{% load i18n %} {% load basefilters %}
+{% load i18n %} {% load basefilters %} {% load leave_decisions %}
 {% is_manager_of request.user instance as can_manage %}
 <div class="oh-modal__button-container text-center mt-3 w-100">
     <div class="oh-btn oh-btn-group">
         {% if instance.status == 'cancel_requested' %}
-            {% if perms.leave.change_leaverequest or can_manage %}
+            {% if perms.leave.change_leaverequest and instance|may_decide_on:request.user or can_manage and instance|may_decide_on:request.user %}
                 <a href="#" hx-post="{% url 'leave-cancellation-approve' instance.id %}" hx-swap="none"
                     hx-confirm="{% trans 'Do you really want to approve this cancellation request?' %}"
                     title="{% trans 'Approve Cancellation' %}" class="oh-btn oh-btn--success w-100">
@@ -15,8 +15,8 @@
                 </a>
             {% endif %}
         {% else %}
-        {% if instance.is_approved and instance.status == 'requested' and perms.leave.change_leaverequest or can_manage %}
-            {% if instance.employee_id == request.user.employee_get and not request.user.is_superuser %}
+        {% if perms.leave.change_leaverequest or can_manage %}
+            {% if instance.status != 'requested' or not instance.is_approved %}
                 <a type="submit" href="#" title="{% trans 'Approve' %}"
                     class="oh-btn oh-btn-group oh-btn--success oh-btn--disabled w-100">
                     <ion-icon class="me-1" name="checkmark-outline"></ion-icon>
@@ -48,13 +48,14 @@
                 <ion-icon name="information-circle-outline" role="img" class="md hydrated" aria-label="{% trans 'information circle outline' %}"></ion-icon>
             </button>
         {% endif %}
-        {% if instance.status != 'rejected' and instance.end_date >= current_date and perms.leave.change_leaverequest or can_manage %}
-        {% comment %} {% if instance.status != 'cancelled' %} {% endcomment %}
+        {% if perms.leave.change_leaverequest or can_manage %}
+        {% if instance|may_reject:request.user and instance.end_date >= current_date %}
         <a type="submit" data-toggle="oh-modal-toggle"
             data-target="#rejectModal" hx-get="{% url 'request-cancel' instance.id %}" hx-target="#rejectForm" title="{% trans 'Reject' %}"
             class="oh-btn oh-btn--danger w-100">
             <ion-icon class="me-1" name="close-circle-outline"></ion-icon>
         </a>
+        {% endif %}
         {% endif %}
         {% endif %}
     </div>

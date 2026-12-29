@@ -1,5 +1,6 @@
 {% load i18n %}
 {% load basefilters %}
+{% load leave_decisions %}
 {% is_manager_of request.user instance as can_manage %}
 {% with can_change=perms.leave.change_leaverequest can_delete=perms.leave.delete_leaverequest can_penalty=perms.base.change_penaltyaccounts leave_manager=request.user|is_leave_approval_manager %}
     <div onclick="event.stopPropagation()">
@@ -19,7 +20,7 @@
             {% endif %}
 
             {# Edit Button #}
-            {% if can_manage or can_change or leave_manager %}
+            {% if instance|may_edit:request.user and can_manage or instance|may_edit:request.user and can_change or instance|may_edit:request.user and leave_manager %}
                 <button class="oh-btn oh-btn--light-bkg oh-btn--sq-sm" {% if instance.end_date < current_date %} disabled {% endif %}
                     title="{% trans 'Edit' %}" data-toggle="oh-modal-toggle" data-target="#genericModal"
                     {% if instance.end_date >= current_date %}

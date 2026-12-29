@@ -1,8 +1,8 @@
-{% load i18n %}{% load basefilters %}
+{% load i18n %}{% load basefilters leave_decisions %}
 {% is_manager_of request.user instance as can_manage %}
-{% if perms.leave.change_leaveallocationrequest or can_manage %}
+{% if perms.leave.change_leaveallocationrequest or can_manage %}{% own_request_of request.user instance as own_request %}
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
-    {% if instance.status == 'requested' %}
+    {% if instance.status == 'requested' and not own_request %}
         <form method="post" action="{% url 'leave-allocation-request-approve' instance.id %}" style="display: contents" onsubmit="return confirm('{% trans "Do you want to approve this request?"|escapejs %}')">
             {% csrf_token %}
             <button
@@ -18,7 +18,7 @@
             <ion-icon name="checkmark-outline"></ion-icon>
         </a>
     {% endif %}
-    {% if instance.status == 'requested' or instance.status == 'approved' %}
+    {% if instance.status in 'requested approved' and not own_request %}
         <a type="submit" data-toggle="oh-modal-toggle" data-target="#rejectModal"
             hx-get="{% url 'leave-allocation-request-reject' instance.id %}" hx-target="#rejectTarget"
             title="{% trans 'Reject' %}" class="oh-btn oh-btn--danger oh-btn--sq-sm">

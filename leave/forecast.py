@@ -46,6 +46,7 @@ class Balance:
     steps: list = field(
         default_factory=list
     )  # each reset or expiry on the way: date, kind, allowance, carryforward
+    held_back: float = 0.0  # days brought forward for a cycle that starts later
 
     @property
     def cycle_start(self):
@@ -54,7 +55,9 @@ class Balance:
 
     @property
     def total(self):
-        return round(self.available + self.carryforward - self.pending, 3)
+        return round(
+            self.available + self.carryforward - self.pending - self.held_back, 3
+        )
 
 
 @dataclass
@@ -231,6 +234,106 @@ def pending_in_cycle(available_leave, on_date, exclude=None):
     )
 
 
+def brought_forward(available_leave):
+    """
+    What the resets brought forward by an approval added to the balance held now: ``{date: days}`` for the ones that
+    have not come yet. Read from the balance's history, where each of them has a row of its own
+    (``leave.services.provide_resets``).
+    """
+    from leave.services import PROVIDED_EXPIRY, PROVIDED_RESET, PROVIDED_UNDONE
+
+    due = as_date(available_leave.reset_date)
+    if not available_leave.pk or not available_leave.leave_type_id.reset or not due:
+        return {}
+    added = {}
+    latest = []  # the dates the latest approval brought forward
+    in_group = False
+    before = 0.0
+    rows = available_leave.history.order_by("history_id").values_list(
+        "available_days", "carryforward_days", "history_change_reason"
+    )
+    for available, carryforward, reason in rows:
+        total = float(available or 0) + float(carryforward or 0)
+        reason = reason or ""
+        if reason.startswith((PROVIDED_RESET, PROVIDED_EXPIRY)):
+            if not in_group:
+                latest = []
+            in_group = True
+            day = as_date(reason.rsplit(": ", 1)[-1])
+            if day:
+                added[day] = added.get(day, 0.0) + total - before
+                latest.append(day)
+        elif reason.startswith(PROVIDED_UNDONE):
+            for day in latest:
+                added.pop(day, None)
+            latest = []
+        elif reason.startswith(("Leave reset", "Carryforward expired")):
+            added = {}  # the balance started again from a reset that did happen
+            latest = []
+        if not reason.startswith((PROVIDED_RESET, PROVIDED_EXPIRY)):
+            in_group = False
+        before = total
+    today = timezone.localdate()
+    return {day: days for day, days in added.items() if today < day < due}
+
+
+def held_back_for_later(available_leave, end_date, exclude=None, include_pending=False):
+    """
+    The days of the balance held now that a leave ending on ``end_date`` can't have: an approval brought them forward
+    for a cycle that starts after that date. What was already taken from such a cycle is no longer held back, nor,
+    with ``include_pending``, what waiting requests will take from it.
+    """
+    end_date = as_date(end_date)
+    due = as_date(available_leave.reset_date)
+    if end_date is None or due is None or end_date >= due:
+        return 0.0
+    later = {
+        day: days
+        for day, days in brought_forward(available_leave).items()
+        if day > end_date
+    }
+    if not later:
+        return 0.0
+    first = min(later)
+    taken = [
+        (
+            request.provided_cycle,
+            (request.approved_available_days or 0)
+            + (request.approved_carryforward_days or 0),
+        )
+        for request in _employee_requests(
+            available_leave, ("approved", "cancel_requested"), exclude
+        ).filter(provided_cycle__gte=first)
+    ]
+    if include_pending:
+        taken += [
+            (as_date(request.end_date), request.requested_days or 0)
+            for request in _employee_requests(
+                available_leave, ("requested",), exclude
+            ).filter(end_date__gte=first, end_date__lt=due)
+        ]
+    held = most = 0.0
+    following = None
+    for day in sorted(later, reverse=True):
+        held += later[day] - sum(
+            days
+            for on, days in taken
+            if on >= day and (following is None or on < following)
+        )
+        following = day
+        most = max(most, held)
+    return round(most, 3)
+
+
+def cycle_of(available_leave, end_date):
+    """The latest reset already brought forward that comes by ``end_date``, or ``None``: the cycle such a leave is in."""
+    end_date = as_date(end_date)
+    return max(
+        (day for day in brought_forward(available_leave) if day <= end_date),
+        default=None,
+    )
+
+
 def balance_on(available_leave, on_date, exclude=None, include_pending=False):
     """
     The balance on ``on_date``: today's balance carried through each reset up to then and, when asked, less the
@@ -291,7 +394,7 @@ def left_after(available_leave, balance, needed, steps=()):
     """
     leave_type = available_leave.leave_type_id
     available = (
-        balance.available - balance.pending - float(needed or 0)
+        balance.available - balance.pending - balance.held_back - float(needed or 0)
     )  # a reset only looks at the sum
     carryforward = balance.carryforward
     for step in steps:
@@ -302,13 +405,20 @@ def left_after(available_leave, balance, needed, steps=()):
     return round(available + carryforward, 3)
 
 
+def _held_now(available_leave, end_date, exclude, include_pending):
+    """What is held now, before any reset, less the days that belong to a cycle after ``end_date``."""
+    now = balance_on(  # date.min: no reset has come yet
+        available_leave, date.min, exclude=exclude, include_pending=include_pending
+    )
+    now.held_back = held_back_for_later(
+        available_leave, end_date, exclude=exclude, include_pending=include_pending
+    )
+    return now
+
+
 def best_balance(available_leave, end_date, exclude=None, include_pending=False):
     """The balance with the most days among what is held now and what each reset before ``end_date`` leaves."""
-    options = [
-        balance_on(
-            available_leave, date.min, exclude=exclude, include_pending=include_pending
-        )
-    ]
+    options = [_held_now(available_leave, end_date, exclude, include_pending)]
     options += candidates(
         available_leave, end_date, exclude=exclude, include_pending=include_pending
     )
@@ -334,8 +444,8 @@ def check(available_leave, end_date, needed, exclude=None, include_pending=False
 
     The balance held now comes first: a leave it covers is taken from it, however far ahead the dates are. When it
     falls short, the resets before the end date are tried in order and the first one that leaves enough is where
-    the days are charged: approving brings the balance forward to that reset and no further. A leave type without
-    a limit always fits.
+    the days are charged: approving brings the balance forward to that reset and no further. Days brought forward for
+    a cycle are not there for a leave that ends before it starts. A leave type without a limit always fits.
     """
     needed = float(needed or 0)
     if not available_leave.leave_type_id.limit_leave:
@@ -344,10 +454,7 @@ def check(available_leave, end_date, needed, exclude=None, include_pending=False
             carryforward=float(available_leave.carryforward_days or 0),
         )
         return Check(OK_NOW, needed, balance)
-    # What is held now, before any reset (date.min: no reset has come yet).
-    now = balance_on(
-        available_leave, date.min, exclude=exclude, include_pending=include_pending
-    )
+    now = _held_now(available_leave, end_date, exclude, include_pending)
     if now.total + 1e-9 >= needed:
         return Check(OK_NOW, needed, now)
     options = candidates(

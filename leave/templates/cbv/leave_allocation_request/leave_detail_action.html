@@ -1,7 +1,7 @@
-{% load i18n %} {% load basefilters %}
+{% load i18n %} {% load basefilters leave_decisions %}
 {% is_manager_of request.user instance as can_manage %}
-{% if perms.leave.change_leaveallocationrequest or can_manage %}
-    {% if instance.status == 'requested' %}
+{% if perms.leave.change_leaveallocationrequest or can_manage %}{% own_request_of request.user instance as own_request %}
+    {% if instance.status == 'requested' and not own_request %}
         <form method="post" action="{% url 'leave-allocation-request-approve' instance.id %}" style="display: contents">
             {% csrf_token %}
             <button
@@ -20,7 +20,7 @@
             {% trans "Approve" %}
         </a>
     {% endif %}
-    {% if instance.status == 'requested' or instance.status == 'approved' %}
+    {% if instance.status in 'requested approved' and not own_request %}
         <a hx-get="{% url 'leave-allocation-request-reject' instance.id %}"
             data-target="{% if dashboard == 'true' %}#bigModal {% else %}#rejectModal {% endif %}"
             hx-target="{% if dashboard == 'true' %}#bigModalTarget {% else %}#rejectTarget{% endif %}"

@@ -6,6 +6,7 @@ from typing import Any
 
 from django.apps import apps
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpResponse
 from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
@@ -29,6 +30,7 @@ from horilla_views.generic.cbv.views import (
 )
 from leave.decorators import is_compensatory_leave_enabled
 from leave.methods import attendance_days
+from leave.services import lock_waiting
 
 if apps.is_installed("attendance"):
     from leave.filters import CompensatoryLeaveRequestFilter
@@ -403,12 +405,21 @@ class CompensatoryForm(EmployeeScopeMixin, HorillaFormView):
                 message = _("Compensatory Leave Updated")
             else:
                 message = _("Compensatory Leave Created")
-            comp_req = form.save()
-            # The days follow the attendance chosen, on an edit as on a create.
-            comp_req.requested_days = attendance_days(
-                comp_req.employee_id, comp_req.attendance_id.all()
-            )
-            comp_req.save()
+            editing = bool(form.instance.pk)
+            with transaction.atomic():
+                if editing and not lock_waiting(form.instance):
+                    messages.info(
+                        self.request, _("This request is not waiting for a decision.")
+                    )
+                    return self.HttpResponse(
+                        "<script>window.location.reload()</script>"
+                    )
+                comp_req = form.save()
+                # The days follow the attendance chosen, on an edit as on a create.
+                comp_req.requested_days = attendance_days(
+                    comp_req.employee_id, comp_req.attendance_id.all()
+                )
+                comp_req.save()
             messages.success(self.request, message)
             return self.HttpResponse("<script>window.location.reload()</script>")
         return super().form_valid(form)

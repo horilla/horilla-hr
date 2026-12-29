@@ -2,7 +2,7 @@ import contextlib
 
 from django.contrib.auth.decorators import permission_required
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Count
+from django.db.models import Count, ProtectedError
 from django.http import Http404, QueryDict
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -16,9 +16,14 @@ from rest_framework.views import APIView
 
 from base.methods import employees_in_scope, filtersubordinates
 from base.models import Company
-from horilla.company_scope import may_write_company, may_write_record
+from horilla.company_scope import (
+    holds_permission_on,
+    may_write_company,
+    may_write_record,
+)
 from horilla.decorators import check_manager
 from horilla.horilla_middlewares import get_selected_company
+from horilla.own_request import may_decide
 from horilla_api.api_methods.base.methods import reject_reason_from
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.leave.serializers import *
@@ -32,7 +37,13 @@ from leave.methods import (
     request_leave_cancellation,
 )
 from leave.models import AvailableLeave, LeaveAllocationRequest, LeaveRequest, LeaveType
-from leave.services import charge_leave_request, refund_leave_days
+from leave.services import (
+    CANCELLATION_PENDING,
+    approve_allocation,
+    approve_leave_request,
+    reject_allocation,
+    reject_leave_request,
+)
 from notifications.signals import notify
 
 from ...api_decorators.base.decorators import (
@@ -521,8 +532,10 @@ class LeaveAllocationRequestGetUpdateDeleteAPIView(APIView):
     def delete(self, request, pk):
         allocation_request = self.get_leave_allocation_request(pk)
         if allocation_request.status == "requested":
-            allocation_request.delete()
-            return Response(status=200)
+            # Refused when it was approved in the meantime.
+            with contextlib.suppress(ProtectedError):
+                allocation_request.delete()
+                return Response(status=200)
         raise serializers.ValidationError({"error": _("Access Denied..")})
 
 
@@ -924,6 +937,31 @@ def _leave_condition_approvers(leave_request):
     return conditional["managers"] if conditional else []
 
 
+def tell_after_approval(request, decision):
+    """The approver of the next stage is told it is their turn, or the employee that the leave is approved."""
+    leave_request = decision.record
+    if decision.next_approver:
+        with contextlib.suppress(Exception):
+            notify.send(
+                request.user.employee_get,
+                recipient=decision.next_approver.employee_user_id,
+                verb=gettext_noop("You have a new leave request to validate."),
+                icon="people-circle",
+                redirect=f"/leave/request-view?id={leave_request.id}",
+                api_redirect=f"/api/leave/request/{leave_request.id}/",
+            )
+    if decision.finished:
+        with contextlib.suppress(Exception):
+            notify.send(
+                request.user.employee_get,
+                recipient=leave_request.employee_id.employee_user_id,
+                verb=gettext_noop("Your Leave request has been approved"),
+                icon="people-circle",
+                redirect=f"/leave/user-request-view?id={leave_request.id}",
+                api_redirect=f"/api/leave/user-request/{leave_request.id}",
+            )
+
+
 class LeaveRequestApproveAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -933,35 +971,6 @@ class LeaveRequestApproveAPIView(APIView):
         except LeaveRequest.DoesNotExist as e:
             raise serializers.ValidationError(e)
 
-    def leave_approve_calculation(self, leave_request, available_leave):
-        charge_leave_request(leave_request, available_leave)
-        available_leave.save()
-
-    def leave_multiple_approve(self, request, leave_request, available_leave):
-        if request.user.is_superuser:
-            LeaveRequestConditionApproval.objects.filter(
-                leave_request_id=leave_request
-            ).update(is_approved=True)
-            self.leave_approve_calculation(leave_request, available_leave)
-            leave_request.status = "approved"
-            leave_request.save()
-        else:
-            conditional_requests = leave_request.multiple_approvals()
-            approver = [
-                manager
-                for manager in conditional_requests["managers"]
-                if manager.employee_user_id == request.user
-            ]
-            condition_approval = LeaveRequestConditionApproval.objects.filter(
-                manager_id=approver[0], leave_request_id=leave_request
-            ).first()
-            condition_approval.is_approved = True
-            condition_approval.save()
-            if approver[0] == conditional_requests["managers"][-1]:
-                self.leave_approve_calculation(leave_request, available_leave)
-                leave_request.status = "approved"
-                leave_request.save()
-
     @approver_permission_required(
         LeaveRequest,
         "leave.change_leaverequest",
@@ -969,31 +978,13 @@ class LeaveRequestApproveAPIView(APIView):
     )
     def put(self, request, pk):
         leave_request = self.get_leave_request(pk)
-        if leave_request.status == "cancel_requested":
-            # Re-approving would deduct the days a second time.
-            raise serializers.ValidationError(
-                _("Decide on the pending cancellation request instead.")
-            )
-        serializer = LeaveRequestApproveSerializer(leave_request, data=request.data)
-        if serializer.is_valid():
-            available_leave = serializer.validated_data.get("available_leave")
-            if not leave_request.multiple_approvals():
-                self.leave_approve_calculation(leave_request, available_leave)
-                leave_request.status = "approved"
-                leave_request.save()
-            else:
-                self.leave_multiple_approve(request, leave_request, available_leave)
-            with contextlib.suppress(Exception):
-                notify.send(
-                    request.user.employee_get,
-                    recipient=leave_request.employee_id.employee_user_id,
-                    verb=gettext_noop("Your Leave request has been approved"),
-                    icon="people-circle",
-                    redirect=f"/leave/user-request-view?id={leave_request.id}",
-                    api_redirect=f"/api/leave/user-request/{leave_request.id}",
-                )
-            return Response(status=200)
-        return Response(serializer.errors, status=400)
+        decision = approve_leave_request(request.user, leave_request.pk)
+        if not decision:
+            if decision.message == CANCELLATION_PENDING:
+                raise serializers.ValidationError(decision.message)
+            return Response({"non_field_errors": [str(decision.message)]}, status=400)
+        tell_after_approval(request, decision)
+        return Response(status=200)
 
 
 class LeaveRequestRejectAPIView(APIView):
@@ -1005,16 +996,6 @@ class LeaveRequestRejectAPIView(APIView):
         except LeaveRequest.DoesNotExist as e:
             raise serializers.ValidationError(e)
 
-    def leave_calculation(self, leave_request, employee_id):
-        leave_type_id = leave_request.leave_type_id
-        available_leave = AvailableLeave.objects.get(
-            leave_type_id=leave_type_id, employee_id=employee_id
-        )
-        refund_leave_days(leave_request, available_leave)
-        available_leave.save()
-        leave_request.status = "rejected"
-        leave_request.save()
-
     @approver_permission_required(
         LeaveRequest,
         "leave.change_leaverequest",
@@ -1022,29 +1003,22 @@ class LeaveRequestRejectAPIView(APIView):
     )
     def put(self, request, pk):
         leave_request = self.get_leave_request(pk)
-        employee_id = request.user.employee_get
-        if leave_request.status == "cancel_requested":
-            raise serializers.ValidationError(
-                _("Decide on the pending cancellation request instead.")
+        # The reason is kept in the field the web reject form fills.
+        decision = reject_leave_request(
+            request.user, leave_request.pk, reject_reason_from(request)
+        )
+        if not decision:
+            raise serializers.ValidationError(decision.message)
+        with contextlib.suppress(Exception):
+            notify.send(
+                request.user.employee_get,
+                recipient=leave_request.employee_id.employee_user_id,
+                verb=gettext_noop("Your Leave request has been rejected"),
+                icon="people-circle",
+                redirect=f"/leave/user-request-view?id={leave_request.id}",
+                api_redirect=f"/api/leave/user-request/{leave_request.id}/",
             )
-        if leave_request.status != "rejected":
-            reason = reject_reason_from(request)
-            if reason:
-                # The field the web reject form fills; saved by
-                # leave_calculation below.
-                leave_request.reject_reason = reason
-            self.leave_calculation(leave_request, employee_id)
-            with contextlib.suppress(Exception):
-                notify.send(
-                    request.user.employee_get,
-                    recipient=leave_request.employee_id.employee_user_id,
-                    verb=gettext_noop("Your Leave request has been rejected"),
-                    icon="people-circle",
-                    redirect=f"/leave/user-request-view?id={leave_request.id}",
-                    api_redirect=f"/api/leave/user-request/{leave_request.id}/",
-                )
-            return Response(status=200)
-        raise serializers.ValidationError(_("Nothing to reject."))
+        return Response(status=200)
 
 
 class LeaveRequestCancelAPIView(APIView):
@@ -1131,14 +1105,6 @@ class LeaveAllocationApproveAPIView(APIView):
         except LeaveAllocationRequest.DoesNotExist as e:
             raise serializers.ValidationError(e)
 
-    def approve_calculations(self, leave_allocation_request):
-        available_leave = AvailableLeave.objects.get_or_create(
-            employee_id=leave_allocation_request.employee_id,
-            leave_type_id=leave_allocation_request.leave_type_id,
-        )[0]
-        available_leave.available_days += leave_allocation_request.requested_days
-        available_leave.save()
-
     # Approving credits requested_days straight onto the requester's balance,
     # so this needs a second person who actually manages them -- not
     # manager_permission_required, which passes anyone who manages anybody and
@@ -1148,12 +1114,10 @@ class LeaveAllocationApproveAPIView(APIView):
     )
     def put(self, request, pk):
         leave_allocation_request = self.get_leave_allocation_request(pk)
-        if leave_allocation_request.status == "requested":
-            self.approve_calculations(leave_allocation_request)
-            leave_allocation_request.status = "approved"
-            leave_allocation_request.save()
-            return Response(status=200)
-        raise serializers.ValidationError(_("Access Denied."))
+        decision = approve_allocation(request.user, leave_allocation_request)
+        if not decision:
+            raise serializers.ValidationError(decision.message)
+        return Response(status=200)
 
 
 class LeaveAllocationRequestRejectAPIView(APIView):
@@ -1165,19 +1129,6 @@ class LeaveAllocationRequestRejectAPIView(APIView):
         except LeaveAllocationRequest.DoesNotExist as e:
             raise serializers.ValidationError(e)
 
-    def reject_calculation(self, leave_allocation_request):
-        if leave_allocation_request.status == "approved":
-            leave_type = leave_allocation_request.leave_type_id
-            requested_days = leave_allocation_request.requested_days
-            available_leave = AvailableLeave.objects.filter(
-                leave_type_id=leave_type,
-                employee_id=leave_allocation_request.employee_id,
-            ).first()
-            available_leave.available_days = max(
-                0, available_leave.available_days - requested_days
-            )
-            available_leave.save()
-
     # Rejecting an already-approved allocation subtracts the days again, so the
     # same gate applies: an unscoped manager could zero out another employee's
     # balance. Not in the report, same decorator, same reach.
@@ -1186,36 +1137,29 @@ class LeaveAllocationRequestRejectAPIView(APIView):
     )
     def put(self, request, pk):
         leave_allocation_request = self.get_leave_allocation_request(pk)
-        if leave_allocation_request.status != "rejected":
-            self.reject_calculation(leave_allocation_request)
-            leave_allocation_request.status = "rejected"
-            reason = reject_reason_from(request)
-            if reason:
-                leave_allocation_request.reject_reason = reason
-            leave_allocation_request.save()
-            return Response(status=200)
-        raise serializers.ValidationError(_("Access Denied."))
+        decision = reject_allocation(
+            request.user, leave_allocation_request, reject_reason_from(request)
+        )
+        if not decision:
+            raise serializers.ValidationError(decision.message)
+        return Response(status=200)
 
 
 class LeaveRequestBulkApproveDeleteAPIview(APIView):
     permission_classes = [IsAuthenticated]
 
-    def get_leave_requests(self, request, approving=False):
+    def get_leave_requests(self, request):
         try:
             leave_request_ids = request.data.getlist("leave_request_id")
         except Exception as e:
             raise serializers.ValidationError(
                 {"leave_request_id": [_("This field is required")]}
             )
-        leave_requests = LeaveRequest.objects.filter(id__in=leave_request_ids)
-        if approving:
-            # Only a pending request is approved: rejected, cancelled and
-            # cancel-requested ones were charged or refunded already.
-            leave_requests = leave_requests.filter(status="requested")
-        else:
-            leave_requests = leave_requests.exclude(
-                status__in=["reject", "cancelled", "approved"]
-            )
+        # Only a request that waits is approved or deleted, as on the single routes:
+        # any other one was charged or refunded already.
+        leave_requests = LeaveRequest.objects.filter(
+            id__in=leave_request_ids, status="requested"
+        )
         if leave_requests:
             return leave_requests
         raise serializers.ValidationError(_("Nothing to approve"))
@@ -1231,16 +1175,15 @@ class LeaveRequestBulkApproveDeleteAPIview(APIView):
         """
         employee = request.user.employee_get
         perm = "leave.change_leaverequest" if approving else "leave.delete_leaverequest"
-        if request.user.has_perm(perm):
-            return leave_requests
 
         allowed = []
         for leave_request in leave_requests:
             own = leave_request.employee_id == employee
-            if approving:
-                # Never your own, exactly as the single-record endpoint.
-                if own:
-                    continue
+            if approving and not may_decide(request.user, leave_request):
+                continue
+            if holds_permission_on(request.user, perm, leave_request):
+                allowed.append(leave_request.pk)
+            elif approving:
                 if check_manager(
                     employee, leave_request
                 ) or employee in _leave_condition_approvers(leave_request):
@@ -1249,44 +1192,15 @@ class LeaveRequestBulkApproveDeleteAPIview(APIView):
                 allowed.append(leave_request.pk)
         return leave_requests.filter(pk__in=allowed)
 
-    def leave_approve_calculation(self, leave_request, available_leave):
-        charge_leave_request(leave_request, available_leave)
-        available_leave.save()
-
     @manager_permission_required("leave.change_leaverequest")
     def put(self, request):
         leave_requests = self.scoped_to_caller(
-            request, self.get_leave_requests(request, approving=True), approving=True
+            request, self.get_leave_requests(request), approving=True
         )
         for leave_request in leave_requests:
-            employee_id = leave_request.employee_id
-            leave_type_id = leave_request.leave_type_id
-            available_leave = AvailableLeave.objects.get(
-                leave_type_id=leave_type_id, employee_id=employee_id
-            )
-            if forecast.check(
-                available_leave,
-                leave_request.end_date,
-                leave_request.requested_days,
-                exclude=leave_request,
-            ).ok:
-                if leave_request.multiple_approvals():
-                    # A request with an approval chain advances one approver at
-                    # a time, exactly as the single-record endpoint does; only
-                    # the last approver (or a superuser) finishes it.
-                    in_chain = (
-                        request.user.is_superuser
-                        or request.user.employee_get
-                        in (_leave_condition_approvers(leave_request))
-                    )
-                    if in_chain:
-                        LeaveRequestApproveAPIView().leave_multiple_approve(
-                            request, leave_request, available_leave
-                        )
-                    continue
-                self.leave_approve_calculation(leave_request, available_leave)
-                leave_request.status = "approved"
-                leave_request.save()
+            # One approver at a time and only what the balance covers, exactly as
+            # the single-record endpoint; what can't be approved is left waiting.
+            approve_leave_request(request.user, leave_request.pk)
         return Response(status=200)
 
     @manager_permission_required("leave.delete_leaverequest")
@@ -1294,7 +1208,9 @@ class LeaveRequestBulkApproveDeleteAPIview(APIView):
         leave_requests = self.scoped_to_caller(
             request, self.get_leave_requests(request), approving=False
         )
-        leave_requests.delete()
+        for leave_request in leave_requests:
+            # One by one, so each is held to the rule of the model.
+            leave_request.delete()
         return Response(status=200)
 
 
@@ -1383,8 +1299,10 @@ class EmployeeLeaveAllocationUpdateDeleteAPIView(APIView):
     def delete(self, request, pk):
         allocation_request = self.get_allocation_request(request, pk)
         if allocation_request.status == "requested":
-            allocation_request.delete()
-            return Response(status=200)
+            # Refused when it was approved in the meantime.
+            with contextlib.suppress(ProtectedError):
+                allocation_request.delete()
+                return Response(status=200)
         raise serializers.ValidationError({"error": _("Access Denied..")})
 
 

@@ -7,7 +7,6 @@ from datetime import datetime
 from typing import Any
 
 from django.contrib import messages
-from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import resolve, reverse, reverse_lazy
@@ -32,7 +31,7 @@ from leave.filters import UserLeaveRequestFilter
 from leave.forms import UserLeaveRequestCreationForm
 from leave.methods import effective_requested_days
 from leave.models import AvailableLeave, LeaveRequest, LeaveType
-from leave.services import charge_leave_request
+from leave.services import NOT_ENOUGH, save_edited_leave_request, save_new_leave_request
 from leave.threading import LeaveMailSendThread
 from notifications.signals import notify
 
@@ -338,17 +337,13 @@ class MyLeaveRequestForm(HorillaFormView):
 
     def dispatch(self, request, *args, **kwargs):
         # This is the employee's own screen. Updating a request is for its owner
-        # and only until it is approved; the owner and status come from the
+        # and only while it waits for a decision; the owner and status come from the
         # database, never from what the form posts.
         pk = kwargs.get("pk")
         if pk and request.user.is_authenticated:
-            own_open_request = (
-                LeaveRequest.objects.filter(
-                    pk=pk, employee_id=request.user.employee_get
-                )
-                .exclude(status="approved")
-                .exists()
-            )
+            own_open_request = LeaveRequest.objects.filter(
+                pk=pk, employee_id=request.user.employee_get, status="requested"
+            ).exists()
             if not own_open_request:
                 messages.info(request, _("You don't have permission"))
                 return HorillaRedirect(request)
@@ -394,7 +389,7 @@ class MyLeaveRequestForm(HorillaFormView):
             leave_request = LeaveRequest.objects.get(id=self.form.instance.pk)
             if (
                 self.request.user.employee_get == leave_request.employee_id
-                and leave_request.status != "approved"
+                and leave_request.status == "requested"
             ):
                 self.form_class(
                     employee=leave_request.employee_id, instance=leave_request
@@ -452,10 +447,15 @@ class MyLeaveRequestForm(HorillaFormView):
                     end_date_breakdown,
                 )
                 if requested_days <= available_total_leave:
-                    leave_request.save()
-                    messages.success(
-                        self.request, _("Leave request updated successfully")
+                    saved, error = save_edited_leave_request(
+                        self.request.user, leave_request
                     )
+                    if saved:
+                        messages.success(
+                            self.request, _("Leave request updated successfully")
+                        )
+                    else:
+                        messages.error(self.request, error)
                 else:
                     form.add_error(
                         None,
@@ -464,40 +464,12 @@ class MyLeaveRequestForm(HorillaFormView):
             else:
                 if int(form.data["employee_id"]) == int(emp_id):
                     if form.is_valid():
-                        # if form.instance.pk:
                         leave_request = form.save(commit=False)
-                        save = True
-                        if leave_request.leave_type_id.require_approval == "no":
-                            employee_id = leave_request.employee_id
-                            leave_type_id = leave_request.leave_type_id
-                            with transaction.atomic():
-                                available_leave = (
-                                    AvailableLeave.objects.select_for_update(
-                                        of=("self",)
-                                    ).get(
-                                        leave_type_id=leave_type_id,
-                                        employee_id=employee_id,
-                                    )
-                                )
-                                # requested_days is still None here: it is
-                                # only populated by LeaveRequest.save().
-                                # Compute it first so the auto-approval
-                                # charges the days the saved request will
-                                # carry instead of 0 (#1415).
-                                leave_request.requested_days = (
-                                    leave_request.calculate_effective_requested_days()
-                                )
-                                charge_leave_request(leave_request, available_leave)
-                                leave_request.status = "approved"
-                                leave_request.created_by = (
-                                    self.request.user.employee_get
-                                )
-                                available_leave.save()
-                                leave_request.save()
-                            save = False
-                        if save:
-                            leave_request.created_by = self.request.user.employee_get
-                            leave_request.save()
+                        leave_request.created_by = self.request.user.employee_get
+                        # Granted at once when its type needs no approval.
+                        if not save_new_leave_request(leave_request):
+                            messages.error(self.request, NOT_ENOUGH)
+                            return _done()
                         messages.success(
                             self.request,
                             _("Leave request created successfully"),
@@ -619,39 +591,13 @@ class MyLeaveRequestSingleForm(HorillaFormView):
         else:
             if form.is_valid():
                 leave_request = form.save(commit=False)
-                save = True
                 leave_request.leave_type_id = leave_type
                 leave_request.employee_id = employee
-
-                if leave_request.leave_type_id.require_approval == "no":
-                    employee_id = leave_request.employee_id
-                    leave_type_id = leave_request.leave_type_id
-                    with transaction.atomic():
-                        available_leave = AvailableLeave.objects.select_for_update(
-                            of=("self",)
-                        ).get(
-                            leave_type_id=leave_type_id,
-                            employee_id=employee_id,
-                        )
-                        # requested_days is still None here: it is only
-                        # populated by LeaveRequest.save(). Compute it
-                        # first so the auto-approval charges the days
-                        # the saved request will carry instead of 0 (#1415).
-                        leave_request.requested_days = (
-                            leave_request.calculate_effective_requested_days()
-                        )
-                        charge_leave_request(leave_request, available_leave)
-                        leave_request.status = "approved"
-                        leave_request.created_by = employee
-                        available_leave.save()
-                        leave_request.save()
-                    save = False
-                if save:
-                    # Approval-required path: the request has not been
-                    # saved yet. (save is False only when the
-                    # auto-approval branch above already saved it.)
-                    leave_request.created_by = employee
-                    leave_request.save()
+                leave_request.created_by = employee
+                # Granted at once when its type needs no approval.
+                if not save_new_leave_request(leave_request):
+                    form.add_error(None, NOT_ENOUGH)
+                    return self.form_invalid(form)
                 messages.success(self.request, _("Leave request created successfully"))
                 with contextlib.suppress(Exception):
                     notify.send(

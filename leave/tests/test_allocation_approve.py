@@ -13,14 +13,15 @@ class LeaveAllocationApproveTests(TestCase):
 
         company = make_company("Alloc Co")
         self.employee = make_employee(company=company, email="alloc@test.horilla")
+        self.approver = make_employee(company=company, email="approver@test.horilla")
         self.leave_type = LeaveType.objects.create(
             name="Allocation Leave Type",
             total_days=10,
         )
 
     def test_allocation_approve_increments_available_days(self):
-        from leave.forms import LeaveAllocationBulkForm
         from leave.models import AvailableLeave, LeaveAllocationRequest
+        from leave.services import approve_allocation
 
         AvailableLeave.objects.create(
             employee_id=self.employee,
@@ -36,7 +37,7 @@ class LeaveAllocationApproveTests(TestCase):
             description="need more days",
             status="requested",
         )
-        LeaveAllocationBulkForm._approve(object(), req)
+        self.assertTrue(approve_allocation(self.approver.employee_user_id, req))
         avail = AvailableLeave.objects.get(
             employee_id=self.employee, leave_type_id=self.leave_type
         )
@@ -45,8 +46,8 @@ class LeaveAllocationApproveTests(TestCase):
         self.assertEqual(req.status, "approved")
 
     def test_allocation_approve_creates_available_leave_if_missing(self):
-        from leave.forms import LeaveAllocationBulkForm
         from leave.models import AvailableLeave, LeaveAllocationRequest
+        from leave.services import approve_allocation
 
         req = LeaveAllocationRequest.objects.create(
             employee_id=self.employee,
@@ -55,7 +56,7 @@ class LeaveAllocationApproveTests(TestCase):
             description="first allocation",
             status="requested",
         )
-        LeaveAllocationBulkForm._approve(object(), req)
+        self.assertTrue(approve_allocation(self.approver.employee_user_id, req))
         avail = AvailableLeave.objects.get(
             employee_id=self.employee, leave_type_id=self.leave_type
         )

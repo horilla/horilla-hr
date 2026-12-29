@@ -6,6 +6,8 @@ import contextlib
 from typing import Any
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse, reverse_lazy
@@ -16,6 +18,8 @@ from django.utils.translation import gettext_noop
 from base.methods import choosesubordinates, filtersubordinates, is_reportingmanager
 from employee.cbv.employee_profile import EmployeeProfileView
 from employee.models import Employee
+from horilla.decorators import can_act_on_employee
+from horilla.own_request import may_decide
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
     RecordAccessMixin,
@@ -35,6 +39,7 @@ from leave.cbv.leave_tab import IndividualLeaveTab
 from leave.filters import LeaveAllocationRequestFilter
 from leave.forms import LeaveAllocationBulkForm, LeaveAllocationRequestForm
 from leave.models import LeaveAllocationRequest
+from leave.services import lock_waiting
 from notifications.signals import notify
 
 
@@ -484,9 +489,14 @@ class LeaveAllocationRequestFormView(EmployeeScopeMixin, HorillaFormView):
     def form_valid(self, form: LeaveAllocationRequestForm) -> HttpResponse:
         if form.is_valid():
             self.form_class(self.request.FILES)
-            instance = form.save()
+            editing = bool(form.instance.pk)
+            with transaction.atomic():
+                if editing and not lock_waiting(form.instance):
+                    messages.error(self.request, _("You can't update this request..."))
+                    return self.HttpResponse()
+                instance = form.save()
             instance.skip_history = False
-            if form.instance.pk:
+            if editing:
                 message = _("Leave allocation request updated")
                 with contextlib.suppress(Exception):
                     notify.send(
@@ -514,7 +524,6 @@ class LeaveAllocationRequestFormView(EmployeeScopeMixin, HorillaFormView):
                         redirect=reverse("leave-allocation-request-view")
                         + f"?id={instance.id}",
                     )
-            instance.save()
             messages.success(self.request, message)
             return self.HttpResponse()
         return super().form_valid(form)
@@ -535,40 +544,46 @@ class LeaveAllocationBulkFormView(EmployeeScopeMixin, HorillaFormView):
     form_class = LeaveAllocationBulkForm
     new_display_title = _("Bulk Allocate Leave")
 
-    def can_approve_for(self, employee_ids):
+    def init_form(self, *args, data=None, files=None, instance=None, **kwargs):
+        return self.form_class(
+            data,
+            files,
+            instance=instance,
+            initial=self.get_initial(),
+            user=self.request.user,
+        )
+
+    def can_approve_for(self, employees):
         """
         Approving credits the balance at once, so it needs the same right as
-        approving a single request: the delete permission, or being the
-        reporting manager of every chosen employee.
+        approving a single request, for every one of the ``employees`` chosen:
+        the permission, or being their manager. Not for oneself, but for a
+        superuser.
         """
         user = self.request.user
-        manager = getattr(user, "employee_get", None)
-        # Never for yourself: approving credits the balance.
-        if manager is not None and str(manager.pk) in {
-            str(employee_id) for employee_id in employee_ids
-        }:
-            return False
-        if user.has_perm("leave.change_leaveallocationrequest"):
-            return True
-        if manager is None:
-            return False
-        return not (
-            Employee.objects.filter(id__in=employee_ids)
-            .exclude(employee_work_info__reporting_manager_id=manager)
-            .exists()
+        return all(
+            may_decide(user, employee)
+            and can_act_on_employee(
+                user, employee, "leave.change_leaveallocationrequest"
+            )
+            for employee in employees
         )
 
     def form_valid(self, form: LeaveAllocationBulkForm) -> HttpResponse:
         if form.is_valid():
             if form.cleaned_data.get("is_approved") and not self.can_approve_for(
-                self.request.POST.getlist("employee_id")
+                form.cleaned_data["employee_id"]
             ):
                 form.add_error(
                     "is_approved",
                     _("Approval is limited to the managers of the chosen employees."),
                 )
                 return self.form_invalid(form)
-            created_requests = form.save()
+            try:
+                created_requests = form.save()
+            except ValidationError as error:
+                form.add_error("is_approved", error)
+                return self.form_invalid(form)
             messages.success(
                 self.request,
                 _("Leave allocated for %(count)s employee(s)")

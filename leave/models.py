@@ -12,8 +12,8 @@ from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.core.files.storage import default_storage
-from django.db import models
-from django.db.models import Q, Sum
+from django.db import models, transaction
+from django.db.models import ProtectedError, Q, Sum
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.html import format_html
@@ -36,6 +36,7 @@ from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.models import HorillaModel, upload_path
+from horilla.own_request import may_decide
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
@@ -2183,8 +2184,31 @@ class LeaveRequest(HorillaModel):
         )
         return self.requested_days
 
+    # What a decision on a leave is about. An approval counts for these and no others, and the days follow them.
+    DECIDED_ON = (
+        "employee_id_id",
+        "leave_type_id_id",
+        "start_date",
+        "end_date",
+        "start_date_breakdown",
+        "end_date_breakdown",
+    )
+
+    def differs_from(self, stored):
+        """Does this request ask for something else than ``stored``, the same request as it was?"""
+        return any(
+            getattr(stored, name) != getattr(self, name) for name in self.DECIDED_ON
+        )
+
     def save(self, *args, **kwargs):
         self.calculate_effective_requested_days()
+        stored = (
+            LeaveRequest._base_manager.filter(pk=self.pk).first() if self.pk else None
+        )
+        # An approval given for another person, type or dates does not count for this request.
+        asks_again = stored is not None and (
+            self.differs_from(stored) or stored.requested_days != self.requested_days
+        )
 
         if self.status in ["cancelled", "rejected"]:
             self.leave_clashes_count = 0
@@ -2222,8 +2246,12 @@ class LeaveRequest(HorillaModel):
                         applicable_condition = condition
                         break
 
-        if applicable_condition and self.status == "requested":
-            LeaveRequestConditionApproval.objects.filter(leave_request_id=self).delete()
+        if self.status != "requested":
+            return
+        stages = LeaveRequestConditionApproval.objects.filter(leave_request_id=self)
+        if asks_again:
+            stages.delete()
+        if applicable_condition and not stages.exists():
             sequence = 0
             managers = applicable_condition.approval_managers()
             for manager in managers:
@@ -2358,6 +2386,17 @@ class LeaveRequest(HorillaModel):
         # Other requests still waiting for a decision are held against it too.
         from leave import forecast
 
+        # What an approved leave took already is there for its own correction.
+        taken = LeaveRequest._base_manager.filter(
+            pk=self.pk,
+            status="approved",
+            employee_id=self.employee_id,
+            leave_type_id=leave_type,
+        ).first()
+        if taken:
+            available_leave.available_days += taken.approved_available_days or 0
+            available_leave.carryforward_days += taken.approved_carryforward_days or 0
+
         if not forecast.check(
             available_leave,
             self.end_date,
@@ -2418,16 +2457,18 @@ class LeaveRequest(HorillaModel):
         return cleaned_data
 
     def no_approval(self):
-        employee_id = self.employee_id
-        leave_type_id = self.leave_type_id
-        available_leave = AvailableLeave.objects.get(
-            leave_type_id=leave_type_id, employee_id=employee_id
-        )
-        from leave.services import charge_leave_request
+        """
+        Take the days of this request from the balance and mark it approved. The caller saves the request.
+        """
+        from leave.services import charge_leave_request, lock_balance
 
-        charge_leave_request(self, available_leave)
-        self.status = "approved"
-        available_leave.save()
+        with transaction.atomic():
+            available_leave = lock_balance(self)
+            if available_leave is None:
+                raise AvailableLeave.DoesNotExist
+            charge_leave_request(self, available_leave)
+            self.status = "approved"
+            available_leave.save()
 
     def multiple_approvals(self, *args, **kwargs):
         if hasattr(self, "_multiple_approvals_cache"):
@@ -2458,8 +2499,14 @@ class LeaveRequest(HorillaModel):
         return result
 
     def is_approved(self):
+        """
+        Is the approve button for the signed-in user? Not on an own request (a superuser may), and in an approval
+        chain only when it is their turn: every earlier stage is approved and theirs is not.
+        """
         request = getattr(horilla_middlewares._thread_locals, "request", None)
         if request:
+            if not may_decide(request.user, self):
+                return False
             if not hasattr(request.user, "_horilla_employee_cache"):
                 request.user._horilla_employee_cache = Employee.objects.filter(
                     employee_user_id=request.user
@@ -2474,18 +2521,29 @@ class LeaveRequest(HorillaModel):
                         condition_approval = approval
                         break
 
-            if condition_approval:
-                return not condition_approval.is_approved
-            else:
-                return True
+            if condition_approval and not request.user.is_superuser:
+                waiting = multiple_approvals["requested"]
+                if waiting:
+                    return waiting[0].manager_id_id == employee.id
+            return True
 
     def delete(self, *args, **kwargs):
-        if self.status == "requested":
-            super().delete(*args, **kwargs)
+        # The state that counts is the stored one: the request may have been decided since it was read.
+        with transaction.atomic():
+            stored = (
+                LeaveRequest._base_manager.select_for_update()
+                .filter(pk=self.pk)
+                .values_list("status", flat=True)
+                .first()
+            )
+            waiting = (stored or self.status) == "requested"
+            if waiting:
+                super().delete(*args, **kwargs)
 
-            # Update the leave clashes count for all relevant leave requests
-            self.update_leave_clashes_count()
-        else:
+                # Update the leave clashes count for all relevant leave requests
+                self.update_leave_clashes_count()
+        if not waiting:
+            self.status = stored or self.status
             request = getattr(horilla_middlewares._thread_locals, "request", None)
             if request:
                 clear_messages(request)
@@ -2604,7 +2662,27 @@ class LeaverequestComment(HorillaModel):
         return f"{self.comment}"
 
 
-class LeaveAllocationRequest(HorillaModel):
+class KeptOnceApproved:
+    """
+    A request whose days are in the balance is not deleted: rejecting it takes the days back first. The state that
+    counts is the stored one, the request may have been decided since it was read.
+    """
+
+    def delete(self, *args, **kwargs):
+        with transaction.atomic():
+            stored = (
+                type(self)
+                ._base_manager.select_for_update()
+                .filter(pk=self.pk)
+                .values_list("status", flat=True)
+                .first()
+            )
+            if stored == "approved":
+                raise ProtectedError(_("Approved request can't be deleted."), {self})
+            return super().delete(*args, **kwargs)
+
+
+class LeaveAllocationRequest(KeptOnceApproved, HorillaModel):
     leave_type_id = models.ForeignKey(
         LeaveType, on_delete=models.PROTECT, verbose_name=_("Leave type")
     )
@@ -2654,6 +2732,23 @@ class LeaveAllocationRequest(HorillaModel):
                     "This form cannot be edited because the status is Requested / Rejected."
                 )
             )
+        days = self.requested_days
+        if days is None or not 0 < days < float("inf"):
+            raise ValidationError(
+                {"requested_days": _("The requested days must be more than zero.")}
+            )
+        leave_type = LeaveType._base_manager.filter(pk=self.leave_type_id_id).first()
+        if leave_type and leave_type.is_compensatory_leave:
+            # Earned through a compensatory request. One saved with such a type before keeps it.
+            stored = LeaveAllocationRequest._base_manager.filter(pk=self.pk).first()
+            if stored is None or stored.leave_type_id_id != leave_type.pk:
+                raise ValidationError(
+                    {
+                        "leave_type_id": _(
+                            "Compensatory leave is earned with a compensatory leave request."
+                        )
+                    }
+                )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -2928,7 +3023,7 @@ class RestrictLeave(HorillaModel):
 
 if apps.is_installed("attendance"):
 
-    class CompensatoryLeaveRequest(HorillaModel):
+    class CompensatoryLeaveRequest(KeptOnceApproved, HorillaModel):
         leave_type_id = models.ForeignKey(
             LeaveType, on_delete=models.PROTECT, verbose_name="Leave type"
         )
@@ -3077,34 +3172,6 @@ if apps.is_installed("attendance"):
 
         def __str__(self):
             return f"{self.employee_id}| {self.leave_type_id}| {self.id}"
-
-        def assign_compensatory_leave_type(self):
-            available_leave, created = AvailableLeave.objects.get_or_create(
-                employee_id=self.employee_id,
-                leave_type_id=self.leave_type_id,
-            )
-            available_leave.available_days += self.requested_days
-            available_leave.save()
-
-        def exclude_compensatory_leave(self):
-            if AvailableLeave.objects.filter(
-                employee_id=self.employee_id,
-                leave_type_id=self.leave_type_id,
-            ).exists():
-                available_leave = AvailableLeave.objects.filter(
-                    employee_id=self.employee_id,
-                    leave_type_id=self.leave_type_id,
-                ).first()
-                if available_leave.available_days < self.requested_days:
-                    available_leave.available_days = 0
-                    available_leave.carryforward_days = max(
-                        0,
-                        available_leave.carryforward_days
-                        - (self.requested_days - available_leave.available_days),
-                    )
-                else:
-                    available_leave.available_days -= self.requested_days
-                available_leave.save()
 
         def save(self, *args, **kwargs):
             self.leave_type_id = LeaveType.objects.filter(

@@ -7,6 +7,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.decorators import manager_can_enter
 from base.methods import filtersubordinates
+from horilla.own_request import employee_of, without_own
 from horilla_views.cbv_methods import login_required
 from horilla_views.generic.cbv.views import HorillaListView
 from leave.cbv.leave_allocation_request import LeaveAllocationRequests
@@ -41,7 +42,9 @@ class LeaveAllocationRequestToApprove(LeaveAllocationRequests):
     def get_queryset(self):
         queryset = super().get_queryset()
         queryset = queryset.filter(status="requested", employee_id__is_active=True)
-        return queryset
+        # Nobody decides on an own allocation, not even a superuser.
+        employee = employee_of(self.request.user)
+        return queryset.exclude(employee_id=employee) if employee else queryset
 
 
 @method_decorator(login_required, name="dispatch")
@@ -80,7 +83,7 @@ class LeaveRequestsToApprove(LeaveRequestsListView):
         queryset = filtersubordinates(
             self.request, queryset, "leave.change_leaverequest"
         )
-        return queryset
+        return without_own(self.request.user, queryset)
 
 
 @method_decorator(login_required, name="dispatch")
