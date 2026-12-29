@@ -272,6 +272,8 @@ def punch_denial_web(request, company, action="Check-In"):
         NEITHER,
         NETWORK,
         OUTSIDE,
+        SWITCHED_OFF,
+        SWITCHED_OFF_MESSAGE,
         UNVERIFIED,
         WEB,
         evaluate_punch,
@@ -299,6 +301,8 @@ def punch_denial_web(request, company, action="Check-In"):
     )
     if decision.allowed:
         return None
+    if decision.reason == SWITCHED_OFF:
+        return str(SWITCHED_OFF_MESSAGE)
     check_out = action == "Check-Out"
     prefix = _("Check-Out Restricted:") if check_out else _("Check-In Restricted:")
     failed = decision.failed or (decision.reason,)

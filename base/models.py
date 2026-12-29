@@ -3507,10 +3507,10 @@ class PunchTreatment(PunchScopedModel):
         verbose_name=_("Treatment"),
     )
     check_ip_on_mobile = models.BooleanField(
-        default=False,
+        default=True,
         verbose_name=_("Check The Network On Mobile Punches"),
         help_text=_(
-            "Off keeps the mobile app as it is: it is checked for location only."
+            "On, The Network Rules Apply To The Mobile App Too. Off, The Mobile App Is Checked For Location Only."
         ),
     )
     FACE_INHERIT = "inherit"

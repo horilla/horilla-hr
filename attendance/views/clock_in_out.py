@@ -33,7 +33,6 @@ from attendance.methods.utils import (
 from attendance.models import (
     Attendance,
     AttendanceActivity,
-    AttendanceGeneralSetting,
     AttendanceLateComeEarlyOut,
     GraceTime,
 )
@@ -251,92 +250,72 @@ def clock_in(request):
     """
     This method is used to mark the attendance once per a day and multiple attendance activities.
     """
-    # check wether check in/check out feature is enabled
-    selected_company = request.session.get("selected_company")
-    if selected_company == "all":
-        company = None
-        attendance_general_settings = AttendanceGeneralSetting.objects.filter(
-            company_id=None
-        ).first()
-    else:
-        company = Company.objects.filter(id=selected_company).first()
-        attendance_general_settings = AttendanceGeneralSetting.objects.filter(
-            company_id=company
-        ).first()
-    # request.__dict__.get("datetime")' used to check if the request is from a biometric device
-    if (
-        attendance_general_settings
-        and attendance_general_settings.enable_check_in
-        or request.__dict__.get("datetime")
-    ):
-        if not request.__dict__.get("datetime"):
-            if request.method != "POST":
-                return HttpResponseNotAllowed(
-                    ["POST"]
-                )  # a punch is never made by a link or a prefetch
-            # the network list and the location fence, treated as the company says
-            # (attendance.methods.punch_restrictions)
-            denial = punch_denial_web(request, company, "Check-In")
-            if denial:
-                messages.error(request, denial)
-                return punch_refused(request, 0)
+    # request.__dict__.get("datetime") is only there when an attendance device, an import or the
+    # automatic check-out made the request, which the rules for the button do not concern
+    if not request.__dict__.get("datetime"):
+        if request.method != "POST":
+            return HttpResponseNotAllowed(
+                ["POST"]
+            )  # a punch is never made by a link or a prefetch
+        # the check-in switch, the network list and the location fence, treated as the company says
+        # (attendance.methods.punch_restrictions)
+        selected = request.session.get("selected_company")
+        company = (
+            None if selected == "all" else Company.objects.filter(id=selected).first()
+        )
+        denial = punch_denial_web(request, company, "Check-In")
+        if denial:
+            messages.error(request, denial)
+            return punch_refused(request, 0)
 
-        employee, work_info = employee_exists(request)
-        datetime_now = timezone.localtime()
-        if request.__dict__.get("datetime"):
-            datetime_now = request.datetime
-        if employee and work_info is not None:
-            if (
-                not request.__dict__.get("datetime")
-                and AttendanceActivity.objects.filter(
-                    employee_id=employee, clock_out__isnull=True
-                ).exists()
-            ):
-                # a second click while the first was still being checked: the punch is already open, so
-                # nothing more is recorded and the button is drawn as it now is
-                employee.refresh_from_db()
-                return render(
-                    request, "attendance/components/in_out_component.html", {"run": 1}
-                )
-            date_today = date.today()
-            if request.__dict__.get("date"):
-                date_today = request.date
-            now = datetime.now().strftime("%H:%M")
-            if request.__dict__.get("time"):
-                now = request.time.strftime("%H:%M")
-            punch_day = clock_in_day(employee, work_info, date_today, now)
-            attendance = clock_in_attendance_and_activity(
-                employee=employee,
-                date_today=date_today,
-                attendance_date=punch_day["attendance_date"],
-                day=punch_day["day"],
-                now=now,
-                shift=punch_day["shift"],
-                minimum_hour=punch_day["minimum_hour"],
-                start_time=punch_day["start_time_sec"],
-                end_time=punch_day["end_time_sec"],
-                in_datetime=datetime_now,
-            )
-            # Refresh employee from DB so template re-evaluates is_clocked_in correctly
+    employee, work_info = employee_exists(request)
+    datetime_now = timezone.localtime()
+    if request.__dict__.get("datetime"):
+        datetime_now = request.datetime
+    if employee and work_info is not None:
+        if (
+            not request.__dict__.get("datetime")
+            and AttendanceActivity.objects.filter(
+                employee_id=employee, clock_out__isnull=True
+            ).exists()
+        ):
+            # a second click while the first was still being checked: the punch is already open, so
+            # nothing more is recorded and the button is drawn as it now is
             employee.refresh_from_db()
             return render(
                 request, "attendance/components/in_out_component.html", {"run": 1}
             )
-        messages.error(
-            request,
-            _(
-                "Check-In Unavailable: Your employee profile or work information is incomplete."
-            ),
+        date_today = date.today()
+        if request.__dict__.get("date"):
+            date_today = request.date
+        now = datetime.now().strftime("%H:%M")
+        if request.__dict__.get("time"):
+            now = request.time.strftime("%H:%M")
+        punch_day = clock_in_day(employee, work_info, date_today, now)
+        attendance = clock_in_attendance_and_activity(
+            employee=employee,
+            date_today=date_today,
+            attendance_date=punch_day["attendance_date"],
+            day=punch_day["day"],
+            now=now,
+            shift=punch_day["shift"],
+            minimum_hour=punch_day["minimum_hour"],
+            start_time=punch_day["start_time_sec"],
+            end_time=punch_day["end_time_sec"],
+            in_datetime=datetime_now,
         )
-        return punch_refused(request, 0)
-    else:
-        messages.error(
-            request,
-            _(
-                "The attendance check-in/check-out feature has not been enabled for your company."
-            ),
+        # Refresh employee from DB so template re-evaluates is_clocked_in correctly
+        employee.refresh_from_db()
+        return render(
+            request, "attendance/components/in_out_component.html", {"run": 1}
         )
-        return punch_refused(request, 0)
+    messages.error(
+        request,
+        _(
+            "Check-In Unavailable: Your employee profile or work information is incomplete."
+        ),
+    )
+    return punch_refused(request, 0)
 
 
 def clock_out_attendance_and_activity(employee, date_today, now, out_datetime=None):
@@ -473,102 +452,80 @@ def clock_out(request):
     """
     This method is used to set the out date and time for attendance and attendance activity
     """
-    # check wether check in/check out feature is enabled
-    selected_company = request.session.get("selected_company")
-    if selected_company == "all":
-        company = None
-        attendance_general_settings = AttendanceGeneralSetting.objects.filter(
-            company_id=None
-        ).first()
-    else:
-        company = Company.objects.filter(id=selected_company).first()
-        attendance_general_settings = AttendanceGeneralSetting.objects.filter(
-            company_id=company
-        ).first()
-    if (
-        attendance_general_settings
-        and attendance_general_settings.enable_check_in
-        or request.__dict__.get("datetime")
-    ):
-        if not request.__dict__.get("datetime"):
-            if request.method != "POST":
-                return HttpResponseNotAllowed(
-                    ["POST"]
-                )  # a punch is never made by a link or a prefetch
-            # the network list and the location fence, treated as the company says
-            # (attendance.methods.punch_restrictions)
-            denial = punch_denial_web(request, company, "Check-Out")
-            if denial:
-                messages.error(request, denial)
-                return punch_refused(request, 1)
-
-        datetime_now = timezone.localtime()
-        if request.__dict__.get("datetime"):
-            datetime_now = request.datetime
-        employee, work_info = employee_exists(request)
-        date_today = date.today()
-        if request.__dict__.get("date"):
-            date_today = request.date
-        attendance = (
-            Attendance.objects.filter(employee_id=employee)
-            .order_by("id", "attendance_date")
-            .last()
+    # request.__dict__.get("datetime") is only there when an attendance device, an import or the
+    # automatic check-out made the request, which the rules for the button do not concern
+    if not request.__dict__.get("datetime"):
+        if request.method != "POST":
+            return HttpResponseNotAllowed(
+                ["POST"]
+            )  # a punch is never made by a link or a prefetch
+        # the check-in switch, the network list and the location fence, treated as the company says
+        # (attendance.methods.punch_restrictions)
+        selected = request.session.get("selected_company")
+        company = (
+            None if selected == "all" else Company.objects.filter(id=selected).first()
         )
-        schedule_date = date_today
-        if attendance is not None:
-            if not attendance.attendance_day:
-                day_name = attendance.attendance_date.strftime("%A").lower()
-                attendance.attendance_day = EmployeeShiftDay.objects.get(day=day_name)
-                attendance.save(update_fields=["attendance_day"])
-            schedule_date = attendance.attendance_date
-        now = datetime.now().strftime("%H:%M")
-        if request.__dict__.get("time"):
-            now = request.time.strftime("%H:%M")
-        resolved = Roster.day_info(employee, schedule_date)
-        shift = resolved.shift or work_info.shift_id
-        minimum_hour, start_time_sec, end_time_sec = resolved_schedule(resolved)
-        attendance = clock_out_attendance_and_activity(
-            employee=employee, date_today=date_today, now=now, out_datetime=datetime_now
-        )
-        if attendance:
-            early_out_instance = attendance.late_come_early_out.filter(type="early_out")
-            is_night_shift = attendance.is_night_shift()
-            next_date = attendance.attendance_date + timedelta(days=1)
-            if not early_out_instance.exists():
-                if is_night_shift:
-                    now_sec = strtime_seconds(now)
-                    mid_sec = strtime_seconds("12:00")
+        denial = punch_denial_web(request, company, "Check-Out")
+        if denial:
+            messages.error(request, denial)
+            return punch_refused(request, 1)
 
-                    if (attendance.attendance_date == date_today) or (
-                        # check is next day mid
-                        mid_sec >= now_sec
-                        and date_today == next_date
-                    ):
-                        early_out(
-                            attendance=attendance,
-                            start_time=start_time_sec,
-                            end_time=end_time_sec,
-                            shift=shift,
-                        )
-                elif attendance.attendance_date == date_today:
+    datetime_now = timezone.localtime()
+    if request.__dict__.get("datetime"):
+        datetime_now = request.datetime
+    employee, work_info = employee_exists(request)
+    date_today = date.today()
+    if request.__dict__.get("date"):
+        date_today = request.date
+    attendance = (
+        Attendance.objects.filter(employee_id=employee)
+        .order_by("id", "attendance_date")
+        .last()
+    )
+    schedule_date = date_today
+    if attendance is not None:
+        if not attendance.attendance_day:
+            day_name = attendance.attendance_date.strftime("%A").lower()
+            attendance.attendance_day = EmployeeShiftDay.objects.get(day=day_name)
+            attendance.save(update_fields=["attendance_day"])
+        schedule_date = attendance.attendance_date
+    now = datetime.now().strftime("%H:%M")
+    if request.__dict__.get("time"):
+        now = request.time.strftime("%H:%M")
+    resolved = Roster.day_info(employee, schedule_date)
+    shift = resolved.shift or work_info.shift_id
+    minimum_hour, start_time_sec, end_time_sec = resolved_schedule(resolved)
+    attendance = clock_out_attendance_and_activity(
+        employee=employee, date_today=date_today, now=now, out_datetime=datetime_now
+    )
+    if attendance:
+        early_out_instance = attendance.late_come_early_out.filter(type="early_out")
+        is_night_shift = attendance.is_night_shift()
+        next_date = attendance.attendance_date + timedelta(days=1)
+        if not early_out_instance.exists():
+            if is_night_shift:
+                now_sec = strtime_seconds(now)
+                mid_sec = strtime_seconds("12:00")
+
+                if (attendance.attendance_date == date_today) or (
+                    # check is next day mid
+                    mid_sec >= now_sec
+                    and date_today == next_date
+                ):
                     early_out(
                         attendance=attendance,
                         start_time=start_time_sec,
                         end_time=end_time_sec,
                         shift=shift,
                     )
+            elif attendance.attendance_date == date_today:
+                early_out(
+                    attendance=attendance,
+                    start_time=start_time_sec,
+                    end_time=end_time_sec,
+                    shift=shift,
+                )
 
-        # Refresh employee from DB so template re-evaluates is_clocked_in correctly
-        employee.refresh_from_db()
-        return render(
-            request, "attendance/components/in_out_component.html", {"run": 1}
-        )
-
-    else:
-        messages.error(
-            request,
-            _(
-                "The attendance check-in/check-out feature has not been enabled for your company."
-            ),
-        )
-        return punch_refused(request, 1)
+    # Refresh employee from DB so template re-evaluates is_clocked_in correctly
+    employee.refresh_from_db()
+    return render(request, "attendance/components/in_out_component.html", {"run": 1})

@@ -72,21 +72,23 @@ def geofence_denial(request, clock_out=False):
     What is checked, and how the checks combine, is decided in ``attendance.methods.punch_restrictions``,
     the same place the web views ask. For a company with only the original fence the answers are the
     ones this endpoint always gave: ``None`` inside it, a 400 outside it, a 400 with the serializer's errors
-    for a missing or malformed coordinate. The network list is checked here only for a treatment that
-    switches that on.
+    for a missing or malformed coordinate. The network list is checked here too, unless the company
+    switched that off, and nobody punches while check-in is switched off for the company.
 
     Fails **closed**. This block previously sat inside a bare ``except: pass``, so a missing company, an
     absent relation or a geopy timeout silently allowed the punch -- precisely the case the restriction
     exists to stop. A restriction that is on but cannot be evaluated denies instead.
 
-    A caller with no employee record, or an employee with no company, has nothing to be restricted by and
-    the punch proceeds: nothing downstream could attribute it anyway.
+    A caller with no employee record has nothing to be restricted by and the punch proceeds: nothing
+    downstream could attribute it anyway. An employee with no company has only the check-in switch.
     """
     from attendance.methods.punch_restrictions import (
         MOBILE,
         NEITHER,
         NETWORK,
         OUTSIDE,
+        SWITCHED_OFF,
+        SWITCHED_OFF_MESSAGE,
         UNVERIFIED,
         evaluate_punch,
     )
@@ -97,8 +99,6 @@ def geofence_denial(request, clock_out=False):
     if employee is None:
         return None
     company = employee.get_company()
-    if company is None:
-        return None
 
     try:
         decision = evaluate_punch(
@@ -123,6 +123,10 @@ def geofence_denial(request, clock_out=False):
 
     if decision.allowed:
         return None
+    if decision.reason == SWITCHED_OFF:
+        return Response(
+            {"message": SWITCHED_OFF_MESSAGE}, status=status.HTTP_400_BAD_REQUEST
+        )
     if decision.reason == OUTSIDE:
         return Response(
             {"message": "Outside the geofence"}, status=status.HTTP_400_BAD_REQUEST

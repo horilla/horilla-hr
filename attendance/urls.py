@@ -915,6 +915,11 @@ urlpatterns = [
         name="ip-restriction-settings",
     ),
     path(
+        "ip-restriction-settings/mobile/",
+        punch_restrictions.network_on_mobile_set,
+        name="ip-restriction-mobile",
+    ),
+    path(
         "punch-treatments/",
         punch_restrictions.punch_treatments_settings_view,
         name="punch-treatments",
