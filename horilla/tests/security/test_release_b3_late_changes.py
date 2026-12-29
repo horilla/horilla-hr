@@ -13,6 +13,7 @@ from base.methods import decided_request_locked
 from base.models import Department, Roster, WorkTypeRequest
 from employee.models import EmployeeWorkInformation
 from helpdesk.models import DepartmentManager
+from horilla.testkit import make_shift
 from horilla.tests.security.test_release_b3_people_requests import DAY as ONE_DAY
 from horilla.tests.security.test_release_b3_people_requests import TODAY, RequestCase
 from horilla.tests.security.test_release_b3_shared_records import SharedRecordCase
@@ -46,10 +47,10 @@ class SwapTests(RequestCase):
         self.assertTrue(record.reallocate_approved or record.reallocate_canceled)
         return record
 
-    def edits(self, record, person, start=TODAY):
+    def edits(self, record, person, start=TODAY, shift=None):
         data = {
             "employee_id": self.report.pk,
-            "shift_id": self.night.pk,
+            "shift_id": (shift or self.night).pk,
             "reallocate_to": person.pk,
             "description": "x",
             "requested_date": str(start),
@@ -87,6 +88,20 @@ class SwapTests(RequestCase):
         record.refresh_from_db()
         self.assertEqual(record.requested_date, TODAY + ONE_DAY)
         self.assertFalse(record.reallocate_approved)
+
+    def test_the_answer_does_not_count_for_another_shift(self):
+        late = make_shift(name="Late")
+        for way in ("api", "page"):
+            for answer in ("approve", "cancel"):
+                with self.subTest(way=way, answer=answer):
+                    record = self.asked(answer)
+                    self.edits(record, self.colleague, shift=late)[way]()
+                    record.refresh_from_db()
+                    self.assertFalse(record.reallocate_approved)
+                    self.assertEqual(record.reallocate_canceled, answer == "cancel")
+                    if answer == "approve":
+                        self.assertEqual(record.shift_id, late)
+                    record.delete()
 
     def test_a_no_stays_when_the_days_change(self):
         record = self.asked("cancel")

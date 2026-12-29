@@ -99,9 +99,11 @@ def create_default_export_permission(sender, instance, created, raw, **kwargs):
         )
 
 
-SHIFT_REQUEST_DAYS = (
+# What the answer to a request is about.
+SHIFT_REQUEST_TERMS = (
     "employee_id_id",
     "reallocate_to_id",
+    "shift_id_id",
     "requested_date",
     "requested_till",
     "is_permanent_shift",
@@ -111,9 +113,9 @@ SHIFT_REQUEST_DAYS = (
 @receiver(pre_save, sender=ShiftRequest)
 def follow_a_changed_shift_request(sender, instance, raw, **kwargs):
     """
-    The answer to a shift swap is the answer of the person who was asked, about these
-    days, so it does not count for another person or for other days. A changed request also leaves no days of the earlier one on
-    the roster.
+    The answer to a shift swap is the answer of the person who was asked, about this shift
+    on these days, so it does not count for another person, another shift or other days.
+    A changed request also leaves no days of the earlier one on the roster.
     """
     if raw or not instance.pk:
         return
@@ -121,7 +123,7 @@ def follow_a_changed_shift_request(sender, instance, raw, **kwargs):
     if stored is None:
         return
     changed = any(
-        getattr(stored, name) != getattr(instance, name) for name in SHIFT_REQUEST_DAYS
+        getattr(stored, name) != getattr(instance, name) for name in SHIFT_REQUEST_TERMS
     )
     if stored.reallocate_to_id != instance.reallocate_to_id:
         instance.reallocate_approved = instance.reallocate_canceled = False
