@@ -192,13 +192,24 @@ class WithoutAnythingNewTests(EngineBase):
         ip_rule(self.company, enabled=False)
         self.assertTrue(self.decide(self.ada, FAR, ELSEWHERE_IP).allowed)
 
-    def test_the_mobile_channel_does_not_check_the_network(self):
+    def test_the_mobile_channel_checks_the_network_too(self):
         fence(self.company)
         ip_rule(self.company)
         self.assertTrue(self.decide(self.ada, HQ, ELSEWHERE_IP, channel=MOBILE).allowed)
+        self.assertTrue(self.decide(self.ada, FAR, HQ_IP, channel=MOBILE).allowed)
         self.assertEqual(
-            self.decide(self.ada, FAR, ELSEWHERE_IP, channel=MOBILE).reason, OUTSIDE
+            self.decide(self.ada, FAR, ELSEWHERE_IP, channel=MOBILE).reason, NEITHER
         )
+
+    def test_the_mobile_channel_is_left_out_when_the_company_says_so(self):
+        fence(self.company)
+        ip_rule(self.company)
+        self.treat(PunchTreatment.DEFAULT_MODE, check_ip_on_mobile=False)
+        self.assertTrue(self.decide(self.ada, HQ, ELSEWHERE_IP, channel=MOBILE).allowed)
+        for ip in (HQ_IP, ELSEWHERE_IP):
+            self.assertEqual(
+                self.decide(self.ada, FAR, ip, channel=MOBILE).reason, OUTSIDE
+            )
 
 
 class LocationTests(EngineBase):
@@ -443,8 +454,8 @@ class TreatmentTests(EngineBase):
         self.treat(PunchTreatment.NONE, company=self.other)
         self.assertFalse(self.decide(self.ada, FAR, ELSEWHERE_IP).allowed)
 
-    def test_the_network_is_checked_on_mobile_only_when_the_treatment_says_so(self):
-        treatment = self.treat(PunchTreatment.ALL)
+    def test_the_network_is_checked_on_mobile_unless_the_treatment_leaves_it_out(self):
+        treatment = self.treat(PunchTreatment.ALL, check_ip_on_mobile=False)
         self.assertTrue(self.decide(self.ada, HQ, ELSEWHERE_IP, channel=MOBILE).allowed)
         treatment.check_ip_on_mobile = True
         treatment.save()
@@ -502,6 +513,7 @@ class LazyAddressTests(EngineBase):
 
     def test_the_mobile_channel_without_the_network_check_never_looks_it_up(self):
         ip_rule(self.company)
+        self.treat(PunchTreatment.DEFAULT_MODE, check_ip_on_mobile=False)
         self.assertTrue(self.decide_with(lambda: 1 / 0, channel=MOBILE).allowed)
 
     def test_a_network_that_reaches_the_employee_reads_it_once_and_uses_it(self):

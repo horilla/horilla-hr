@@ -10,7 +10,7 @@
         >
             {% trans "Validate" %}
         </a>
-    {% else %}
+    {% elif request.user|may_decide:instance %}
         <button
             href="#"
             class="oh-btn oh-btn--info"

@@ -3,9 +3,11 @@ Whether an employee may punch from where they are: the company's location sites,
 treatment that says how the two are combined.
 
 One place decides for the web views and the mobile API, so they cannot drift apart. A company that has only
-the rows that existed before multiple locations, networks and treatments is decided exactly as it always was:
-every restriction that is switched on must be met, the network is checked on web punches only.
+the rows that existed before multiple locations, networks and treatments is decided exactly as it always was,
+except that the network is checked on mobile punches too, unless the company switched that off.
 
+* **Check-in switch.** Nobody punches, on the web or in the app, while check-in/check-out is switched off for the
+  company (attendance devices, imports and the automatic check-out do not ask here).
 * **Location.** The company's default fence, while it is switched on, covers the whole company. The company's
   locations count for the employees they reach (see ``PunchScopedModel``). An employee that no site reaches
   is not restricted by location; one that some site reaches must be inside any one of them.
@@ -18,8 +20,10 @@ import ipaddress
 from dataclasses import dataclass
 
 from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.db.models import prefetch_related_objects
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from base.models import (
     AllowedNetwork,
@@ -29,6 +33,10 @@ from base.models import (
     split_networks,
 )
 
+SWITCHED_OFF = "switched_off"
+SWITCHED_OFF_MESSAGE = gettext_lazy(
+    "The attendance check-in/check-out feature has not been enabled for your company."
+)
 OUTSIDE = "outside"
 UNVERIFIED = "unverified"
 NETWORK = "network"
@@ -72,6 +80,30 @@ def has_company(employee):
     return getattr(work, "company_id_id", None) is not None
 
 
+def check_in_enabled(*companies):
+    """
+    Whether checking in and out is switched on for every one of ``companies`` (``None`` is the setting without
+    a company, also used by a company that has no setting of its own). It is on until somebody switches it off.
+    """
+    from attendance.models import AttendanceGeneralSetting
+
+    settings = AttendanceGeneralSetting.objects.entire()
+    for company in companies:
+        row = settings.filter(company_id=company).first() if company else None
+        row = row or settings.filter(company_id__isnull=True).first()
+        if row is not None and not row.enable_check_in:
+            return False
+    return True
+
+
+def _own_company(employee, default):
+    """The company the employee works in; ``default`` for somebody whose company is not known."""
+    if employee is None or not has_company(employee):
+        return default
+    get_company = getattr(employee, "get_company", None)
+    return get_company() if get_company else default
+
+
 def _covers(rule, employee):
     """An employee we cannot identify is reached only by what applies to the whole company."""
     if employee is None:
@@ -99,18 +131,46 @@ def _rules(model, company, **filters):
 def resolve_treatment(employee, company):
     """
     The treatment that applies to ``employee`` in ``company``: the one set for the employee, else the most
-    specific rule that reaches them, else the default (any one active restriction is enough).
+    specific rule that reaches them, else the default (any one active restriction is enough). The one set for the
+    employee says only how the checks are combined; whether the network is checked on mobile stays as the rule says.
     """
     own = getattr(employee, "punch_treatment", None) if employee is not None else None
-    if own is not None:
-        return PunchTreatment(mode=own.mode)
     covering = [t for t in _rules(PunchTreatment, company) if _covers(t, employee)]
-    if covering:
-        return min(
+    rule = (
+        min(
             covering,
             key=lambda t: (-_specificity(t, employee), _STRICTNESS.index(t.mode), t.pk),
         )
-    return PunchTreatment(mode=PunchTreatment.DEFAULT_MODE)
+        if covering
+        else PunchTreatment(mode=PunchTreatment.DEFAULT_MODE)
+    )
+    if own is not None:
+        return PunchTreatment(mode=own.mode, check_ip_on_mobile=rule.check_ip_on_mobile)
+    return rule
+
+
+def network_checked_on_mobile(company):
+    """The switch of the IP Restriction page: no treatment of the company leaves mobile punches out."""
+    return all(t.check_ip_on_mobile for t in _rules(PunchTreatment, company))
+
+
+def set_network_checked_on_mobile(company, checked):
+    """
+    Save that switch, for the whole company: on every treatment, and on one for the whole company, which is made
+    when there is none and treats everybody as before.
+    """
+    with transaction.atomic():
+        rules = _rules(PunchTreatment, company)
+        for rule in rules:
+            if rule.check_ip_on_mobile != checked:
+                rule.check_ip_on_mobile = checked
+                rule.save()
+        if not any(not rule.is_assigned() for rule in rules):
+            PunchTreatment.objects.create(
+                company_id=company,
+                mode=PunchTreatment.DEFAULT_MODE,
+                check_ip_on_mobile=checked,
+            )
 
 
 def _fence_reaches(fence, employee):
@@ -315,6 +375,8 @@ def evaluate_punch(
     ``clock_out`` is True for a check out: the places and networks that do not restrict checking out are then
     not checked.
     """
+    if not check_in_enabled(ip_company, _own_company(employee, ip_company)):
+        return PunchDecision(False, SWITCHED_OFF, (SWITCHED_OFF,))
     treatment = resolve_treatment(employee, fence_company)
     mode = treatment.mode
     if mode == PunchTreatment.NONE:

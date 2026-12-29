@@ -1278,6 +1278,14 @@ def _approved_overtime_by_day(employee, start_date, end_date):
         ).values_list("date", flat=True)
     )
 
+    approved_dates = set(
+        AttendanceConflictResolution.objects.filter(
+            resolution="approve_ot",
+            employee_id=employee,
+            date__range=(start_date, end_date),
+        ).values_list("date", flat=True)
+    )
+
     attendances = Attendance.objects.filter(
         employee_id=employee,
         attendance_date__range=(start_date, end_date),
@@ -1289,6 +1297,10 @@ def _approved_overtime_by_day(employee, start_date, end_date):
     regular_days, week_off_days, holiday_days = {}, {}, {}
     for attendance in attendances:
         att_date = attendance.attendance_date
+        if not attendance.overtime_is_payable(
+            att_date in regularized_dates, att_date in approved_dates
+        ):
+            continue
         if att_date in working_day_dates or att_date in regularized_dates:
             seconds = real_overtime_seconds(
                 attendance.at_work_second,

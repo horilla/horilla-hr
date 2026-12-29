@@ -41,6 +41,7 @@ from employee.models import Employee
 # Create your models here.
 from horilla.methods import get_horilla_model_class
 from horilla.models import HorillaModel, upload_path
+from horilla.own_request import decide
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_views.cbv_methods import render_template
 
@@ -808,7 +809,11 @@ class Attendance(HorillaModel):
     def handle_overtime_conditions(self):
         condition = AttendanceValidationCondition.for_shift(self.shift_id)
         if self.is_validate_request:
+            # A request changes nothing before it is approved: also no overtime
+            # for a day that has no attendance yet.
             self.is_validate_request_approved = self.attendance_validated = False
+            if self.request_type == "create_request":
+                self.attendance_overtime_approve = False
 
         if condition:
             # Handle overtime cutoff
@@ -819,10 +824,54 @@ class Attendance(HorillaModel):
                     self.attendance_overtime = format_time(cutoff_seconds)
 
             # Auto-approve overtime if conditions are met
-            if condition.auto_approve_ot and self.overtime_second >= strtime_seconds(
-                condition.minimum_overtime_to_approve
-            ):
+            if not self.is_validate_request and self.overtime_is_automatic(condition):
                 self.attendance_overtime_approve = True
+
+    def overtime_is_automatic(self, condition=None):
+        """Whether the validation condition approves this overtime by itself."""
+        condition = condition or AttendanceValidationCondition.for_shift(self.shift_id)
+        return bool(
+            condition
+            and condition.auto_approve_ot
+            and (self.overtime_second or 0)
+            >= strtime_seconds(condition.minimum_overtime_to_approve)
+        )
+
+    def overtime_is_payable(self, regularised=False, approved_by_hand=False):
+        """
+        Whether payroll counts the overtime of this day. Never while a request
+        waits. Overtime counts when it is approved and the attendance is
+        validated, or when HR regularised the day. An approval on an attendance
+        that is not validated counts only if a person gave it, not the automatic
+        rule: nobody has looked at those hours yet. ``approved_by_hand`` says that
+        HR approved the overtime of the day in the monthly summary.
+        """
+        if self.is_validate_request:
+            return False
+        if regularised:
+            return True
+        if not self.attendance_overtime_approve:
+            return False
+        return bool(
+            self.attendance_validated
+            or approved_by_hand
+            or not self.overtime_is_automatic()
+        )
+
+    def book_overtime(self, seconds):
+        """Add approved overtime to, or take it from, the hour account of the month."""
+        account = AttendanceOverTime._base_manager.filter(
+            employee_id=self.employee_id,
+            month=self.attendance_date.strftime("%B").lower(),
+            year=str(self.attendance_date.year),
+        ).first()
+        if account is None or not seconds:
+            return
+        AttendanceOverTime._base_manager.filter(pk=account.pk).update(
+            overtime_second=F("overtime_second") + seconds
+        )
+        account.refresh_from_db()
+        account.save()  # writes the text fields from the seconds
 
     # def save(self, *args, **kwargs):
     #     self.update_attendance_overtime()
@@ -884,11 +933,13 @@ class Attendance(HorillaModel):
                 "approved_overtime_second",
                 "minimum_hour",
                 "attendance_overtime_approve",
+                "attendance_validated",
             ).get(pk=self.pk)
 
             old_work = old.at_work_second or 0
             old_approved_ot = old.approved_overtime_second or 0
             old_approved_flag = old.attendance_overtime_approve or False
+            old_validated = old.attendance_validated or False
 
             old_min = strtime_seconds(old.minimum_hour)
             old_pending_today = max(0, old_min - old_work)
@@ -897,6 +948,7 @@ class Attendance(HorillaModel):
             old_approved_ot = 0
             old_pending_today = 0
             old_approved_flag = False
+            old_validated = False
 
         self.update_attendance_overtime()
         self.adjust_minimum_hour()
@@ -921,7 +973,9 @@ class Attendance(HorillaModel):
 
         super().save(*args, **kwargs)
 
-        if diff_work == diff_approved_ot == diff_pending == 0:
+        # The account has the validated days only, so it follows the validation.
+        validated_changed = bool(self.attendance_validated) != old_validated
+        if diff_work == diff_approved_ot == diff_pending == 0 and not validated_changed:
             return
 
         month = self.attendance_date.strftime("%B").lower()
@@ -964,25 +1018,47 @@ class Attendance(HorillaModel):
         Worked and pending hours don't change on approval, so the month
         rebuild save() does is not needed.
 
-        Returns the attendances that were approved (already-approved ones are
-        skipped).
+        Returns the attendances that were approved. Already approved ones, those
+        with a waiting request and, except for a superuser, the own ones are
+        skipped.
         """
         from collections import defaultdict
 
         from simple_history.utils import bulk_update_with_history
 
-        pending = [att for att in attendances if not att.attendance_overtime_approve]
-        if not pending:
-            return []
-
-        previous_seconds = {
-            att.pk: att.approved_overtime_second or 0 for att in pending
-        }
-        for att in pending:
-            att.attendance_overtime_approve = True
-            att.approved_overtime_second = att.overtime_second or 0
-
+        attendances = list(attendances)
         with transaction.atomic():
+            # The rows as they are now, held until the approval is saved.
+            current = {
+                row["pk"]: row
+                for row in cls._base_manager.select_for_update()
+                .filter(pk__in=[att.pk for att in attendances])
+                .values(
+                    "pk",
+                    "attendance_overtime_approve",
+                    "approved_overtime_second",
+                    "overtime_second",
+                    "is_validate_request",
+                )
+            }
+            pending = [
+                att
+                for att in attendances
+                if att.pk in current
+                and not current[att.pk]["attendance_overtime_approve"]
+                and not current[att.pk]["is_validate_request"]
+                and (user is None or decide(user, att, "overtime approved"))
+            ]
+            if not pending:
+                return []
+            previous_seconds = {}
+            for att in pending:
+                row = current[att.pk]
+                previous_seconds[att.pk] = row["approved_overtime_second"] or 0
+                att.overtime_second = row["overtime_second"]
+                att.attendance_overtime_approve = True
+                att.approved_overtime_second = att.overtime_second or 0
+
             bulk_update_with_history(
                 pending,
                 cls,
@@ -1003,7 +1079,7 @@ class Attendance(HorillaModel):
                 totals[key] += att.approved_overtime_second
             existing = {
                 (ot.employee_id_id, ot.month, ot.year): ot
-                for ot in AttendanceOverTime.objects.filter(
+                for ot in AttendanceOverTime._base_manager.select_for_update().filter(
                     employee_id__in=list(employees.values()),
                     year__in={key[2] for key in totals},
                     month__in={key[1] for key in totals},
@@ -1104,6 +1180,9 @@ class Attendance(HorillaModel):
             ).delete()
         # Call the superclass delete() method to delete the object
         super().delete(*args, **kwargs)
+
+        # The approved overtime of the day goes with it.
+        self.book_overtime(-(self.approved_overtime_second or 0))
 
         # Rebuild after the row is gone. Doing it before left the deleted
         # day's hours in the month total.

@@ -14,6 +14,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from attendance.methods import decisions
 from attendance.methods.utils import clock_in_day
 from attendance.models import (
     Attendance,
@@ -72,21 +73,23 @@ def geofence_denial(request, clock_out=False):
     What is checked, and how the checks combine, is decided in ``attendance.methods.punch_restrictions``,
     the same place the web views ask. For a company with only the original fence the answers are the
     ones this endpoint always gave: ``None`` inside it, a 400 outside it, a 400 with the serializer's errors
-    for a missing or malformed coordinate. The network list is checked here only for a treatment that
-    switches that on.
+    for a missing or malformed coordinate. The network list is checked here too, unless the company
+    switched that off, and nobody punches while check-in is switched off for the company.
 
     Fails **closed**. This block previously sat inside a bare ``except: pass``, so a missing company, an
     absent relation or a geopy timeout silently allowed the punch -- precisely the case the restriction
     exists to stop. A restriction that is on but cannot be evaluated denies instead.
 
-    A caller with no employee record, or an employee with no company, has nothing to be restricted by and
-    the punch proceeds: nothing downstream could attribute it anyway.
+    A caller with no employee record has nothing to be restricted by and the punch proceeds: nothing
+    downstream could attribute it anyway. An employee with no company has only the check-in switch.
     """
     from attendance.methods.punch_restrictions import (
         MOBILE,
         NEITHER,
         NETWORK,
         OUTSIDE,
+        SWITCHED_OFF,
+        SWITCHED_OFF_MESSAGE,
         UNVERIFIED,
         evaluate_punch,
     )
@@ -97,8 +100,6 @@ def geofence_denial(request, clock_out=False):
     if employee is None:
         return None
     company = employee.get_company()
-    if company is None:
-        return None
 
     try:
         decision = evaluate_punch(
@@ -123,6 +124,10 @@ def geofence_denial(request, clock_out=False):
 
     if decision.allowed:
         return None
+    if decision.reason == SWITCHED_OFF:
+        return Response(
+            {"message": SWITCHED_OFF_MESSAGE}, status=status.HTTP_400_BAD_REQUEST
+        )
     if decision.reason == OUTSIDE:
         return Response(
             {"message": "Outside the geofence"}, status=status.HTTP_400_BAD_REQUEST
@@ -210,6 +215,28 @@ def face_denial(request):
             status=status.HTTP_503_SERVICE_UNAVAILABLE,
         )
     return None
+
+
+def refused_response(refused):
+    """The answer to a decision that was not saved."""
+    return Response(
+        {"error": str(refused.message)},
+        status=(
+            status.HTTP_403_FORBIDDEN if refused.own else status.HTTP_400_BAD_REQUEST
+        ),
+    )
+
+
+def save_attendance(request, serializer, *employees):
+    """
+    Save an attendance that the caller typed in. The own one stays open: not validated,
+    without approved overtime. ``employees`` are the people it is or was for.
+    """
+    named = serializer.validated_data.get("employee_id")
+    attendance = serializer.save(
+        **decisions.open_flags(request.user, named, *employees)
+    )
+    decisions.note_own_entry(request.user, attendance)
 
 
 def query_dict(data):
@@ -415,7 +442,7 @@ class AttendanceView(APIView):
             data["attendance_overtime_approve"] = False
         serializer = AttendanceSerializer(data=data)
         if serializer.is_valid():
-            serializer.save()
+            save_attendance(request, serializer)
             return Response(serializer.data, status=200)
         employee_id = request.data.get("employee_id")
         attendance_date = request.data.get("attendance_date", date.today())
@@ -444,7 +471,7 @@ class AttendanceView(APIView):
         serializer = AttendanceSerializer(instance=attendance, data=request.data)
 
         if serializer.is_valid():
-            serializer.save()
+            save_attendance(request, serializer, attendance.employee_id)
             return Response(serializer.data, status=200)
 
         # Customize error message for unique constraint
@@ -505,8 +532,10 @@ class ValidateAttendanceView(APIView):
 
     @approver_permission_required(Attendance, "attendance.change_attendance")
     def put(self, request, pk):
-        attendance = Attendance.objects.filter(id=pk).update(attendance_validated=True)
-        attendance = Attendance.objects.filter(id=pk).first()
+        try:
+            attendance = decisions.validate(request.user, pk)
+        except decisions.Refused as refused:
+            return refused_response(refused)
         try:
             notify.send(
                 request.user.employee_get,
@@ -537,13 +566,9 @@ class OvertimeApproveView(APIView):
     @approver_permission_required(Attendance, "attendance.change_attendance")
     def put(self, request, pk):
         try:
-            attendance = Attendance.objects.filter(id=pk).update(
-                attendance_overtime_approve=True
-            )
-        except Exception as E:
-            return Response({"error": str(E)}, status=400)
-
-        attendance = Attendance.objects.filter(id=pk).first()
+            attendance = decisions.approve_overtime(request.user, pk)
+        except decisions.Refused as refused:
+            return refused_response(refused)
         try:
             notify.send(
                 request.user.employee_get,
@@ -702,57 +727,9 @@ class AttendanceRequestApproveView(APIView):
     @approver_permission_required(Attendance, "attendance.change_attendance")
     def put(self, request, pk):
         try:
-            attendance = Attendance.objects.get(id=pk)
-            prev_attendance_date = attendance.attendance_date
-            prev_attendance_clock_in_date = attendance.attendance_clock_in_date
-            prev_attendance_clock_in = attendance.attendance_clock_in
-            attendance.attendance_validated = True
-            attendance.is_validate_request_approved = True
-            attendance.is_validate_request = False
-            attendance.request_description = None
-            attendance.save()
-            if attendance.requested_data is not None:
-                requested_data = json.loads(attendance.requested_data)
-                requested_data["attendance_clock_out"] = (
-                    None
-                    if requested_data["attendance_clock_out"] == "None"
-                    else requested_data["attendance_clock_out"]
-                )
-                requested_data["attendance_clock_out_date"] = (
-                    None
-                    if requested_data["attendance_clock_out_date"] == "None"
-                    else requested_data["attendance_clock_out_date"]
-                )
-                Attendance.objects.filter(id=pk).update(**requested_data)
-                # DUE TO AFFECT THE OVERTIME CALCULATION ON SAVE METHOD, SAVE THE INSTANCE ONCE MORE
-                attendance = Attendance.objects.get(id=pk)
-                attendance.save()
-            if (
-                attendance.attendance_clock_out is None
-                or attendance.attendance_clock_out_date is None
-            ):
-                attendance.attendance_validated = True
-                activity = AttendanceActivity.objects.filter(
-                    employee_id=attendance.employee_id,
-                    attendance_date=prev_attendance_date,
-                    clock_in_date=prev_attendance_clock_in_date,
-                    clock_in=prev_attendance_clock_in,
-                )
-                if activity:
-                    activity.update(
-                        employee_id=attendance.employee_id,
-                        attendance_date=attendance.attendance_date,
-                        clock_in_date=attendance.attendance_clock_in_date,
-                        clock_in=attendance.attendance_clock_in,
-                    )
-
-                else:
-                    AttendanceActivity.objects.create(
-                        employee_id=attendance.employee_id,
-                        attendance_date=attendance.attendance_date,
-                        clock_in_date=attendance.attendance_clock_in_date,
-                        clock_in=attendance.attendance_clock_in,
-                    )
+            decisions.approve_request(request.user, pk)
+        except decisions.Refused as refused:
+            return refused_response(refused)
         except Exception as E:
             return Response({"error": str(E)}, status=400)
         return Response({"status": "approved"}, status=200)
@@ -771,24 +748,19 @@ class AttendanceRequestCancelView(APIView):
     def put(self, request, pk):
         try:
             attendance = Attendance.objects.get(id=pk)
-            if (
+            # The owner, or somebody who may act on this very employee.
+            if not (
                 attendance.employee_id.employee_user_id == request.user
-                # is_reportingmanager(request) checked "is this caller a
-                # reporting manager of anyone", not "of this attendance's
-                # employee" -- any manager anywhere in the company could
-                # cancel any other employee's attendance validation request.
                 or is_reportingmanger(request, attendance)
                 or request.user.has_perm("attendance.change_attendance")
             ):
-                attendance.is_validate_request_approved = False
-                attendance.is_validate_request = False
-                attendance.request_description = None
-                attendance.requested_data = None
-                attendance.request_type = None
-
-                attendance.save()
-                if attendance.request_type == "create_request":
-                    attendance.delete()
+                return Response(
+                    {"error": _("You do not have permission to perform this action.")},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+            decisions.cancel_request(attendance)
+        except decisions.Refused as refused:
+            return refused_response(refused)
         except Exception as E:
             return Response({"error": str(E)}, status=400)
         return Response({"status": "success"}, status=200)
@@ -857,6 +829,12 @@ class AttendanceOverTimeView(APIView):
             )
         serializer = AttendanceOverTimeSerializer(data=request.data)
         if serializer.is_valid():
+            try:
+                decisions.change_hour_account(
+                    request.user, serializer.validated_data.get("employee_id")
+                )
+            except decisions.Refused as refused:
+                return refused_response(refused)
             serializer.save()
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
@@ -893,6 +871,14 @@ class AttendanceOverTimeView(APIView):
             instance=attendance_ot, data=request.data
         )
         if serializer.is_valid():
+            try:
+                decisions.change_hour_account(
+                    request.user,
+                    attendance_ot.employee_id,
+                    serializer.validated_data.get("employee_id"),
+                )
+            except decisions.Refused as refused:
+                return refused_response(refused)
             serializer.save()
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)

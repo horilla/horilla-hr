@@ -341,27 +341,20 @@ def is_check_in_enabled(request):
     """
     This method checks whether the check-in/check-out feature is enabled.
     """
-    from attendance.models import AttendanceGeneralSetting
+    from attendance.methods.punch_restrictions import check_in_enabled
 
     selected_company = request.session.get("selected_company")
     if not selected_company:
         return False  # Safeguard if session key is missing
 
-    # Fetch the settings based on the selected company
-    if selected_company == "all":
-        attendance_settings = AttendanceGeneralSetting.objects.filter(
-            company_id=None
-        ).first()
-    else:
+    company = None
+    if selected_company != "all":
         company = Company.objects.filter(id=selected_company).first()
         if not company:
             return False  # Return False if the company doesn't exist
-        attendance_settings = AttendanceGeneralSetting.objects.filter(
-            company_id=company
-        ).first()
-
-    # Check if check-in is enabled
-    return bool(attendance_settings and attendance_settings.enable_check_in)
+    # The company in view and the one the employee works in, as a punch is decided.
+    employee = getattr(request.user, "employee_get", None)
+    return check_in_enabled(company, employee.get_company() if employee else company)
 
 
 @register.filter(name="is_geofencing_enabled")

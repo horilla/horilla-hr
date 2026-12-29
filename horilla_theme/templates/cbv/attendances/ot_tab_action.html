@@ -13,6 +13,7 @@
                 <ion-icon name="checkmark-done-outline"></ion-icon>
                 {% trans 'Approved' %}
             </button>
+        {% elif not request.user|may_decide:instance %}{# decided by a second person #}
         {% elif minot <= instance.overtime_second %}
             <button
                 type="button"

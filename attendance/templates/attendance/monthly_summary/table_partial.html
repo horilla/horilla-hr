@@ -1129,6 +1129,7 @@ reloadSelectedCount($('.count_msAttendance'),'selectedInstances');">
     })
     .then(function(r) { return r.json(); })
     .then(function(data) {
+      $('#reloadMessagesButton').click();
       if (data.success) {
         var modal = document.getElementById('msUpdateModal');
         if (modal) modal.classList.remove('oh-modal--show');

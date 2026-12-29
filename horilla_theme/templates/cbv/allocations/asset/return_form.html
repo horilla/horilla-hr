@@ -19,7 +19,7 @@
 
 <div class="oh-modal__dialog-body">
     <form
-        hx-post="{% url 'allocation-return-asset' asset_id=asset_id %}"
+        hx-post="{% url 'allocation-return-asset' asset_id=asset_id assignment_id=asset_alocation.id %}?instance_id={{ asset_alocation.assigned_to_employee_id.id }}"
         hx-target="#genericModalBody"
         hx-encoding="multipart/form-data"
     >

@@ -51,7 +51,7 @@
                         class="filter brightness-0 invert"
                     >
                 </button>
-            {% else %}
+            {% elif request.user|may_decide:instance %}
                 <button
                     type="button"
                     href="#"

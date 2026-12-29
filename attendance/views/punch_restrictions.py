@@ -18,10 +18,14 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db.models import Q, prefetch_related_objects
 from django.http import Http404, HttpResponse, JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
+from attendance.methods.punch_restrictions import (
+    network_checked_on_mobile,
+    set_network_checked_on_mobile,
+)
 from attendance.methods.utils import get_client_ip
 from attendance.punch_forms import (
     GROUPS,
@@ -285,11 +289,41 @@ def geofencing_settings_view(request):
 @permission_required("attendance.add_attendance")
 def ip_restriction_settings_view(request):
     """IP Restriction: the company default list and the networks created."""
+    company = get_session_company(request)
     return render(
         request,
         "attendance/settings/ip_restriction.html",
-        {"your_address": get_client_ip(request)},
+        {
+            "your_address": get_client_ip(request),
+            "company": company,
+            "checked_on_mobile": company is not None
+            and network_checked_on_mobile(company),
+        },
     )
+
+
+@login_required
+@require_http_methods(["POST"])
+def network_on_mobile_set(request):
+    """The switch of the IP Restriction page, for the selected company: do its networks count for the mobile app?"""
+    refused = _check(request, "network")
+    if refused:
+        return refused
+    company = get_session_company(request)
+    if company is None or not may_write_company(request.user, company):
+        messages.error(request, _("Select a company to change this setting."))
+        return redirect("ip-restriction-settings")
+    checked = request.POST.get("check_ip_on_mobile") == "on"
+    set_network_checked_on_mobile(company, checked)
+    messages.success(
+        request,
+        (
+            _("The Network Is Now Checked On Mobile Punches Too.")
+            if checked
+            else _("The Network Is No Longer Checked On Mobile Punches.")
+        ),
+    )
+    return redirect("ip-restriction-settings")
 
 
 @login_required

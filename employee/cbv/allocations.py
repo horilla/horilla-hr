@@ -777,11 +777,30 @@ if app_installed("asset"):
 
         template_name = "cbv/allocations/asset/assets.html"
 
+    def open_assignment(asset_id, employee_id, assignment_id=None):
+        """The assignment, not returned yet, of this asset to this employee, or None."""
+        assignments = AssetAssignment.objects.filter(
+            asset_id=asset_id,
+            assigned_to_employee_id=employee_id,
+            return_date__isnull=True,
+        )
+        if assignment_id is not None:
+            assignments = assignments.filter(pk=assignment_id)
+        return assignments.first()
+
     def asset_allocation_metod(self):
         """
         Allocation method
         """
-        return render_template("cbv/allocations/asset/actions.html", {"instance": self})
+        request = getattr(_thread_locals, "request", None)
+        person = request.GET.get("instance_id") if request else None
+        assignment = None
+        if person and person.isdecimal():
+            assignment = open_assignment(self.pk, person)
+        return render_template(
+            "cbv/allocations/asset/actions.html",
+            {"instance": self, "assignment": assignment},
+        )
 
     def asset_allocation_status(self):
         """
@@ -1081,9 +1100,20 @@ if app_installed("asset"):
         if not request.user.is_authenticated:
             return redirect(f"{reverse('login')}?next={request.path}")
         asset_id = kwargs["asset_id"]
+        # The address names the assignment; it has to be of the asset and of
+        # the employee whose page is open.
+        person = request.GET.get("instance_id", "")
+        assignment = (
+            open_assignment(asset_id, person, kwargs["assignment_id"])
+            if person.isdecimal()
+            else None
+        )
+        if assignment is None:
+            messages.error(request, _("Asset assignment not found."))
+            return HorillaRedirect(request)
         if request.method == "POST":
             try:
-                asset_allocate_return(request, asset_id)
+                asset_allocate_return(request, assignment.pk)
             except:
                 messages.error(request, _("An error occurred"))
             return HttpResponse(
@@ -1092,11 +1122,8 @@ if app_installed("asset"):
         """
             )
         asset_return_form = AssetReturnForm()
-        asset_allocation = AssetAssignment.objects.filter(
-            asset_id=asset_id, return_status__isnull=True
-        ).first()
         context = {"asset_return_form": asset_return_form, "asset_id": asset_id}
-        context["asset_alocation"] = asset_allocation
+        context["asset_alocation"] = assignment
         return render(request, "cbv/allocations/asset/return_form.html", context)
 
 

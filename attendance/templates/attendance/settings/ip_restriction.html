@@ -11,5 +11,22 @@
         </p>
     </div>
 
+    <form method="post" action="{% url 'ip-restriction-mobile' %}" id="networkOnMobile" class="border border-[#ebebeb] rounded-md mb-5 mr-3 p-4">
+        {% csrf_token %}
+        <label class="flex items-center gap-2 text-sm font-medium text-[#333]">
+            <input type="checkbox" name="check_ip_on_mobile" onchange="this.form.submit()"
+                {% if checked_on_mobile %}checked{% endif %} {% if not company %}disabled{% endif %}>
+            {% trans "Check The Network On Mobile Punches Too" %}
+        </label>
+        <p class="text-xs text-gray-500 mt-1">
+            {% trans "On, the mobile app follows the networks on this page like the web. An employee who punches from the app on mobile data or at a customer is refused, unless their punch treatment lets a location count instead or does not check the network. Off, the app is checked for location only. Turn it off when people who work in the field punch from the app." %}
+        </p>
+        {% if company %}
+            <p class="text-xs text-gray-500 mt-1">{% blocktrans with name=company.company %}This applies to all employees of {{ name }}.{% endblocktrans %}</p>
+        {% else %}
+            <p class="text-xs text-gray-500 mt-1">{% trans "Select a company to change this setting." %}</p>
+        {% endif %}
+    </form>
+
     {% include "attendance/settings/_punch_section.html" with kind="network" %}
 {% endblock settings %}

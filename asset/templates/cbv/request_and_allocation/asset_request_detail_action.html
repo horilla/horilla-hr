@@ -1,7 +1,7 @@
-{% load i18n %}
+{% load i18n basefilters %}
 <div class="oh-modal__button-container text-center w-100 mt-3">
     {% if perms.asset.add_assetassignment %}
-        {% if	instance.asset_request_status == 'Requested' %}
+        {% if instance.asset_request_status == 'Requested' and request.user|may_decide:instance %}
             <div class="oh-btn-group">
                 <a
                     class="oh-btn oh-btn--success w-50"

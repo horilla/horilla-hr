@@ -24,6 +24,7 @@ from django.utils.translation import pgettext
 from django.views.decorators.http import require_POST
 from xlsxwriter.utility import xl_range
 
+from attendance.methods import decisions
 from attendance.methods.default_range import COOKIE as RANGE_COOKIE
 from attendance.methods.default_range import CUSTOM as RANGE_CUSTOM
 from attendance.methods.default_range import MODES as RANGE_MODES
@@ -236,10 +237,10 @@ def pending_overtime_dates(emp, dates):
     return pending
 
 
-def approve_overtime_if_eligible(emp, dates):
+def approve_overtime_if_eligible(emp, dates, user=None):
     """
     Approve the overtime of each day that meets the validation rule's minimum; drop the mark on
-    the rest. Returns the days approved.
+    the rest, and on a day with a waiting request. Returns the days approved.
     """
     from attendance.methods.utils import strtime_seconds
     from attendance.models import (
@@ -253,22 +254,26 @@ def approve_overtime_if_eligible(emp, dates):
         if condition and condition.overtime_cutoff
         else 0
     )
-    approved = []
+    approved, eligible = [], []
     for day in dates:
         attendance = Attendance.objects.filter(
             employee_id=emp, attendance_date=day
         ).first()
         if not attendance:
             continue
-        if overtime_eligibility(_day_overtime(emp, day, attendance, cap), condition)[0]:
-            Attendance.objects.filter(pk=attendance.pk).update(
-                attendance_overtime_approve=True
-            )
+        if (
+            not attendance.is_validate_request
+            and overtime_eligibility(
+                _day_overtime(emp, day, attendance, cap), condition
+            )[0]
+        ):
+            eligible.append(attendance)
             approved.append(day)
         else:
             AttendanceConflictResolution._base_manager.filter(
                 employee_id=emp, date=day, resolution="approve_ot"
             ).delete()
+    decisions.approve_overtimes(user, eligible)
     return approved
 
 
@@ -3572,6 +3577,11 @@ def attendance_monthly_summary_conflict_resolve(request):
             "attendance",
             "leave",  # legacy kept for existing records
         }
+        if resolution == "clear" or resolution in _valid or parse_split(resolution):
+            try:
+                decisions.regularise(request.user, emp)
+            except decisions.Refused as refused:
+                return handle_no_permission(request, message=refused.message)
         if resolution in _valid or parse_split(resolution):
             AttendanceConflictResolution._base_manager.update_or_create(
                 employee_id=emp,
@@ -3585,16 +3595,17 @@ def attendance_monthly_summary_conflict_resolve(request):
                 # (payroll, Hour Account) — set the real flag directly
                 # rather than just recording an override local to this page.
                 # Only overtime that meets the validation rule's minimum can be approved.
-                approve_overtime_if_eligible(emp, [date])
+                approve_overtime_if_eligible(emp, [date], request.user)
         elif resolution == "clear":
             _obj = AttendanceConflictResolution.objects.filter(
                 employee_id=emp, date=date
             ).first()
             if _obj:
                 if _obj.resolution == "approve_ot":
-                    Attendance.objects.filter(
+                    for _day in Attendance.objects.filter(
                         employee_id=emp, attendance_date=date
-                    ).update(attendance_overtime_approve=False)
+                    ):
+                        decisions.withdraw_overtime(_day)
                 _obj.delete()
 
         # Re-render the full calendar so counts and dots update immediately
@@ -4171,11 +4182,16 @@ def attendance_monthly_summary_conflict_bulk_resolve(request):
             "week_off",
             "approve_ot",
         }
+        if resolution in _valid or parse_split(resolution):
+            try:
+                decisions.regularise(request.user, emp)
+            except decisions.Refused as refused:
+                return handle_no_permission(request, message=refused.message)
         if resolution == "approve_ot":
             # Approving overtime only flips the days' approval; it is not a status, so no
             # resolution row is made. "quiet" answers without redrawing the calendar, which
             # the panel then refreshes only when Save is pressed.
-            approved = approve_overtime_if_eligible(emp, dates)
+            approved = approve_overtime_if_eligible(emp, dates, request.user)
             if request.POST.get("quiet"):
                 return JsonResponse({"approved": len(approved)})
         elif resolution in _valid or parse_split(resolution):
@@ -4256,7 +4272,17 @@ def attendance_monthly_summary_bulk_override(request):
     if not employees_in_scope(request, emp_ids, "attendance.change_attendance"):
         return JsonResponse({"error": "Permission denied"}, status=403)
 
-    employees = list(Employee.objects.filter(pk__in=emp_ids))
+    employees = []
+    for emp in Employee.objects.filter(pk__in=emp_ids):
+        try:
+            decisions.regularise(request.user, emp)
+        except decisions.Refused as refused:
+            # The own days are left out; the others in the selection are saved.
+            messages.warning(request, refused.message)
+            continue
+        employees.append(emp)
+    if not employees:
+        return JsonResponse({"error": str(decisions.OWN_DAY)}, status=403)
     dates = list(_iter_dates(from_date, to_date))
 
     # Batch-fetch existing resolutions to skip same-value records (avoids N+1)
@@ -4307,13 +4333,16 @@ def attendance_monthly_summary_undo_bulk(request):
         return JsonResponse({"error": "No records specified"}, status=400)
 
     # Security: only touch records that the current user created or last modified
-    deleted_count, _ = (
-        AttendanceConflictResolution.objects.filter(
-            pk__in=pks,
-        )
-        .filter(Q(modified_by=request.user) | Q(created_by=request.user))
-        .delete()
+    records = AttendanceConflictResolution.objects.filter(pk__in=pks).filter(
+        Q(modified_by=request.user) | Q(created_by=request.user)
     )
+    for emp in Employee.objects.filter(pk__in=records.values("employee_id")):
+        try:
+            decisions.regularise(request.user, emp)
+        except decisions.Refused as refused:
+            messages.warning(request, refused.message)
+            records = records.exclude(employee_id=emp)
+    deleted_count, _ = records.delete()
 
     return JsonResponse({"success": True, "count": deleted_count})
 
@@ -4391,6 +4420,10 @@ def attendance_monthly_summary_daily_hours_edit(request):
         # A day only has 24 hours; the page asks for confirmation above 15.
         if total_sec > MAX_DAY_SECONDS:
             return HttpResponse(_("A day cannot have more than 24 hours."), status=400)
+        try:
+            decisions.regularise(request.user, emp)
+        except decisions.Refused as refused:
+            return handle_no_permission(request, message=refused.message)
 
         if existing:
             existing.hours_second = total_sec
@@ -4430,6 +4463,7 @@ def attendance_monthly_summary_daily_hours_edit(request):
                     "attendance_overtime",
                     "overtime_second",
                     "attendance_overtime_approve",
+                    "approved_overtime_second",
                 ]
             )
 

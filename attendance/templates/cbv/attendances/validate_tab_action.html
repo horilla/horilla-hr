@@ -34,7 +34,7 @@
                         {% trans 'Validate' %}
                     </button>
                 </a>
-            {% else %}
+            {% elif request.user|may_decide:instance %}
                 <a
                     hx-post="{% url 'validate-this-attendance' instance.id %}"
                     hx-swap="none"

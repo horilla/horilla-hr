@@ -272,6 +272,8 @@ def punch_denial_web(request, company, action="Check-In"):
         NEITHER,
         NETWORK,
         OUTSIDE,
+        SWITCHED_OFF,
+        SWITCHED_OFF_MESSAGE,
         UNVERIFIED,
         WEB,
         evaluate_punch,
@@ -299,6 +301,8 @@ def punch_denial_web(request, company, action="Check-In"):
     )
     if decision.allowed:
         return None
+    if decision.reason == SWITCHED_OFF:
+        return str(SWITCHED_OFF_MESSAGE)
     check_out = action == "Check-Out"
     prefix = _("Check-Out Restricted:") if check_out else _("Check-In Restricted:")
     failed = decision.failed or (decision.reason,)
@@ -473,6 +477,22 @@ def resolved_schedule(resolved):
     start = strtime_seconds(resolved.start.strftime("%H:%M")) if resolved.start else 0
     end = strtime_seconds(resolved.end.strftime("%H:%M")) if resolved.end else 0
     return (resolved.min_hours, start, end)
+
+
+def minimum_hour_of_day(employee, day, shift):
+    """
+    The hours ``employee`` has to work on the date ``day`` in ``shift``: "00:00" on a day off,
+    the hours of the roster when it plans this shift, otherwise those of the shift's schedule.
+    """
+    from base.models import EmployeeShiftDay, Roster
+
+    resolved = Roster.day_info(employee, day)
+    if not resolved.is_working:
+        return "00:00"
+    if shift is not None and resolved.shift == shift:
+        return resolved_schedule(resolved)[0] or "00:00"
+    shift_day = EmployeeShiftDay.objects.get(day=day.strftime("%A").lower())
+    return shift_schedule_today(shift_day, shift)[0] or "00:00"
 
 
 def clock_in_day(employee, work_info, date_today, now):

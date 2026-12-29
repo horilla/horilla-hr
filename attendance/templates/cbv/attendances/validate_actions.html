@@ -45,7 +45,7 @@
                     >
                         <ion-icon name="checkmark-outline"></ion-icon>
                     </button>
-                {% else %}
+                {% elif request.user|may_decide:instance %}
                     <button
                         type="button"
                         class="oh-btn oh-btn--success oh-btn--sq-sm"

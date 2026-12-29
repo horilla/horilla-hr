@@ -323,6 +323,21 @@ def _employee_in_company(request, pk):
     )
 
 
+def _refuse_own(request, employee, change):
+    """
+    Whether to refuse a change that makes face verification easier for the caller. Somebody
+    else decides that; a superuser may, and it is recorded.
+    """
+    from horilla.own_request import decide
+
+    if decide(request.user, employee, change):
+        return False
+    messages.error(
+        request, _("You Cannot Change The Face Verification Rules For Yourself.")
+    )
+    return True
+
+
 @require_POST
 @login_required
 @permission_required(PERMISSION)
@@ -333,6 +348,8 @@ def face_employee_set(request, pk):
     from facedetection.models import EmployeeFacePolicy
 
     employee = _employee_in_company(request, pk)
+    if _refuse_own(request, employee, "face verification rules changed"):
+        return redirect("face-detection-settings")
     policy, _created = EmployeeFacePolicy.objects.get_or_create(employee_id=employee)
     face_mode, web_checkin = request.POST.get("face_mode"), request.POST.get(
         "web_checkin"
@@ -375,6 +392,10 @@ def face_employee_action(request, pk):
         messages.success(
             request, _("%(name)s Must Register Their Face Again.") % {"name": employee}
         )
+    elif action == "bypass" and _refuse_own(
+        request, employee, "bypass of the face check granted"
+    ):
+        pass
     elif action == "bypass":
         services.grant_bypass(actor, employee)
         messages.success(

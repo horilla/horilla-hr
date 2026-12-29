@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 
 <div class="flex items-center justify-center gap-1" onclick="event.stopPropagation()">
     {% if perms.asset.change_assetrequest or request.user.employee_get == instance.requested_employee_id %}
@@ -44,7 +44,7 @@
     {% endif %}
 
     {% if perms.asset.add_assetassignment %}
-        {% if instance.asset_request_status == 'Requested' %}
+        {% if instance.asset_request_status == 'Requested' and request.user|may_decide:instance %}
             <div class="oh-btn-group">
                 <a
                     class="oh-btn oh-btn--success w-50"

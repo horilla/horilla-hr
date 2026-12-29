@@ -269,9 +269,11 @@ class ApiFenceContractTests(LegacyBase):
         fence(self.acme, start=False)
         self.assertIsNone(self.api_denial(OUTSIDE))
 
-    def test_the_api_does_not_check_the_ip_allow_list(self):
-        """Today the allow-list is a web-only rule; mobile punches are not stopped by it."""
+    def test_the_api_checks_the_ip_allow_list(self):
+        """The allow-list counts for the app too, unless the company leaves the app out."""
         ip_rule(self.acme, allowed=("192.0.2.1",))
+        self.assertEqual(self.api_denial(INSIDE).status_code, 400)
+        PunchTreatment.objects.create(company_id=self.acme, check_ip_on_mobile=False)
         self.assertIsNone(self.api_denial(INSIDE))
 
 

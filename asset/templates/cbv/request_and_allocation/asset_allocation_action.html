@@ -1,4 +1,4 @@
-{% load i18n %}
+{% load i18n basefilters %}
 {% if not instance.return_status %}
     <div class="flex items-center justify-center" onclick="event.stopPropagation()">
         <button
@@ -9,6 +9,7 @@
             data-target="#objectCreateModal"
             hx-get="{% url 'asset-allocate-return'  assignment_id=instance.id %}"
             hx-target="#objectCreateModalTarget"
+            {% if not request.user|may_decide:instance.assigned_to_employee_id %}disabled title="{% trans 'You cannot confirm your own return.' %}"{% endif %}
         >
             <ion-icon name="return-down-back-sharp"></ion-icon>{% trans "Return" %}
         </button>

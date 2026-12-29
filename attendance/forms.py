@@ -39,6 +39,8 @@ from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
 from attendance.filters import AttendanceFilters
+from attendance.methods import decisions
+from attendance.methods.utils import minimum_hour_of_day
 from attendance.models import (
     Attendance,
     AttendanceActivity,
@@ -178,6 +180,13 @@ class AttendanceUpdateForm(BaseModelForm):
             )
         ):
             del self.fields["attendance_overtime_approve"]
+        # The person the attendance was for, also when the form moves it to somebody else.
+        self.stored_employee = instance.employee_id if instance is not None else None
+        request = getattr(horilla_middlewares._thread_locals, "request", None)
+        if request and decisions.own_record(request.user, self.stored_employee):
+            # The own attendance is saved open, see save_typed_in().
+            self.fields.pop("attendance_validated", None)
+            self.fields.pop("attendance_overtime_approve", None)
         self.fields["batch_attendance_id"].choices = list(
             self.fields["batch_attendance_id"].choices
         ) + [
@@ -197,6 +206,44 @@ class AttendanceUpdateForm(BaseModelForm):
         context = {"form": self}
         table_html = render_to_string("attendance_form.html", context)
         return table_html
+
+    def save(self, commit: bool = True) -> Any:
+        instance = super().save(commit=False)
+        if commit:
+            save_typed_in(instance, self.stored_employee)
+            self.save_m2m()
+        return instance
+
+
+def fix_minimum_hour(form):
+    """
+    Whoever may change attendance sets the minimum hours in a request. For everybody else the
+    field is hidden and what is sent for it is ignored; the server fills in the hours.
+    """
+    request = getattr(horilla_middlewares._thread_locals, "request", None)
+    if request and not request.user.has_perm("attendance.change_attendance"):
+        field = form.fields["minimum_hour"]
+        field.widget = forms.HiddenInput()
+        field.disabled = True
+        field.required = False
+
+
+def save_typed_in(attendance, *employees):
+    """
+    Save an attendance that somebody typed in. The own one stays open: not validated, without
+    approved overtime. ``employees`` are the people it is or was for.
+    """
+    request = getattr(horilla_middlewares._thread_locals, "request", None)
+    user = getattr(request, "user", None)
+    if user is None or not user.is_authenticated:
+        attendance.save()
+        return
+    for name, value in decisions.open_flags(
+        user, attendance.employee_id, *employees
+    ).items():
+        setattr(attendance, name, value)
+    attendance.save()
+    decisions.note_own_entry(user, attendance)
 
 
 class AttendanceForm(BaseModelForm):
@@ -338,9 +385,9 @@ class AttendanceForm(BaseModelForm):
                 data_copy = self.data.copy()
                 data_copy.update({"employee_id": str(emp_id)})
                 attendance = AttendanceUpdateForm(data_copy).save(commit=False)
-                attendance.save()
+                save_typed_in(attendance)
         if commit:
-            instance.save()
+            save_typed_in(instance)
         return instance
 
     def as_p(self, *args, **kwargs):
@@ -479,6 +526,27 @@ class AttendanceOverTimeForm(BaseModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["employee_id"].widget.attrs.update({"id": str(uuid.uuid4())})
+        # The person the account was for, also when the form moves it to somebody else.
+        self.stored_employee = (
+            self.instance.employee_id if self.instance.employee_id_id else None
+        )
+
+    def clean(self) -> Dict[str, Any]:
+        super().clean()
+        request = getattr(horilla_middlewares._thread_locals, "request", None)
+        if request and decisions.own_record(
+            request.user, self.stored_employee, self.cleaned_data.get("employee_id")
+        ):
+            raise ValidationError(decisions.OWN_ACCOUNT)
+        return self.cleaned_data
+
+    def save(self, commit: bool = True) -> Any:
+        request = getattr(horilla_middlewares._thread_locals, "request", None)
+        if commit and request:
+            decisions.change_hour_account(
+                request.user, self.stored_employee, self.instance.employee_id
+            )
+        return super().save(commit)
 
     def as_p(self, *args, **kwargs):
         """
@@ -679,9 +747,7 @@ class AttendanceRequestForm(BaseModelForm):
                 )
             kwargs["initial"] = initial
         super().__init__(*args, **kwargs)
-        request = getattr(horilla_middlewares._thread_locals, "request", None)
-        if request and not request.user.has_perm("attendance.change_attendance"):
-            self.fields["minimum_hour"].widget = forms.HiddenInput()
+        fix_minimum_hour(self)
         self.fields["attendance_clock_out_date"].required = False
         self.fields["attendance_clock_out"].required = False
         if not self.instance.pk:
@@ -759,6 +825,37 @@ class AttendanceRequestForm(BaseModelForm):
         table_html = render_to_string("attendance_form.html", context)
         return table_html
 
+    def request_employee(self):
+        """The employee the request is for."""
+        return self.instance.employee_id if self.instance.employee_id_id else None
+
+    def clean(self) -> Dict[str, Any]:
+        super().clean()
+        if self.fields["minimum_hour"].disabled:
+            self.set_minimum_hour()
+        return self.cleaned_data
+
+    def set_minimum_hour(self):
+        """
+        The minimum hours, when the person who asks may not choose them: those the attendance
+        already has while its date and shift stay the same, otherwise those of the shift.
+        """
+        employee = self.request_employee()
+        day = self.cleaned_data.get("attendance_date")
+        shift = self.cleaned_data.get("shift_id")
+        if employee is None or day is None:
+            return
+        stored = Attendance.objects.filter(
+            employee_id=employee, attendance_date=day, shift_id=shift
+        ).first()
+        if stored is not None and not (
+            stored.is_validate_request and stored.request_type == "create_request"
+        ):
+            hours = stored.minimum_hour
+        else:
+            hours = minimum_hour_of_day(employee, day, shift)
+        self.cleaned_data["minimum_hour"] = hours
+
     def save(self, commit: bool = ...) -> Any:
         # No need to save the changes to the actual modal instance
         return super().save(False)
@@ -768,6 +865,9 @@ class NewRequestForm(AttendanceRequestForm):
     """
     NewRequestForm class
     """
+
+    def request_employee(self):
+        return self.cleaned_data.get("employee_id")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -859,7 +959,7 @@ class NewRequestForm(AttendanceRequestForm):
             "shift_id": self.cleaned_data["shift_id"],
             "work_type_id": self.cleaned_data["work_type_id"],
             "attendance_worked_hour": self.cleaned_data["attendance_worked_hour"],
-            "minimum_hour": self.data.get("minimum_hour", ""),
+            "minimum_hour": self.cleaned_data.get("minimum_hour", ""),
         }
         if attendances.exists():
             data["employee_id"] = employee.id
@@ -1275,6 +1375,8 @@ class BulkAttendanceRequestForm(BaseModelForm):
             self.fields["employee_id"].queryset = Employee.objects.filter(
                 employee_user_id=request.user
             )
+        # Each day gets its own hours, see NewRequestForm.
+        fix_minimum_hour(self)
         self.fields["batch_attendance_id"].choices = list(
             self.fields["batch_attendance_id"].choices
         ) + [
