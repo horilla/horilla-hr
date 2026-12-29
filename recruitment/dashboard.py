@@ -102,14 +102,13 @@ def recruitment_kpi_data(request):
     if total_candidates > 0:
         conversion_rate = round((total_hired / total_candidates) * 100, 1)
 
-    acceptance_rate = 0
-    accepted = 0
-    try:
-        accepted = candidates.filter(offer_letter_status="accepted").count()
-        if total_hired > 0:
-            acceptance_rate = round((accepted / total_hired) * 100, 1)
-    except Exception:
-        pass
+    # Offers accepted / offers made, as in the Offer & Acceptance report. A
+    # candidate who joined has accepted the offer. None when no offer was made.
+    accepted = candidates.filter(offer_letter_status__in=["accepted", "joined"]).count()
+    offers = candidates.filter(
+        offer_letter_status__in=["sent", "accepted", "rejected", "joined"]
+    ).count()
+    acceptance_rate = round((accepted / offers) * 100, 1) if offers else None
 
     onboarding_count = 0
     try:
@@ -126,6 +125,7 @@ def recruitment_kpi_data(request):
             "conversion_rate": conversion_rate,
             "acceptance_rate": acceptance_rate,
             "accepted_count": accepted,
+            "offers_count": offers,
             "onboarding_count": onboarding_count,
             "period_from_date": from_date.isoformat(),
             "period_to_date": to_date.isoformat(),
