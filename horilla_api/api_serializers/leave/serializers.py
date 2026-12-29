@@ -1,5 +1,7 @@
 from datetime import date
 
+from django.core.exceptions import ValidationError as ModelValidationError
+from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
@@ -10,6 +12,37 @@ from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRela
 from leave import forecast
 from leave.methods import calculate_requested_days
 from leave.models import *
+from leave.services import lock_waiting
+
+
+def check_with_the_model(model, instance, data):
+    """
+    Hold what was sent to the checks of the model, ``clean()``, which the web form runs too. ``instance`` is the
+    record being edited; the fields that were not sent keep their value. A message about a field is answered under
+    that field, any other one under ``non_field_errors``.
+    """
+    candidate = model()
+    if instance is not None:
+        for field in model._meta.concrete_fields:
+            setattr(candidate, field.attname, getattr(instance, field.attname))
+    for name, value in data.items():
+        setattr(candidate, name, value)
+    try:
+        candidate.clean()
+    except ModelValidationError as error:
+        if hasattr(error, "error_dict"):
+            raise serializers.ValidationError(error.message_dict)
+        raise serializers.ValidationError(error.messages)
+
+
+class WaitingOnly:
+    """A request is edited only while it waits for a decision, also when it is decided during the edit."""
+
+    def update(self, instance, validated_data):
+        with transaction.atomic():
+            if not lock_waiting(instance):
+                raise serializers.ValidationError({"error": _("Access Denied..")})
+            return super().update(instance, validated_data)
 
 
 def leave_Validations(self, data):
@@ -27,7 +60,7 @@ def leave_Validations(self, data):
     )
     employee = data.get("employee_id")
     leave_type_id = data.get("leave_type_id")
-    attachment = data.get("attachment")
+    attachment = data.get("attachment") or getattr(self.instance, "attachment", None)
     available_leave = (
         AvailableLeave.objects.filter(
             leave_type_id=leave_type_id, employee_id=employee
@@ -53,11 +86,9 @@ def leave_Validations(self, data):
         requested_days=requested_days,
         start_date_breakdown=start_date_breakdown,
         end_date_breakdown=end_date_breakdown,
+        employee=employee,
     )
 
-    total_leave_days = (
-        available_leave.available_days + available_leave.carryforward_days
-    )
     errors = {}
     # checking if there is any requested days is overlapping with the existing leave request
     # Cancelled and rejected requests don't hold the dates -- the same rule
@@ -108,11 +139,14 @@ def leave_Validations(self, data):
             _("Employee doesn't have enough leave days..")
         )
 
-    if leave_type_id.require_attachment == "yes" and attachment == None:
+    if leave_type_id.require_attachment == "yes" and not attachment:
         errors["attachment"] = [_("This field is required.")]
 
     if errors:
         raise serializers.ValidationError(errors)
+
+    # The rest of the rules of the web form: restricted days, no day left after the days off, ...
+    check_with_the_model(LeaveRequest, self.instance, data)
 
 
 class GetAvailableLeaveTypeSerializer(ScopedModelSerializer):
@@ -190,31 +224,13 @@ class UserLeaveRequestGetSerilaizer(ScopedModelSerializer):
         return None
 
 
-class LeaveRequestCreateUpdateSerializer(ScopedModelSerializer):
+class LeaveRequestCreateUpdateSerializer(WaitingOnly, ScopedModelSerializer):
 
     class Meta:
         model = LeaveRequest
         fields = [
             "employee_id",
             "leave_type_id",
-            "start_date",
-            "start_date_breakdown",
-            "end_date",
-            "end_date_breakdown",
-            "description",
-            "attachment",
-        ]
-
-    def validate(self, data):
-        leave_Validations(self, data)
-        return data
-
-
-class UpdateLeaveRequestSerializer(ScopedModelSerializer):
-
-    class Meta:
-        model = LeaveRequest
-        fields = [
             "start_date",
             "start_date_breakdown",
             "end_date",
@@ -282,6 +298,10 @@ class LeaveAllocationRequestCreateSerializer(ScopedModelSerializer):
             "description",
             "attachment",
         ]
+
+    def validate(self, data):
+        check_with_the_model(LeaveAllocationRequest, self.instance, data)
+        return data
 
 
 class AssignLeaveCreateSerializer(serializers.Serializer):
@@ -425,7 +445,7 @@ class LeaveRequestGetSerilaizer(ScopedModelSerializer):
         return None
 
 
-class LeaveAllocationRequestSerilaizer(ScopedModelSerializer):
+class LeaveAllocationRequestSerilaizer(WaitingOnly, ScopedModelSerializer):
     class Meta:
         model = LeaveAllocationRequest
         exclude = [
@@ -435,6 +455,10 @@ class LeaveAllocationRequestSerilaizer(ScopedModelSerializer):
             "created_at",
             "reject_reason",
         ]
+
+    def validate(self, data):
+        check_with_the_model(LeaveAllocationRequest, self.instance, data)
+        return data
 
 
 class LeaveAllocationRequestGetSerializer(ScopedModelSerializer):
@@ -498,33 +522,4 @@ class HoildaySerializer(ScopedModelSerializer):
             raise serializers.ValidationError(
                 _("A holiday already exists for this date range.")
             )
-        return data
-
-
-class LeaveRequestApproveSerializer(ScopedModelSerializer):
-
-    class Meta:
-        model = LeaveRequest
-        fields = []
-
-    def validate(self, data):
-        leave_request = self.instance
-        if leave_request.status != "requested":
-            raise serializers.ValidationError(_("Nothing to approve."))
-        employee_id = leave_request.employee_id
-        leave_type_id = leave_request.leave_type_id
-        available_leave = AvailableLeave.objects.get(
-            leave_type_id=leave_type_id, employee_id=employee_id
-        )
-        if not forecast.check(
-            available_leave,
-            leave_request.end_date,
-            leave_request.requested_days,
-            exclude=leave_request,
-        ).ok:
-            raise serializers.ValidationError(
-                _("%(employee)s don't have enough leave days to approve the request..")
-                % {"employee": employee_id}
-            )
-        data["available_leave"] = available_leave
         return data
