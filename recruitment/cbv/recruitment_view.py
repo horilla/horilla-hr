@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.models import IntegrationApps
 from base.widgets import RichTextEditor
+from employee.models import Employee
 from horilla.company_scope import (
     holds_permission_on,
     work_in_company_of,
@@ -788,7 +789,9 @@ class RecruitmentForm(HorillaFormView):
             if recruitment_managers and holds_permission_on(
                 self.request.user, "recruitment.change_recruitment", recruitment
             ):
-                recruitment.recruitment_managers.set(recruitment_managers)
+                recruitment.recruitment_managers.set(
+                    Employee.objects.filter(pk__in=recruitment_managers)
+                )
             if recruitment.publish_in_linkedin and recruitment.linkedin_account_id:
                 delete_post(recruitment)
                 post_recruitment_in_linkedin(
@@ -803,7 +806,9 @@ class RecruitmentForm(HorillaFormView):
                 create_pipeline(recruitment, form.pipeline_stage_list)
             recruitment_managers = self.request.POST.getlist("recruitment_managers")
             if recruitment_managers:
-                recruitment.recruitment_managers.set(recruitment_managers)
+                recruitment.recruitment_managers.set(
+                    Employee.objects.filter(pk__in=recruitment_managers)
+                )
             if recruitment.publish_in_linkedin and recruitment.linkedin_account_id:
                 post_recruitment_in_linkedin(
                     self.request, recruitment, recruitment.linkedin_account_id

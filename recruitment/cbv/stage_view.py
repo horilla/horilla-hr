@@ -241,7 +241,9 @@ class StageFormView(HorillaFormView):
                 stage.save()
                 stage_managers = self.request.POST.getlist("stage_managers")
                 if stage_managers:
-                    stage.stage_managers.set(stage_managers)
+                    stage.stage_managers.set(
+                        Employee.objects.filter(pk__in=stage_managers)
+                    )
                 message = _("Stage updated")
             else:
                 stage_obj = form.save()
@@ -326,7 +328,7 @@ class StageDuplicateForm(HorillaFormView):
             stage.save()
             stage_managers = self.request.POST.getlist("stage_managers")
             if stage_managers:
-                stage.stage_managers.set(stage_managers)
+                stage.stage_managers.set(Employee.objects.filter(pk__in=stage_managers))
             messages.success(self.request, _(message))
             return self.HttpResponse()
 

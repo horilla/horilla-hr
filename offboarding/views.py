@@ -314,7 +314,9 @@ def create_stage(request):
             instance = form.save(commit=False)
             instance.offboarding_id = offboarding
             instance.save()
-            instance.managers.set(form.data.getlist("managers"))
+            instance.managers.set(
+                Employee.objects.filter(pk__in=form.data.getlist("managers"))
+            )
             messages.success(request, _("Stage saved"))
             users = [employee.employee_user_id for employee in instance.managers.all()]
             notify.send(

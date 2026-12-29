@@ -7,10 +7,11 @@ from django.contrib.auth.models import Permission
 from django.urls import reverse
 
 from base.models import HorillaMailTemplate
-from employee.models import Employee
+from employee.models import Actiontype, DisciplinaryAction, Employee
 from horilla.testkit import factories
 from horilla.tests.security.test_release_a_company_roles import CompanyRoleCase
 from horilla_automations.models import MailAutomation
+from onboarding.models import OnboardingStage, OnboardingTask
 
 
 class OtherCompanyPages(CompanyRoleCase):
@@ -99,3 +100,54 @@ class OtherCompanyPages(CompanyRoleCase):
         )
         self.assertEqual(page.status_code, 200)
         self.assertNotContains(page, position.job_position)
+
+    def test_a_kind_of_action_used_by_another_company_stays(self):
+        kind = Actiontype.objects.create(title="Warning", action_type="warning")
+        action = DisciplinaryAction.objects.create(
+            action=kind, description="x", start_date="2027-01-04"
+        )
+        action.employee_id.add(self.other)
+        client = self.selected(self.company_a)
+        client.post(reverse("action-type-delete", args=[kind.pk]), **self.HTMX)
+        self.assertTrue(Actiontype.objects.filter(pk=kind.pk).exists())
+        self.assertTrue(DisciplinaryAction._base_manager.filter(pk=action.pk).exists())
+
+    def test_nobody_of_another_company_becomes_the_manager_of_a_task(self):
+        recruitment = factories.make_recruitment(company=self.company_a)
+        stage = OnboardingStage.objects.create(
+            stage_title="First", recruitment_id=recruitment
+        )
+        client = self.selected(self.company_a)
+        client.post(
+            reverse("task-creation", args=[stage.pk]),
+            {
+                "stage_id": stage.pk,
+                "task_title": "Desk",
+                "managers": [self.other.pk, self.colleague.pk],
+            },
+            **self.HTMX,
+        )
+        task = OnboardingTask._base_manager.get(task_title="Desk")
+        self.assertEqual(list(task.employee_id.all()), [self.colleague])
+
+    def test_nor_of_a_copied_opening(self):
+        from recruitment.models import Recruitment
+
+        original = factories.make_recruitment(company=self.company_a)
+        position = factories.make_job_position(title="Copied")
+        page = self.selected(self.company_a).post(
+            reverse("recruitment-duplicate", args=[original.pk]),
+            {
+                "title": "Copy of it",
+                "description": "x",
+                "start_date": "2027-01-04",
+                "vacancy": 1,
+                "open_positions": [position.pk],
+                "company_id": self.company_a.pk,
+                "recruitment_managers": [self.other.pk, self.colleague.pk],
+            },
+            **self.HTMX,
+        )
+        self.assertEqual(page.status_code, 200)
+        copy = Recruitment._base_manager.exclude(pk=original.pk).get()
+        self.assertEqual(list(copy.recruitment_managers.all()), [self.colleague])

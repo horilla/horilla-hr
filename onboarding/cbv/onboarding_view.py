@@ -171,7 +171,9 @@ class TaskCreateForm(HorillaFormView):
             candidates = self.form.cleaned_data["candidates"].filter(
                 recruitment_id=stage_id.recruitment_id
             )
-            managers = self.request.POST.getlist("managers")
+            managers = Employee.objects.filter(
+                pk__in=self.request.POST.getlist("managers")
+            )
             title = self.form.cleaned_data["task_title"]
             is_required = self.form.cleaned_data["is_required"]
             onboarding_task = OnboardingTask(

@@ -8421,7 +8421,8 @@ def action_type_delete(request, act_id):
     """
     This method is used to delete the action type.
     """
-    if DisciplinaryAction.objects.filter(action=act_id).exists():
+    # Of every company: the actions would be deleted with their type.
+    if DisciplinaryAction._base_manager.filter(action=act_id).exists():
 
         messages.error(
             request,
