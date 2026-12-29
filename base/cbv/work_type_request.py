@@ -7,6 +7,7 @@ from typing import Any
 
 from django import forms
 from django.contrib import messages
+from django.db import transaction
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import reverse, reverse_lazy
@@ -433,6 +434,7 @@ class WorkTypeFormView(EmployeeScopeMixin, HorillaFormView):
             )
         return super().form_invalid(form)
 
+    @transaction.atomic
     def form_valid(self, form: WorkTypeRequestForm) -> HttpResponse:
 
         if form.is_valid():

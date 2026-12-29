@@ -99,6 +99,40 @@ def create_default_export_permission(sender, instance, created, raw, **kwargs):
         )
 
 
+SHIFT_REQUEST_DAYS = (
+    "employee_id_id",
+    "reallocate_to_id",
+    "requested_date",
+    "requested_till",
+    "is_permanent_shift",
+)
+
+
+@receiver(pre_save, sender=ShiftRequest)
+def follow_a_changed_shift_request(sender, instance, raw, **kwargs):
+    """
+    The answer to a shift swap is the answer of the person who was asked, about these
+    days, so it does not count for another person or for other days. A changed request also leaves no days of the earlier one on
+    the roster.
+    """
+    if raw or not instance.pk:
+        return
+    stored = ShiftRequest._base_manager.filter(pk=instance.pk).first()
+    if stored is None:
+        return
+    changed = any(
+        getattr(stored, name) != getattr(instance, name) for name in SHIFT_REQUEST_DAYS
+    )
+    if stored.reallocate_to_id != instance.reallocate_to_id or (
+        changed and not stored.approved
+    ):
+        instance.reallocate_approved = instance.reallocate_canceled = False
+    if stored.shift_changed and changed:
+        from base.roster_writers import remove_request_rows
+
+        remove_request_rows(stored)
+
+
 @receiver(post_save, sender=ShiftRequest)
 def sync_roster_for_shift_request(sender, instance, raw, **kwargs):
     """

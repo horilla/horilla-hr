@@ -12,6 +12,8 @@ Models Registered:
 
 from django.contrib import admin
 
+from horilla.decision_admin import DecisionAdmin
+
 from .models import (
     Asset,
     AssetAssignment,
@@ -28,9 +30,20 @@ from .models import (
 
 admin.site.register(Asset)
 admin.site.register(AssetItem)
-admin.site.register(AssetRequest)
+
+
+@admin.register(AssetRequest)
+class AssetRequestAdmin(DecisionAdmin):
+    decision_fields = ("asset_request_status",)
+    person_field = "requested_employee_id"
+
+
+@admin.register(AssetAssignment)
+class AssetAssignmentAdmin(DecisionAdmin):
+    person_field = "assigned_to_employee_id"
+
+
 admin.site.register(AssetCategory)
-admin.site.register(AssetAssignment)
 admin.site.register(AssetLot)
 admin.site.register(AssetReport)
 admin.site.register(AssetDocuments)

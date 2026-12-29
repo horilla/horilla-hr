@@ -7,6 +7,7 @@ from typing import Any
 
 from django import forms
 from django.contrib import messages
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import render
@@ -535,6 +536,7 @@ class ShiftRequestFormView(EmployeeScopeMixin, HorillaFormView):
             )
         return super().form_invalid(form)
 
+    @transaction.atomic
     def form_valid(self, form: ShiftRequestForm) -> HttpResponse:
         if form.is_valid():
             if form.instance.pk and decided_request_locked(
@@ -679,6 +681,7 @@ class ShiftAllocationFormView(EmployeeScopeMixin, HorillaFormView):
             )
         return super().form_invalid(form)
 
+    @transaction.atomic
     def form_valid(self, form: ShiftAllocationForm) -> HttpResponse:
         if form.is_valid():
             if form.instance.pk and decided_request_locked(

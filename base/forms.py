@@ -87,6 +87,7 @@ from horilla.company_scope import CompanyChoiceMixin
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.secret_fields import KeepSavedSecretsMixin
+from horilla.shared_records import is_shared_with_others
 from horilla.write_rules import WriteRuleFormMixin
 from horilla_audit.models import AuditTag
 from horilla_auth.models import HorillaUser
@@ -828,9 +829,15 @@ class DepartmentForm(ModelForm):
             from helpdesk.models import DepartmentManager
 
             manager = self.cleaned_data.get("manager")
-            DepartmentManager.objects.filter(department=department).delete()
+            user = getattr(getattr(_thread_locals, "request", None), "user", None)
+            for row in DepartmentManager.objects.filter(department=department):
+                # Another company that uses the department keeps its manager.
+                if user is None or not is_shared_with_others(user, row):
+                    row.delete()
             if manager:
-                DepartmentManager.objects.create(department=department, manager=manager)
+                DepartmentManager._base_manager.get_or_create(
+                    department=department, manager=manager
+                )
         return department
 
 

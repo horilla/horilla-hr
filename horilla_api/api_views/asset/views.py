@@ -322,7 +322,10 @@ class AssetRequestAPIView(APIView):
             return Response({"error": decisions.ALREADY_DECIDED}, status=400)
         serializer = AssetRequestSerializer(asset_request, data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            with transaction.atomic():
+                if not decisions.lock_unchanged(asset_request):
+                    return Response({"error": decisions.ALREADY_DECIDED}, status=400)
+                serializer.save()
             return Response(serializer.data)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 

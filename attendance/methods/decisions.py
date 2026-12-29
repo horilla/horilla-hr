@@ -175,6 +175,11 @@ def cancel_request(attendance):
     if attendance.request_type == "create_request":
         attendance.delete()  # with the overtime that an older version booked for it
         return attendance, True
+    # Validated before the request, and still the same hours: validated again.
+    hours = attendance.validated_hours()
+    attendance.attendance_validated = bool(
+        hours and hours == attendance.attendance_worked_hour
+    )
     attendance.is_validate_request_approved = False
     attendance.is_validate_request = False
     attendance.request_description = None

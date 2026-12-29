@@ -1074,7 +1074,11 @@ class AssetRequestCreateForm(HorillaFormView):
         """
         if form.is_valid():
             message = _("Asset Request Created Successfully")
-            form.save()
+            with transaction.atomic():
+                if form.instance.pk and not decisions.lock_unchanged(form.instance):
+                    messages.error(self.request, decisions.ALREADY_DECIDED)
+                    return self.HttpResponse()
+                form.save()
             messages.success(self.request, message)
             return self.HttpResponse()
         return super().form_valid(form)

@@ -2,6 +2,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Any
 
+from django.db import transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.utils.decorators import method_decorator
@@ -474,7 +475,12 @@ class WorkTypeRequestView(APIView):
             return Response({"error": _("WorkTypeRequest not found")}, status=404)
         serializer = self.serializer_class(work_type_request, data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            with transaction.atomic():
+                if not request_decisions.lock_waiting(work_type_request):
+                    return Response(
+                        {"error": request_decisions.ALREADY_DECIDED}, status=400
+                    )
+                serializer.save()
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 
@@ -1060,7 +1066,12 @@ class ShiftRequestView(APIView):
             return Response({"error": _("ShiftRequest not found")}, status=404)
         serializer = self.serializer_class(shift_request, data=request.data)
         if serializer.is_valid():
-            serializer.save()
+            with transaction.atomic():
+                if not request_decisions.lock_waiting(shift_request):
+                    return Response(
+                        {"error": request_decisions.ALREADY_DECIDED}, status=400
+                    )
+                serializer.save()
             return Response(serializer.data, status=200)
         return Response(serializer.errors, status=400)
 

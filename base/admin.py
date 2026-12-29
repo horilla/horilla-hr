@@ -40,6 +40,7 @@ from base.models import (
     WorkTypeRequest,
     WorkTypeRequestComment,
 )
+from horilla.decision_admin import DecisionAdmin
 from horilla.history_admin import HistoryAdmin
 from horilla.secret_fields import admin_with_secrets
 
@@ -59,8 +60,24 @@ admin.site.register(RotatingWorkType)
 admin.site.register(RotatingWorkTypeAssign)
 admin.site.register(RotatingShift)
 admin.site.register(RotatingShiftAssign)
-admin.site.register(ShiftRequest)
-admin.site.register(WorkTypeRequest)
+
+
+@admin.register(ShiftRequest)
+class ShiftRequestAdmin(DecisionAdmin):
+    decision_fields = (
+        "approved",
+        "canceled",
+        "reallocate_approved",
+        "reallocate_canceled",
+        "shift_changed",
+    )
+
+
+@admin.register(WorkTypeRequest)
+class WorkTypeRequestAdmin(DecisionAdmin):
+    decision_fields = ("approved", "canceled", "work_type_changed")
+
+
 admin.site.register(Tags)
 admin.site.register(
     DynamicEmailConfiguration, admin_with_secrets("password", destinations=["host"])

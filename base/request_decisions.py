@@ -13,6 +13,9 @@ The person asked to take over a shift answers as long as the request itself wait
     no answer -> available, not available
     available -> not available
 
+A request is not approved while the person asked says no. Another person can be named
+instead, who then answers anew.
+
 ``approve``, ``cancel`` and ``answer_reallocation`` lock the row, read it again, check
 who decides and the state, and save. They return the saved record or raise
 ``DecisionRefused`` with the text for the user. Notifications are sent by the caller.
@@ -31,6 +34,7 @@ from horilla.own_request import OWN_REQUEST, decide, employee_of, may_decide
 
 NO_PERMISSION = _("You don't have permission")
 ALREADY_DECIDED = _("This request has already been decided.")
+NOT_AVAILABLE = _("%(employee)s is not available to take over this shift.")
 
 
 class DecisionRefused(Exception):
@@ -102,6 +106,14 @@ def _locked(record):
     if row is None:
         raise DecisionRefused(_("The request does not exist any more."))
     return row
+
+
+def lock_waiting(record):
+    """
+    Whether the stored request still waits. Its row stays locked for the transaction this
+    is called in, so an edit is not saved over a decision made in the meantime.
+    """
+    return not (record := _locked(record)).approved and not record.canceled
 
 
 def _locked_work_info(record):
@@ -176,6 +188,8 @@ def approve(user, record):
             raise DecisionRefused(OWN_REQUEST)
         if record.approved or record.canceled:
             raise DecisionRefused(ALREADY_DECIDED)
+        if getattr(record, "reallocate_canceled", False) and record.reallocate_to:
+            raise DecisionRefused(NOT_AVAILABLE % {"employee": record.reallocate_to})
         work_info = _locked_work_info(record)
         _refuse_overlap(record)
         decide(user, record, "approved")

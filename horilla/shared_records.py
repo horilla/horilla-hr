@@ -41,6 +41,7 @@ NOT_SHARED_WITHOUT_COMPANY = frozenset(
         "base.emaillog",
         "base.setupchecklistdismissal",
         "employee.employeeworkinformation",
+        "helpdesk.departmentmanager",
         "master_import.importjob",
         "report.reportfavorite",
         "report.reportfilterpreset",

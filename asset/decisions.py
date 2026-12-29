@@ -67,6 +67,15 @@ def free_unit(asset, item=None):
     return asset, unit
 
 
+def lock_unchanged(asset_request):
+    """
+    Whether the stored request has the state of ``asset_request``. Its row stays locked for the
+    transaction this is called in, so an edit is not saved over a decision made in the meantime.
+    """
+    stored = _locked(AssetRequest, asset_request.pk)
+    return stored.asset_request_status == asset_request.asset_request_status
+
+
 def _waiting_request(user, asset_request, decision):
     asset_request = _locked(AssetRequest, asset_request.pk)
     if asset_request.asset_request_status != "Requested":

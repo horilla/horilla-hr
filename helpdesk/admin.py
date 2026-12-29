@@ -10,6 +10,7 @@ from helpdesk.models import (
     Ticket,
     TicketType,
 )
+from horilla.decision_admin import DecisionAdmin
 
 # Register your models here.
 admin.site.register(Ticket)
@@ -19,4 +20,8 @@ admin.site.register(FAQ)
 admin.site.register(FAQCategory)
 admin.site.register(Attachment)
 admin.site.register(DepartmentManager)
-admin.site.register(ClaimRequest)
+
+
+@admin.register(ClaimRequest)
+class ClaimRequestAdmin(DecisionAdmin):
+    decision_fields = ("is_approved", "is_rejected")

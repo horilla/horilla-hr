@@ -2546,15 +2546,20 @@ def decided_request_locked(user, model, pk, perm, edited=None):
     shift afterwards would turn one approval into a blank cheque, so only a
     holder of the change permission may reopen it, and nobody the own request
     (a superuser may). ``edited`` is the request with the submitted values: it
-    cannot be moved to the person who edits it either.
+    cannot be moved to the person who edits it either, and it is not saved over
+    a decision made since it was read. Call this in the transaction that saves the
+    edit: the row stays locked in it.
     """
     if not pk:
         return False
-    stored = (
-        model.objects.filter(pk=pk).filter(Q(approved=True) | Q(canceled=True)).first()
-    )
-    if stored is None:
+    stored = model._base_manager.select_for_update().filter(pk=pk).first()
+    if stored is None or not (stored.approved or stored.canceled):
         return False
+    if edited is not None and (stored.approved, stored.canceled) != (
+        edited.approved,
+        edited.canceled,
+    ):
+        return True
     return not (
         user.has_perm(perm)
         and may_decide(user, stored)

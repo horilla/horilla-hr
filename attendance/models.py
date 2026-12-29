@@ -307,6 +307,7 @@ class Attendance(HorillaModel):
     )
     is_holiday = models.BooleanField(default=False)
     requested_data = models.JSONField(null=True, editable=False)
+    VALIDATED_HOURS = "validated_hours"  # a key of requested_data
     approved_by = models.ForeignKey(
         Employee,
         on_delete=models.PROTECT,
@@ -827,6 +828,29 @@ class Attendance(HorillaModel):
             if not self.is_validate_request and self.overtime_is_automatic(condition):
                 self.attendance_overtime_approve = True
 
+    def keep_validated_hours(self, before):
+        """
+        A waiting change request takes the validation away. Keep with the request which
+        hours were validated, so that they are validated again when it is not approved.
+        ``before`` is the row as stored.
+        """
+        if not self.is_validate_request or not self.requested_data:
+            return
+        data = json.loads(self.requested_data)
+        data.pop(self.VALIDATED_HOURS, None)
+        if before.is_validate_request:
+            hours = before.validated_hours()
+        else:
+            hours = before.attendance_validated and before.attendance_worked_hour
+        if hours:
+            data[self.VALIDATED_HOURS] = hours
+        self.requested_data = json.dumps(data)
+
+    def validated_hours(self):
+        """The hours that were validated before the waiting request, or None."""
+        data = json.loads(self.requested_data) if self.requested_data else {}
+        return data.get(self.VALIDATED_HOURS)
+
     def overtime_is_automatic(self, condition=None):
         """Whether the validation condition approves this overtime by itself."""
         condition = condition or AttendanceValidationCondition.for_shift(self.shift_id)
@@ -934,6 +958,9 @@ class Attendance(HorillaModel):
                 "minimum_hour",
                 "attendance_overtime_approve",
                 "attendance_validated",
+                "attendance_worked_hour",
+                "is_validate_request",
+                "requested_data",
             ).get(pk=self.pk)
 
             old_work = old.at_work_second or 0
@@ -953,6 +980,8 @@ class Attendance(HorillaModel):
         self.update_attendance_overtime()
         self.adjust_minimum_hour()
         self.handle_overtime_conditions()
+        if old is not None:
+            self.keep_validated_hours(old)
 
         if self.attendance_overtime_approve and not old_approved_flag:
             self.approved_overtime_second = self.overtime_second
