@@ -1303,6 +1303,20 @@ def generate_pdf(template_path, context, path=True, title=None, html=True):
     return template_pdf(template=html, html=True, filename=title)
 
 
+def mail_document(html, title="Document"):
+    """The PDF of a mail template to attach to a mail, or None when it could not be made.
+    The answer of ``generate_pdf`` is then a notice and not a document."""
+    content = generate_pdf(html, {}, path=False, title=title).content
+    return content if content.startswith(b"%PDF") else None
+
+
+def no_document_message(person):
+    """What the sender reads when the mail to ``person`` was not sent for that reason."""
+    return _(
+        "The mail to %(person)s was not sent: an attached document could not be made."
+    ) % {"person": person}
+
+
 def get_session_company(request):
     """
     Resolve the session-selected company to a `Company` instance.

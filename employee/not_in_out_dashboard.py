@@ -23,7 +23,8 @@ from base.methods import (
     employees_in_scope,
     export_data,
     filtersubordinatesemployeemodel,
-    generate_pdf,
+    mail_document,
+    no_document_message,
 )
 from base.models import HorillaMailTemplate
 from employee.filters import EmployeeFilter
@@ -338,15 +339,11 @@ def send_mail_to_employee(request):
         attachments = [
             (file.name, file.read(), file.content_type) for file in other_attachments
         ]
-        for html in bodys:
-            render_bdy = render_mail_text(html, records)
-            attachments.append(
-                (
-                    "Document",
-                    generate_pdf(render_bdy, {}, path=False, title="Document").content,
-                    "application/pdf",
-                )
-            )
+        documents = [mail_document(render_mail_text(html, records)) for html in bodys]
+        if None in documents:
+            messages.error(request, no_document_message(employee))
+            continue
+        attachments += [("Document", item, "application/pdf") for item in documents]
 
         render_bdy = render_mail_text(bdy, records)
         send_to_mail = (

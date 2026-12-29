@@ -404,7 +404,7 @@ def send_mail(request, automation, instance):
     mail sending method
     """
     from base.backends import ConfiguredEmailBackend
-    from base.methods import eval_validate, generate_pdf
+    from base.methods import eval_validate, mail_document
     from employee.models import Employee
     from horilla_automations.methods.methods import (
         get_model_class,
@@ -518,15 +518,15 @@ def send_mail(request, automation, instance):
                             automation.title,
                         )
                         continue
-                    attachments.append(
-                        (
-                            "Document",
-                            generate_pdf(
-                                render_bdy, {}, path=False, title="Document"
-                            ).content,
-                            "application/pdf",
+                    document = mail_document(render_bdy)
+                    if document is None:
+                        logger.error(
+                            "Automation '%s': an attachment could not be made; "
+                            "skipping this PDF attachment.",
+                            automation.title,
                         )
-                    )
+                        continue
+                    attachments.append(("Document", document, "application/pdf"))
 
             render_bdy = render_mail_text(mail_template.body, records)
         else:

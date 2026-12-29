@@ -13,6 +13,7 @@ from unittest import mock
 from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.models import Permission
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.core.management import call_command
 from django.http import HttpResponse
@@ -90,7 +91,7 @@ class MailTextCase(SecurityProofCase):
     def sent(self):
         return "\n".join(f"{m.subject}\n{m.body}" for m in mail.outbox)
 
-    def captured_pdf(self, target, call):
+    def captured_pdf(self, call):
         """Run ``call`` with PDF making replaced; returns the HTML given to it."""
         pages = []
 
@@ -98,7 +99,7 @@ class MailTextCase(SecurityProofCase):
             pages.append(html)
             return HttpResponse(b"%PDF-1.4", content_type="application/pdf")
 
-        with mock.patch(f"{target}.generate_pdf", side_effect=fake):
+        with mock.patch("base.methods.generate_pdf", side_effect=fake):
             call()
         return "\n".join(pages)
 
@@ -122,7 +123,6 @@ class MailTextCase(SecurityProofCase):
     def route_api_attachment(self, text):
         pk = self.store("MARK" + text)
         return self.captured_pdf(
-            "horilla_api.api_views.attendance.views",
             lambda: self.api("hr_manager").post(
                 "/api/v1/attendance/offline-employee-mail-send",
                 {
@@ -154,7 +154,6 @@ class MailTextCase(SecurityProofCase):
     def route_employee_attachment(self, text):
         pk = self.store("MARK" + text)
         return self.captured_pdf(
-            "employee.not_in_out_dashboard",
             lambda: self.client_as("hr_manager").post(
                 "/employee/send-mail/",
                 {
@@ -184,7 +183,6 @@ class MailTextCase(SecurityProofCase):
     def route_candidate_attachment(self, text):
         pk = self.store("MARK" + text)
         return self.captured_pdf(
-            "recruitment.views.views",
             lambda: self.client_as("hr_manager").post(
                 reverse("send-acknowledgement"),
                 {
@@ -207,7 +205,6 @@ class MailTextCase(SecurityProofCase):
     def route_onboarding_attachment(self, text):
         pk = self.store("MARK" + text)
         return self.captured_pdf(
-            "onboarding.views",
             lambda: self.client_as("superuser").post(
                 reverse("email-send"),
                 {"ids": self.candidate.pk, "template_attachment_ids": pk},
@@ -289,6 +286,69 @@ class MailTextRoutes(MailTextCase):
         self.assertEqual(hint("instance.get_mail"), "cand@test.horilla")
         self.assertEqual(hint("self.employee_user_id.password").strip(), "")
         self.assertEqual(hint("instance.recruitment_id.pk").strip(), "")
+
+
+class UnmadeDocuments(MailTextCase):
+    """A document that could not be made: the sender is told, no mail goes out."""
+
+    ROUTES = {
+        "candidate_attachment": ("hr_manager", "send-acknowledgement", "id"),
+        "employee_attachment": ("hr_manager", "send-mail-to-employee", "id"),
+        "onboarding_attachment": ("superuser", "email-send", "ids"),
+    }
+
+    def send(self, name, body):
+        persona, route, key = self.ROUTES[name]
+        target = self.report if "employee" in name else self.candidate
+        field = (
+            "template_attachment_ids"
+            if route == "email-send"
+            else "template_attachments"
+        )
+        client = self.client_as(persona)
+        mail.outbox.clear()
+        response = client.post(
+            reverse(route),
+            {key: target.pk, "subject": "s", "body": "x", field: self.store(body)},
+            **self.HTMX,
+        )
+        self.assertLess(response.status_code, 500)
+        texts = [str(message) for message in get_messages(response.wsgi_request)]
+        return [a for m in mail.outbox for a in m.attachments], texts
+
+    def test_no_mail_goes_out_without_its_document(self):
+        for name in self.ROUTES:
+            with self.subTest(route=name):
+                attached, texts = self.send(name, "<script>alert(1)</script>")
+                self.assertEqual(mail.outbox, [])
+                self.assertIn("was not sent", " ".join(texts))
+
+    def test_control_the_document_is_attached(self):
+        for name in self.ROUTES:
+            with self.subTest(route=name):
+                attached, texts = self.send(name, "<p>Dear colleague</p>")
+                documents = [
+                    item
+                    for item in attached
+                    if isinstance(item, tuple) and item[2] == "application/pdf"
+                ]
+                self.assertEqual(len(documents), 1, texts)
+                self.assertTrue(documents[0][1].startswith(b"%PDF"))
+
+    def test_the_api_says_so(self):
+        for body, count in (("<script>alert(1)</script>", 0), ("<p>Dear</p>", 1)):
+            mail.outbox.clear()
+            response = self.api("hr_manager").post(
+                "/api/v1/attendance/offline-employee-mail-send",
+                {
+                    "employee_id": self.report.pk,
+                    "subject": "s",
+                    "body": "x",
+                    "template_attachments": self.store(body),
+                },
+            )
+            self.assertEqual(response.status_code, 200 if count else 400)
+            self.assertEqual(len(mail.outbox), count)
 
 
 class MailRecipients(MailTextCase):
@@ -397,7 +457,6 @@ class MailRecipients(MailTextCase):
         ).content.decode()
         self.assertNotIn(">Stored<", form)
         pages = self.captured_pdf(
-            "recruitment.views.views",
             lambda: client.post(
                 reverse("send-acknowledgement"),
                 {
@@ -410,7 +469,6 @@ class MailRecipients(MailTextCase):
         )
         self.assertEqual(pages, "")
         pages = self.captured_pdf(
-            "onboarding.views",
             lambda: client.post(
                 reverse("email-send"),
                 {

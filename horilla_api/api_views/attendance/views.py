@@ -33,7 +33,7 @@ from attendance.views.dashboard import (
 from attendance.views.views import *
 from base.backends import ConfiguredEmailBackend
 from base.mail_text import render_mail_text
-from base.methods import employees_in_scope, generate_pdf
+from base.methods import employees_in_scope, mail_document, no_document_message
 from base.models import HorillaMailTemplate
 from base.views import is_reportingmanger
 from employee.filters import EmployeeFilter
@@ -1297,13 +1297,10 @@ class OfflineEmployeeMailsend(APIView):
         )
         for html in bodys:
             render_bdy = render_mail_text(html, records)
-            attachments.append(
-                (
-                    "Document",
-                    generate_pdf(render_bdy, {}, path=False, title="Document").content,
-                    "application/pdf",
-                )
-            )
+            document = mail_document(render_bdy)
+            if document is None:
+                return Response({"error": no_document_message(employee)}, status=400)
+            attachments.append(("Document", document, "application/pdf"))
 
         render_bdy = render_mail_text(bdy, records)
 

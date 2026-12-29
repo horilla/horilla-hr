@@ -55,8 +55,9 @@ from base.methods import (
     check_manager,
     eval_validate,
     export_data,
-    generate_pdf,
     get_key_instances,
+    mail_document,
+    no_document_message,
     sortby,
 )
 from base.models import HorillaMailTemplate, JobPosition, clear_messages
@@ -2841,15 +2842,11 @@ def send_acknowledgement(request):
                 id__in=template_attachment_ids
             ).values_list("body", flat=True)
         )
-        for html in bodys:
-            render_bdy = render_mail_text(html, records)
-            attachments.append(
-                (
-                    "Document",
-                    generate_pdf(render_bdy, {}, path=False, title="Document").content,
-                    "application/pdf",
-                )
-            )
+        documents = [mail_document(render_mail_text(html, records)) for html in bodys]
+        if None in documents:
+            messages.error(request, no_document_message(candidate))
+            continue
+        attachments += [("Document", item, "application/pdf") for item in documents]
 
         render_bdy = render_mail_text(bdy, records)
         to = candidate.email

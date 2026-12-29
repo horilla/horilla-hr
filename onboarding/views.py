@@ -42,9 +42,10 @@ from base.backends import ConfiguredEmailBackend
 from base.mail_text import render_mail_text
 from base.methods import (
     closest_numbers,
-    generate_pdf,
     get_key_instances,
     get_pagination,
+    mail_document,
+    no_document_message,
     parse_id_list,
     sortby,
 )
@@ -918,18 +919,12 @@ def email_send(request):
             continue
 
         # Generate PDFs
-        for html in bodys:
-            render_bdy = render_mail_text(
-                html, {"instance": candidate, "self": request.user.employee_get}
-            )
-
-            attachments.append(
-                (
-                    "Document.pdf",
-                    generate_pdf(render_bdy, {}, path=False, title="Document").content,
-                    "application/pdf",
-                )
-            )
+        records = {"instance": candidate, "self": request.user.employee_get}
+        documents = [mail_document(render_mail_text(html, records)) for html in bodys]
+        if None in documents:
+            messages.error(request, no_document_message(candidate))
+            continue
+        attachments += [("Document.pdf", item, "application/pdf") for item in documents]
 
         # Create / reset portal
         token = secrets.token_hex(15)
