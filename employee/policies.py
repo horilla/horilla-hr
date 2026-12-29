@@ -38,6 +38,7 @@ from employee.models import (
 from horilla.company_scope import holds_everywhere, rows_or_own
 from horilla.decorators import hx_request_required, login_required, permission_required
 from horilla.http.response import HorillaRedirect
+from horilla.privilege import can_modify_employee_account
 from horilla_auth.models import HorillaUser
 from notifications.signals import notify
 
@@ -332,7 +333,7 @@ def remove_attachment(request):
         )
 
     ids = request.GET.getlist("ids")
-    PolicyMultipleFile.objects.filter(id__in=ids).delete()
+    policy.attachments.filter(id__in=ids).delete()
     messages.success(request, _("Attachment removed"))
     response = render(
         request,
@@ -496,6 +497,25 @@ def update_actions(request, action_id):
     return render(request, "disciplinary_actions/update_form.html", {"form": form})
 
 
+def _may_unblock(request, action_type, employees):
+    """
+    Ending a suspension or a dismissal gives the login back. That is a change of the
+    account, so the rule for changing accounts applies.
+    """
+    if action_type not in ("dismissal", "suspension"):
+        return True
+    for employee in employees:
+        account = employee.employee_user_id
+        if (
+            account is not None
+            and not account.is_active
+            and not can_modify_employee_account(request.user, employee)
+        ):
+            messages.error(request, _("Account has more privileges than yours."))
+            return False
+    return True
+
+
 @require_POST
 @login_required
 @hx_request_required
@@ -508,6 +528,9 @@ def remove_employee_disciplinary_action(request, action_id, emp_id):
         return HorillaRedirect(request)
 
     action_type = get_action_type_delete(dis_action.action)
+
+    if not _may_unblock(request, action_type, [employee]):
+        return HorillaRedirect(request)
 
     if action_type == "dismissal" or action_type == "suspension":
         emp = get_object_or_404(Employee, id=emp_id)
@@ -552,6 +575,8 @@ def delete_actions(request, action_id):
         return HorillaRedirect(request)
 
     action_type = get_action_type_delete(dis.action)
+    if not _may_unblock(request, action_type, dis.employee_id.all()):
+        return HorillaRedirect(request)
 
     for dis_emp in dis.employee_id.all():
 

@@ -816,7 +816,7 @@ class DisciplinaryActionAPIView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def put(self, request, pk):
-        if permission_check(request, "employee.add_disciplinaryaction") is False:
+        if permission_check(request, "employee.change_disciplinaryaction") is False:
             return Response({"error": _("No permission")}, status=401)
         disciplinary_action = self.get_object(pk)
         serializer = DisciplinaryActionSerializer(
@@ -828,7 +828,7 @@ class DisciplinaryActionAPIView(APIView):
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
     def delete(self, request, pk):
-        if permission_check(request, "employee.add_disciplinaryaction") is False:
+        if permission_check(request, "employee.delete_disciplinaryaction") is False:
             return Response({"error": _("No permission")}, status=401)
         disciplinary_action = self.get_object(pk)
         disciplinary_action.delete()
