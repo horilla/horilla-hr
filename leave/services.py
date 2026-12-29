@@ -716,7 +716,7 @@ def _approve_days(user, record):
         outcome.message = _("This request is not waiting for a decision.")
     elif days is None:
         outcome.message = _("The requested days must be more than zero.")
-    elif user is not None and not decide(user, stored, "approved"):
+    elif not decide(user, stored, "approved"):
         outcome.message = OWN_REQUEST
     if outcome.message:
         return outcome
@@ -761,11 +761,8 @@ def _take_allocation_back(record, days):
 
 
 @transaction.atomic
-def approve_allocation(allocation_request, user=None):
-    """
-    Approve a leave allocation request: its days are added to the balance of its employee, once. ``user`` is None in
-    the bulk form, whose view already refused the caller's own allocation.
-    """
+def approve_allocation(user, allocation_request):
+    """Approve a leave allocation request: its days are added to the balance of its employee, once."""
     return _approve_days(user, allocation_request)
 
 
@@ -777,7 +774,27 @@ def reject_allocation(user, allocation_request, reason=None):
 
 @transaction.atomic
 def approve_compensatory(user, compensatory_request):
-    """Approve a compensatory leave request: its days are added to the balance of its employee, once."""
+    """
+    Approve a compensatory leave request: its days are added to the balance of its employee, once. A day worked that
+    an approved request already counted is not counted again.
+    """
+    from employee.models import Employee
+
+    model = type(compensatory_request)
+    # The requests of one employee are decided one after the other.
+    _locked(Employee, compensatory_request.employee_id_id)
+    worked = model.attendance_id.through.objects.filter(
+        compensatoryleaverequest_id=compensatory_request.pk
+    ).values("attendance_id")
+    if (
+        model._base_manager.filter(status="approved", attendance_id__in=worked)
+        .exclude(pk=compensatory_request.pk)
+        .exists()
+    ):
+        return Decision(
+            record=compensatory_request,
+            message=_("This attendance is already converted to compensatory leave."),
+        )
     return _approve_days(user, compensatory_request)
 
 

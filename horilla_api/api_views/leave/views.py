@@ -2,7 +2,7 @@ import contextlib
 
 from django.contrib.auth.decorators import permission_required
 from django.contrib.auth.models import AnonymousUser
-from django.db.models import Count
+from django.db.models import Count, ProtectedError
 from django.http import Http404, QueryDict
 from django.utils import timezone
 from django.utils.decorators import method_decorator
@@ -532,8 +532,10 @@ class LeaveAllocationRequestGetUpdateDeleteAPIView(APIView):
     def delete(self, request, pk):
         allocation_request = self.get_leave_allocation_request(pk)
         if allocation_request.status == "requested":
-            allocation_request.delete()
-            return Response(status=200)
+            # Refused when it was approved in the meantime.
+            with contextlib.suppress(ProtectedError):
+                allocation_request.delete()
+                return Response(status=200)
         raise serializers.ValidationError({"error": _("Access Denied..")})
 
 
@@ -1069,7 +1071,6 @@ class LeaveCancellationDecisionAPIView(APIView):
             self.approve,
             request.user.employee_get,
             "" if self.approve else (reject_reason_from(request) or ""),
-            user=request.user,
         )
         if error:
             raise serializers.ValidationError(error)
@@ -1113,7 +1114,7 @@ class LeaveAllocationApproveAPIView(APIView):
     )
     def put(self, request, pk):
         leave_allocation_request = self.get_leave_allocation_request(pk)
-        decision = approve_allocation(leave_allocation_request, request.user)
+        decision = approve_allocation(request.user, leave_allocation_request)
         if not decision:
             raise serializers.ValidationError(decision.message)
         return Response(status=200)
@@ -1298,8 +1299,10 @@ class EmployeeLeaveAllocationUpdateDeleteAPIView(APIView):
     def delete(self, request, pk):
         allocation_request = self.get_allocation_request(request, pk)
         if allocation_request.status == "requested":
-            allocation_request.delete()
-            return Response(status=200)
+            # Refused when it was approved in the meantime.
+            with contextlib.suppress(ProtectedError):
+                allocation_request.delete()
+                return Response(status=200)
         raise serializers.ValidationError({"error": _("Access Denied..")})
 
 

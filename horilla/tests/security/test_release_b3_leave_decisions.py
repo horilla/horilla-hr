@@ -9,8 +9,13 @@ import json
 from types import SimpleNamespace
 from unittest import mock
 
+from django.contrib import admin
+from django.db.models import ProtectedError
+from django.test import RequestFactory
+
 from employee.models import EmployeeWorkInformation
-from horilla.tests.security.leave_case import SOON, LeaveDecisionCase
+from horilla.testkit.factories import make_attendance
+from horilla.tests.security.leave_case import SOON, TODAY, LeaveDecisionCase
 from leave.models import (
     AvailableLeave,
     CompensatoryLeaveRequest,
@@ -22,6 +27,7 @@ from leave.models import (
 )
 
 BULK = "/api/v1/leave/request-bulk-action/"
+BULK_ALLOCATION = "/leave/leave-allocation-request-bulk-create/"
 
 
 class ApproveTests(LeaveDecisionCase):
@@ -190,6 +196,31 @@ class ChainTests(LeaveDecisionCase):
             list(filter_conditional_leave_request(request)), [self.request]
         )
 
+    def test_other_days_or_another_person_ask_every_approver_again(self):
+        """No approval given for the request as it was counts for what it became."""
+        for change in ({"days": 4}, {"person": self.colleague}):
+            leave = self.chain(self.leave(self.report), self.manager, self.hr)
+            self.approve("manager_of_one", leave)
+            self.assertTrue(self.stages(leave)[0])
+            leave = LeaveRequest.objects.get(pk=leave.pk)
+            leave.description = "a corrected text"
+            leave.save()
+            self.assertEqual(self.stages(leave), [True, False])
+            if "days" in change:
+                leave.end_date += datetime.timedelta(days=change["days"])
+            else:
+                leave.employee_id = change["person"]
+            leave.save()
+            self.assertNotIn(True, self.stages(leave))
+            LeaveRequest._base_manager.filter(pk=leave.pk).delete()
+
+    def stages(self, leave):
+        return list(
+            LeaveRequestConditionApproval.objects.filter(leave_request_id=leave)
+            .order_by("sequence")
+            .values_list("is_approved", flat=True)
+        )
+
     def test_a_superuser_closes_every_stage(self):
         self.chain(self.request, self.hr, self.manager)
         self.approve("superuser", self.request)
@@ -212,7 +243,7 @@ class AllocationTests(LeaveDecisionCase):
         return f"/leave/leave-allocation-request-{action}/{allocation.pk}/"
 
     def test_two_approvals_give_the_days_once(self):
-        from leave.forms import LeaveAllocationBulkForm
+        from leave.services import approve_allocation
         from leave.views import _approve_leave_allocation
 
         allocation = self.allocation(self.report)
@@ -222,7 +253,7 @@ class AllocationTests(LeaveDecisionCase):
         request = SimpleNamespace(user=self.hr_user)
         self.assertTrue(_approve_leave_allocation(request, first))
         self.assertFalse(_approve_leave_allocation(request, second))
-        LeaveAllocationBulkForm._approve(object(), third)
+        self.assertFalse(approve_allocation(self.hr_user, third))
         self.assertEqual(
             (self.status(allocation), self.days(self.report)), ("approved", 12)
         )
@@ -264,6 +295,14 @@ class AllocationTests(LeaveDecisionCase):
         self.post("manager_of_one", self.url("approve", allocation))
         self.assertEqual(self.days(self.report, other), 2)
 
+    def test_an_allocation_approved_in_the_meantime_is_not_deleted(self):
+        allocation = self.allocation(self.report)
+        stale = LeaveAllocationRequest.objects.get(pk=allocation.pk)
+        self.post("hr_manager", self.url("approve", allocation))
+        with self.assertRaises(ProtectedError):
+            stale.delete()
+        self.assertEqual(self.status(allocation), "approved")
+
     def test_nobody_approves_an_own_allocation(self):
         for persona, person in (("hr_manager", self.hr), ("superuser", self.superuser)):
             allocation = self.allocation(person)
@@ -272,6 +311,71 @@ class AllocationTests(LeaveDecisionCase):
             self.assertEqual(
                 (self.status(allocation), self.days(person)), ("requested", 10)
             )
+
+
+class BulkAllocationTests(LeaveDecisionCase):
+    """Leave given to several people at once and approved with it."""
+
+    def allocate(self, persona, *employees, approve=True):
+        data = {
+            "leave_type_id": self.leave_type.pk,
+            "employee_id": [
+                employee if isinstance(employee, str) else str(employee.pk)
+                for employee in employees
+            ],
+            "requested_days": "3",
+            "description": "more",
+        }
+        if approve:
+            data["is_approved"] = "on"
+        return self.post(persona, BULK_ALLOCATION, **data)
+
+    def made(self):
+        return LeaveAllocationRequest.objects.count()
+
+    def test_other_people(self):
+        self.allocate("hr_manager", self.report, self.colleague)
+        self.assertEqual((self.days(self.report), self.days(self.colleague)), (13, 13))
+        self.allocate("manager_of_one", self.report)
+        self.assertEqual(self.days(self.report), 16)
+        self.assertEqual(self.made(), 3)
+
+    def test_not_oneself_however_the_number_is_written(self):
+        own = self.hr.pk
+        for written in (f"{own}", f" {own}", f"{own} ", f"0{own}", f"+{own}"):
+            self.allocate("hr_manager", self.report, written)
+            self.assertEqual(
+                (self.days(self.hr), self.days(self.report), self.made()),
+                (10, 10, 0),
+                repr(written),
+            )
+        # Asked for without the approval, it waits for somebody else.
+        self.allocate("hr_manager", self.hr, approve=False)
+        self.assertEqual((self.days(self.hr), self.made()), (10, 1))
+
+    def test_a_manager_only_for_the_own_people(self):
+        for other in (self.colleague, self.manager, f" {self.colleague.pk}"):
+            self.allocate("manager_of_one", self.report, other)
+            self.assertEqual((self.days(self.report), self.made()), (10, 0), other)
+
+    def test_a_superuser_may_and_it_is_recorded(self):
+        self.allocate("superuser", self.superuser, self.report)
+        self.assertEqual((self.days(self.superuser), self.days(self.report)), (13, 13))
+        for person, recorded in ((self.superuser, True), (self.report, False)):
+            record = LeaveAllocationRequest.objects.get(employee_id=person)
+            self.assertIs(self.recorded(record), recorded)
+
+    def test_all_of_them_or_none(self):
+        from leave.services import Decision, approve_allocation
+
+        def second_fails(user, record):
+            if record.employee_id == self.colleague:
+                return Decision(record=record, message="no")
+            return approve_allocation(user, record)
+
+        with mock.patch("leave.services.approve_allocation", second_fails):
+            self.allocate("hr_manager", self.report, self.colleague)
+        self.assertEqual((self.days(self.report), self.made()), (10, 0))
 
 
 class CompensatoryTests(LeaveDecisionCase):
@@ -332,6 +436,42 @@ class CompensatoryTests(LeaveDecisionCase):
         self.decide("hr_manager", "reject", record)
         self.assertEqual(
             (self.status(record), self.days(self.report, self.earned)), ("rejected", 5)
+        )
+
+    def test_a_day_worked_is_earned_once(self):
+        """Two requests over the same attendance: the second one gives nothing."""
+        self.give(self.report, self.earned, 0)
+        attendance = make_attendance(
+            employee=self.report, attendance_date=TODAY - datetime.timedelta(days=3)
+        )
+        first, second = self.earned_request(self.report), self.earned_request(
+            self.report
+        )
+        for record in (first, second):
+            record.attendance_id.add(attendance)
+        self.decide("hr_manager", "approve", first)
+        self.decide("hr_manager", "approve", second)
+        self.assertEqual(
+            (self.status(first), self.status(second)), ("approved", "requested")
+        )
+        self.assertEqual(self.days(self.report, self.earned), 2)
+        # Once the first one is given back, the day can be earned with the second.
+        self.decide("hr_manager", "reject", first)
+        self.decide("hr_manager", "approve", second)
+        self.assertEqual(self.status(second), "approved")
+        self.assertEqual(self.days(self.report, self.earned), 2)
+
+    def test_a_request_approved_in_the_meantime_is_not_deleted(self):
+        record = self.earned_request(self.report)
+        stale = CompensatoryLeaveRequest.objects.get(pk=record.pk)
+        self.decide("hr_manager", "approve", record)
+        with self.assertRaises(ProtectedError):
+            stale.delete()
+        self.assertEqual(self.status(record), "approved")
+        waiting = self.earned_request(self.report)
+        waiting.delete()
+        self.assertFalse(
+            CompensatoryLeaveRequest.objects.filter(pk=waiting.pk).exists()
         )
 
     def test_what_the_allowance_does_not_cover_comes_from_the_carry_forward(self):
@@ -470,3 +610,27 @@ class PageTests(LeaveDecisionCase):
                 body = self.actions("hr_manager", record, column)
                 self.assertEqual("request-approve/" in body, offered, column)
                 self.assertEqual("request-reject/" in body, offered, column)
+
+
+class AdminSiteTests(LeaveDecisionCase):
+    """The admin site has no way round the decision, which also moves the balance."""
+
+    def page(self, model):
+        request = RequestFactory().get("/")
+        request.user = self.super_user
+        return admin.site._registry[model], request
+
+    def test_the_state_of_a_request_is_only_read(self):
+        for model in (LeaveRequest, LeaveAllocationRequest, CompensatoryLeaveRequest):
+            page, request = self.page(model)
+            self.assertIn("status", page.get_readonly_fields(request), model)
+
+    def test_a_decided_leave_is_neither_edited_nor_deleted(self):
+        page, request = self.page(LeaveRequest)
+        approved = self.leave(self.report, "approved")
+        waiting = self.leave(self.report, start=SOON + datetime.timedelta(days=5))
+        for record, allowed in ((approved, False), (waiting, True)):
+            self.assertIs(page.has_change_permission(request, record), allowed)
+            self.assertIs(page.has_delete_permission(request, record), allowed)
+        page.delete_queryset(request, LeaveRequest.objects.all())
+        self.assertEqual(list(LeaveRequest.objects.all()), [approved])

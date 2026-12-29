@@ -1667,7 +1667,7 @@ def _decide_cancellation(request, id, approve, reason=""):
     if denied:
         return denied
     leave_request, error = decide_leave_cancellation(
-        id, approve, request.user.employee_get, reason, user=request.user
+        id, approve, request.user.employee_get, reason
     )
     if error:
         return _cancellation_response(request, "error", error)
@@ -4537,7 +4537,7 @@ def _approve_leave_allocation(request, leave_allocation_request):
     balance and notify them. The decision is false unless it was still waiting.
     Shared by the single and the bulk approve views.
     """
-    decision = approve_allocation(leave_allocation_request, request.user)
+    decision = approve_allocation(request.user, leave_allocation_request)
     if not decision:
         return decision
     with contextlib.suppress(Exception):

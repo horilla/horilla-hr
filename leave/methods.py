@@ -345,17 +345,15 @@ def request_leave_cancellation(leave_request_id, reason, employee):
     return leave_request, None
 
 
-def decide_leave_cancellation(
-    leave_request_id, approve, employee, reason="", user=None
-):
+def decide_leave_cancellation(leave_request_id, approve, employee, reason=""):
     """
     Approve or reject a pending cancellation request.
 
     Approve: the leave becomes "cancelled" and its approved days go back to the
     employee's balance (the same refund a rejection makes). Reject: the leave
     returns to "approved", dates and allocation untouched. Locked rows make
-    concurrent decisions apply only once. With ``user``, the decision of a
-    superuser on an own request is recorded.
+    concurrent decisions apply only once. ``employee`` is the one who decides:
+    not on an own request, and that of a superuser is recorded.
     Returns (leave_request, error_message); error_message is None on success.
     """
     from django.db import transaction
@@ -377,8 +375,8 @@ def decide_leave_cancellation(
             return leave_request, _(
                 "This leave request has no pending cancellation request."
             )
-        if user is not None and not decide(
-            user,
+        if not decide(
+            employee.employee_user_id,
             leave_request,
             "cancellation approved" if approve else "cancellation rejected",
         ):
