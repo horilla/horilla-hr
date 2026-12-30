@@ -134,6 +134,18 @@
             {% trans "Pending Leaves Requests" %} : {{ pending_requests }}
         </div>
     {% endif %}
+    {% if too_long %}
+        <div
+            class="leave-count-badge text-xs font-bold"
+            style="
+                width: 100%;
+                background-color: rgba(229, 79, 56, 0.17);
+                border: 2px solid hsl(8, 77%, 56%);
+            "
+        >
+            {{ too_long }}
+        </div>
+    {% endif %}
     {% if zero_requested_days %}
         <div
             id="zeroLeaveDaysWarning"

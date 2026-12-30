@@ -14,9 +14,11 @@ from django.views.decorators.http import require_http_methods
 
 from employee.models import Employee
 from horilla.company_scope import scope_kept
+from horilla.date_range import chart_period
 from horilla.decorators import hx_request_required, login_required
 from horilla.error_text import error_text
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import limit
 from report.access import (
     company_id_from_request,
     user_can_export_report,
@@ -26,7 +28,7 @@ from report.access import (
 from report.company_context import company_letterhead
 from report.data_permissions import work_where_all_held
 from report.delivery import compute_schedule_anchor
-from report.engine import filters_from_request
+from report.engine import filters_from_request, read_day
 from report.export import export_csv, export_pdf, export_xlsx
 from report.filter_schema import build_filter_options, build_filter_schema
 from report.forms import DAY_OF_MONTH_CHOICES, WEEKDAY_CHOICES
@@ -91,19 +93,22 @@ def _validate_custom_period(request):
     preset = (request.GET.get("period_preset") or "").lower()
     if preset != "custom":
         return None
-    from datetime import date
 
     raw_from = (request.GET.get("from_date") or "").strip()
     raw_to = (request.GET.get("to_date") or "").strip()
     if not raw_from or not raw_to:
         return _("Please select both a Start Date and an End Date.")
     try:
-        start = date.fromisoformat(raw_from)
-        end = date.fromisoformat(raw_to)
+        start = read_day(raw_from)
+        end = read_day(raw_to)
     except ValueError:
         return _("Please enter valid dates.")
     if end < start:
         return _("End Date cannot be earlier than Start Date.")
+    if chart_period(start, end) != (start, end):
+        return _("Please choose a period of at most %(days)s days.") % {
+            "days": limit("HORILLA_MAX_PERIOD_DAYS")
+        }
     return None
 
 

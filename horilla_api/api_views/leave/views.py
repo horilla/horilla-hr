@@ -33,6 +33,7 @@ from leave.methods import (
     decide_leave_cancellation,
     effective_requested_days,
     filter_conditional_leave_request,
+    leave_too_long,
     may_see_leave_balance,
     request_leave_cancellation,
 )
@@ -86,6 +87,8 @@ class EmployeeLeaveForecastAPIView(APIView):
             errors["start_date"] = [_("A start date (YYYY-MM-DD) is required.")]
         elif end < start:
             errors["end_date"] = [_("End date should not be less than start date.")]
+        elif leave_too_long(start, end):
+            errors["end_date"] = [leave_too_long(start, end)]
         start_breakdown = params.get("start_date_breakdown", "full_day")
         end_breakdown = params.get("end_date_breakdown", "full_day")
         for field, value in (

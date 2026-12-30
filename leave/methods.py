@@ -4,9 +4,12 @@ import pandas as pd
 from django.apps import apps
 from django.db.models import Q
 from django.utils import timezone
+from django.utils.translation import gettext as _
 
+from base.models import Holidays
 from employee.models import Employee
 from horilla.methods import get_horilla_model_class
+from horilla.upload_limits import limit
 
 
 def exclude_disabled_compensatory_leave(queryset):
@@ -37,6 +40,39 @@ def calculate_requested_days(
     end_day_value = 1 if end_date_breakdown == "full_day" else 0.5
 
     return middle_days + start_day_value + end_day_value
+
+
+def leave_too_long(start_date, end_date):
+    """
+    The message for a leave that is longer than HORILLA_MAX_PERIOD_DAYS, else None.
+    Its days are looked at one by one, for the holidays, the days off and the clashes.
+    """
+    most = limit("HORILLA_MAX_PERIOD_DAYS")
+    if start_date and end_date and (end_date - start_date).days >= most:
+        return _("A leave can be at most %(days)s days long.") % {"days": most}
+    return None
+
+
+def holiday_names_between(start_date, end_date, employee=None):
+    """The names of the holidays of these days, in the order of the days, each once."""
+    holidays = Holidays.objects.filter(
+        Q(start_date__lte=end_date, end_date__gte=start_date) | Q(recurring=True)
+    )
+    if employee is not None:
+        holidays = holidays.filter(Q(is_specific=False) | Q(employees=employee))
+    holidays = list(holidays if holidays.ordered else holidays.order_by("pk"))
+    names = []
+    for i in range((end_date - start_date).days + 1):
+        day = start_date + timedelta(days=i)
+        for holiday in holidays:
+            first = holiday.start_date
+            if first <= day <= (holiday.end_date or date.min) or (
+                holiday.recurring and (first.month, first.day) == (day.month, day.day)
+            ):
+                if holiday.name not in names:
+                    names.append(holiday.name)
+                break
+    return names
 
 
 def holiday_dates_list(holidays):
