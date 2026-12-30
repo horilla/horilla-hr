@@ -8,6 +8,17 @@ from rest_framework.settings import api_settings
 
 from horilla_api.schema import OrderedTagSchemaGenerator
 
+
+class DocumentationPermission(permissions.BasePermission):
+    """Staff accounts and superusers, who need not be staff here."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user and user.is_authenticated and (user.is_superuser or user.is_staff)
+        )
+
+
 # Create schema view for Swagger and ReDoc
 schema_view = get_schema_view(
     openapi.Info(
@@ -22,7 +33,7 @@ schema_view = get_schema_view(
     permission_classes=(
         (permissions.AllowAny,)
         if settings.HORILLA_API_DOCS_PUBLIC
-        else (permissions.IsAdminUser,)
+        else (DocumentationPermission,)
     ),
     # A signed-in administrator opens the pages in the browser, without a token.
     authentication_classes=(

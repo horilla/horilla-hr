@@ -122,8 +122,9 @@ class OpenPagesTests(SecurityProofCase):
                 self.assertIn(answer.status_code, (401, 403), (name, persona))
         schema = reverse("schema-json", args=[".json"])
         self.assertIn(self.client_as(None).get(schema).status_code, (401, 403))
-        self.super_user.is_staff = True
-        self.super_user.save()
+        type(self.super_user).objects.filter(pk=self.super_user.pk).update(
+            is_staff=False
+        )
         page = self.client_as("superuser").get(reverse("schema-swagger-ui"))
         self.assertEqual(page.status_code, 200)
 

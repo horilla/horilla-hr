@@ -10,7 +10,7 @@ The API documentation is available at the following URLs:
 - **ReDoc**: `/api/redoc/` - Clean, responsive documentation for easier reading
 - **JSON Schema**: `/api/swagger.json` - Raw schema for integration with other tools
 
-A signed-in administrator (staff account) can open them. Set `HORILLA_API_DOCS_PUBLIC=True`
+A signed-in administrator (superuser or staff account) can open them. Set `HORILLA_API_DOCS_PUBLIC=True`
 to open them to everybody, for example on a development server.
 
 ## Features
