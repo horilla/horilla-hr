@@ -4,8 +4,8 @@ accessibility/middlewares.py
 
 from django.core.cache import cache
 
+from accessibility.accessibility import accessibility_features
 from accessibility.methods import check_is_accessible
-from accessibility.models import ACCESSBILITY_FEATURE
 
 ACCESSIBILITY_CACHE_USER_KEYS = {}
 
@@ -13,7 +13,7 @@ ACCESSIBILITY_CACHE_USER_KEYS = {}
 def update_accessibility_cache(cache_key, request):
     """Cache for get all the queryset"""
     feature_accessible = {}
-    for accessibility, _display in ACCESSBILITY_FEATURE:
+    for accessibility, _display in accessibility_features():
         feature_accessible[accessibility] = check_is_accessible(
             accessibility, cache_key, getattr(request.user, "employee_get")
         )

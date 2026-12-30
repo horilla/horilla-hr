@@ -57,7 +57,6 @@ from rest_framework_simplejwt.exceptions import AuthenticationFailed, TokenError
 from rest_framework_simplejwt.tokens import UntypedToken
 
 import horilla.client_ip as client_address
-from accessibility.accessibility import ACCESSBILITY_FEATURE
 from accessibility.models import DefaultAccessibility
 from base import request_decisions
 from base.backends import ConfiguredEmailBackend
@@ -7107,22 +7106,16 @@ def enable_profile_edit_feature(request):
         else:
             ProfileEditFeature.objects.create(is_enabled=enabled)
 
-        if enabled and not feature:
-            DefaultAccessibility.objects.create(
-                feature="profile_edit", filter={"feature": ["profile_edit"]}
-            )
-        else:
-            if feature is not None:
-                feature.delete()
-                messages.info(
-                    request, _("Profile edit accessibility feature has been removed.")
-                )
-
         if enabled:
-            if not any(item[0] == "profile_edit" for item in ACCESSBILITY_FEATURE):
-                ACCESSBILITY_FEATURE.append(("profile_edit", _("Profile Edit Access")))
-        else:
-            ACCESSBILITY_FEATURE.pop()
+            if feature is None:
+                DefaultAccessibility.objects.create(
+                    feature="profile_edit", filter={"feature": ["profile_edit"]}
+                )
+        elif feature is not None:
+            feature.delete()
+            messages.info(
+                request, _("Profile edit accessibility feature has been removed.")
+            )
 
         messages.success(
             request,

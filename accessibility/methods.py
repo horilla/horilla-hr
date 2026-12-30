@@ -6,7 +6,7 @@ import logging
 
 from django.core.cache import cache
 
-from accessibility.accessibility import ACCESSBILITY_FEATURE
+from accessibility.accessibility import accessibility_features
 from accessibility.filters import AccessibilityFilter
 from accessibility.models import DefaultAccessibility
 from horilla.horilla_middlewares import _thread_locals
@@ -44,7 +44,7 @@ def update_employee_accessibility_cache(cache_key, employee):
     Cache for get all the queryset
     """
     feature_accessible = {}
-    for accessibility, _display in ACCESSBILITY_FEATURE:
+    for accessibility, _display in accessibility_features():
         feature_accessible[accessibility] = check_is_accessible(
             accessibility, cache_key, employee
         )
