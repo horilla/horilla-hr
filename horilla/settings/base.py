@@ -549,6 +549,10 @@ AUDITLOG_EXCLUDE_TRACKING_MODELS = (
 )
 
 EMAIL_BACKEND = "base.backends.ConfiguredEmailBackend"
+# A WhatsApp message that arrives later than this after it was sent is not handled.
+WHATSAPP_MESSAGE_MAX_HOURS = env.int("WHATSAPP_MESSAGE_MAX_HOURS", default=24)
+# Only for horilla.backends.ZimbraBackend: check the certificate of the mail server.
+ZIMBRA_VERIFY_TLS = env.bool("ZIMBRA_VERIFY_TLS", default=True)
 
 # Opens the first-run setup in the browser. Production has no default; the Docker
 # container makes one when it is not set (see horilla/startup_secrets.py).
@@ -717,6 +721,10 @@ APPS = [
 AUTH_LDAP_SERVER_URI = env("AUTH_LDAP_SERVER_URI", default="ldap://127.0.0.1:389")
 AUTH_LDAP_BIND_DN = env("AUTH_LDAP_BIND_DN", default="cn=admin,dc=horilla,dc=com")
 AUTH_LDAP_BIND_PASSWORD = env("AUTH_LDAP_BIND_PASSWORD", default="")
+# The certificate of an ldaps:// server is checked by the import commands. Name
+# the authority of an own certificate here, or switch the check off on purpose.
+LDAP_VERIFY_TLS = env.bool("LDAP_VERIFY_TLS", default=True)
+LDAP_CA_CERT_FILE = env("LDAP_CA_CERT_FILE", default="")
 
 AUTH_LDAP_USER_ATTR_MAP = {
     "first_name": "givenName",

@@ -9,11 +9,12 @@ Passwords are never imported: existing Horilla passwords are left untouched.
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from ldap3 import ALL, Connection, Server
+from ldap3 import ALL, Connection, Server, Tls
 from ldap3.core.exceptions import LDAPException
 
 from employee.models import Employee
 from horilla.login_address import SYSTEM, change_login_address, find_directory_employee
+from horilla_ldap.connection import server_tls
 from horilla_ldap.models import LDAPSettings
 
 SEARCH_FILTER = "(objectClass=inetOrgPerson)"
@@ -60,7 +61,7 @@ class Command(BaseCommand):
 
         try:
             connection = Connection(
-                Server(ldap_server, get_info=ALL),
+                Server(ldap_server, get_info=ALL, tls=server_tls(Tls, ldap_server)),
                 user=bind_dn,
                 password=bind_password,
             )

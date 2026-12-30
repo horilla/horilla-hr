@@ -5,6 +5,7 @@ from django.db import transaction
 
 from employee.models import Employee
 from horilla.login_address import SYSTEM, change_login_address, find_directory_employee
+from horilla_ldap.connection import tls_options
 from horilla_ldap.models import LDAPSettings
 
 
@@ -37,6 +38,22 @@ class Command(BaseCommand):
 
         try:
             connection = ldap.initialize(server_uri)
+            tls = tls_options(server_uri)
+            if tls:
+                connection.set_option(
+                    ldap.OPT_X_TLS_REQUIRE_CERT,
+                    (
+                        ldap.OPT_X_TLS_DEMAND
+                        if tls["validate"]
+                        else ldap.OPT_X_TLS_NEVER
+                    ),
+                )
+                if tls["ca_certs_file"]:
+                    connection.set_option(
+                        ldap.OPT_X_TLS_CACERTFILE, tls["ca_certs_file"]
+                    )
+                # The options above take effect with a new context.
+                connection.set_option(ldap.OPT_X_TLS_NEWCTX, 0)
             connection.simple_bind_s(bind_dn, bind_password)
 
             search_filter = "(objectClass=inetOrgPerson)"
