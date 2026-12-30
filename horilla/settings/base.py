@@ -355,7 +355,7 @@ CONTENT_SECURITY_POLICY_REPORT_ONLY = {
     ],
     "img-src": ["'self'", "data:", "blob:", "https://ui-avatars.com"],
     "media-src": ["'self'", "blob:"],
-    "frame-src": ["'self'", "blob:"],
+    "frame-src": ["'self'", "blob:", "https://www.openstreetmap.org"],
     "connect-src": [
         "'self'",
         "https://cdn.jsdelivr.net",

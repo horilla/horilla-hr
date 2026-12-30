@@ -101,7 +101,10 @@ class PolicyHeaderTests(SecurityProofCase):
             self.assertIn("https://bucket.s3.eu-west-1.amazonaws.com", policy[name])
             self.assertNotIn("X=1", policy[name])
         self.assertNotIn("amazonaws", policy["script-src"])
-        self.assertNotIn("//", self.policy(page("/media/file"))["frame-src"])
+        self.assertEqual(
+            self.policy(page("/media/file"))["frame-src"].split(),
+            settings.CONTENT_SECURITY_POLICY_REPORT_ONLY["frame-src"],
+        )
 
     @override_settings(CONTENT_SECURITY_POLICY_REPORT_ONLY={}, PERMISSIONS_POLICY="")
     def test_the_settings_switch_them_off(self):
