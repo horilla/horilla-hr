@@ -12,8 +12,9 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Any, Dict
 
-import requests
 from requests.auth import HTTPDigestAuth
+
+from .connections import DeviceSession, device_url
 
 key_map = {
     "AttendanceState": "attendance_state",
@@ -101,10 +102,9 @@ class DahuaAPI:
     """
 
     def __init__(self, ip: str, username: str, password: str):
-        # self.base_url = f"http://{ip}/cgi-bin/"
-        self.base_url = f"{ip}/cgi-bin/"
+        self.base_url = f"{device_url(ip)}/cgi-bin/"
         self.auth = HTTPDigestAuth(username, password)
-        self.session = requests.Session()
+        self.session = DeviceSession()
         self.session.auth = self.auth
 
     def parse_response(self, response):

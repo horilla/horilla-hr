@@ -3,11 +3,13 @@
 import contextlib
 from unittest import mock
 
-from django.apps import apps
+from django.apps import AppConfig, apps
 from django.contrib import admin
-from django.test import RequestFactory, modify_settings, override_settings
+from django.test import RequestFactory, override_settings
 from django.urls import reverse
 
+from biometric import views
+from biometric.connections import DeviceConnectionError
 from biometric.forms import BiometricDeviceForm
 from biometric.models import BiometricDevices
 from horilla.tests.security.base import SecurityProofCase
@@ -22,12 +24,14 @@ def optional_outlook():
 
         yield AzureApi
         return
-    with mock.patch("outlook_auth.apps.OutlookAuthConfig.ready"), modify_settings(
-        INSTALLED_APPS={"append": "outlook_auth"}
-    ):
+    # Added to the registry for this block only, so that no other test sees it.
+    config = AppConfig.create("outlook_auth")
+    config.apps, config.models = apps, apps.all_models["outlook_auth"]
+    with mock.patch.dict(apps.app_configs, {"outlook_auth": config}):
         from outlook_auth.models import AzureApi
 
         yield AzureApi
+    apps.clear_cache()
 
 
 OLD_URL = "https://93.184.216.34/api"
@@ -52,6 +56,8 @@ class SignInCase(SecurityProofCase):
             api_key="KEY-OLD",
             api_secret="SECRET-OLD",
             api_token="TOKEN-OLD",
+            api_expires="2099-01-01T00:00:00+00:00",
+            scheduler_duration="00:30",
             company_id=self.company_a,
         )
         self.data = {
@@ -161,6 +167,109 @@ class AnvizSignInTests(SignInCase):
         self.assertEqual(self.http.call_count, 0)
 
 
+class SavedTokenTests(SignInCase):
+    """The token of a sign-in belongs to the address and the keys it was made with."""
+
+    def device_now(self):
+        return BiometricDevices.objects.get(pk=self.device.pk)
+
+    def test_another_type_with_a_new_address_has_no_token(self):
+        for make in (self.make_form, self.make_admin_form):
+            with self.subTest(form=make.__name__):
+                BiometricDevices.objects.filter(pk=self.device.pk).update(
+                    machine_type="anviz",
+                    api_url=OLD_URL,
+                    api_token="TOKEN-OLD",
+                    is_scheduler=True,
+                )
+                form = make(
+                    machine_type="etimeoffice",
+                    api_url=NEW_URL,
+                    bio_password="pw",
+                    is_scheduler="on",
+                )
+                self.assertTrue(form.is_valid(), form.errors)
+                form.save()
+                device = self.device_now()
+                self.assertEqual((device.api_url, device.is_scheduler), (NEW_URL, True))
+                self.assertFalse(device.api_token or device.api_expires, "kept")
+                views.anviz_biometric_attendance_scheduler(device.pk)
+                self.assertEqual(self.http.call_count, 0)
+
+    def test_every_writer_passes_the_rule(self):
+        for name, value in (
+            ("api_url", NEW_URL),
+            ("anviz_request_id", "request-2"),
+            ("api_key", "K2"),
+            ("machine_type", "cosec"),
+        ):
+            for options in ({}, {"update_fields": [name]}):
+                with self.subTest(field=name, **options):
+                    BiometricDevices.objects.filter(pk=self.device.pk).update(
+                        api_token="TOKEN-OLD", api_expires="2099-01-01"
+                    )
+                    device = self.device_now()
+                    before = getattr(device, name)
+                    setattr(device, name, value)
+                    device.save(**options)
+                    device = self.device_now()
+                    self.assertFalse(device.api_token or device.api_expires, "kept")
+                    setattr(device, name, before)
+                    device.save()
+
+    def test_a_new_sign_in_is_kept(self):
+        for make in (self.make_form, self.make_admin_form):
+            BiometricDevices.objects.filter(pk=self.device.pk).update(
+                api_url=OLD_URL, api_token="TOKEN-OLD"
+            )
+            form = make(api_url=NEW_URL, api_key="K2", api_secret="S2")
+            self.assertTrue(form.is_valid(), form.errors)
+            form.save()
+            self.assertTrue(self.device_now().api_token == "TOKEN-NEW")
+
+    def test_control_an_unrelated_change_keeps_the_token(self):
+        device = self.device_now()
+        device.name, device.device_direction = "Front door", "in"
+        device.save()
+        with self.assertNumQueries(1):
+            device.save(update_fields=["name"])
+        self.assertTrue(self.device_now().api_token == "TOKEN-OLD")
+
+    def fetch(self):
+        """The tokens that a scheduled fetch sends for the list of punches."""
+        BiometricDevices.objects.filter(pk=self.device.pk).update(is_scheduler=True)
+        self.http.reset_mock()
+        views.anviz_biometric_attendance_scheduler(self.device.pk)
+        bodies = [call.kwargs["json"] for call in self.http.call_args_list]
+        return [body["authorize"]["token"] for body in bodies if "authorize" in body]
+
+    def test_control_a_scheduled_fetch_uses_the_saved_token(self):
+        self.assertTrue(self.fetch() == ["TOKEN-OLD"])
+        self.assertEqual(self.http.call_count, 1)
+
+    def test_a_fetch_without_a_valid_token_signs_in_first(self):
+        for values in (
+            {"api_token": None, "api_expires": None},
+            {"api_token": "", "api_expires": ""},
+            {"api_token": "TOKEN-OLD", "api_expires": "2020-01-01T00:00:00+00:00"},
+        ):
+            BiometricDevices.objects.filter(pk=self.device.pk).update(**values)
+            self.assertTrue(self.fetch() == ["TOKEN-NEW"])
+            self.assertTrue(self.device_now().api_token == "TOKEN-NEW")
+
+    def test_a_fetch_that_gets_no_token_stops(self):
+        BiometricDevices.objects.filter(pk=self.device.pk).update(api_token=None)
+        self.http.return_value = answer(body={"payload": {"message": "AUTH_ERROR"}})
+        with self.assertRaisesMessage(DeviceConnectionError, "API credentials"):
+            self.fetch()
+        self.assertEqual(self.http.call_count, 1)
+        page = self.client_as("superuser").post(
+            reverse("biometric-device-fetch-logs", args=[self.device.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertLess(page.status_code, 400)
+
+
 class DeviceAddressTests(SignInCase):
     def test_a_new_machine_address_does_not_get_the_saved_password(self):
         for kind, name in (
@@ -201,10 +310,14 @@ class OtherServiceTests(SecurityProofCase):
             ):
                 api = AzureApi(pk=1, token={"access_token": "A"}, is_primary=True)
                 setattr(api, field, value)
+                api._state.adding = False
                 with self.subTest(field=field), mock.patch.object(
                     AzureApi, "objects"
-                ) as rows, mock.patch("django.db.models.Model.save") as save:
-                    rows.filter.return_value.first.return_value = saved
+                ), mock.patch(
+                    "horilla.encrypted_fields._saved_row", return_value=saved
+                ), mock.patch(
+                    "django.db.models.Model.save"
+                ) as save:
                     api.save()
                     self.assertEqual(save.call_count, 1)
                     self.assertEqual(api.token, {"access_token": "A"} if kept else {})

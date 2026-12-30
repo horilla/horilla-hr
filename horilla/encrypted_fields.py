@@ -76,6 +76,37 @@ def matches_secret(stored, given):
     )
 
 
+def _saved_row(record):
+    return type(record)._base_manager.filter(pk=record.pk).first()
+
+
+def end_sign_in_on_change(record, watched, sign_in, update_fields=None):
+    """
+    For ``save()`` of a record that keeps the token of a sign-in: the token
+    belongs to the address and the keys it was made with. When one of the
+    ``watched`` fields differs from the saved row, the values of the sign-in are
+    emptied, unless a new sign-in has just replaced them.
+
+    ``sign_in`` maps each field of the sign-in to its empty value, the token
+    first. Returns the ``update_fields`` to save.
+    """
+    if record._state.adding or (
+        update_fields is not None and not set(watched) & set(update_fields)
+    ):
+        return update_fields
+    saved = _saved_row(record)
+    token = next(iter(sign_in))
+    if (
+        saved is None
+        or getattr(saved, token) != getattr(record, token)
+        or all(getattr(saved, name) == getattr(record, name) for name in watched)
+    ):
+        return update_fields
+    for name, empty in sign_in.items():
+        setattr(record, name, empty)
+    return None if update_fields is None else {*update_fields, *sign_in}
+
+
 def masked(value):
     """
     What the audit log records for a secret: always the same text, so neither a

@@ -21,6 +21,7 @@ from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_widgets.forms import default_select_option_template
 
 from .anviz import sign_in
+from .connections import DeviceConnectionError, check_device_address, check_service_url
 from .models import BiometricDevices, BiometricEmployees, validate_schedule_time_format
 
 logger = logging.getLogger(__name__)
@@ -37,15 +38,31 @@ def device_uses_secret(values, name):
     return name in SECRETS_OF_TYPE.get(values.get("machine_type"), ("bio_password",))
 
 
-class AnvizSignInMixin:
+class DeviceConnectionMixin:
     """
-    Signs in to the Anviz service with the values of a form that was accepted.
+    Checks the address of the device. Then, for an Anviz device, signs in to the Anviz service with the values of a form that was accepted.
     Nothing is sent while the values are still being checked: a refused form can
     hold a new address beside the saved keys.
     """
 
+    def _check_address(self):
+        """The address of a device can be a device; see biometric/connections.py."""
+        kind = self.instance.machine_type
+        name = "api_url" if kind == "anviz" else "machine_ip"
+        address = self.cleaned_data.get(name)
+        if not address or kind not in ("zk", "cosec", "dahua", "anviz"):
+            return
+        try:
+            if kind == "anviz":
+                check_service_url(address)
+            else:
+                check_device_address(address, http=kind != "zk")
+        except DeviceConnectionError as error:
+            self.add_error(name, str(error))
+
     def _post_clean(self):
         super()._post_clean()
+        self._check_address()
         if self.errors or self.instance.machine_type != "anviz":
             return
         try:
@@ -65,7 +82,7 @@ class AnvizSignInMixin:
             )
 
 
-class BiometricDeviceForm(AnvizSignInMixin, KeepSavedSecretsMixin, ModelForm):
+class BiometricDeviceForm(DeviceConnectionMixin, KeepSavedSecretsMixin, ModelForm):
     """
     Form for creating and updating biometric device configurations.
 

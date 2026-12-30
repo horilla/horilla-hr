@@ -8,8 +8,9 @@ into Python datetime objects for further processing.
 
 from datetime import datetime
 
-import requests
 from requests.auth import HTTPBasicAuth
+
+from .connections import DeviceSession
 
 
 class ETimeOfficeAPI:
@@ -88,8 +89,8 @@ class ETimeOfficeAPI:
             }
 
         url = f"{self.base_url}{endpoint}?Empcode={emp_code}&FromDate={from_date}&ToDate={to_date}"
-        response = requests.get(
-            url, auth=HTTPBasicAuth(self.username, self.password), timeout=20
+        response = DeviceSession(timeout=20).get(
+            url, auth=HTTPBasicAuth(self.username, self.password)
         )
         return self._convert_punch_dates(response.json())
 

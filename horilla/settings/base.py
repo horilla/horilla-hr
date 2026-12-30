@@ -573,6 +573,23 @@ COMPANY_SCOPED_PERMISSIONS = env.bool("COMPANY_SCOPED_PERMISSIONS", default=True
 HORILLA_ALLOW_PYTHON_TAX_FORMULAS = env.bool(
     "HORILLA_ALLOW_PYTHON_TAX_FORMULAS", default=False
 )
+
+# Attendance devices (biometric/connections.py, biometric/punches.py).
+# Names, addresses or networks that are always accepted as a device, for example
+# a tunnel that ends on this server (127.0.0.1).
+BIOMETRIC_ALLOWED_HOSTS = env.list("BIOMETRIC_ALLOWED_HOSTS", default=[])
+# Accept devices on public addresses only. Off: a device in the office network
+# (10.x, 192.168.x) is normal.
+BIOMETRIC_BLOCK_PRIVATE_ADDRESSES = env.bool(
+    "BIOMETRIC_BLOCK_PRIVATE_ADDRESSES", default=False
+)
+# Devices reached over https:// whose certificate is not checked (self-signed).
+BIOMETRIC_UNVERIFIED_TLS_HOSTS = env.list("BIOMETRIC_UNVERIFIED_TLS_HOSTS", default=[])
+# A punch may be this many minutes ahead of the server's clock, and at most this
+# many days old. Any other punch is written to the log and not saved.
+BIOMETRIC_PUNCH_FUTURE_MINUTES = env.int("BIOMETRIC_PUNCH_FUTURE_MINUTES", default=10)
+BIOMETRIC_PUNCH_MAX_DAYS = env.int("BIOMETRIC_PUNCH_MAX_DAYS", default=366)
+
 # Installation intelligence (docs/installation-intelligence.md).
 # Usage reports: sent only after a superuser accepts the terms and privacy screen at first
 # login. HORILLA_TELEMETRY=False forbids them and hides that screen.

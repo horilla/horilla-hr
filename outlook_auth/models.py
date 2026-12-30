@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from base.models import Company
+from horilla.encrypted_fields import end_sign_in_on_change
 from horilla_views.cbv_methods import render_template
 from outlook_auth.methods import sec_to_hm
 
@@ -47,14 +48,12 @@ class AzureApi(models.Model):
     last_refreshed = models.DateTimeField(null=True, editable=False)
 
     def save(self, *args, **kwargs):
-        # The token of the sign-in belongs to the addresses it was made for.
-        saved = AzureApi.objects.filter(pk=self.pk).first() if self.pk else None
-        if saved and any(
-            getattr(saved, name) != getattr(self, name)
-            for name in ("outlook_token_url", "outlook_api_endpoint")
-        ):
-            self.token = {}
-            self.last_refreshed = None
+        kwargs["update_fields"] = end_sign_in_on_change(
+            self,
+            ("outlook_token_url", "outlook_api_endpoint"),
+            {"token": {}, "last_refreshed": None},
+            kwargs.get("update_fields"),
+        )
         if self.is_primary:
             AzureApi.objects.filter(is_primary=True).update(is_primary=False)
         elif not AzureApi.objects.filter(is_primary=True).first():

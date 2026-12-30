@@ -16,7 +16,7 @@ from django.utils.translation import gettext_lazy as _
 from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company
 from employee.models import Employee
-from horilla.encrypted_fields import EncryptedTextField
+from horilla.encrypted_fields import EncryptedTextField, end_sign_in_on_change
 from horilla.models import HorillaModel
 from horilla_views.cbv_methods import render_template
 
@@ -226,6 +226,16 @@ class BiometricDevices(HorillaModel):
         """
         url = f"https://ui-avatars.com/api/?name={self.name}&background=random"
         return url
+
+    def save(self, *args, **kwargs):
+        """The Anviz token is never used with another address, key or type."""
+        kwargs["update_fields"] = end_sign_in_on_change(
+            self,
+            ("machine_type", "api_url", "anviz_request_id", "api_key", "api_secret"),
+            {"api_token": None, "api_expires": None},
+            kwargs.get("update_fields"),
+        )
+        super().save(*args, **kwargs)
 
     def clean_fields(self, exclude=None):
         """
