@@ -10,6 +10,9 @@ The API documentation is available at the following URLs:
 - **ReDoc**: `/api/redoc/` - Clean, responsive documentation for easier reading
 - **JSON Schema**: `/api/swagger.json` - Raw schema for integration with other tools
 
+A signed-in administrator (staff account) can open them. Set `HORILLA_API_DOCS_PUBLIC=True`
+to open them to everybody, for example on a development server.
+
 ## Features
 
 - **Interactive Documentation**: Test API endpoints directly from the browser
@@ -62,7 +65,7 @@ For paginated list views:
 ## Testing Documentation
 
 1. Start the development server
-2. Navigate to `/api/swagger/` or `/api/redoc/`
+2. Sign in as an administrator and navigate to `/api/swagger/` or `/api/redoc/`
 3. Verify all endpoints are properly documented
 4. Test authentication flows
 5. Check that all modules are properly organized

@@ -575,6 +575,10 @@ HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS = env.int(
     "HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS", default=3
 )
 
+# The API documentation (/api/swagger/, /api/redoc/) is for signed-in administrators.
+# True opens it to everybody, for a development server.
+HORILLA_API_DOCS_PUBLIC = env.bool("HORILLA_API_DOCS_PUBLIC", default=False)
+
 # Installation intelligence (docs/installation-intelligence.md).
 # Usage reports: sent only after a superuser accepts the terms and privacy screen at first
 # login. HORILLA_TELEMETRY=False forbids them and hides that screen.
