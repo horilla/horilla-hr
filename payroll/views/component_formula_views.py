@@ -324,6 +324,12 @@ LIBRARY_RETURN_TO = {
 }
 
 
+def library_return_to(request, usual):
+    """The ``from`` value of ``request`` when it is one of LIBRARY_RETURN_TO, else ``usual``."""
+    value = request.GET.get("from")
+    return value if value in LIBRARY_RETURN_TO else usual
+
+
 @login_required
 @hx_request_required
 @permission_required("payroll.add_allowance")
@@ -344,7 +350,7 @@ def component_library_picker(request):
             "rows": library_rows(titles),
             # Which page opened it, so loading returns there instead of always
             # landing on Allowances.
-            "return_to": request.GET.get("from", "allowance"),
+            "return_to": library_return_to(request, "allowance"),
         },
     )
 

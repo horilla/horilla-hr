@@ -561,8 +561,10 @@ class ProgressTests(Fixture):
 
         self.batch.refresh_from_db()
         self.assertEqual(self.batch.progress_state, PayrollBatch.FAILED)
-        self.assertIn("database gone", self.batch.last_error)
-        self.assertContains(response, "database gone")
+        # The person reads that it stopped; the details are in the log.
+        self.assertTrue(self.batch.last_error)
+        self.assertNotIn("database gone", self.batch.last_error)
+        self.assertContains(response, self.batch.last_error)
 
 
 class StatusTests(Fixture):

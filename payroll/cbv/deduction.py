@@ -17,6 +17,7 @@ from horilla_views.generic.cbv.views import (
 from payroll.filters import DeductionFilter
 from payroll.forms.component_forms import DeductionForm
 from payroll.models.models import Deduction
+from payroll.views.component_formula_views import library_return_to
 
 
 @method_decorator(login_required, name="dispatch")
@@ -48,7 +49,7 @@ class DeductionNav(HorillaNavView):
             # component returns there rather than always landing on
             # Allowances. Both standalone pages and the two
             # payroll-settings tabs share these navs.
-            library_from = self.request.GET.get("from") or "deduction"
+            library_from = library_return_to(self.request, "deduction")
             # Same chooser as the Allowances nav -- it covers both kinds, and
             # a deduction like PF or GOSI is the more error-prone half.
             self.actions = [

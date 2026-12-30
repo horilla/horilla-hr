@@ -27,6 +27,7 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.company_scope import holds_permission_on
 from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.error_text import error_text
 from payroll.methods.component_engine import accumulate, new_context, record
 from payroll.methods.component_formula import ComponentFormulaError
 from payroll.methods.employer_cost import employer_amount
@@ -118,7 +119,7 @@ def _amount_for(
             )
         )
     except Exception as exc:  # a formula that does not evaluate, say
-        return None, str(exc) or str(_("Could not be worked out"))
+        return None, error_text(exc) or str(_("Could not be worked out"))
     return amount, None
 
 

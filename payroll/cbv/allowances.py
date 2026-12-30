@@ -23,6 +23,7 @@ from horilla_views.generic.cbv.views import (
 from payroll.filters import AllowanceFilter
 from payroll.forms.component_forms import AllowanceForm
 from payroll.models.models import Allowance
+from payroll.views.component_formula_views import library_return_to
 
 
 @method_decorator(login_required, name="dispatch")
@@ -227,7 +228,7 @@ class AllowanceNavView(HorillaNavView):
             # component returns there rather than always landing on
             # Allowances. Both standalone pages and the two
             # payroll-settings tabs share these navs.
-            library_from = self.request.GET.get("from") or "allowance"
+            library_from = library_return_to(self.request, "allowance")
             # The ready-made components. Offered beside Create rather than
             # instead of it: HRA, PF, GOSI and the rest are the same handful
             # every company builds by hand, and the rate or the base is easy

@@ -348,7 +348,8 @@ class GenerationTests(Fixture):
         failed = batch.lines.filter(status=PayrollBatchLine.FAILED)
         self.assertEqual(failed.count(), 1)
         self.assertEqual(failed.first().employee_id, target)
-        self.assertIn("boom", failed.first().message)
+        self.assertTrue(failed.first().message)
+        self.assertNotIn("boom", failed.first().message)
         self.assertEqual(batch.payslips.count(), 2)
 
 

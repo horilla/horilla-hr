@@ -61,6 +61,7 @@ from horilla.export_safety import safe_frame, safe_text_cell
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.methods import dynamic_attr, get_horilla_model_class, get_urlencode
+from horilla.posted_ids import parse_posted_id_list
 from horilla.write_rules import own_write_rule
 
 # from leave.models import AvailableLeave
@@ -848,10 +849,10 @@ def generate_payslip(request):
                 contract = Contract.objects.filter(
                     employee_id=employee, contract_status="active"
                 ).first()
-                if start_date < contract.contract_start_date:
-                    start_date = contract.contract_start_date
+                # The days of this employee only; the next one has the whole period again.
+                employee_start = max(start_date, contract.contract_start_date)
 
-                if end_date < start_date:
+                if end_date < employee_start:
                     messages.error(
                         request, _(f"{employee}'s contract has not started yet.")
                     )
@@ -861,7 +862,7 @@ def generate_payslip(request):
                 try:
                     payslip = payroll_calculation(
                         employee,
-                        start_date,
+                        employee_start,
                         end_date,
                         month_summary=att_summary.get(employee.pk, dict({})),
                     )
@@ -2177,9 +2178,11 @@ def reimbursement_individual_view(request, instance_id):
     if not can_view_reimbursement(request.user, reimbursement):
         return handle_no_permission(request)
     requests_ids_json = request.GET.get("instances_ids")
+    previous_id = next_id = instance_id
     if requests_ids_json:
-        requests_ids = json.loads(requests_ids_json)
-        previous_id, next_id = closest_numbers(requests_ids, instance_id)
+        previous_id, next_id = closest_numbers(
+            parse_posted_id_list(requests_ids_json), instance_id
+        )
     context = {
         "reimbursement": reimbursement,
         "instances_ids": requests_ids_json,
