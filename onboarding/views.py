@@ -59,7 +59,7 @@ from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
-from horilla.upload_limits import sized_files
+from horilla.upload_limits import UploadRefused, check_photo, sized_files
 from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
@@ -1309,12 +1309,17 @@ def profile_view(request, token):
     if request.method == "POST":
         profile = request.FILES.get("profile")
         if profile is not None:
-            candidate.profile = profile
-            candidate.save()
-            onboarding_portal.profile = profile
-            onboarding_portal.count = 2
-            onboarding_portal.save(update_fields=["profile", "count"])
-            messages.success(request, _("Profile picture updated successfully.."))
+            try:
+                check_photo(profile)
+            except UploadRefused as refused:
+                messages.error(request, str(refused))
+            else:
+                candidate.profile = profile
+                candidate.save()
+                onboarding_portal.profile = profile
+                onboarding_portal.count = 2
+                onboarding_portal.save(update_fields=["profile", "count"])
+                messages.success(request, _("Profile picture updated successfully.."))
     return render(
         request,
         "onboarding/profile_view.html",
