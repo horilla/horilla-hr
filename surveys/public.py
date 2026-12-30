@@ -102,8 +102,25 @@ def _close_response(response, invitation, survey, now):
     )
 
 
+def _without_trace(draft):
+    """
+    The answers of a draft in rows of their own, and the draft gone: its number was
+    connected with a name for as long as it was a draft.
+    """
+    fresh = SurveyResponse._base_manager.create(survey_id=draft.survey_id)
+    answers = SurveyAnswer._base_manager.filter(response=draft)
+    SurveyAnswer._base_manager.bulk_create(
+        SurveyAnswer(response=fresh, question_id=question, value=value)
+        for question, value in answers.values_list("question_id", "value")
+    )
+    SurveyResponse._base_manager.filter(pk=draft.pk).delete()
+    return fresh
+
+
 def _submit(response, invitation, survey):
     now = timezone.now()
+    if survey.is_anonymous:
+        response = _without_trace(response)
     if _close_response(response, invitation, survey, now) != 1:
         raise ResponseNotClosed(f"survey {survey.pk}: the response was not closed")
     SurveyInvitation._base_manager.filter(pk=invitation.pk).update(

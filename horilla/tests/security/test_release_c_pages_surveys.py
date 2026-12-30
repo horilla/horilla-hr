@@ -249,6 +249,18 @@ class OtherCompanySelectedTests(SurveyCase):
         self.invitation.refresh_from_db()
         self.assertTrue(self.invitation.submitted())
 
+    def test_a_submitted_answer_has_no_number_of_its_draft(self):
+        self.person.post(self.url + "?autosave=1", self.values("half done"))
+        clear_selected_company()
+        draft = SurveyResponse._base_manager.get().pk
+        numbers = set(SurveyAnswer._base_manager.values_list("pk", flat=True))
+        self.person.post(self.url, self.values())
+        clear_selected_company()
+        self.assertNotEqual(SurveyResponse._base_manager.get().pk, draft)
+        answers = SurveyAnswer._base_manager.all()
+        self.assertEqual(set(answers.values_list("value", flat=True)), {"words", 40})
+        self.assertFalse(numbers & set(answers.values_list("pk", flat=True)))
+
     def test_nothing_is_submitted_when_the_answer_cannot_be_closed(self):
         self.person.post(self.url + "?autosave=1", self.values("half done"))
         with mock.patch("surveys.public._close_response", return_value=0):
