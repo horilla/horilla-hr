@@ -12,6 +12,7 @@ by ``safe_tax_code``, so both sides have one set of rules.
 """
 
 import json
+import os
 import sys
 
 # Ceiling on anything that can manufacture a long iteration. A tax formula
@@ -129,39 +130,16 @@ def unpack(packed):
     }.get(kind, OtherValue)(text)
 
 
-def _limit_process(memory_mb, seconds):
-    """Give up what a formula does not need. A system may not offer all of it."""
-    try:
-        import resource
-    except ImportError:  # Windows
-        return
-    for name, most in (
-        ("RLIMIT_AS", memory_mb * 1024 * 1024),
-        # The timer is exact; this holds even if it were stopped.
-        ("RLIMIT_CPU", int(seconds) + 2),
-        ("RLIMIT_CORE", 0),
-        ("RLIMIT_FSIZE", 0),
-        ("RLIMIT_NPROC", 0),
-        ("RLIMIT_NOFILE", 0),
-    ):
-        try:
-            kind = getattr(resource, name)
-            _soft, hard = resource.getrlimit(kind)
-            if hard != resource.RLIM_INFINITY:
-                most = min(most, hard)
-            resource.setrlimit(kind, (most, most))
-        except (AttributeError, ValueError, OSError):
-            continue
+def _limits():
+    """horilla/process_limits.py, by its path: this process has no project to import."""
+    from importlib.machinery import SourceFileLoader
+    from types import ModuleType
 
-
-def _start_timer(seconds):
-    """The system ends this process after so many seconds, whatever it does."""
-    import signal
-
-    if hasattr(signal, "setitimer"):
-        signal.signal(signal.SIGALRM, signal.SIG_DFL)
-        signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGALRM})
-        signal.setitimer(signal.ITIMER_REAL, seconds)
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    path = os.path.join(root, "horilla", "process_limits.py")
+    module = ModuleType("process_limits")
+    SourceFileLoader("process_limits", path).exec_module(module)
+    return module
 
 
 def _evaluate(code, income):
@@ -188,9 +166,10 @@ def _evaluate(code, income):
 def main():
     order = json.loads(sys.stdin.buffer.read())
     income = unpack(order["income"])
-    _start_timer(order["seconds"])
+    limits = _limits()
+    limits.start_timer(order["seconds"])
     # Last: no module can be opened after this.
-    _limit_process(order["memory_mb"], order["seconds"])
+    limits.limit_process(order["memory_mb"], order["seconds"])
     try:
         answer = {"result": pack(_evaluate(order["code"], income))}
     except Exception as error:  # noqa: BLE001 - the caller shows it

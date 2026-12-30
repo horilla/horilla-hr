@@ -23,7 +23,6 @@ from urllib.parse import parse_qs
 
 import phonenumbers
 import pycountry
-import pymupdf  # type: ignore
 import spacy
 from dateutil import parser as dateutil_parser
 from django.contrib import messages
@@ -168,7 +167,12 @@ from recruitment.models import (
     StageFiles,
     StageNote,
 )
-from recruitment.resume_pdf import MOST_TEXT, may_read_resume, open_resume
+from recruitment.resume_pdf import (
+    MOST_TEXT,
+    may_read_resume,
+    read_resume,
+    stored_resume_texts,
+)
 from recruitment.views.linkedin import delete_post, post_recruitment_in_linkedin
 from recruitment.views.paginator_qry import paginator_qry
 
@@ -4190,38 +4194,14 @@ def extract_text_with_font_info(pdf):
     Args:
         pdf (): pdf file to extract text from
     """
-    with open_resume(pdf) as doc:
-        return _text_with_font_info(doc)
-
-
-def _text_with_font_info(doc):
-    text_info = []
-    length = 0
-
-    for page in doc:
-        # Without the pictures of the page: only its text is used.
-        blocks = page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]
-        for block in blocks:
-            try:
-                for line in block["lines"]:
-                    for span in line["spans"]:
-                        length += len(span["text"])
-                        if length > MOST_TEXT:
-                            return text_info
-                        text_info.append(
-                            {
-                                "text": span["text"],
-                                "font_size": span["size"],
-                                "capitalization": sum(
-                                    1 for c in span["text"] if c.isupper()
-                                )
-                                / len(span["text"]),
-                            }
-                        )
-            except:
-                pass
-
-    return text_info
+    return [
+        {
+            "text": text,
+            "font_size": size,
+            "capitalization": sum(1 for c in text if c.isupper()) / len(text),
+        }
+        for text, size in read_resume(pdf, fonts=True, most_text=MOST_TEXT)
+    ]
 
 
 def rank_text(text_info):
@@ -4808,17 +4788,7 @@ def extract_words_from_pdf(pdf_file):
         pdf_file: pdf file
 
     """
-    text_chunks = []
-    length = 0
-
-    with open_resume(pdf_file) as pdf_document:
-        for page in pdf_document:
-            text_chunks.append(page.get_text())
-            length += len(text_chunks[-1])
-            if length > MOST_TEXT:
-                break
-
-    return "\n".join(text_chunks)[:MOST_TEXT].lower()
+    return read_resume(pdf_file, most_text=MOST_TEXT).lower()
 
 
 def skill_match_count(text, skills, threshold=85):
@@ -4860,6 +4830,7 @@ def matching_resumes(request, rec_id):
         return handle_no_permission(request)
     cache_key = f"matching_resumes_{rec_id}"
     ranked_resumes = CACHE.get(cache_key)
+    unread = 0
     if ranked_resumes is None:
         skills = recruitment.skills.values_list("title", flat=True)
         resumes = recruitment.resume.all()
@@ -4867,12 +4838,11 @@ def matching_resumes(request, rec_id):
         is_candidate_ids = set(is_candidate.values_list("id", flat=True))
 
         resume_ranks = []
-        for resume in resumes:
-            try:
-                text = extract_words_from_pdf(resume.file)
-            except (UploadRefused, OSError):
-                # Listed as one to look at by hand; the others are still ranked.
+        for resume, text in stored_resume_texts(resumes):
+            if text is None:
+                unread += 1
                 text = ""
+            text = text.lower()
             matching_skills_count = skill_match_count(text, skills)
 
             file_name = re.sub(
@@ -4905,7 +4875,8 @@ def matching_resumes(request, rec_id):
         )
 
         ranked_resumes = non_candidate_resumes + candidate_resumes
-        CACHE.set(cache_key, ranked_resumes, timeout=900)
+        if not unread:
+            CACHE.set(cache_key, ranked_resumes, timeout=900)
 
     return render(
         request,
@@ -4913,6 +4884,7 @@ def matching_resumes(request, rec_id):
         {
             "matched_resumes": ranked_resumes,
             "rec_id": rec_id,
+            "unread": unread,
         },
     )
 

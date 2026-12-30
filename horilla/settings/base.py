@@ -636,6 +636,11 @@ HORILLA_FACE_CHECKS_PER_MINUTE = env.int("HORILLA_FACE_CHECKS_PER_MINUTE", defau
 HORILLA_FACE_GUIDES_PER_MINUTE = env.int("HORILLA_FACE_GUIDES_PER_MINUTE", default=300)
 # How many resumes one person may have read for the application form in a minute.
 HORILLA_RESUME_READS_PER_MINUTE = env.int("HORILLA_RESUME_READS_PER_MINUTE", default=20)
+# The text of a resume is read in a process of its own that ends after so many seconds
+# or at so much memory (Linux). The second time is for a whole list of resumes.
+HORILLA_RESUME_SECONDS = env.float("HORILLA_RESUME_SECONDS", default=5.0)
+HORILLA_RESUME_LIST_SECONDS = env.float("HORILLA_RESUME_LIST_SECONDS", default=15.0)
+HORILLA_RESUME_MEMORY_MB = env.int("HORILLA_RESUME_MEMORY_MB", default=512)
 # A data import that was not finished: after this many hours the uploaded sheet
 # and the corrections made to it are deleted.
 HORILLA_IMPORT_KEEP_HOURS = env.int("HORILLA_IMPORT_KEEP_HOURS", default=24)
