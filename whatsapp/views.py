@@ -26,6 +26,7 @@ from horilla.decorators import (
     login_required,
     permission_required,
 )
+from horilla.encrypted_fields import matches_secret
 from horilla.horilla_middlewares import _thread_locals
 from notifications.signals import notify
 from whatsapp.flows import (
@@ -152,7 +153,7 @@ def _webhook_signature_valid(request, credentials):
     expected = hmac.new(
         secret.encode("utf-8"), request.body, hashlib.sha256
     ).hexdigest()
-    if not hmac.compare_digest(expected, header[len("sha256=") :].strip()):
+    if not matches_secret(expected, header[len("sha256=") :].strip()):
         logger.warning("WhatsApp webhook rejected: signature mismatch.")
         return False
     return True
@@ -176,8 +177,9 @@ def whatsapp(request):
             return HttpResponse(status=403)
         token = request.GET.get("hub.verify_token")
         challenge = request.GET.get("hub.challenge")
-        if token == credentials.meta_webhook_token:
-            return HttpResponse(challenge, status=200)
+        if not matches_secret(credentials.meta_webhook_token, token):
+            return HttpResponse(status=403)
+        return HttpResponse(challenge or "", content_type="text/plain")
 
     if request.method == "POST":
         credentials = WhatsappCredientials.objects.first()

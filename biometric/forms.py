@@ -20,6 +20,17 @@ from horilla_widgets.forms import default_select_option_template
 
 from .models import BiometricDevices, BiometricEmployees, validate_schedule_time_format
 
+# The other fields are hidden for the type, so nobody could fill them in.
+SECRETS_OF_TYPE = {
+    "zk": ("zk_password",),
+    "anviz": ("api_key", "api_secret"),
+}
+
+
+def device_uses_secret(values, name):
+    """Whether a device with the posted ``values`` needs this secret typed in."""
+    return name in SECRETS_OF_TYPE.get(values.get("machine_type"), ("bio_password",))
+
 
 class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
     """
@@ -33,12 +44,6 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
 
     secret_fields = ("zk_password", "bio_password", "api_key", "api_secret")
     secret_destinations = ("machine_ip", "api_url")
-    # The other fields are hidden for the type, so nobody could fill them in.
-    secrets_of_type = {
-        "zk": ("zk_password",),
-        "anviz": ("api_key", "api_secret"),
-    }
-
     cols = {
         "name": 12,
         "machine_type": 12,
@@ -86,8 +91,7 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
             company_widget.option_template_name = default_select_option_template
 
     def secret_in_use(self, name):
-        machine_type = self.cleaned_data.get("machine_type")
-        return name in self.secrets_of_type.get(machine_type, ("bio_password",))
+        return device_uses_secret(self.cleaned_data, name)
 
 
 class BiometricDeviceSchedulerForm(ModelForm):

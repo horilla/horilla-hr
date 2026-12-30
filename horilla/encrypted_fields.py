@@ -16,6 +16,8 @@ made from SECRET_KEY); reading the attribute gives the secret, as before.
 the data migration of an existing column.
 """
 
+import hmac
+
 from django import forms
 from django.core.exceptions import FieldError
 from django.core.validators import MaxLengthValidator
@@ -59,6 +61,28 @@ def unreadable_secrets(instance):
         if isinstance(field, EncryptedTextField)
         and is_unreadable(getattr(instance, field.attname))
     ]
+
+
+def matches_secret(stored, given):
+    """
+    Whether ``given``, a text from a request, is the stored secret. Nothing
+    matches a secret that is empty or cannot be decrypted.
+    """
+    if not stored or not given:
+        return False
+    return hmac.compare_digest(
+        str(stored).encode("utf-8", "surrogatepass"),
+        str(given).encode("utf-8", "surrogatepass"),
+    )
+
+
+def masked(value):
+    """
+    What the audit log records for a secret: always the same text, so neither a
+    part of the value nor its length. "None" and empty stay, to show that a
+    secret was set or removed.
+    """
+    return value if value in ("", "None") else "********"
 
 
 def encrypted_field_names(model):

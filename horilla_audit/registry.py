@@ -86,6 +86,7 @@ def _register(model, fields):
     if fields:
         kwargs["include_fields"] = list(fields)
     kwargs["mask_fields"] = encrypted_field_names(model)
+    kwargs["mask_callable"] = "horilla.encrypted_fields.masked"
     try:
         # auditlog.register no-ops silently if already registered, but we
         # unregister first to allow field-set updates to take effect.

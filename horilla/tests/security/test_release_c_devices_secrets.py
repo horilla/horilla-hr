@@ -8,7 +8,7 @@ from django.apps import apps
 from django.core import serializers
 from django.core.exceptions import FieldError
 from django.db import connection
-from django.test import override_settings
+from django.test import RequestFactory, override_settings
 from django.utils import timezone
 
 from biometric.forms import BiometricDeviceForm
@@ -136,26 +136,147 @@ class StoredSecretTests(SecurityProofCase):
             item.save()
         self.assertEqual(LDAPSettings.objects.get().bind_password, SECRET)
 
-    def test_the_audit_log_masks_an_encrypted_field(self):
+    def test_the_audit_log_tells_nothing_of_an_encrypted_field(self):
         from auditlog.models import LogEntry
         from auditlog.registry import auditlog
 
         from horilla_audit import registry
 
-        registry._register(LDAPSettings, [])
-        try:
-            row = LDAPSettings.objects.create(bind_password=SECRET)
-            row.bind_password = "MARK-other-secret"
-            row.save()
-            entries = LogEntry.objects.get_for_object(row)
-            self.assertEqual(entries.count(), 2)
-            for entry in entries:
-                self.assertNotIn(SECRET, f"{entry.changes} {entry.serialized_data}")
-                self.assertNotIn(
-                    "MARK-other-secret", f"{entry.changes} {entry.serialized_data}"
+        def assert_clean(entry, *secrets):
+            text = f"{entry.changes} {entry.serialized_data}"
+            parts = {"enc1:"} | {
+                secret[start : start + 4]
+                for secret in secrets
+                for start in range(len(secret) - 3)
+            }
+            self.assertFalse(
+                any(part in text for part in parts), "a part of a secret is logged"
+            )
+
+        old, new = "Zq7!Xv9#Kw3$Jy5%", "Bn2&Gh8*Tm4(Rd6)Ls1="
+        for record, fields in list(self.records().items()):
+            model = type(record)
+            ordinary = next(
+                field.name
+                for field in model._meta.concrete_fields
+                if field.name in ("base_dn", "name", "client_id", "gdrive_folder_id")
+                or field.name == "meta_business_id"
+            )
+            registry._register(model, [])
+            try:
+                row = copy.copy(record)
+                # some of these tables hold one row only
+                model._base_manager.filter(pk=record.pk).delete()
+                row.pk = None
+                row._state.adding = True
+                for field in fields:
+                    setattr(row, field, old)
+                setattr(row, ordinary, "ordinary-1")
+                if model is GoogleCredential:
+                    row.employee_id = self.manager
+                row.save()
+                for field in fields:
+                    setattr(row, field, new)
+                setattr(row, ordinary, "ordinary-2")
+                row.save()
+                key = row.pk
+                row.delete()
+                row.pk = key
+                entries = LogEntry.objects.get_for_model(model).filter(
+                    object_pk=str(key)
                 )
-        finally:
-            auditlog.unregister(LDAPSettings)
+                self.assertEqual(
+                    sorted(entries.values_list("action", flat=True)), [0, 1, 2]
+                )
+                for entry in entries:
+                    with self.subTest(model=model._meta.label, action=entry.action):
+                        assert_clean(entry, old, new)
+                        # The change itself, and every ordinary field, is recorded.
+                        self.assertTrue(set(fields) <= set(entry.changes))
+                        self.assertIn("ordinary-", str(entry.changes[ordinary]))
+                        self.assertIn(
+                            "ordinary-", entry.serialized_data["fields"][ordinary]
+                        )
+            finally:
+                auditlog.unregister(model)
+
+    def test_the_audit_log_shows_that_a_secret_was_set_or_removed(self):
+        from horilla.encrypted_fields import masked
+
+        self.assertEqual((masked("None"), masked("")), ("None", ""))
+        self.assertEqual({masked("a"), masked("b" * 90)}, {"********"})
+
+
+class UnreadableAndMovedTests(SecurityProofCase):
+    """A secret that cannot be read follows the same rule as one that can."""
+
+    OTHER_KEY = override_settings(SECRET_KEY="another-key-of-this-installation")
+
+    def setUp(self):
+        self.device = BiometricDevices.objects.create(
+            name="Door",
+            machine_type="cosec",
+            machine_ip="10.0.0.5",
+            port=80,
+            bio_username="admin",
+            bio_password=SECRET,
+            api_key=SECRET,
+        )
+        self.kept_key = stored(self.device, "api_key")
+
+    def posted(self, **data):
+        return {
+            "name": "Door",
+            "machine_type": "cosec",
+            "machine_ip": "10.0.0.5",
+            "port": 80,
+            "bio_username": "admin",
+            "device_direction": "system",
+            "company_id": self.company_a.pk,
+            **data,
+        }
+
+    def form(self, **data):
+        device = BiometricDevices.objects.get(pk=self.device.pk)
+        return BiometricDeviceForm(self.posted(**data), instance=device)
+
+    def admin_form(self, **data):
+        from django.contrib import admin
+
+        request = RequestFactory().get("/")
+        request.user = self.super_user
+        device = BiometricDevices.objects.get(pk=self.device.pk)
+        page = admin.site._registry[BiometricDevices]
+        form = page.get_form(request, device, change=True)
+        # shown by this page only
+        data["scheduler_duration"] = "01:00"
+        return form(self.posted(**data), instance=device)
+
+    def check(self, make):
+        with self.OTHER_KEY:
+            form = make(name="Front door", bio_password="typed")
+            self.assertTrue(form.is_valid(), form.errors)
+            form.save()
+            self.assertEqual(stored(self.device, "api_key"), self.kept_key)
+
+            form = make(machine_ip="10.0.0.9")
+            self.assertFalse(form.is_valid())
+            self.assertEqual(set(form.errors), {"bio_password"})
+            self.assertIn("The address changed", str(form.errors))
+
+            form = make(machine_ip="10.0.0.9", bio_password="typed-again")
+            self.assertTrue(form.is_valid(), form.errors)
+            form.save()
+            self.assertFalse(stored(self.device, "api_key"), "still stored")
+        # with the former key back, nothing old goes to the new address
+        device = BiometricDevices.objects.get(pk=self.device.pk)
+        self.assertFalse(device.bio_password or device.api_key, "still stored")
+
+    def test_the_form(self):
+        self.check(self.form)
+
+    def test_the_admin_page(self):
+        self.check(self.admin_form)
 
 
 class ChangedKeyTests(SecurityProofCase):
