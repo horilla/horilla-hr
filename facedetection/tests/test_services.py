@@ -122,6 +122,7 @@ class PolicyTests(FaceTestBase):
         self.assertTrue(services.face_required_for(self.fresh(self.alice)))
 
     def test_web_is_blocked_only_when_the_company_says_so_and_face_applies(self):
+        self.set_policy(block_web_checkin=False)
         self.assertFalse(services.web_checkin_blocked(self.fresh(self.alice)))
         self.set_policy(block_web_checkin=True)
         self.assertTrue(services.web_checkin_blocked(self.fresh(self.alice)))

@@ -79,7 +79,7 @@ class FaceDetection(models.Model):
         ),
     )
     block_web_checkin = models.BooleanField(
-        default=False,
+        default=True,
         verbose_name=_("Turn Off Web Check-In For Face Users"),
         help_text=_(
             "When On, Employees Who Must Verify Their Face Can Only Punch From The Mobile App."

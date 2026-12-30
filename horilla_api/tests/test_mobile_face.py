@@ -366,6 +366,7 @@ class WebBlockTests(FaceApiBase):
         self.assertIsNone(self.web(self.manager_user))
 
     def test_off_means_off(self):
+        self.set_policy(block_web_checkin=False)
         self.assertIsNone(self.web(self.user))
 
 
