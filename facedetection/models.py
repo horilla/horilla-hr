@@ -1,4 +1,3 @@
-import os
 import secrets
 
 from django.core.exceptions import ValidationError
@@ -142,9 +141,8 @@ class EmployeeFaceDetection(models.Model):
 
 @receiver(post_delete, sender=EmployeeFaceDetection)
 def delete_image_file(sender, instance, **kwargs):
-    if instance.image and instance.image.path:
-        if os.path.isfile(instance.image.path):
-            os.remove(instance.image.path)
+    if instance.image:
+        instance.image.delete(save=False)
 
 
 class FaceRegistrationRequest(models.Model):
@@ -198,8 +196,8 @@ class FaceRegistrationRequest(models.Model):
 
 @receiver(post_delete, sender=FaceRegistrationRequest)
 def delete_pending_image(sender, instance, **kwargs):
-    if instance.image and instance.image.path and os.path.isfile(instance.image.path):
-        os.remove(instance.image.path)
+    if instance.image:
+        instance.image.delete(save=False)
 
 
 class EmployeeFacePolicy(models.Model):

@@ -353,6 +353,9 @@ class RegistrationAuthorizeAPIView(FaceAPIView):
     the registration is finished and the new status comes back; without it, a one-time grant for the employee.
     """
 
+    # a password can be tried here, so it has the limit of the sign-in
+    throttle_scope = "login"
+
     def post(self, request):
         employee = self.employee(request)
         row = _assisted_policy(employee)
@@ -388,10 +391,13 @@ class RegistrationAuthorizeAPIView(FaceAPIView):
             request=request._request, username=username, password=password
         )
         manager = getattr(manager_user, "employee_get", None) if manager_user else None
-        if manager is None:
+        # one answer for both: whether a password is right is told to nobody but a manager of this employee
+        if manager is None or not services.can_authorize(manager, employee):
             return Response(
                 {
-                    "error": _("The Manager's Sign-In Details Are Not Correct."),
+                    "error": _(
+                        "The Sign-In Details Are Not Correct, Or This Person Cannot Authorize You."
+                    ),
                     "code": "invalid_credentials",
                 },
                 status=403,

@@ -155,9 +155,6 @@ REST_FRAMEWORK = {
         # Export and import walk whole tables and build files; a handful a
         # minute is well past what a person does.
         "bulk": env("THROTTLE_BULK", default="6/min"),
-        # Photos for face recognition. A registration sends one request, a
-        # punch one or two; each decodes up to three photos.
-        "face": env("THROTTLE_FACE", default="20/min"),
     },
 }
 
@@ -589,6 +586,8 @@ HORILLA_TAX_FORMULA_MEMORY_MB = env.int("HORILLA_TAX_FORMULA_MEMORY_MB", default
 # Every one can be set as an environment variable of the same name.
 for _name, _default in UPLOAD_LIMITS.items():
     globals()[_name] = env.int(_name, default=_default)
+# Face checks of one person in a minute (registration, punches): 0 is no limit.
+HORILLA_FACE_CHECKS_PER_MINUTE = env.int("HORILLA_FACE_CHECKS_PER_MINUTE", default=20)
 # How many resumes one person may have read for the application form in a minute.
 HORILLA_RESUME_READS_PER_MINUTE = env.int("HORILLA_RESUME_READS_PER_MINUTE", default=20)
 # A data import that was not finished: after this many hours the uploaded sheet
@@ -801,3 +800,4 @@ if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         scope: None for scope in REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
     }
+    HORILLA_FACE_CHECKS_PER_MINUTE = 0
