@@ -9,9 +9,10 @@ from typing import Any
 from django.conf import settings
 from django.contrib import messages
 from django.core import serializers
+from django.core.exceptions import ValidationError
 from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
-from django.urls import reverse, reverse_lazy
+from django.urls import reverse_lazy
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.views import View
@@ -329,7 +330,13 @@ class LoadAutomationsView(View):
                 title=automation_obj.title
             ).exists():
                 automation_obj.pk = None
-                automation_obj.save()
+                try:
+                    automation_obj.save()
+                except ValidationError as error:
+                    messages.error(
+                        request, f"{automation_obj.title}: {' '.join(error.messages)}"
+                    )
+                    continue
 
                 messages.success(
                     request,

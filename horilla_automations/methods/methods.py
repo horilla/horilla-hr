@@ -244,6 +244,18 @@ def split_query_string(query_string):
     return result
 
 
+def split_condition(query_string):
+    """The parts of a saved condition; the form prefixes the names it posts."""
+    return split_query_string((query_string or "").replace("automation_multiple_", ""))
+
+
+def compared_fields(conditions):
+    """The field each part of a condition looks at."""
+    return [
+        values[0] for part in conditions if (values := part.getlist("condition")[:1])
+    ]
+
+
 def evaluate_condition(value1, operator_str, value2):
     op_func = operator_map.get(operator_str)
     if op_func is None:

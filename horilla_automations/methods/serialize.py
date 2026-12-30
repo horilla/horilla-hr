@@ -39,9 +39,11 @@ def get_related_model_fields(model):
     return fields
 
 
-def serialize_form(form, prefix=""):
+def serialize_form(form, prefix="", offers=None):
     """
-    serialize_form
+    The fields of a form, and of the records it points to, for the condition table.
+
+    ``offers`` is asked for the path of each field; a refused one is left out.
     """
     form_fields = form.fields
     form_structure = []
@@ -67,13 +69,16 @@ def serialize_form(form, prefix=""):
             field_structure["options"] = [
                 {"value": str(key), "label": str(value)} for key, value in field.choices
             ]
-        form_structure.append(field_structure)
+        if not offers or offers(field_name):
+            form_structure.append(field_structure)
 
         if isinstance(field, forms.ModelChoiceField):
             related_model = field.queryset.model
             related_fields = get_related_model_fields(related_model)
             related_field_structures = []
             for related_field in related_fields:
+                if offers and not offers(f"{field_name}__{related_field['name']}"):
+                    continue
                 related_field_structure = {
                     "name": prefix + field_name + "__" + related_field["name"],
                     "type": related_field["type"],
