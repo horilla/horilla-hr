@@ -13,6 +13,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from horilla.error_text import error_text
 from horilla.own_request import decide, may_decide
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.pms.serializers import (
@@ -176,7 +177,7 @@ class PeriodGetUpdateDeleteAPIView(APIView):
             period.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # KeyResult Views
@@ -252,7 +253,7 @@ class KeyResultGetUpdateDeleteAPIView(APIView):
             key_result.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Objective Views
@@ -328,7 +329,7 @@ class ObjectiveGetUpdateDeleteAPIView(APIView):
             objective.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # EmployeeObjective Views
@@ -428,7 +429,7 @@ class EmployeeObjectiveGetUpdateDeleteAPIView(APIView):
             employee_objective.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # EmployeeKeyResult Views
@@ -527,7 +528,7 @@ class EmployeeKeyResultGetUpdateDeleteAPIView(APIView):
             employee_key_result.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Comment Views
@@ -608,7 +609,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
             comment.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # QuestionTemplate Views
@@ -686,7 +687,7 @@ class QuestionTemplateGetUpdateDeleteAPIView(APIView):
             template.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Question Views
@@ -767,7 +768,7 @@ class QuestionGetUpdateDeleteAPIView(APIView):
             question.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # QuestionOptions Views
@@ -848,7 +849,7 @@ class QuestionOptionsGetUpdateDeleteAPIView(APIView):
             options.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Feedback Views
@@ -944,7 +945,7 @@ class FeedbackGetUpdateDeleteAPIView(APIView):
             feedback.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Answer Views
@@ -1033,7 +1034,7 @@ class AnswerGetUpdateDeleteAPIView(APIView):
             answer.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # KeyResultFeedback Views
@@ -1124,7 +1125,7 @@ class KeyResultFeedbackGetUpdateDeleteAPIView(APIView):
             kr_feedback.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Meetings Views
@@ -1200,7 +1201,7 @@ class MeetingsGetUpdateDeleteAPIView(APIView):
             meeting.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # MeetingsAnswer Views
@@ -1289,7 +1290,7 @@ class MeetingsAnswerGetUpdateDeleteAPIView(APIView):
             answer.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # EmployeeBonusPoint Views
@@ -1392,7 +1393,7 @@ class EmployeeBonusPointGetUpdateDeleteAPIView(APIView):
             bonus_point.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # BonusPointSetting Views
@@ -1466,7 +1467,7 @@ class BonusPointSettingGetUpdateDeleteAPIView(APIView):
             setting.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # AnonymousFeedback Views
@@ -1543,4 +1544,4 @@ class AnonymousFeedbackGetUpdateDeleteAPIView(APIView):
             feedback.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)

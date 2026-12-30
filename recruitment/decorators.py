@@ -16,6 +16,7 @@ from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
 from horilla.config import logger
+from horilla.error_text import error_text
 from horilla.methods import handle_no_permission
 from horilla.write_rules import rule_passed
 from recruitment.methods import can_view_candidate
@@ -253,7 +254,7 @@ def candidate_login_required(view_func):
             except Exception as e:
                 logger.error(e)
                 if not settings.DEBUG:
-                    messages.error(request, str(e))
+                    messages.error(request, error_text(e))
                     return render(request, "went_wrong.html", status=404)
                 raise e
             return func

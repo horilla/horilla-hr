@@ -37,6 +37,7 @@ from employee.policies import _visible_policies
 from employee.views import can_access_document, work_info_export, work_info_import
 from horilla.company_scope import may_write_record
 from horilla.decorators import check_manager
+from horilla.error_text import error_text
 from horilla.privilege import can_modify_employee_account
 from horilla_api.api_decorators.base.decorators import permission_required
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
@@ -98,7 +99,7 @@ def object_delete(cls, pk):
         cls.objects.get(id=pk).delete()
         return "", 200
     except Exception as e:
-        return {"error": str(e)}, 400
+        return {"error": error_text(e)}, 400
 
 
 class EmployeeTypeAPIView(APIView):
@@ -266,7 +267,7 @@ class EmployeeAPIView(APIView):
                 status=status.HTTP_404_NOT_FOUND,
             )
         except ProtectedError as e:
-            return Response({"error": str(e)}, status=status.HTTP_204_NO_CONTENT)
+            return Response({"error": error_text(e)}, status=status.HTTP_204_NO_CONTENT)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 

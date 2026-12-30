@@ -14,7 +14,6 @@ import logging
 import mimetypes
 import os
 import threading
-import uuid
 from datetime import datetime, timedelta
 from email.mime.image import MIMEImage
 from os import path
@@ -219,18 +218,16 @@ from horilla.decorators import (
     shared_setting,
     superuser_required,
 )
+from horilla.error_sheets import one_time_sheet
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
-from horilla.methods import (
-    get_horilla_model_class,
-    handle_no_permission,
-    remove_dynamic_url,
-)
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.rate_limit import within_limit
+from horilla.security_log import log_refused
 from horilla.startup_secrets import setup_password_problem
 from horilla.stored_files import bucket_name, files_are_local
 from horilla.write_rules import own_write_rule
@@ -1647,6 +1644,7 @@ def two_factor_auth(request):
             # atomically: a counter in the session lets parallel requests all
             # read the same value, and a fresh session or a resend reset it.
             attempts = _otp_miss(request.user)
+            log_refused(request, "wrong one-time code")
             if attempts >= 5:
                 request.session["otp_code"] = None
                 request.session["otp_code_timestamp"] = None
@@ -8631,16 +8629,9 @@ def generate_error_report(error_list, error_data, file_name):
     # Same plain .xlsx layout as the "Download Template" files
     write_import_xlsx(data_frame, response)
 
-    def get_error_sheet(request):
-        remove_dynamic_url(path_info)
-        return response
+    from base.urls import urlpatterns
 
-    from base.urls import path, urlpatterns
-
-    # Create a unique path for the error file download
-    path_info = f"error-sheet-{uuid.uuid4()}"
-    urlpatterns.append(path(path_info, get_error_sheet, name=path_info))
-    settings.DYNAMIC_URL_PATTERNS.append(path_info)
+    path_info = one_time_sheet(response, urlpatterns)
     for key in error_data:
         error_data[key] = []
     return path_info

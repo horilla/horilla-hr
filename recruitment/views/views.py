@@ -80,6 +80,7 @@ from horilla.decorators import (
     login_required,
     permission_required,
 )
+from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
@@ -1527,7 +1528,9 @@ def update_stage_order(request, pk):
             return JsonResponse({"status": "success"})
         except Exception as e:
             messages.error(request, _("Error Updating Sequence.."))
-            return JsonResponse({"status": "error", "message": str(e)}, status=400)
+            return JsonResponse(
+                {"status": "error", "message": error_text(e)}, status=400
+            )
 
     stages = recruitment.stage_set.order_by("sequence")
 

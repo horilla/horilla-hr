@@ -7,7 +7,6 @@ import calendar
 import contextlib
 import json
 import math
-import uuid
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from io import BytesIO
@@ -69,13 +68,11 @@ from horilla.decorators import (
     permission_required,
     scoped_manager_can_enter,
 )
+from horilla.error_sheets import one_time_sheet
+from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
-from horilla.methods import (
-    get_horilla_model_class,
-    handle_no_permission,
-    remove_dynamic_url,
-)
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.own_request import employee_of, without_own
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
@@ -134,17 +131,9 @@ def generate_error_report(error_list, error_data, file_name):
     # Same plain .xlsx layout as the "Download Template" files
     write_import_xlsx(data_frame, response)
 
-    def get_error_sheet(request):
-        remove_dynamic_url(path_info)
-        return response
+    from leave.urls import urlpatterns
 
-    from leave.urls import path, urlpatterns
-
-    path_info = f"error-sheet-{uuid.uuid4()}"
-    urlpatterns.append(path(path_info, get_error_sheet, name=path_info))
-    settings.DYNAMIC_URL_PATTERNS.append(path_info)
-    path_info = f"leave/{path_info}"
-    return path_info
+    return f"leave/{one_time_sheet(response, urlpatterns)}"
 
 
 def _leave_type_modal_response(
@@ -780,9 +769,9 @@ def generate_leave_request_pdf(template_path, context, html=False):
         response["Content-Disposition"] = 'inline; filename="leave_request.pdf"'
         return response
 
-    except Exception as e:
+    except Exception:
         logger.exception("Error generating PDF")
-        return HttpResponse(f"Error generating PDF: {str(e)}", status=500)
+        return HttpResponse("Error generating PDF", status=500)
 
 
 @login_required
@@ -4872,7 +4861,7 @@ def leave_request_bulk_delete(request):
                     _("{}'s leave request cannot be deleted.".format(employee)),
                 )
         except Exception as e:
-            messages.error(request, _("An error occurred: {}.".format(str(e))))
+            messages.error(request, _("An error occurred: {}").format(error_text(e)))
 
     if count > 0:
         messages.success(

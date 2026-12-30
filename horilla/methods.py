@@ -10,6 +10,7 @@ from django.shortcuts import redirect, render
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 
+from horilla.security_log import log_refused
 from horilla_auth.models import HorillaUser
 
 
@@ -132,6 +133,7 @@ def horilla_users_with_perms(permissions):
 
 
 def handle_no_permission(request, message=_("You don't have permission.")):
+    log_refused(request, "access refused")
     messages.info(request, message)
     # Sec-Fetch-Mode is set by the browser itself for a genuine top-level
     # navigation and can't be spoofed by an htmx fetch() call, unlike the

@@ -57,6 +57,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.http.values import request_values
@@ -2757,7 +2758,7 @@ def question_delete(request, id):
     except ProtectedError:
         error_msg = _("Related entries exist.")
     except Exception as e:
-        error_msg = _(f"Unexpected error: {str(e)}")
+        error_msg = error_text(e)
 
     return HorillaRedirect(request, message=error_msg)
 

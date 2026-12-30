@@ -19,6 +19,7 @@ from base.methods import managed_employees
 from horilla.company_scope import holds_everywhere, work_where_held
 from horilla.date_range import clamp_date_range
 from horilla.decorators import login_required
+from horilla.error_text import error_text
 
 
 def _safe_url(url_name, query=""):
@@ -1349,7 +1350,9 @@ def _call_module_json(view_callable, request):
     try:
         return view_callable(request)
     except Exception as exc:
-        return JsonResponse({"error": str(exc), "no_permission": True}, status=500)
+        return JsonResponse(
+            {"error": error_text(exc), "no_permission": True}, status=500
+        )
 
 
 def _force_get_params(request, **params):
