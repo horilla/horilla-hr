@@ -671,7 +671,7 @@ class PublicFlowTests(RecruitCase):
             "job_position_id": self.recruitment.job_position_id_id,
             "gender": "female",
             "referral_source": self.referral_source(),
-            "resume": upload("cv.pdf"),
+            "resume": SimpleUploadedFile("cv.pdf", b"%PDF-1.7 synthetic"),
             **changes,
         }
 
