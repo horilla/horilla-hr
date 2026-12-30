@@ -15,10 +15,10 @@ Two classes of protection are covered:
   * containment — no file access, no imports, no OS, no reflection escape.
     Enforced by the AST allow-list, which runs at save time AND before every
     execution, so bad code cannot even be stored.
-  * availability — no formula may burn the server. This is the weaker half and
-    is documented as such: the wall-clock timeout stops pure-Python loops, but
-    it cannot interrupt a C-level builtin holding the GIL, so the builtins that
-    can manufacture huge work are capped at source instead.
+  * availability — no formula may burn the server. It runs in a process of its
+    own, which the operating system ends at the time limit, also in the middle
+    of one long calculation. The builtins that can manufacture huge work are
+    capped at source as well, so such a formula gets a clear answer at once.
 """
 
 from django.test import SimpleTestCase
@@ -162,11 +162,8 @@ class SandboxAvailabilityTests(SimpleTestCase):
 
     def test_huge_range_is_refused_rather_than_run(self):
         """
-        The timeout alone does not cover this. ``sum(range(10**9))`` runs inside
-        a single C-level bytecode operation holding the GIL, so the watchdog
-        thread is never scheduled to notice its deadline — measured at 17
-        seconds of full-core burn against a 2 second timeout. Capping range() at
-        source is what actually bounds it.
+        The time limit would stop it as well; the cap says what is wrong with
+        the formula instead of only that it took too long.
         """
         with self.assertRaises(TaxCodeValidationError):
             run_tax_formula(_fn("return sum(range(10**9))"), 1)
