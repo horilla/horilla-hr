@@ -10,10 +10,12 @@ Every serializer of the API that is made from a model extends ``ScopedModelSeria
 so the fields it builds itself follow the same rule.
 """
 
+from django.core.files.uploadedfile import UploadedFile
 from django.db.models import Manager
 from rest_framework import serializers
 
 from horilla.company_scope import companies_to_choose
+from horilla.upload_limits import UploadRefused, check_size
 
 
 class ScopedRelatedField(serializers.PrimaryKeyRelatedField):
@@ -41,3 +43,20 @@ class ScopedModelSerializer(serializers.ModelSerializer):
     """The base class of the model serializers of the API."""
 
     serializer_related_field = ScopedRelatedField
+
+    def to_internal_value(self, data):
+        """The size limits of uploaded files hold here as on the pages."""
+        values = super().to_internal_value(data)
+        errors = {}
+        for name, value in values.items():
+            if isinstance(value, UploadedFile):
+                picture = isinstance(self.fields.get(name), serializers.ImageField)
+                try:
+                    check_size(
+                        value, f"HORILLA_MAX_{'IMAGE' if picture else 'UPLOAD'}_MB"
+                    )
+                except UploadRefused as refused:
+                    errors[name] = refused.messages
+        if errors:
+            raise serializers.ValidationError(errors)
+        return values

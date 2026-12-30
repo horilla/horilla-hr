@@ -52,7 +52,7 @@ from horilla_documents.decisions import (
     status_of_upload,
 )
 from horilla_documents.models import Document, DocumentRequest
-from horilla_documents.uploads import may_register_asset
+from horilla_documents.uploads import may_register_asset, upload_errors
 from notifications.signals import notify
 
 from ...api_decorators.base.decorators import (
@@ -602,6 +602,7 @@ class EmployeeWorkInfoExportView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @manager_permission_required("employee.add_employeeworkinformation")
     def get(self, request):
@@ -618,6 +619,7 @@ class EmployeeWorkInfoImportView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @manager_permission_required("employee.add_employeeworkinformation")
     def get(self, request):
@@ -639,6 +641,7 @@ class EmployeeBulkUpdateView(APIView):
     """
 
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @method_decorator(permission_required("employee.change_employee"), name="dispatch")
     def put(self, request):
@@ -1109,6 +1112,14 @@ class DocumentAPIView(APIView):
                     {"document_request_id": [refused.message]},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            errors = upload_errors(
+                Document,
+                values.get("title"),
+                values.get("document"),
+                values.get("document_request_id"),
+            )
+            if errors:
+                return Response(errors, status=status.HTTP_400_BAD_REQUEST)
             kept = self.asset_switch(request)
             reviewer = is_reviewer(
                 request.user,
@@ -1175,6 +1186,14 @@ class DocumentAPIView(APIView):
                 kept["reject_reason"] = document.reject_reason
                 kept["document_request_id"] = document.document_request_id
                 values["document_request_id"] = document.document_request_id
+            errors = upload_errors(
+                Document,
+                values.get("title", document.title),
+                values.get("document"),
+                values.get("document_request_id", document.document_request_id),
+            )
+            if errors:
+                return Response(errors, status=status.HTTP_400_BAD_REQUEST)
             kept["status"] = status_after_edit(document, values, reviewer)
             serializer.save(**kept)
         return Response(serializer.data)
@@ -1204,6 +1223,7 @@ class DocumentRequestApproveRejectView(APIView):
 
 class DocumentBulkApproveRejectAPIView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @manager_permission_required("horilla_documents.add_document")
     def put(self, request):
@@ -1241,6 +1261,7 @@ class DocumentBulkApproveRejectAPIView(APIView):
 
 class EmployeeBulkArchiveView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @method_decorator(permission_required("employee.delete_employee"))
     def post(self, request, is_active):

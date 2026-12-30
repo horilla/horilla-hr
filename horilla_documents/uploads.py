@@ -26,6 +26,21 @@ def check_document_file(upload):
     return upload
 
 
+def upload_errors(model, title, upload, document_request):
+    """
+    {field name: messages} for a document sent through the API, by the rules the
+    pages apply: the format and the size its request asks for, and the title.
+    """
+    record = model(title=title or "", document=upload)
+    if document_request is not None:
+        record.document_request_id = document_request
+    try:
+        record.clean()
+    except ValidationError as error:
+        return error.message_dict
+    return {}
+
+
 def may_register_asset(user):
     """Whether ``user`` may have a document registered as a digital asset."""
     return user is not None and user.has_perm("asset.add_asset")

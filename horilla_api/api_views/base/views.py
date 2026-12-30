@@ -569,6 +569,7 @@ class WorkRequestApproveView(APIView):
 
 class WorkTypeRequestExport(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @manager_permission_required("base.view_worktyperequest")
     def get(self, request):
@@ -1171,6 +1172,7 @@ class ShiftRequestApproveView(APIView):
 
 class ShiftRequestBulkApproveView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     def post(self, request):
         return _decide_shift_requests(request, request_decisions.approve)
@@ -1199,6 +1201,7 @@ class ShiftRequestCancelView(APIView):
 
 class ShiftRequestBulkCancelView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     def post(self, request):
         return _decide_shift_requests(request, request_decisions.cancel)
@@ -1237,8 +1240,13 @@ class ShiftRequestDeleteView(APIView):
         return Response({"status": "deleted"}, status=200)
 
 
+class ShiftRequestBulkDeleteView(ShiftRequestDeleteView):
+    throttle_scope = "bulk"
+
+
 class ShiftRequestExportView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     def get(self, request):
         return shift_request_export(request)
@@ -1263,6 +1271,7 @@ class ShiftRequestAllocationView(APIView):
 
 class RotatingShiftAssignExport(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     def get(self, request):
         return rotating_work_type_assign_export(request)
@@ -1270,6 +1279,7 @@ class RotatingShiftAssignExport(APIView):
 
 class RotatingShiftAssignBulkArchive(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @method_decorator(permission_required("base.change_rotatingshiftassign"))
     def put(self, request, status):
@@ -1284,6 +1294,7 @@ class RotatingShiftAssignBulkArchive(APIView):
 
 class RotatingShiftAssignBulkDelete(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @method_decorator(permission_required("base.delete_rotatingshiftassign"))
     def delete(self, request):

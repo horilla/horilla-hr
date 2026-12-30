@@ -100,6 +100,7 @@ class PayslipDownloadView(APIView):
 
 class PayslipSendMailView(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     @method_decorator(permission_required("payroll.add_payslip"))
     def post(self, request):
