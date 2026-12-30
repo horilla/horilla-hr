@@ -117,7 +117,7 @@
                         $.ajax({
                             type: "POST",
                             url: url,
-                            data: { id: interviewID, csrfmiddlewaretoken: "{{ csrf_token }}" },
+                            data: { id: interviewID, csrfmiddlewaretoken: getCookie("csrftoken") },
                             success: function(response) {
                                 window.location.reload();
                             },

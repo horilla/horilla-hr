@@ -6,7 +6,6 @@
     aria-label="{% trans 'Treatment' %}"
     onclick="event.stopPropagation()"
     hx-post="{% url 'punch-treatment-set' instance.pk %}"
-    hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'
     hx-trigger="change"
     hx-swap="none"
 >

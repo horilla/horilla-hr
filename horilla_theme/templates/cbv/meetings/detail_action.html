@@ -206,7 +206,8 @@
 {% if "horilla_meet"|app_installed and "horilla_meet"|integration_installed %}
 <script>
     $(document).ready(function(){
-        $(".createMeetingDetail").on("click", function(){
+        $(".createMeetingDetail").on("click", function(e){
+            e.preventDefault();
             var meetingID = $(this).data("id");
             var meetingDate = $(this).data("date");
             var meetingTime = $(this).data("time");
@@ -233,7 +234,7 @@
                         $.ajax({
                             type: "POST",
                             url: url,
-                            data: { id: meetingID, csrfmiddlewaretoken: "{{ csrf_token }}" },
+                            data: { id: meetingID, csrfmiddlewaretoken: getCookie("csrftoken") },
                             success: function(response) {
                                 window.location.reload();
                             },
