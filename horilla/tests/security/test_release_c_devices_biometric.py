@@ -51,6 +51,9 @@ class DeviceAddressTests(SimpleTestCase):
         "::ffff:127.0.0.1",
         "fe80::1",
         "fd00:ec2::254",
+        "fd00:ec2::23",
+        "192.0.0.192",
+        "2001:0:4136:e378:8000:63bf:3fff:fdd2",
         "inside.example",
     )
     ACCEPTED = ("192.168.1.20", "10.0.0.5", "172.16.3.4", "93.184.216.34", "door.lan")
@@ -517,6 +520,34 @@ class ScheduleAndLiveTests(DeviceCase):
         thread._checked -= thread.CHECK_SECONDS
         self.assertFalse(thread.is_wanted())
 
+    def test_a_device_that_never_answered_ends_the_live_thread(self):
+        device = self.new_device("zk", is_live=True)
+        self.zk.return_value.connect.side_effect = OSError("no route")
+        with mock.patch("biometric.views.connection.close"):
+            views.ZKBioAttendance(device.pk).run()
+        device.refresh_from_db()
+        self.assertFalse(device.is_live)
+
+    def test_a_name_that_is_not_known_is_not_given_to_the_library(self):
+        device = self.new_device("zk", machine_ip="door.example")
+        with mock.patch("biometric.connections._lookup", return_value=[]):
+            with self.assertRaises(connections.DeviceConnectionError):
+                connections.zk_client(device)
+        self.assertEqual(self.zk.call_count, 0)
+
+    def test_an_unknown_punch_code_is_logged(self):
+        device = self.new_device("zk")
+        self.link(device, self.colleague)
+        connection = self.zk.return_value.connect.return_value
+        connection.get_attendance.return_value = [
+            SimpleNamespace(
+                user_id="1000", punch=255, timestamp=timezone.make_naive(self.now)
+            )
+        ]
+        with self.assertLogs("biometric.punches", "WARNING") as logs:
+            views.zk_biometric_attendance_logs(device)
+        self.assertIn("255", logs.output[0])
+
     def test_the_live_thread_saves_possible_punches_of_its_device(self):
         device = self.new_device("zk", is_live=True)
         self.link(device, self.colleague)
@@ -536,14 +567,19 @@ class ScheduleAndLiveTests(DeviceCase):
 
         lost = mock.Mock()
         lost.live_capture.side_effect = ConnectionResetError
+        # The device answers again after two attempts; one punch was made meanwhile.
+        missed = self.now - datetime.timedelta(minutes=30)
+        read = mock.Mock()
+        read.get_attendance.return_value = [punch(missed)]
         good = mock.Mock()
         good.live_capture.side_effect = capture
-        self.zk.return_value.connect.side_effect = [lost, good]
+        self.zk.return_value.connect.side_effect = [lost, OSError(), read, good]
         with mock.patch.object(views.LiveCapture, "RETRY_SECONDS", 0), mock.patch(
             "biometric.views.connection.close"
         ):
             thread.run()
-        self.assertEqual(self.times(self.colleague), [self.now])
+        self.assertIn(missed, self.times(self.colleague))
+        self.assertEqual(self.zk.return_value.connect.call_count, 4)
         self.assertTrue(good.disconnect.called)
         self.assertTrue(good.end_live_capture)
 
