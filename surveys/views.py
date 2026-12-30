@@ -82,7 +82,8 @@ def questions_tab(request, pk):
         {
             "survey": survey,
             "can_manage": can_manage(request.user, survey),
-            "questions_are_fixed": QUESTIONS_ARE_FIXED,
+            "fixed": survey.questions_are_fixed(),
+            "fixed_reason": QUESTIONS_ARE_FIXED,
         },
     )
 

@@ -384,7 +384,7 @@ class FixedQuestionsTests(SurveyCase):
                 reverse("survey-questions-tab", args=[survey.pk])
             )
             self.assertNotContains(page, reverse("survey-question-add"))
-            self.assertContains(page, "No questions can be added")
+            self.assertContains(page, "questions can no longer be changed")
 
     def test_the_form_says_why(self):
         survey = self.make_survey()
@@ -392,7 +392,7 @@ class FixedQuestionsTests(SurveyCase):
         client = self.client_as("superuser")
         client.get(reverse("survey-question-add") + f"?survey={survey.pk}", **self.HTMX)
         page = client.get(reverse("surveys-dashboard"))
-        self.assertContains(page, "No questions can be added")
+        self.assertContains(page, "questions can no longer be changed")
 
     def test_the_library_adds_none_either(self):
         survey = self.make_survey()
@@ -407,16 +407,110 @@ class FixedQuestionsTests(SurveyCase):
             library.copy_questions_to(survey)
         self.assertEqual(survey.questions.count(), 3)
 
-    def test_an_existing_question_can_still_be_edited(self):
-        survey = self.make_survey()
-        self.started(survey, True)
-        self.client_as("superuser").post(
-            reverse("survey-question-edit", args=[self.note.pk]),
-            {"question": "Any note?", "type": "text"},
-            **self.HTMX,
+    def edit(self, row, **changes):
+        data = {"question": row.question, "type": row.type, **changes}
+        return self.client_as("superuser").post(
+            reverse("survey-question-edit", args=[row.pk]), data, **self.HTMX
         )
-        self.note.refresh_from_db()
-        self.assertEqual(self.note.question, "Any note?")
+
+    @staticmethod
+    def stored(question):
+        return SurveyQuestion.objects.values(
+            "question", "type", "options", "is_required", "sequence", "survey"
+        ).get(pk=question.pk)
+
+    CHANGES = (
+        {"question": "Another text?"},
+        {"type": "textarea"},
+        {"type": "choice", "options_text": "One\nTwo"},
+        {"is_required": "on"},
+    )
+
+    def test_no_question_changes_after_the_first_answer(self):
+        for submit in (False, True):
+            survey = self.make_survey()
+            self.started(survey, submit)
+            for question in (self.note, self.years):
+                before = self.stored(question)
+                for change in self.CHANGES:
+                    self.edit(question, **change)
+                    self.assertEqual(self.stored(question), before, (submit, change))
+            page = self.client_as("superuser").get(
+                reverse("survey-questions-tab", args=[survey.pk])
+            )
+            self.assertNotContains(
+                page, reverse("survey-question-edit", args=[self.note.pk])
+            )
+            self.assertContains(
+                page, reverse("survey-question-delete", args=[self.years.pk])
+            )
+
+    def test_questions_change_as_before_without_an_answer_or_with_names(self):
+        for anonymous in (True, False):
+            survey = self.make_survey(anonymous=anonymous)
+            if not anonymous:
+                self.started(survey, True)
+            for change in self.CHANGES:
+                self.edit(self.note, **change)
+                stored = self.stored(self.note)
+                for name, value in change.items():
+                    if name == "options_text":
+                        name, value = "options", value.split("\n")
+                    if name == "is_required":
+                        value = True
+                    self.assertEqual(stored[name], value, (anonymous, change))
+            self.assertContains(
+                self.client_as("superuser").get(
+                    reverse("survey-questions-tab", args=[survey.pk])
+                ),
+                reverse("survey-question-edit", args=[self.note.pk]),
+            )
+
+    def test_a_form_that_was_open_when_the_first_answer_came_is_refused(self):
+        """The rule is asked again when the question is stored, not only at the start."""
+        from surveys.cbv import surveys as pages
+
+        checked = pages.SurveyQuestionForm.is_valid
+        survey = self.make_survey()
+
+        def answered_meanwhile(form):
+            valid = checked(form)
+            if not SurveyResponse.objects.filter(survey=survey).exists():
+                self.started(survey, False)
+            return valid
+
+        before = self.stored(self.note)
+        with mock.patch.object(
+            pages.SurveyQuestionForm, "is_valid", answered_meanwhile
+        ):
+            self.edit(self.note, question="Another text?")
+        self.assertTrue(SurveyResponse.objects.filter(survey=survey).exists())
+        self.assertEqual(self.stored(self.note), before)
+
+    def test_code_that_stores_a_question_meets_the_same_rule(self):
+        survey = self.make_survey()
+        self.started(survey, False)
+        self.note.question = "Another text?"
+        with self.assertRaises(ValidationError):
+            self.note.save()
+        with self.assertRaises(ValidationError):
+            SurveyQuestion.objects.create(survey=survey, type="text", question="New?")
+
+    def test_the_order_still_changes_and_an_unanswered_question_can_go(self):
+        survey = self.make_survey()
+        self.started(survey, False)
+        client = self.client_as("superuser")
+        client.post(
+            reverse("survey-reorder", args=[survey.pk]),
+            {"order": f"[{self.years.pk}, {self.note.pk}]"},
+        )
+        self.assertEqual(self.stored(self.years)["sequence"], 1)
+        client.post(reverse("survey-question-delete", args=[self.note.pk]))
+        self.assertTrue(SurveyQuestion.objects.filter(pk=self.note.pk).exists())
+        client.post(reverse("survey-question-delete", args=[self.years.pk]))
+        self.assertFalse(SurveyQuestion.objects.filter(pk=self.years.pk).exists())
+        self.add(survey, "Age?")
+        self.assertEqual(survey.questions.count(), 1)
 
     def test_a_named_survey_takes_questions_as_before(self):
         survey = self.make_survey(anonymous=False)

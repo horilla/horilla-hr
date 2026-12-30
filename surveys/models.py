@@ -47,8 +47,9 @@ from horilla_views.cbv_methods import render_template
 TOKEN_BYTES = 32  # 43 url-safe characters
 
 QUESTIONS_ARE_FIXED = _(
-    "No questions can be added: people have started to answer this anonymous survey, "
-    "and a new question would be answered only by those who come later."
+    "The questions can no longer be changed: people have started to answer this "
+    "anonymous survey, and a new or changed question would be answered only by those "
+    "who come later."
 )
 
 
@@ -186,19 +187,22 @@ class Survey(HorillaModel):
 
     def questions_are_fixed(self):
         """
-        An anonymous survey takes no more questions once somebody has started to
-        answer: only the people who come later would answer the new one.
+        An anonymous survey keeps its questions as they are once somebody has started
+        to answer: only the people who come later would answer a new or changed one.
+        The order may still change, and a question without answers may go.
         """
         return (
             self.is_anonymous
             and SurveyResponse._base_manager.filter(survey=self).exists()
         )
 
-    def check_new_questions(self):
+    def check_questions_may_change(self):
         """
         Raise ValidationError when the questions are fixed. Call it in the
-        transaction that adds the question: the survey stays locked until its end,
-        so nobody starts to answer in between.
+        transaction that stores the question: the survey stays locked until its end,
+        so nobody starts to answer in between. ``SurveyQuestion.save()`` does it for
+        every new or changed question; only ``bulk_create()`` and ``update()`` do not
+        pass there.
         """
         locked = Survey._base_manager.select_for_update().get(pk=self.pk)
         if locked.questions_are_fixed():
@@ -416,6 +420,11 @@ class SurveyQuestion(HorillaModel):
     def __str__(self):
         return self.question[:80]
 
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            self.survey.check_questions_may_change()
+            super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         if self.type in self.CHOICE_TYPES:
@@ -524,7 +533,7 @@ class Questionnaire(HorillaModel):
     def copy_questions_to(self, survey):
         """Give `survey` this questionnaire's questions, after any it has."""
         with transaction.atomic():
-            survey.check_new_questions()
+            survey.check_questions_may_change()
             return self._copy_questions_to(survey)
 
     def _copy_questions_to(self, survey):

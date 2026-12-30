@@ -399,7 +399,7 @@ class SurveyQuestionFormView(HorillaFormView):
             return HttpResponse(
                 "<script>$('.oh-modal--show').removeClass('oh-modal--show');$('#reloadMessagesButton').click();</script>"
             )
-        if not kwargs.get("pk") and self.survey.questions_are_fixed():
+        if self.survey.questions_are_fixed():
             messages.error(request, QUESTIONS_ARE_FIXED)
             return HttpResponse(CLOSE_MODAL)
         return super().dispatch(request, *args, **kwargs)
@@ -415,8 +415,9 @@ class SurveyQuestionFormView(HorillaFormView):
             question = form.save(commit=False)
             try:
                 with transaction.atomic():
+                    # save() asks again; here it comes before the number is taken.
+                    self.survey.check_questions_may_change()
                     if not question.pk:
-                        self.survey.check_new_questions()
                         question.survey = self.survey
                         last = (
                             self.survey.questions.order_by("-sequence")
