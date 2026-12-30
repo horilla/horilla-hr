@@ -1,8 +1,8 @@
 """
 Access matrix helpers for standard reports (Phase 5).
 
-Empty matrix → fall back to ReportDefinition.permission / has_export_access.
-Matching matrix rows gate view / export / subscribe.
+A user needs the permissions of the report first. Matching matrix rows then narrow what
+the user may do with it: view, export, subscribe. They never open a report by themselves.
 """
 
 from __future__ import annotations
@@ -93,7 +93,7 @@ def matching_access_rules(
 
 def _matrix_allows(rules: list[ReportAccess], flag: str) -> Optional[bool]:
     """
-    None → no matrix opinion (caller should fallback).
+    None → no row speaks about it: the permissions alone decide.
     True/False → matrix decision.
     """
     if not rules:
@@ -111,12 +111,12 @@ def user_can_view_report(
         return False
     if user.is_superuser:
         return True
+    if not definition.user_has_permission(user):
+        return False
     decision = _matrix_allows(
         matching_access_rules(user, definition, company_id), "can_view"
     )
-    if decision is not None:
-        return decision
-    return definition.user_has_permission(user)
+    return decision is not False
 
 
 def user_can_export_report(
