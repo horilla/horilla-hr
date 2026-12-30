@@ -495,7 +495,9 @@ class DriveBackupTests(RoleRuleCase):
         self.row.refresh_from_db()
         return self.row.gdrive_folder_id
 
-    def test_only_the_change_permission_moves_the_backup(self):
+    # The backup is switched off; the rule has to hold when it is offered again.
+    @mock.patch("horilla_backup.views.drive_backup_runs", return_value=True)
+    def test_only_the_change_permission_moves_the_backup(self, _runs):
         client = self.give("employee", "horilla_backup.add_localbackup")
         self.assertNotContains(client.get(reverse("gdrive")), "stored-token-value")
         self.assertEqual(self.folder_after(client), "before")

@@ -1,0 +1,16 @@
+{% extends "settings.html" %}
+{% load i18n %}
+{% block settings %}
+<div class="border border-[#ebebeb] rounded-md overflow-hidden mb-5">
+    <h2 class="text-sm font-semibold bg-[#f3f3f3] px-4 py-3 text-[#333]">{% trans "Google Drive Backup" %}</h2>
+    <div class="p-4">
+        <p class="text-sm mb-3">{{ message }}</p>
+        {% if show %}
+        <p class="text-sm mb-3">{% trans "A set-up is still saved here, with its keys for Google. No copy is made of your data. Use another backup, and remove the set-up if you no longer need it." %}</p>
+        {% if perms.horilla_backup.delete_localbackup %}
+        <a class="oh-btn oh-btn--danger" href="{% url 'gdrive_delete' %}" data-post>{% trans "Remove" %}</a>
+        {% endif %}
+        {% endif %}
+    </div>
+</div>
+{% endblock settings %}

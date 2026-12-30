@@ -116,6 +116,18 @@ def gdrive_setup(request):
     active = False
     if connection.vendor != "postgresql":
         return render(request, "backup/404.html")
+    if not drive_backup_runs():
+        if request.method == "POST":
+            messages.error(request, UNAVAILABLE_MESSAGE)
+            return redirect("gdrive")
+        return render(
+            request,
+            "backup/gdrive_unavailable.html",
+            {
+                "message": UNAVAILABLE_MESSAGE,
+                "show": GoogleDriveBackup.objects.exists(),
+            },
+        )
     if GoogleDriveBackup.objects.exists():
         instance = GoogleDriveBackup.objects.first()
         form = GdriveBackupSetupForm(instance=instance)
@@ -173,6 +185,9 @@ def gdrive_Backup_stop_or_start(request):
             gdive_backup.active = False
             stop_gdrive_backup_job()
             message = "Google Drive Backup Automation Stopped Successfully."
+        elif not drive_backup_runs():
+            messages.error(request, UNAVAILABLE_MESSAGE)
+            return redirect("gdrive")
         else:
             gdive_backup.active = True
             start_gdrive_backup_job()

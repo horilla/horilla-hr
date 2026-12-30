@@ -185,15 +185,6 @@
                                                         >{% trans "Outlook Mail" %}</a>
                                                     </div>
                                                 {% endif %}
-                                                <div class="oh-input-group">
-                                                    {% if perms.horilla_backup.view_googledrivebackup %}
-                                                        <a
-                                                            id="date"
-                                                            href="{% url 'gdrive' %}"
-                                                            class="oh-inner-sidebar__link oh-dropdown__link"
-                                                        >{% trans "Google Drive Backup" %}</a>
-                                                    {% endif %}
-                                                </div>
                                                 {% if "horilla_ldap"|app_installed %}
                                                     {% if perms.horilla_ldap.add_ldapsettings or perms.horilla_ldap.update_ldapsettings %}
                                                         <div class="oh-input-group">

@@ -3,6 +3,7 @@ import tempfile
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from django.core.management import call_command
+from django.utils.translation import gettext_lazy as _
 
 from horilla import settings
 
@@ -20,6 +21,21 @@ from .zip import *
 # still runs one copy per gunicorn worker. Fix by moving job control behind the
 # DjangoJobStore -- run_scheduler owns execution, views only write config rows.
 scheduler = BackgroundScheduler()
+
+UNAVAILABLE_MESSAGE = _(
+    "The scheduled backup to Google Drive is not available in this version."
+)
+
+
+def drive_backup_runs():
+    """
+    Whether the backup to Google Drive can run. It cannot: the job needs the key file of
+    a service account, a field that migration 0002 removed, and no page signs in to
+    Google with the keys that replaced it. Until that is repaired nobody is offered a
+    backup that never makes a copy; a set-up that exists can still be removed.
+    """
+    return False
+
 
 # def backup_database():
 #     folder_path = DBBACKUP_STORAGE_OPTIONS['location']
@@ -119,7 +135,7 @@ def start_gdrive_backup_job():
     Start the backup job based on the LocalBackup configuration.
     """
     # Check if any Gdrive Backup object exists
-    if GoogleDriveBackup.objects.exists():
+    if drive_backup_runs() and GoogleDriveBackup.objects.exists():
         gdrive_backup = GoogleDriveBackup.objects.first()
 
         # Remove existing job if it exists

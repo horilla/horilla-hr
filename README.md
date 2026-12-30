@@ -27,7 +27,7 @@ Hiring, onboarding, attendance, leave, payroll, performance and more, in one sel
 - **Free and open source.** Licensed under LGPL-2.1: read it, run it, change it.
 - **The whole employee lifecycle in one place.** From the first job posting to the exit interview, without stitching tools together.
 - **Self-hosted.** Run it with Docker or from source, on your own servers, so your people data stays with you.
-- **Open to integration.** A token-based REST API (the one the Horilla mobile app uses), email and in-app automations, LDAP sign-in, Google Meet, Google Drive backup and WhatsApp.
+- **Open to integration.** A token-based REST API (the one the Horilla mobile app uses), email and in-app automations, LDAP sign-in, Google Meet and WhatsApp.
 
 ## See it in action
 
@@ -76,7 +76,7 @@ Hiring, onboarding, attendance, leave, payroll, performance and more, in one sel
 | **Documents** | Employee document requests and approvals |
 | **Dashboards and reports** | Role-based dashboards, and reports you can export or schedule by email |
 | **Master data import** | Bring in employees, leave balances, assets and salary structures from spreadsheets |
-| **Platform** | REST API, automations (email and in-app notifications when records change), LDAP, Google Meet, Google Drive backup and WhatsApp |
+| **Platform** | REST API, automations (email and in-app notifications when records change), LDAP, Google Meet and WhatsApp |
 
 Geofencing, Face Detection and Outlook (Microsoft 365) mail ship in the repository as **optional add-on apps** and are not enabled by default.
 

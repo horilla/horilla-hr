@@ -146,7 +146,13 @@ def color_theme_accessibility(request, submenu, user_perms, *args, **kwargs):
 
 
 def gdrive_accessibility(request, submenu, user_perms, *args, **kwargs):
-    return request.user.has_perm("horilla_backup.view_googledrivebackup")
+    if not request.user.has_perm("horilla_backup.view_googledrivebackup"):
+        return False
+    from horilla_backup.models import GoogleDriveBackup
+    from horilla_backup.scheduler import drive_backup_runs
+
+    # A set-up that can no longer run stays within reach, so that it can be removed.
+    return drive_backup_runs() or GoogleDriveBackup.objects.exists()
 
 
 def linkedin_accessibility(request, submenu, user_perms, *args, **kwargs):
