@@ -484,12 +484,17 @@ def _check_csv(text):
             if len(row) > columns or rows > last_row:
                 # Shorter rows are filled up to the widest one.
                 columns = max(columns, len(row))
+    # The module stops at 131,072 characters in one cell, for the whole process. The size of
+    # the file is the limit here. Always the same number, so requests do not disturb another.
+    csv.field_size_limit(
+        max(csv.field_size_limit(), limit("HORILLA_MAX_SHEET_MB") * MB)
+    )
                 _check_table(rows, columns)
                 last_row = min(
                     limit("HORILLA_MAX_SHEET_ROWS") + 1,
                     limit("HORILLA_MAX_SHEET_CELLS") // max(columns, 1),
                 )
-    except csv.Error as error:  # a text longer than `csv.field_size_limit()`
+    except csv.Error as error:
         raise UploadRefused(SHEET_UNREADABLE) from error
 
 
