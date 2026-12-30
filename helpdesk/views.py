@@ -91,6 +91,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import sized_files
 from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 
@@ -1304,7 +1305,7 @@ def comment_create(request, ticket_id):
 
         if c_form.is_valid():
             comment_text = c_form.cleaned_data.get("comment", "").strip()
-            files = request.FILES.getlist("file")
+            files = sized_files(request.FILES, "file")
 
             valid_files = []
             blocked_files = []
@@ -2110,6 +2111,7 @@ def ticket_file_upload(request, id):
 
     if request.method == "POST":
         files = request.FILES.getlist("file")
+        saved = False
 
         for file in files:
             ext = os.path.splitext(file.name)[1].lower()
@@ -2123,8 +2125,14 @@ def ticket_file_upload(request, id):
                 continue
 
             a_form = AttachmentForm({"file": file, "ticket": ticket, "comment": None})
+            if not a_form.is_valid():
+                for errors in a_form.errors.values():
+                    messages.error(request, f"{file.name}: {errors[0]}")
+                continue
             a_form.save()
-        messages.success(request, _("File(s) uploaded successfully."))
+            saved = True
+        if saved:
+            messages.success(request, _("File(s) uploaded successfully."))
 
     return render(
         request,

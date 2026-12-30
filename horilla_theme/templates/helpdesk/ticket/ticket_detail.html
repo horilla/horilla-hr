@@ -326,6 +326,7 @@
                             hx-target="#fileNamePreview"
                             hx-select="#fileNamePreview"
                             hx-post="{% url 'ticket-file-upload' ticket.id %}"
+                            hx-select-oob="#reloadMessages"
                             hx-encoding="multipart/form-data"
                             multiple
                         >
