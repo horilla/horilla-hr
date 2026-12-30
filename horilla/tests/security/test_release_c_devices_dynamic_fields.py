@@ -140,6 +140,37 @@ class FormTests(DynamicFieldCase):
         self.assertEqual(ShortForm._meta.fields, ["phone"])
         self.assertEqual(OpenForm._meta.fields, ["phone"])
 
+    def test_the_forms_that_make_a_record_show_it(self):
+        from helpdesk.forms import TicketForm
+        from leave.forms import LeaveRequestCreationForm, UserLeaveRequestForm
+        from recruitment.forms import (
+            AddCandidateForm,
+            ApplicationForm,
+            CandidateCreationForm,
+            StageChangeForm,
+        )
+
+        for path in (
+            "recruitment.models.Candidate",
+            "leave.models.LeaveRequest",
+            "helpdesk.models.Ticket",
+        ):
+            self.model.objects.create(model=path, verbose_name="Grade", type="1")
+        self.as_user(self.superuser)
+        for form in (
+            TicketForm,
+            LeaveRequestCreationForm,
+            CandidateCreationForm,
+        ):
+            with self.subTest(form=form.__name__):
+                self.assertIn("hdf_grade", form().fields)
+        for form in (UserLeaveRequestForm, AddCandidateForm):
+            self.assertTrue(form.dynamic_fields)
+        # the page for applicants and the forms for one change stay as they are
+        for form in (ApplicationForm, StageChangeForm):
+            with self.subTest(form=form.__name__):
+                self.assertNotIn("hdf_grade", form().fields)
+
     def test_the_own_personnel_record_shows_it_read_only(self):
         self.as_user(self.employee)
         form = EmployeeForm(instance=self.employee)

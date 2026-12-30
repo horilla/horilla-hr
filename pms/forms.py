@@ -76,6 +76,9 @@ class ObjectiveForm(BaseForm):
     A form to create or update instances of the Objective, model.
     """
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     start_date = forms.DateField(
         required=False,
         widget=forms.DateInput(attrs={"class": "oh-input w-100", "type": "date"}),
@@ -249,6 +252,9 @@ class EmployeeObjectiveForm(BaseForm):
     A form to create or update instances of the EmployeeObjective, model.
     """
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     key_result_id = forms.ModelChoiceField(
         queryset=KeyResult.objects.all(),
         label=_("Key result"),
@@ -305,6 +311,9 @@ class EmployeeObjectiveCreateForm(BaseForm):
     """
     A form to create or update instances of the EmployeeObjective, model.
     """
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     key_result_id = forms.ModelMultipleChoiceField(
         queryset=KeyResult.objects.all().exclude(archive=True),
@@ -465,6 +474,9 @@ class KRForm(HorillaModelForm):
     """
     A form used for creating KeyResult object
     """
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     class Meta:
         """
@@ -680,6 +692,9 @@ class FeedbackForm(HorillaModelForm):
     """
     FeedbackForm for better performance.
     """
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     period = forms.ModelChoiceField(
         queryset=Period.objects.none(),

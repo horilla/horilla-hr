@@ -271,6 +271,9 @@ class RecruitmentCreationFormExtended(RecruitmentCreationForm):
     extended form view for create
     """
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     # Texts of the shared pipeline wizard (recruitment/pipeline_wizard.html).
     wizard_details_label = _("Recruitment")
     wizard_details_hint = _("Title, dates and managers.")

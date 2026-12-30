@@ -419,6 +419,9 @@ class StageCreationForm(BaseModelForm):
     Form for Stage model
     """
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     class Meta:
         """
         Meta class to add the additional info
@@ -472,6 +475,9 @@ class CandidateCreationForm(BaseModelForm):
     """
     Form for Candidate model
     """
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     load = forms.CharField(widget=widgets.RecruitmentAjaxWidget, required=False)
 
@@ -719,6 +725,9 @@ class AddCandidateForm(ModelForm):
     """
     Form for Candidate model
     """
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     verbose_name = "Add Candidate"
 

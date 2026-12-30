@@ -407,6 +407,9 @@ def send_own_request_with_balance(form):
 
 
 class LeaveRequestCreationForm(BaseModelForm):
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     cols = {"description": 12}
     start_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     end_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
@@ -487,6 +490,9 @@ class LeaveRequestCreationForm(BaseModelForm):
 
 
 class LeaveRequestUpdationForm(BaseModelForm):
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     start_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     end_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
 
@@ -702,6 +708,9 @@ class CompanyLeaveForm(BaseModelForm):
 
 
 class UserLeaveRequestForm(BaseModelForm):
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     start_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     end_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     description = forms.CharField(label=_("Description"), widget=forms.Textarea)
@@ -832,6 +841,9 @@ class RejectForm(forms.Form):
 
 
 class UserLeaveRequestCreationForm(BaseModelForm):
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     cols = {"description": 12, "leave_type_id": 12}
     start_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
     end_date = forms.DateField(widget=forms.DateInput(attrs={"type": "date"}))
@@ -923,6 +935,9 @@ class LeaveAllocationRequestForm(BaseModelForm):
     Methods:
         - as_p: Render the form fields as HTML table rows with Bootstrap styling.
     """
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     cols = {"description": 12}
 
