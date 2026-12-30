@@ -1147,6 +1147,9 @@ class SalaryStructureForm(ModelForm):
     Form for SalaryStructure model
     """
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     employees = HorillaMultiSelectField(
         queryset=Employee.objects.all(),
         required=False,
@@ -2172,6 +2175,9 @@ class PayslipAutoGenerateForm(ModelForm):
 
 class PayAdjustmentForm(ModelForm):
     """Arrears owed to an employee, or an excess payment to take back: one amount on one date."""
+
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
 
     verbose_name = _("Arrears & Recovery")
     cols = {"reason": 12}

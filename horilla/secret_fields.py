@@ -12,7 +12,11 @@ from django import forms
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
 
-from horilla.encrypted_fields import UNREADABLE_MESSAGE, is_unreadable
+from horilla.encrypted_fields import (
+    UNREADABLE_MESSAGE,
+    is_unreadable,
+    secret_field_names,
+)
 
 SECRET_PLACEHOLDER = "********"
 
@@ -97,7 +101,23 @@ class _AdminForm(KeepSavedSecretsMixin, forms.ModelForm):
     """The admin form of a model with secrets; SecretFieldsAdmin names them."""
 
 
-class SecretFieldsAdmin(admin.ModelAdmin):
+class HiddenFieldsAdminMixin:
+    """
+    The list of an admin page can be filtered by any field of the model through its
+    address. A field that the page does not show is refused there: every secret of the
+    model, and what ``hidden_fields`` names.
+    """
+
+    hidden_fields: tuple = ()
+
+    def lookup_allowed(self, lookup, value, request=None):
+        name = lookup.split("__")[0]
+        if name in self.hidden_fields or name in secret_field_names(self.model):
+            return False
+        return super().lookup_allowed(lookup, value, request)
+
+
+class SecretFieldsAdmin(HiddenFieldsAdminMixin, admin.ModelAdmin):
     """
     An admin page that never shows a stored secret. The person who may change
     the record can type a new value; for a person who may only view it the

@@ -44,6 +44,10 @@ def report_unknown_user(device, user_id, when):
     _report(device, user_id, when, "no employee is linked to this user id")
 
 
+def report_unknown_code(device, user_id, when, code):
+    _report(device, user_id, when, f"the punch code {code!r} is not known")
+
+
 def latest_time():
     return timezone.now() + timedelta(minutes=settings.BIOMETRIC_PUNCH_FUTURE_MINUTES)
 

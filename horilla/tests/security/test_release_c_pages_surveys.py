@@ -249,6 +249,18 @@ class OtherCompanySelectedTests(SurveyCase):
         self.invitation.refresh_from_db()
         self.assertTrue(self.invitation.submitted())
 
+    def test_a_submitted_answer_has_no_number_of_its_draft(self):
+        self.person.post(self.url + "?autosave=1", self.values("half done"))
+        clear_selected_company()
+        draft = SurveyResponse._base_manager.get().pk
+        numbers = set(SurveyAnswer._base_manager.values_list("pk", flat=True))
+        self.person.post(self.url, self.values())
+        clear_selected_company()
+        self.assertNotEqual(SurveyResponse._base_manager.get().pk, draft)
+        answers = SurveyAnswer._base_manager.all()
+        self.assertEqual(set(answers.values_list("value", flat=True)), {"words", 40})
+        self.assertFalse(numbers & set(answers.values_list("pk", flat=True)))
+
     def test_nothing_is_submitted_when_the_answer_cannot_be_closed(self):
         self.person.post(self.url + "?autosave=1", self.values("half done"))
         with mock.patch("surveys.public._close_response", return_value=0):
@@ -521,6 +533,32 @@ class FixedQuestionsTests(SurveyCase):
 
 class OtherPagesTests(SurveyCase):
     """Pages beside the results do not show single answers either."""
+
+    def test_the_notification_administration_hides_the_personal_link(self):
+        from notifications.models import Notification
+
+        token = SurveyInvitation.new_token()
+        link = f"https://hr.example.test/surveys/s/{token}/"
+        row = Notification.objects.create(
+            recipient=self.employee.employee_user_id,
+            actor=self.superuser,
+            verb="You are invited",
+            description=f"Open {link}",
+            data={"redirect": link, "icon": "clipboard"},
+        )
+        client = self.client_as("superuser")
+        url = reverse("admin:notifications_notification_change", args=[row.pk])
+        page = client.get(url)
+        self.assertContains(page, "clipboard")
+        self.assertNotContains(page, token)
+        own = self.superuser.employee_user_id
+        client.post(url, {"level": "info", "recipient": own.pk, "verb": "x"})
+        row.refresh_from_db()
+        self.assertEqual(row.recipient, self.employee.employee_user_id)
+        self.assertEqual(row.data["redirect"], link)
+        self.assertEqual(row.verb, "You are invited")
+        page = client.get(reverse("admin:notifications_notification_add"))
+        self.assertContains(page, 'name="verb"')
 
     def test_the_delete_dialog_shows_no_answer(self):
         survey = self.make_survey()

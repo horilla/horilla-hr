@@ -82,7 +82,7 @@ class ImportPermissionTests(AdminClientTestCase):
         token = ImportStubList().route_token()
         upload = SimpleUploadedFile("people.xlsx", b"not a workbook")
         with mock.patch.object(
-            generic_views.pd, "read_excel", return_value=pd.DataFrame()
+            generic_views, "read_sheet", return_value=pd.DataFrame()
         ) as read:
             response = self.client.post(
                 f"/post-import-sheet-{token}/", {"file": upload}

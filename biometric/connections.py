@@ -40,8 +40,11 @@ logger = logging.getLogger(__name__)
 PROVIDER_ADDRESSES = {
     ipaddress.ip_address("100.100.100.200"),
     ipaddress.ip_address("168.63.129.16"),
-    ipaddress.ip_address("fd00:ec2::254"),
 }
+PROVIDER_NETWORKS = (
+    ipaddress.ip_network("192.0.0.0/24"),
+    ipaddress.ip_network("fd00:ec2::/32"),
+)
 NAT64_NETWORK = ipaddress.ip_network("64:ff9b::/96")
 THIS_NETWORK = ipaddress.ip_network("0.0.0.0/8")
 
@@ -51,6 +54,7 @@ ADDRESS_FORMAT = _(
     "with a port."
 )
 URL_FORMAT = _("Enter a web address that starts with https:// or http://.")
+NAME_UNKNOWN = _("The name of the device is not known to this server.")
 ADDRESS_REFUSED = _(
     "This address is not accepted for a device: it belongs to this server or is "
     "reserved. An administrator can allow it in BIOMETRIC_ALLOWED_HOSTS."
@@ -156,6 +160,8 @@ def check_ip(ip, host=""):
         or ip.is_multicast
         or ip.is_reserved
         or ip in PROVIDER_ADDRESSES
+        or any(ip in network for network in PROVIDER_NETWORKS)
+        or getattr(ip, "teredo", None)
         or (ip.version == 4 and ip in THIS_NETWORK)
         or _is_this_server(ip)
         or any(ip in _lookup(name) for name in _service_hosts())
@@ -278,6 +284,9 @@ def zk_client(device, timeout=60):
     """A ZKTeco device. It gets the checked address, so the name is read once."""
     check_device_address(device.machine_ip)
     ip = check_host(device.machine_ip.strip())
+    if ip is None:
+        # The library would look the name up again, without the check.
+        raise DeviceConnectionError(NAME_UNKNOWN)
     try:
         password = int(_secret(device, "zk_password") or 0)
     except ValueError as error:
@@ -285,7 +294,7 @@ def zk_client(device, timeout=60):
             _("The password must be a number for a ZKTeco device.")
         ) from error
     return ZK(
-        str(ip or device.machine_ip),
+        str(ip),
         port=device.port,
         timeout=timeout,
         password=password,

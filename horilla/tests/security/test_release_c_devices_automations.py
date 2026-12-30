@@ -282,6 +282,31 @@ class AutomationAuthorTests(AuthorCase):
         self.post("colleague", self.data(WORK, comparison("basic_salary", "900")))
         self.assertEqual(MailAutomation.objects.count(), 1)
 
+    def test_notes_that_hr_keeps_take_the_right_to_view_them(self):
+        for model, text in (
+            ("employee.models.EmployeeNote", "description"),
+            ("offboarding.models.OffboardingNote", "description"),
+            ("pms.models.AnonymousFeedback", "feedback_description"),
+        ):
+            for details in (text, "employee_id__pk"):
+                with self.subTest(model=model, details=details):
+                    row = self.data(
+                        model, comparison("employee_id", "1"), mail_details=details
+                    )
+                    page = self.post("colleague", row)
+                    self.assertContains(page, "You may not view these records")
+                    self.assertFalse(MailAutomation.objects.filter(model=model))
+        self.colleague_user.user_permissions.add(*self.permissions("view_employeenote"))
+        model = "employee.models.EmployeeNote"
+        for details in ("description", "employee_id__pk"):
+            with self.subTest(allowed=details):
+                row = self.data(
+                    model, comparison("employee_id", "1"), mail_details=details
+                )
+                self.post("colleague", row)
+                self.assertEqual(MailAutomation.objects.filter(model=model).count(), 1)
+                MailAutomation.objects.all().delete()
+
     def test_an_edit_is_checked_too(self):
         self.post("colleague", self.data(WORK, comparison("department_id", "1")))
         saved = MailAutomation.objects.get()

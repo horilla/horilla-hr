@@ -165,6 +165,9 @@ class RaisedOnMixin:
 
 class TicketForm(RaisedOnMixin, ModelForm):
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     cols = {"description": 12, "tags": 12}
 
     class Meta:

@@ -23,7 +23,8 @@ Environment Variables:
 
 - BACKUP_KEEP_DAYS (int, optional)
     Backups older than this are deleted after a new one was made; the newest three
-    always stay, and files of earlier versions (*.sql) are never deleted.
+    always stay. Files of earlier versions (*.sql), of other databases and with other
+    names are never deleted.
     Default: 30. 0 keeps every backup.
 
 - BACKUP_PASSPHRASE (str, optional)
@@ -54,6 +55,7 @@ import datetime
 import logging
 import logging.config
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -101,6 +103,8 @@ BACKUP_KEEP_DAYS = env.int("BACKUP_KEEP_DAYS", default=30)
 BACKUP_PASSPHRASE = env("BACKUP_PASSPHRASE", default="")
 BACKUP_CRON_TIMES = env("BACKUP_CRON_TIMES", default="02:00,10:00,18:00")
 DATE_FORMAT = "%Y-%m-%d_%H-%M-%S"
+DATE_PATTERN = r"\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d"
+UNFINISHED_AFTER = 2 * 86400
 ALWAYS_KEPT = 3
 
 
@@ -126,25 +130,37 @@ def backup_directory():
     return OLD_BACKUP_DIR
 
 
+def _changed(file):
+    """When a file was written; now when another worker has just deleted it."""
+    try:
+        return file.stat().st_mtime
+    except FileNotFoundError:
+        return time.time()
+
+
 def delete_old_backups(folder, db_name):
-    """Delete what is older than BACKUP_KEEP_DAYS, never the newest backups."""
+    """
+    Delete what is older than BACKUP_KEEP_DAYS, never the newest backups, and what a
+    stopped process left unfinished. Only files named by this module are touched: the
+    folder may hold backups of other databases and copies made by hand.
+    """
+    name = re.compile(
+        rf"{re.escape(str(db_name))}_backup_{DATE_PATTERN}\.dump(\.enc)?(\.part)?"
+    )
+    own = [file for file in folder.iterdir() if name.fullmatch(file.name)]
+    for file in own:
+        if file.suffix == ".part" and _changed(file) < time.time() - UNFINISHED_AFTER:
+            file.unlink(missing_ok=True)
+            logger.info("Unfinished backup deleted: %s", file)
     if BACKUP_KEEP_DAYS <= 0:
         return
     limit = time.time() - BACKUP_KEEP_DAYS * 86400
-    prefix = f"{db_name}_backup_"
     backups = sorted(
-        (
-            file
-            for file in folder.iterdir()
-            if file.name.startswith(prefix)
-            and file.name.endswith((".dump", ".dump.enc"))
-        ),
-        key=lambda file: file.stat().st_mtime,
-        reverse=True,
+        (file for file in own if file.suffix != ".part"), key=_changed, reverse=True
     )
     for file in backups[ALWAYS_KEPT:]:
-        if file.stat().st_mtime < limit:
-            file.unlink()
+        if _changed(file) < limit:
+            file.unlink(missing_ok=True)
             logger.info("Old backup deleted: %s", file)
 
 

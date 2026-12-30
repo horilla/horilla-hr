@@ -64,6 +64,7 @@ from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArgumen
 from .punches import (
     is_possible,
     read_until,
+    report_unknown_code,
     report_unknown_user,
     save_punch,
     set_read_until,
@@ -144,6 +145,7 @@ class LiveCapture(Thread):
     machine_type = ""
     CHECK_SECONDS = 10
     RETRY_SECONDS = 10
+    LONGEST_RETRY_SECONDS = 300
 
     def __init__(self, device_id):
         super().__init__(daemon=True)
@@ -185,24 +187,41 @@ class LiveCapture(Thread):
 
 
 class ZKBioAttendance(LiveCapture):
-    """Live capture of a ZKTeco device; a lost connection is made again."""
+    """
+    Live capture of a ZKTeco device; a lost connection is made again. The punches of
+    the time in between are read from the list of the device first.
+    """
 
     machine_type = "zk"
 
     def listen(self, device):
+        was_connected = lost = False
+        wait = self.RETRY_SECONDS
         while self.is_wanted():
             conn = None
             try:
+                if lost:
+                    _count, error = zk_biometric_attendance_logs(device)
+                    if error:
+                        raise ConnectionResetError(error)
+                    device.refresh_from_db()
                 conn = zk_client(device).connect()
+                was_connected, lost = True, False
+                wait = self.RETRY_SECONDS
                 # Without a punch this gives None every few seconds.
                 for attendance in conn.live_capture():
                     if attendance:
                         self.save(device, attendance)
                     if not self.is_wanted():
                         conn.end_live_capture = True
-            except ConnectionResetError:
-                logger.warning("Device '%s' closed the connection", device.name)
-                self._stop_event.wait(self.RETRY_SECONDS)
+            except (OSError, zk_exception.ZKNetworkError):
+                if not was_connected:
+                    raise  # a wrong address or a device that is off
+                if not lost:
+                    logger.warning("Device '%s' closed the connection", device.name)
+                lost = True
+                self._stop_event.wait(wait)
+                wait = min(wait * 2, self.LONGEST_RETRY_SECONDS)
                 # the address or the password may be new by now
                 device = BiometricDevices.objects.get(id=self.device_id)
             finally:
@@ -2009,6 +2028,10 @@ def zk_biometric_attendance_logs(device_or_devices):
                 mapping.employee_id,
                 attendance.when,
                 check_in=attendance.punch in {0, 3, 4},
+            )
+        else:
+            report_unknown_code(
+                device, attendance.user_id, attendance.when, attendance.punch
             )
 
     return len(combined_attendances), "; ".join(errors) if errors else None

@@ -1,5 +1,4 @@
-import os
-import tempfile
+import json
 from pathlib import Path
 
 from django import forms
@@ -128,44 +127,25 @@ class GdriveBackupSetupForm(KeepSavedSecretsMixin, ModelForm):
         # Only validate file if it's provided (new file upload) or if creating new instance
         if oauth_credentials_file:
             try:
-                # Read file content from InMemoryUploadedFile
-                file_data = oauth_credentials_file.read()
-                file_name = oauth_credentials_file.name
-
-                # Always write to temp file for validation (because .path isn't supported)
-                with tempfile.NamedTemporaryFile(
-                    delete=False, suffix=".json", mode="w+b"
-                ) as tmp_file:
-                    tmp_file.write(file_data)
-                    tmp_file.flush()
-                    temp_path = tmp_file.name
-
-                # Validate OAuth credentials file format
-                import json
-
-                with open(temp_path, "r") as f:
-                    oauth_config = json.load(f)
+                # In memory only: the file holds the client secret.
+                oauth_config = json.loads(oauth_credentials_file.read())
+                oauth_credentials_file.seek(0)
+                web = (
+                    oauth_config.get("web") if isinstance(oauth_config, dict) else None
+                )
 
                 # Check if it's a valid OAuth 2.0 web application credentials file
-                if "web" not in oauth_config:
+                if not isinstance(web, dict):
                     raise ValueError(
                         "OAuth credentials file must contain 'web' key for web application type."
                     )
+                for name in ("client_id", "client_secret"):
+                    if name not in web:
+                        raise ValueError(
+                            f"OAuth credentials file must contain '{name}' in 'web' section."
+                        )
 
-                if "client_id" not in oauth_config.get("web", {}):
-                    raise ValueError(
-                        "OAuth credentials file must contain 'client_id' in 'web' section."
-                    )
-
-                if "client_secret" not in oauth_config.get("web", {}):
-                    raise ValueError(
-                        "OAuth credentials file must contain 'client_secret' in 'web' section."
-                    )
-
-                # Clean up temp file
-                os.remove(temp_path)
-
-            except json.JSONDecodeError:
+            except (json.JSONDecodeError, UnicodeDecodeError):
                 raise forms.ValidationError(
                     _(
                         "Please provide a valid OAuth credentials file (must be valid JSON)."

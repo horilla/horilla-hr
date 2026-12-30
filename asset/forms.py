@@ -312,6 +312,9 @@ class AssetRequestForm(ModelForm):
     A Django ModelForm for creating and updating AssetRequest instances.
     """
 
+    # The additional fields of the record are filled in here.
+    dynamic_fields = True
+
     cols = {"requested_employee_id": 12, "asset_category_id": 12, "description": 12}
 
     class Meta:

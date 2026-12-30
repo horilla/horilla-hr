@@ -1,10 +1,11 @@
 from django.contrib import admin
 
+from horilla.secret_fields import HiddenFieldsAdminMixin
 from horilla_auth.models import HorillaUser
 
 
 @admin.register(HorillaUser)
-class HorillaUserAdmin(admin.ModelAdmin):
+class HorillaUserAdmin(HiddenFieldsAdminMixin, admin.ModelAdmin):
     """
     The stored password is not shown, and a value typed here would not be a
     usable password: passwords are set on the pages of the product. What an
