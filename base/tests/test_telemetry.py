@@ -273,9 +273,7 @@ class TelemetrySendTests(TestCase):
             send_heartbeat(row)
             post.assert_not_called()
 
-    @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY=True
-    )
+    @override_settings(DEBUG=False, HORILLA_TELEMETRY=True)
     def test_post_no_redirects_and_timeout(self):
         row = HorillaTelemetrySettings.load()
         row.ping_enabled = True
@@ -294,9 +292,7 @@ class TelemetrySendTests(TestCase):
             # terms accepted, but no acceptance timestamp on this row: no acceptance day yet
             self.assertEqual(set(kwargs["json"]), ALLOWED_KEYS - {"terms_accepted_on"})
 
-    @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY=True
-    )
+    @override_settings(DEBUG=False, HORILLA_TELEMETRY=True)
     def test_network_error_fail_open(self):
         row = HorillaTelemetrySettings.load()
         row.ping_enabled = True
@@ -308,9 +304,7 @@ class TelemetrySendTests(TestCase):
         ):
             self.assertFalse(send_heartbeat(row))
 
-    @override_settings(
-        DEBUG=False, HORILLA_VERSION_CHECK=True
-    )
+    @override_settings(DEBUG=False, HORILLA_VERSION_CHECK=True)
     def test_advisory_ignores_disable_and_bad_url(self):
         row = HorillaTelemetrySettings.load()
         row.terms_version = TERMS_VERSION
@@ -915,9 +909,7 @@ class TelemetryAnonymousReportTests(TestCase):
             self.assertFalse(send_anonymous_stats(row))
             post.assert_not_called()
 
-    @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY=False
-    )
+    @override_settings(DEBUG=False, HORILLA_TELEMETRY=False)
     def test_operator_kill_switch_stops_both_reports(self):
         from base.telemetry.client import send_reports
 
@@ -1194,9 +1186,7 @@ class TelemetryHardeningTests(TestCase):
             fetch_advisories(row)
             get.assert_not_called()
 
-    @override_settings(
-        DEBUG=False, HORILLA_TELEMETRY=False
-    )
+    @override_settings(DEBUG=False, HORILLA_TELEMETRY=False)
     def test_the_version_check_runs_on_its_own_switch_when_the_operator_removed_the_terms_screen(
         self,
     ):

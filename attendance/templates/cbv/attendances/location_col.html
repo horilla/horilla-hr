@@ -1,0 +1,65 @@
+{% load i18n %}
+<div style="width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; background: #f9fafb;">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #111827;">
+            <span style="width: 8px; height: 8px; border-radius: 9999px; background: {% if kind == 'check_in' %}#10b981{% else %}#f59e0b{% endif %}; display: inline-block;"></span>
+            {{ title }}
+        </span>
+        {% if timestamp %}
+            <span style="font-size: 11px; color: #6b7280;">{{ timestamp|date:"Y-m-d H:i:s" }}</span>
+        {% endif %}
+    </div>
+
+    {% if latitude is not None and longitude is not None %}
+        <div style="font-size: 12px; line-height: 1.5; color: #374151;">
+            <div style="display: flex; gap: 6px; margin-bottom: 4px;">
+                <span style="color: #6b7280; min-width: 78px;">{% trans "Coordinates" %}</span>
+                <span class="font-mono" style="color: #111827; font-weight: 500;">{{ latitude|floatformat:6 }}, {{ longitude|floatformat:6 }}</span>
+            </div>
+            <div style="display: flex; gap: 6px; margin-bottom: 8px;">
+                <span style="color: #6b7280; min-width: 78px;">{% trans "Address" %}</span>
+                <span style="color: #111827;">{{ address|default:"—" }}</span>
+            </div>
+        </div>
+
+        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
+            <a
+                href="{{ maps_url }}"
+                target="_blank"
+                rel="noopener noreferrer"
+                style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; background: #fff; border: 1px solid #e54f38; color: #e54f38; font-size: 12px; font-weight: 500; text-decoration: none;"
+            >
+                <ion-icon name="location-outline"></ion-icon>
+                {% trans "View on Google Maps" %}
+            </a>
+            <button
+                type="button"
+                style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; background: #fff; border: 1px solid #d1d5db; color: #374151; font-size: 12px; font-weight: 500; cursor: pointer;"
+                onclick="var f = this.parentElement.nextElementSibling; f.hidden = !f.hidden; if (!f.hidden && !f.dataset.loaded) { var lat = parseFloat(f.dataset.lat), lon = parseFloat(f.dataset.lon), d = 0.005; f.querySelector('iframe').src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + (lon - d) + ',' + (lat - d) + ',' + (lon + d) + ',' + (lat + d) + '&layer=mapnik&marker=' + lat + ',' + lon; f.dataset.loaded = '1'; }"
+            >
+                <ion-icon name="map-outline"></ion-icon>
+                {% trans "Map Preview" %}
+            </button>
+        </div>
+
+        <div
+            hidden
+            data-lat="{{ latitude }}"
+            data-lon="{{ longitude }}"
+            style="margin-top: 10px;"
+        >
+            <iframe
+                width="100%"
+                height="160"
+                style="border: 1px solid #e5e7eb; border-radius: 6px;"
+                loading="lazy"
+                referrerpolicy="no-referrer-when-downgrade"
+                title="{{ title }}"
+            ></iframe>
+        </div>
+    {% else %}
+        <div style="font-size: 12px; color: #9ca3af; padding: 4px 0;">
+            {% trans "Location data unavailable" %}
+        </div>
+    {% endif %}
+</div>

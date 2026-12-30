@@ -28,7 +28,9 @@ class HelpdeskAttachmentReadAccessTests(HelpdeskTestBase):
         self.ticket = Ticket.objects.get()
         upload = SimpleUploadedFile("photo.png", b"abc", content_type="image/png")
         response = self.client.post(
-            f"{BASE}ticket/{self.ticket.id}/attachment/", {"file": upload}, format="multipart"
+            f"{BASE}ticket/{self.ticket.id}/attachment/",
+            {"file": upload},
+            format="multipart",
         )
         self.assertEqual(response.status_code, 201, response.content)
         self.attachment = Attachment.objects.get(ticket=self.ticket)
@@ -66,8 +68,12 @@ class HelpdeskAttachmentReadAccessTests(HelpdeskTestBase):
         self.assertNotIn("photo", response.content.decode())
 
     def test_an_unknown_ticket_or_comment_is_a_404_not_an_empty_list(self):
-        self.assertEqual(self._get(self.stranger, "ticket/999999/attachment/").status_code, 404)
-        self.assertEqual(self._get(self.stranger, "comment/999999/attachment/").status_code, 404)
+        self.assertEqual(
+            self._get(self.stranger, "ticket/999999/attachment/").status_code, 404
+        )
+        self.assertEqual(
+            self._get(self.stranger, "comment/999999/attachment/").status_code, 404
+        )
 
     # people who may open the ticket keep reading
     def test_the_owner_reads_the_attachments_positive(self):
@@ -87,16 +93,24 @@ class HelpdeskAttachmentReadAccessTests(HelpdeskTestBase):
     def test_an_assignee_reads_the_attachments_positive(self):
         self.ticket.assigned_to.add(self.other)
         self.assertEqual(
-            self._get(self.stranger, f"ticket/{self.ticket.id}/attachment/").status_code, 200
+            self._get(
+                self.stranger, f"ticket/{self.ticket.id}/attachment/"
+            ).status_code,
+            200,
         )
         self.assertEqual(
-            self._get(self.stranger, f"attachment/{self.attachment.pk}/").status_code, 200
+            self._get(self.stranger, f"attachment/{self.attachment.pk}/").status_code,
+            200,
         )
 
     def test_someone_with_view_ticket_reads_the_attachments_positive(self):
-        self.other_user.user_permissions.add(Permission.objects.get(codename="view_ticket"))
+        self.other_user.user_permissions.add(
+            Permission.objects.get(codename="view_ticket")
+        )
         stranger = APIClient()
-        stranger.force_authenticate(user=type(self.other_user).objects.get(pk=self.other_user.pk))
+        stranger.force_authenticate(
+            user=type(self.other_user).objects.get(pk=self.other_user.pk)
+        )
         self.assertEqual(
             self._get(stranger, f"ticket/{self.ticket.id}/attachment/").status_code, 200
         )

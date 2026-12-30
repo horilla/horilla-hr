@@ -46,6 +46,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accessibility.decorators import enter_if_accessible
 from accessibility.methods import (
     can_edit_own_profile,
+    can_view_organisation_chart,
     update_employee_accessibility_cache,
 )
 from accessibility.middlewares import ACCESSIBILITY_CACHE_USER_KEYS
@@ -4602,9 +4603,10 @@ def redeem_points(request, emp_id):
 
 @login_required
 def organisation_chart(request):
-    """
-    This method is used to view oganisation chart
-    """
+    """Display the organization chart."""
+    if not can_view_organisation_chart(request.user):
+        raise PermissionDenied
+
     selected_company = request.session.get("selected_company")
     if (
         request.GET.get("employee_work_info__company_id") == None

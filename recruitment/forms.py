@@ -1174,6 +1174,101 @@ class SkillZoneCreateForm(BaseModelForm):
         exclude = ["is_active"]
 
 
+class TalentPoolRecruitForm(Form):
+    """
+    Form to add a talent pool candidate to a recruitment.
+    """
+
+    verbose_name = _("Add to Recruitment")
+    copied_fields = (
+        "name",
+        "email",
+        "mobile",
+        "profile",
+        "resume",
+        "portfolio",
+        "gender",
+        "dob",
+        "address",
+        "country",
+        "state",
+        "city",
+        "zip",
+        "referral",
+        "referral_source",
+        "referral_source_other",
+    )
+    position = forms.ChoiceField(label=_("Recruitment / Job Position"))
+
+    def __init__(self, *args, candidate, recruitments, **kwargs):
+        """
+        Offer the open positions of the given recruitments.
+
+        Parameters:
+            candidate: the candidate to copy.
+            recruitments: the recruitments to offer.
+
+        Returns:
+            None
+        """
+        super().__init__(*args, **kwargs)
+        self.candidate = candidate
+        self.positions = {}
+        choices = [("", _("---Choose Job Position---"))]
+        for recruitment in recruitments.prefetch_related("open_positions"):
+            group = []
+            for position in recruitment.open_positions.all():
+                key = f"{recruitment.pk}:{position.pk}"
+                self.positions[key] = (recruitment, position)
+                group.append((key, str(position)))
+            if group:
+                choices.append((str(recruitment), group))
+        self.fields["position"].choices = choices
+
+    def clean(self):
+        """
+        Reject a candidate whose email is already in the chosen recruitment.
+
+        Parameters:
+            None
+
+        Returns:
+            dict: the cleaned data.
+        """
+        cleaned_data = super().clean()
+        selected = self.positions.get(cleaned_data.get("position"))
+        if selected:
+            exists = Candidate.objects.entire().filter(
+                recruitment_id=selected[0], email__iexact=self.candidate.email
+            )
+            if exists.exists():
+                self.add_error(
+                    "position",
+                    _("A candidate with this email is already in this recruitment."),
+                )
+        return cleaned_data
+
+    def save(self):
+        """
+        Create the candidate in the Applied stage of the chosen recruitment.
+
+        Parameters:
+            None
+
+        Returns:
+            Candidate: the new candidate.
+        """
+        recruitment, position = self.positions[self.cleaned_data["position"]]
+        values = {field: getattr(self.candidate, field) for field in self.copied_fields}
+        return Candidate.objects.create(
+            **values,
+            recruitment_id=recruitment,
+            job_position_id=position,
+            stage_id=recruitment.get_or_create_applied_stage(),
+            source="software",
+        )
+
+
 class SkillZoneCandidateForm(ModelForm):
 
     cols = {"skill_zone_id": 12, "candidate_id": 12, "reason": 12}

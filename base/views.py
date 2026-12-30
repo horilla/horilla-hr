@@ -4773,17 +4773,34 @@ def update_permission(
     request,
 ):
     """
-    This method is used to remove user permission.
+    This method is used to update the permissions of an employee's user.
+
+    Parameters:
+    request (HttpRequest): POST request with a JSON body holding the employee
+        id and a list of permissions, each with a codename and checked flag.
+
+    Returns:
+    JsonResponse: status 200 on success, 400 for an invalid body, 404 for an
+        unknown employee and 500 for an unexpected error.
     """
     from employee.cbv.accessibility import can_edit_employee_permissions
     from horilla.methods import handle_no_permission
 
     try:
         data = json.loads(request.body)
-
         employee_id = data.get("employee")
         permissions_data = data.get("permissions", [])
+        all_codenames = [p["codename"] for p in permissions_data]
+        checked_codenames = [p["codename"] for p in permissions_data if p["checked"]]
+        if employee_id:
+            employee_id = int(employee_id)
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+        messages.error(request, _("Invalid request body."))
+        return JsonResponse(
+            {"message": "Invalid request body.", "type": "danger"}, status=400
+        )
 
+    try:
         if not employee_id:
             messages.error(request, _("Employee not provided"))
             return JsonResponse(
@@ -4798,9 +4815,6 @@ def update_permission(
 
         user = employee.employee_user_id
 
-        all_codenames = [p["codename"] for p in permissions_data]
-        checked_codenames = [p["codename"] for p in permissions_data if p["checked"]]
-
         existing_managed = user.user_permissions.filter(codename__in=all_codenames)
         managed_permissions = Permission.objects.filter(codename__in=all_codenames)
         checked_permissions = managed_permissions.filter(codename__in=checked_codenames)
@@ -4814,13 +4828,14 @@ def update_permission(
             {"message": "Permissions updated successfully", "type": "success"}
         )
 
-    except Employee.DoesNotExist:
+    except (Employee.DoesNotExist, OverflowError):
         messages.error(request, _("Employee not found"))
         return JsonResponse(
             {"message": "Employee not found", "type": "danger"}, status=404
         )
 
-    except Exception as e:
+    except Exception:
+        logger.exception("update_permission: could not update permissions")
         messages.error(request, _("Something went wrong"))
         return JsonResponse(
             {"message": "Something went wrong", "type": "danger"}, status=500

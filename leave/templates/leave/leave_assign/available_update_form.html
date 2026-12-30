@@ -12,26 +12,12 @@
             setTimeout(function () {
                 $(".oh-modal__close--custom").click();
             }, 1000);
+            if ($(".reload-record").length) {
+                $(".reload-record").click();
+            } else if ($("#assignedLeaves").length && typeof htmx !== "undefined") {
+                htmx.ajax("GET", "{% url 'assign-filter' %}?{{pd}}", "#assignedLeaves");
+            }
         </script>
-    </div>
-{% endif %}
-{% if form.errors %}
-    <div class="oh-wrapper">
-        <div class="oh-alert-container">
-            {% for error in form.non_field_errors %}
-                <div class="oh-alert oh-alert--animated oh-alert--danger">{{ error }}</div>
-            {% endfor %}
-        </div>
-    </div>
-    </div>
-    <script>
-        setTimeout(function () {
-          $(".oh-modal__close--custom").click();
-        }, 1000);
-        $(document).ready(function(){
-          $('.reload-record').click();
-        })
-    </script>
     </div>
 {% endif %}
 {% if form.errors %}
@@ -50,10 +36,6 @@
         class="oh-modal__close--custom"
         onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"
         aria-label="{% trans 'Close' %}"
-        {% if messages %}
-            hx-get="{% url 'assign-filter' %}?{{pd}}"
-            hx-target="#assignedLeaves"
-        {% endif %}
     >
         <ion-icon name="close-outline"></ion-icon>
     </button>

@@ -728,6 +728,11 @@ urlpatterns = [
         name="skill-zone-cand-edit",
     ),
     path(
+        "skill-zone-cand-recruit/<int:sz_cand_id>/",
+        skill_zone.TalentPoolRecruitFormView.as_view(),
+        name="skill-zone-cand-recruit",
+    ),
+    path(
         "skill-zone-cand-filter/",
         views.skill_zone_cand_filter,
         name="skill-zone-cand-filter",

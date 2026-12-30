@@ -51,6 +51,16 @@ def update_employee_accessibility_cache(cache_key, employee):
     cache.set(cache_key, feature_accessible)
 
 
+def can_view_organisation_chart(user):
+    """Check whether the user may view the organization chart."""
+    if user.is_superuser or user.has_perm("employee.view_employee"):
+        return True
+    employee = getattr(user, "employee_get", None)
+    return check_is_accessible(
+        "organisation_chart", f"org-chart-access-{user.pk}", employee
+    )
+
+
 def can_edit_own_profile(user):
     """May ``user`` edit their own profile details?
 

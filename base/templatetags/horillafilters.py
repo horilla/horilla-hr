@@ -386,6 +386,42 @@ def is_geofencing_enabled(request):
     return bool(employee is not None and location_sites(employee, company))
 
 
+def _punching_company(request):
+    """A punch follows the employee's own company, whichever company is selected."""
+    employee = getattr(request.user, "employee_get", None)
+    return employee.get_company() if employee else None
+
+
+@register.filter(name="is_gps_tracking_enabled")
+def is_gps_tracking_enabled(request):
+    """Return True when GPS location tracking is enabled for the active company."""
+    from attendance.methods.location import get_gps_settings
+
+    company = _punching_company(request)
+    enable_gps, _require_gps = get_gps_settings(company)
+    return enable_gps
+
+
+@register.filter(name="is_gps_setting_enabled")
+def is_gps_setting_enabled(request):
+    """State of the setting that the Attendance Rules toggle reads and writes."""
+    from attendance.methods.location import get_gps_settings
+    from base.methods import get_session_company
+
+    enable_gps, _require_gps = get_gps_settings(get_session_company(request))
+    return enable_gps
+
+
+@register.filter(name="is_gps_location_required")
+def is_gps_location_required(request):
+    """Return True when GPS location is mandatory for Check-In/Check-Out."""
+    from attendance.methods.location import get_gps_settings
+
+    company = _punching_company(request)
+    enable_gps, require_gps = get_gps_settings(company)
+    return enable_gps and require_gps
+
+
 @register.filter(name="is_asset_fine_enabled")
 def is_asset_fine_enabled(request):
     """

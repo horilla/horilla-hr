@@ -4,12 +4,13 @@ and every talent pool's own table, so columns line up across all of them
 even though only the header carries labels. Reason takes the leftover
 width.
 {% endcomment %}
+{% load recruitmentfilters %}
 <colgroup>
     <col style="width:220px">
     <col>
     <col style="width:140px">
     <col style="width:100px">
-    {% if perms.recruitment.change_skillzonecandidate or perms.recruitment.delete_skillzonecandidate %}
-        <col style="width:100px">
+    {% if perms.recruitment.change_skillzonecandidate or perms.recruitment.delete_skillzonecandidate or perms.recruitment.add_candidate or request.user|is_recruitmentmanager %}
+        <col style="width:130px">
     {% endif %}
 </colgroup>
