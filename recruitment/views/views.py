@@ -63,7 +63,6 @@ from base.methods import (
 from base.models import HorillaMailTemplate, JobPosition, clear_messages
 from employee.models import Employee, EmployeeWorkInformation
 from employee.views import get_content_type
-from horilla import settings
 from horilla.base_address import mail_base_address
 from horilla.company_scope import (
     holds_everywhere,
@@ -2456,14 +2455,13 @@ def delete_profile_image(request, obj_id):
 
     try:
         if candidate_obj.profile:
-            file_path = candidate_obj.profile.path
-            absolute_path = os.path.join(settings.MEDIA_ROOT, file_path)
-            os.remove(absolute_path)
+            storage, name = candidate_obj.profile.storage, candidate_obj.profile.name
             candidate_obj.profile = None
             candidate_obj.save()
+            storage.delete(name)
             messages.success(request, _("Profile image removed."))
-    except Exception as e:
-        pass
+    except Exception:
+        logger.exception("The photo of candidate %s was not removed", obj_id)
     return redirect("rec-candidate-update", cand_id=obj_id)
 
 
@@ -5281,15 +5279,15 @@ def view_file(request, id):
         "document": document_obj,
     }
     if document_obj.document:
-        file_path = document_obj.document.path
-        file_extension = os.path.splitext(file_path)[1][1:].lower()
+        # By its name, so it is found on every storage.
+        file_extension = os.path.splitext(document_obj.document.name)[1][1:].lower()
 
         content_type = get_content_type(file_extension)
 
         try:
-            with open(file_path, "rb") as file:
+            with document_obj.document.open("rb") as file:
                 file_content = file.read()
-        except:
+        except Exception:
             file_content = None
 
         context["file_content"] = file_content
