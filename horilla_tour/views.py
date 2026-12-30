@@ -14,6 +14,7 @@ Two surfaces:
 
 from typing import Any
 
+import bleach
 from django.contrib import messages
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, render
@@ -79,6 +80,14 @@ def _tour_matches_page(tour, page, path):
     return bool(path) and path.startswith(tour.page_match)
 
 
+_STEP_TAGS = {"b", "br", "code", "em", "i", "li", "ol", "p", "strong", "u", "ul"}
+
+
+def _step_html(text):
+    """The text of a step with simple formatting; it loads and links nothing."""
+    return bleach.clean(text or "", tags=_STEP_TAGS, attributes={}, strip=True)
+
+
 def _serialize_steps(tour, page):
     """Steps for the current page, ordered, as driver.js-ready dicts."""
     steps = []
@@ -88,7 +97,8 @@ def _serialize_steps(tour, page):
         steps.append(
             {
                 "title": step.title,
-                "description": step.description,
+                # driver.js writes it as HTML, on the page of every user
+                "description": _step_html(step.description),
                 "element": step.element_selector or None,
                 "side": step.side,
                 "align": step.align,
