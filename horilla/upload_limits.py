@@ -12,11 +12,9 @@ Every number is a setting with an environment variable of the same name, see
 `DEFAULTS`. A test changes them with `override_settings`.
 """
 
-import codecs
 import csv
 import io
 import os
-import posixpath
 import re
 import zipfile
 from functools import lru_cache
@@ -224,13 +222,10 @@ MORE_ELEMENTS = 100_000
 MOST_ENTRIES = 100_000
 
 _CONTENT_TYPES = "[Content_Types].xml"
-_MAIN_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml."
-_WORKBOOK_TYPES = (
-    _MAIN_TYPE + "sheet.main+xml",
-    _MAIN_TYPE + "template.main+xml",
-    "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-    "application/vnd.ms-excel.template.macroEnabled.main+xml",
-)
+# With the separator of the parser: an element is called "namespace name".
+_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main "
+_ROW = _MAIN + "row"
+_VALUES = {_MAIN + "v", _MAIN + "is", _MAIN + "f"}
 _REFERENCE = re.compile(r"([A-Za-z]{1,3})([0-9]{1,7})")
 
 
@@ -280,9 +275,11 @@ def _column_number(letters):
 class _ElementMeter:
     """Counts the elements of a part of the workbook that is no worksheet."""
 
-    def __init__(self):
+    def __init__(self, most=None):
         self.elements = 0
-        self.most = limit("HORILLA_MAX_SHEET_CELLS") * BLANK_FACTOR + MORE_ELEMENTS
+        self.most = most or (
+            limit("HORILLA_MAX_SHEET_CELLS") * BLANK_FACTOR + MORE_ELEMENTS
+        )
 
     def start(self, tag, attributes):
         self.elements += 1
@@ -312,9 +309,8 @@ class _WorksheetMeter(_ElementMeter):
     def start(self, tag, attributes):
         super().start(tag, attributes)
         self.depth += 1
-        tag = tag.rpartition(":")[2]
         given = attributes.get("r")
-        if tag == "row":
+        if tag == _ROW:
             if self.row_depth:
                 raise UploadRefused(SHEET_UNREADABLE)  # a row inside a row
             row = self.row + 1 if given is None else _number(given, LAST_ROW)
@@ -332,7 +328,7 @@ class _WorksheetMeter(_ElementMeter):
             else:
                 self.column += 1
             self.passed += max(self.column - before, 1)
-        elif self.row_depth and tag in ("v", "is", "f"):
+        elif self.row_depth and tag in _VALUES:
             if self.row > self.last_row or self.column > self.last_column:
                 self.last_row = max(self.last_row, self.row)
                 self.last_column = max(self.last_column, self.column)
@@ -359,8 +355,12 @@ def _check_encoding(_version, encoding, _standalone):
 
 
 def _walk(archive, name, start, end=None, strict=True):
-    """Give each element of a part to `start` and `end`, without keeping it."""
-    parser = expat.ParserCreate()
+    """
+    Give each element of a part to `start` and `end`, without keeping it. A
+    part that openpyxl reads is `strict`: plain XML in the usual encodings, so
+    that its parser cannot see something else in it than this one.
+    """
+    parser = expat.ParserCreate(namespace_separator=" ")
     parser.StartElementHandler = start
     if end:
         parser.EndElementHandler = end
@@ -373,55 +373,43 @@ def _walk(archive, name, start, end=None, strict=True):
         parser.Parse(b"", True)
 
 
-def _attributes(archive, name):
-    """The attributes of every element of a small part of the workbook."""
-    found = []
-
-    def start(_tag, attributes):
-        found.append(attributes)
-        if len(found) > MOST_ENTRIES:
-            raise _sheet_too_large()
-
-    _walk(archive, name, start)
-    return found
+def _check_entries(archive, name):
+    """A small part, which openpyxl reads as a whole to find the worksheets."""
+    _walk(archive, name, _ElementMeter(MOST_ENTRIES).start)
 
 
-def _workbook_parts(archive, names):
+def _worksheet_parts(archive, names):
     """
-    (worksheets, other parts a reader needs) of an .xlsx file. Which part is a
-    worksheet is written in the workbook and its relationships; the name of the
-    part or its first element do not matter.
+    (worksheets, other parts openpyxl reads, links to other files) of an .xlsx
+    file. Which part is a worksheet is written in the workbook and its
+    relationships, and openpyxl itself is asked for it: no other reading of
+    these parts can be sure to give the same answer. No cell is loaded.
     """
-    kinds = {}
-    for part in _attributes(archive, _CONTENT_TYPES):
-        kinds.setdefault(part.get("ContentType"), set()).add(
-            part.get("PartName", "")[1:]
-        )
-    workbooks = {"xl/workbook.xml"}.union(
-        *(kinds.get(kind, ()) for kind in _WORKBOOK_TYPES)
-    )
-    sheets = set()
-    needed = {"xl/styles.xml", *kinds.get(_MAIN_TYPE + "sharedStrings+xml", ())}
-    for workbook in workbooks & names:
-        # A relationship without a name of its own is numbered by the reader.
-        ids = {None, ""}
-        for element in _attributes(archive, workbook):
-            if "sheetId" in element:
-                ids |= {v for k, v in element.items() if k.rpartition(":")[2] == "id"}
-        folder, file_name = posixpath.split(workbook)
-        relations = posixpath.join(folder, "_rels", file_name + ".rels")
-        if relations not in names:
-            continue
-        for relation in _attributes(archive, relations):
-            target = relation.get("Target")
-            if target and relation.get("Id") in ids:
-                # From the root of the archive, or relative to the workbook.
-                sheets |= {
-                    target,
-                    target[1:],
-                    posixpath.normpath(posixpath.join(folder, target)),
-                }
-    return sheets & names, (needed & names) - sheets
+    from openpyxl.packaging.manifest import Manifest
+    from openpyxl.packaging.relationship import get_rels_path
+    from openpyxl.reader.excel import _find_workbook_part
+    from openpyxl.reader.workbook import WorkbookParser
+    from openpyxl.xml.constants import ARC_CORE, ARC_CUSTOM, ARC_STYLE, SHARED_STRINGS
+    from openpyxl.xml.functions import fromstring
+
+    _check_entries(archive, _CONTENT_TYPES)
+    manifest = Manifest.from_tree(fromstring(archive.read(_CONTENT_TYPES)))
+    workbook = _find_workbook_part(manifest).PartName[1:]
+    _check_entries(archive, workbook)
+    _check_entries(archive, get_rels_path(workbook))
+    parser = WorkbookParser(archive, workbook, keep_links=False)
+    parser.parse()
+    sheets = {relation.target for _sheet, relation in parser.find_sheets()} & names
+
+    others = {ARC_CORE, ARC_CUSTOM, ARC_STYLE}
+    others |= {name for name in names if name.endswith(".rels")}
+    links = set()
+    for part in manifest.Override:
+        if part.ContentType == SHARED_STRINGS:
+            others.add(part.PartName[1:])
+        elif part.ContentType.endswith(".externalLink+xml"):
+            links.add(part.PartName[1:])
+    return sheets, (others & names) - sheets, links - sheets
 
 
 def _check_workbook(content):
@@ -434,18 +422,19 @@ def _check_workbook(content):
             ):
                 raise _sheet_too_large()
             names = set(archive.namelist())
-            sheets, needed = _workbook_parts(archive, names)
+            sheets, others, links = _worksheet_parts(archive, names)
             if not sheets:
                 raise UploadRefused(SHEET_UNREADABLE)
-            for name in sheets:
-                meter = _WorksheetMeter()
-                _walk(archive, name, meter.start, meter.end)
-            for name in needed:
-                _walk(archive, name, _ElementMeter().start)
-            for name in names - sheets - needed:
+            for name in names:
+                # A copy of cells of another file is no sheet to import: its rows
+                # may be anywhere.
+                meter = _ElementMeter() if name in links else _WorksheetMeter()
+                strict = name in sheets or name in others
                 try:
-                    _walk(archive, name, _ElementMeter().start, strict=False)
+                    _walk(archive, name, meter.start, meter.end, strict)
                 except expat.ExpatError:
+                    if strict:
+                        raise
                     continue  # a picture or another part that is not XML
     except UploadRefused:
         raise
@@ -453,9 +442,9 @@ def _check_workbook(content):
         raise UploadRefused(SHEET_UNREADABLE) from error
 
 
-def _check_csv(content):
+def _check_csv(text):
     """
-    Refuse a CSV file with too many rows, columns or cells. One pass with the
+    Refuse a CSV text with too many rows, columns or cells. One pass with the
     rules of the readers: a text in quotes may hold commas and line breaks, and
     a line ends with CR, LF or both. No row is kept.
     """
@@ -464,10 +453,8 @@ def _check_csv(content):
 
     def lines():
         nonlocal commas
-        # Every byte is one character here. Commas, quotes and line ends are the
-        # same bytes in UTF-8, so the text does not have to be decoded.
         for line in io.TextIOWrapper(
-            io.BytesIO(content), encoding="latin-1", newline=""
+            io.BytesIO(text.encode()), encoding="utf-8", newline=""
         ):
             commas += line.count(",")
             if commas > most:
@@ -491,14 +478,22 @@ def _check_csv(content):
         raise UploadRefused(SHEET_UNREADABLE) from error
 
 
-def csv_content(file):
-    """The bytes of an uploaded CSV file, checked, for a reader of its own."""
+def csv_text(file, errors="ignore"):
+    """
+    The text of an uploaded CSV file, checked, for a reader of its own. The
+    reader takes this text and not the bytes of the file: bytes that are not
+    UTF-8 are left out here, which can change where a text in quotes ends.
+    """
     check_size(file, "HORILLA_MAX_SHEET_MB")
     file.seek(0)
+    try:
+        text = file.read().decode("utf-8", errors=errors)
+    except UnicodeDecodeError as error:
+        raise UploadRefused(SHEET_UNREADABLE) from error
     # A quote right after the byte order mark would not be seen as a quote.
-    content = file.read().removeprefix(codecs.BOM_UTF8)
-    _check_csv(content)
-    return content
+    text = text.removeprefix("\ufeff")
+    _check_csv(text)
+    return text
 
 
 def sheet_content(file):
@@ -554,7 +549,7 @@ def read_sheet(file, is_csv=None, **options):
     if is_csv is None:
         is_csv = os.path.splitext(file.name or "")[1].lower() == ".csv"
     if is_csv:
-        content, reader = csv_content(file), pd.read_csv
+        content, reader = csv_text(file, errors="strict").encode(), pd.read_csv
     else:
         content, reader = sheet_content(file), pd.read_excel
         options = {"engine": "openpyxl", **options}

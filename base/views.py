@@ -232,7 +232,7 @@ from horilla.methods import (
 )
 from horilla.rate_limit import within_limit
 from horilla.startup_secrets import setup_password_problem
-from horilla.upload_limits import UploadRefused, csv_content, read_sheet
+from horilla.upload_limits import UploadRefused, csv_text, read_sheet
 from horilla.write_rules import own_write_rule
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
@@ -8791,7 +8791,7 @@ def csv_holiday_import(file, selected_company=None):
     """
     holiday_list, error_list = [], []
     total_rows = 0
-    text = csv_content(file).decode("utf-8", errors="ignore")
+    text = csv_text(file)
 
     with io.StringIO(text, newline=None) as csv_file:
         reader = csv.reader(csv_file)

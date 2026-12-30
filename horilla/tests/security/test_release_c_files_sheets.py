@@ -1,10 +1,14 @@
 """Imported sheets: a file that is too large or cannot be read is refused with a clear message."""
 
 import io
+import random
+import re
+import warnings
 import zipfile
 from unittest.mock import patch
 
 from django.contrib.messages import get_messages
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
@@ -102,15 +106,20 @@ class ImportPageTests(SecurityProofCase):
         )
         stream = io.BytesIO()
         book.save(stream)
-        text = ",".join(titles) + "\r\nFrom CSV,2026-06-01,2026-06-01,no,Company A\r\n"
+        text = (
+            ",".join(titles)
+            + "\r\nFrom CSV,2026-06-01,2026-06-01,no,Company A\r\n"
+            + "Caf\u00e9,2026-06-02,2026-06-02,no,Company A\r\n"
+        )
         self.send("holidays-info-import", "holidays_import", upload(stream.getvalue()))
         self.send(
             "holidays-info-import",
             "holidays_import",
-            upload(text.encode(), "days.csv", "text/csv"),
+            upload(text.encode("cp1252"), "days.csv", "text/csv"),
         )
         names = set(Holidays.objects.entire().values_list("name", flat=True))
-        self.assertLessEqual({"From Excel", "From CSV"}, names)
+        # A character of another encoding is left out, the row is kept.
+        self.assertLessEqual({"From Excel", "From CSV", "Caf"}, names)
 
 
 class ReaderTests(SimpleTestCase):
@@ -189,15 +198,26 @@ class ReaderTests(SimpleTestCase):
         self.refused(workbook()[:900], text="could not be read")
 
 
-def changed(content, edit=None, extra=None):
-    """An .xlsx file with other XML for its first worksheet and with more parts."""
+SHEET_1 = "xl/worksheets/sheet1.xml"
+
+
+def changed(content, edit=None, extra=None, **edits):
+    """
+    An .xlsx file with other XML for its first worksheet and with more parts.
+    `edits` change the workbook and its relationships.
+    """
+    changes = {
+        SHEET_1: edit,
+        "xl/workbook.xml": edits.get("workbook"),
+        "xl/_rels/workbook.xml.rels": edits.get("relations"),
+    }
     stream = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(content)) as old:
         with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as new:
             for name in old.namelist():
                 part = old.read(name)
-                if edit and name == "xl/worksheets/sheet1.xml":
-                    part = edit(part.decode()).encode()
+                if changes.get(name):
+                    part = changes[name](part.decode()).encode()
                 new.writestr(name, part)
             for name, part in (extra or {}).items():
                 new.writestr(name, part)
@@ -215,7 +235,7 @@ class EarlyCheckTests(SimpleTestCase):
     def refused(self, content, name="sheet.xlsx", text=TOO_LARGE):
         from horilla import upload_limits
 
-        own_reader = "csv_content" if name.endswith(".csv") else "sheet_content"
+        own_reader = "csv_text" if name.endswith(".csv") else "sheet_content"
         for function in ("read_sheet", own_reader):
             with (
                 self.subTest(function=function),
@@ -276,6 +296,61 @@ class EarlyCheckTests(SimpleTestCase):
         self.refused(moved(workbook(rows=100, columns=1), b"media/a.png"))
         self.assertEqual(len(self.read(moved(workbook(rows=3), b"media/a.png"))), 2)
 
+        # A child element of the entry names another part than its attribute.
+        with zipfile.ZipFile(io.BytesIO(workbook(rows=100, columns=1))) as large:
+            other = large.read(SHEET_1)
+        kind = (
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+            "/worksheet"
+        )
+        self.refused(
+            changed(
+                workbook(),
+                extra={"xl/worksheets/other.bin": other},
+                workbook=lambda xml: re.sub(
+                    r"(<sheet [^>]*?)\s*/>", r"\1><id>rId9</id></sheet>", xml
+                ),
+                relations=lambda xml: xml.replace(
+                    "</Relationships>",
+                    f'<Relationship Id="rId9" Type="{kind}" '
+                    'Target="worksheets/other.bin"/></Relationships>',
+                ),
+            )
+        )
+
+    def test_a_row_of_another_namespace_is_no_row(self):
+        def without_numbers(xml):
+            xml = re.sub(r' r="[A-Z]*[0-9]+"', "", xml)
+            return xml.replace("</row>", '</row><x:row xmlns:x="urn:x" r="1"/>')
+
+        self.refused(changed(workbook(rows=100, columns=1), without_numbers))
+        content = changed(workbook(rows=4, columns=2), without_numbers)
+        self.assertEqual(self.read(content).shape, (3, 2))
+
+    def test_the_lookup_of_the_worksheets(self):
+        """openpyxl is asked with names of its own code: they have to be there."""
+        from openpyxl.packaging.manifest import Manifest
+        from openpyxl.reader.excel import _find_workbook_part
+        from openpyxl.reader.workbook import WorkbookParser
+        from openpyxl.xml.functions import fromstring
+
+        with zipfile.ZipFile(io.BytesIO(workbook())) as archive:
+            manifest = Manifest.from_tree(
+                fromstring(archive.read("[Content_Types].xml"))
+            )
+            part = _find_workbook_part(manifest)
+            self.assertEqual(part.PartName, "/xl/workbook.xml")
+            parser = WorkbookParser(archive, part.PartName[1:], keep_links=False)
+            parser.parse()
+            ((sheet, relation),) = parser.find_sheets()
+        self.assertEqual((sheet.name, relation.target), ("Sheet", SHEET_1))
+        # Without the lookup no file is accepted.
+        with patch(
+            "openpyxl.reader.workbook.WorkbookParser.find_sheets",
+            side_effect=AttributeError,
+        ):
+            self.refused(workbook(), text="could not be read")
+
     def test_a_worksheet_is_complete_and_plain_xml(self):
         for edit in (
             lambda xml: xml.replace("</sheetData>", ""),
@@ -320,6 +395,7 @@ class EarlyCheckTests(SimpleTestCase):
         sheet.add_chart(chart, "D2")
         book.create_chartsheet("Chart").add_chart(BarChart())
         book.create_sheet("Second").append(["x"])
+        book.create_sheet("Hidden").sheet_state = "hidden"
         stream = io.BytesIO()
         book.save(stream)
         content = changed(
@@ -330,6 +406,10 @@ class EarlyCheckTests(SimpleTestCase):
                 "xl/pivotCache/pivotCacheRecords1.xml": "<records>"
                 + '<r><x v="1"/></r>' * 300
                 + "</records>",
+                # Rows of a picture's position are no rows of a sheet.
+                "xl/drawings/drawing9.xml": '<d xmlns:xdr="urn:drawing">'
+                + "<xdr:row>70000</xdr:row>" * 300
+                + "</d>",
             },
         )
         self.assertEqual(self.read(content).shape, (4, 2))
@@ -380,6 +460,134 @@ class EarlyCheckTests(SimpleTestCase):
         self.refused(b'\xef\xbb\xbf"a\n","b"' + b"\n1" * 60, "a.csv")
         self.refused(b"," * 1000, "a.csv")
         self.refused(b'"' + b"x" * 200_000 + b'"\n', "a.csv", text="could not be read")
+
+    def test_a_large_second_worksheet(self):
+        book = Workbook()
+        book.active.append(["a"])
+        second = book.create_sheet("Second")
+        for number in range(100):
+            second.append([number])
+        stream = io.BytesIO()
+        book.save(stream)
+        self.refused(stream.getvalue())
+
+    def test_the_text_that_is_checked_is_the_text_that_is_read(self):
+        from horilla.upload_limits import csv_text
+
+        # Without the byte in the middle the quoted text goes on.
+        content = b'"a"\xff"b\n"\n' + b"x\n" * 100 + b'"\n'
+        with self.assertRaises(ValidationError):
+            csv_text(upload(content, "a.csv"))
+        self.assertEqual(csv_text(upload(b"Caf\xe9,1\n", "a.csv")), "Caf,1\n")
+
+
+class ComparisonTests(SimpleTestCase):
+    """The check counts at least what the reader makes of the same file."""
+
+    def let_through(self, function, file, rows, columns):
+        """The limits below the real size that did not stop the file."""
+        from horilla.upload_limits import UploadRefused
+
+        passed = []
+        for name, most in (
+            ("ROWS", rows - 2),
+            ("COLUMNS", columns - 1),
+            ("CELLS", rows * columns - 1),
+        ):
+            if most < 0:
+                continue
+            with override_settings(**{f"HORILLA_MAX_SHEET_{name}": most}):
+                try:
+                    function(file())
+                except UploadRefused:
+                    continue
+            passed.append(name)
+        return passed
+
+    def test_csv_files(self):
+        import csv
+
+        import pandas as pd
+
+        from horilla.upload_limits import csv_text
+
+        draw = random.Random(20261230)
+        compared = 0
+        for _index in range(2500):
+            length = draw.randint(1, 24)
+            content = "".join(draw.choice('",\r\n a1\t\xe9') for _ in range(length))
+            content = content.encode(draw.choice(["utf-8", "utf-8", "cp1252"]))
+            text = content.decode("utf-8", errors="ignore")
+            rows = list(csv.reader(io.StringIO(text, newline=None)))
+            sizes = [(len(rows), max(map(len, rows), default=0))]
+            try:
+                sizes.append(pd.read_csv(io.BytesIO(content), header=None).shape)
+            except Exception:  # noqa: BLE001 - no table, nothing to compare
+                pass
+            for size in sizes:
+                compared += 1
+                passed = self.let_through(
+                    csv_text, lambda: upload(content, "a.csv"), *size
+                )
+                self.assertEqual(passed, [], content)
+        self.assertGreater(compared, 3000)
+
+    def test_worksheets(self):
+        from openpyxl import load_workbook
+
+        from horilla.upload_limits import sheet_content
+
+        draw = random.Random(20261230)
+        main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+
+        def cell(prefix):
+            tag = draw.choice([f"{prefix}c"] * 3 + ["x:c"])
+            place = draw.choice("ABCDZ") + draw.choice(["", "", "A"])
+            reference = draw.choice(
+                ["", "", f' r="{place}{draw.randint(1, 9)}"', ' r="b2"', ' x:r="Z9"']
+            )
+            value = draw.choice(["", f"<{prefix}v>1</{prefix}v>", "<x:v>1</x:v>"])
+            return f"<{tag}{reference}>{value}</{tag}>"
+
+        def row(prefix):
+            tag = draw.choice([f"{prefix}row"] * 4 + ["x:row"])
+            number = draw.choice(
+                ["", "", "", f' r="{draw.randint(1, 30)}"', ' r="1"', ' r="1e1"']
+            )
+            cells = "".join(cell(prefix) for _ in range(draw.randint(0, 4)))
+            return f"<{tag}{number}>{cells}</{tag}>"
+
+        small, compared = workbook(), 0
+        for _index in range(500):
+            prefix = draw.choice(["", "", "m:"])
+            name = prefix.rstrip(":")
+            xml = (
+                f'<{prefix}worksheet xmlns{":" + name if name else ""}="{main}" '
+                f'xmlns:x="urn:x"><{prefix}sheetData>'
+                + "".join(row(prefix) for _ in range(draw.randint(1, 9)))
+                + f"</{prefix}sheetData></{prefix}worksheet>"
+            )
+            content = changed(small, lambda _old: xml)
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    sheet = load_workbook(io.BytesIO(content), read_only=True).active
+                    sheet.reset_dimensions()
+                    grid = list(sheet.iter_rows(values_only=True))
+            except Exception:  # noqa: BLE001 - not readable, nothing to compare
+                continue
+            filled = [
+                (line, column)
+                for line, values in enumerate(grid, start=1)
+                for column, value in enumerate(values, start=1)
+                if value is not None
+            ]
+            if filled:
+                compared += 1
+                size = [max(numbers) for numbers in zip(*filled, strict=True)]
+                passed = self.let_through(sheet_content, lambda: upload(content), *size)
+                self.assertEqual(passed, [], xml)
+        self.assertGreater(compared, 200)
 
 
 @override_settings(HORILLA_MAX_SHEET_ROWS=5, HORILLA_MAX_SHEET_CELLS=30)
