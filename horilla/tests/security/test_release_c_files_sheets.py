@@ -394,7 +394,6 @@ class EarlyCheckTests(SimpleTestCase):
         chart = BarChart()
         chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=5))
         sheet.add_chart(chart, "D2")
-        book.create_chartsheet("Chart").add_chart(BarChart())
         book.create_sheet("Second").append(["x"])
         book.create_sheet("Hidden").sheet_state = "hidden"
         stream = io.BytesIO()
@@ -413,7 +412,29 @@ class EarlyCheckTests(SimpleTestCase):
                 + "</d>",
             },
         )
-        self.assertEqual(self.read(content).shape, (4, 2))
+        with patch("openpyxl.reader.excel.find_images") as drawings:
+            self.assertEqual(self.read(content).shape, (4, 2))
+        # The chart next to the data is allowed: it is not read.
+        drawings.assert_not_called()
+
+    def test_a_sheet_that_only_holds_a_chart(self):
+        from openpyxl.chart import BarChart, Reference
+
+        book = Workbook()
+        for number in range(5):
+            book.active.append([number])
+        chart = BarChart()
+        chart.add_data(Reference(book.active, min_col=1, min_row=1, max_row=5))
+        book.create_chartsheet("Chart").add_chart(chart)
+        stream = io.BytesIO()
+        book.save(stream)
+        with patch("openpyxl.reader.excel.find_images") as drawings:
+            self.refused(stream.getvalue(), text="only holds a chart")
+        drawings.assert_not_called()
+        del book["Chart"]
+        stream = io.BytesIO()
+        book.save(stream)
+        self.assertEqual(self.read(stream.getvalue()).shape, (4, 1))
 
     def test_empty_rows_with_a_format(self):
         blank = "".join(f'<row r="{n}"><c r="A{n}" s="0"/></row>' for n in range(3, 90))

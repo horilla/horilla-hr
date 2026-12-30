@@ -56,6 +56,10 @@ PHOTO_EXTENSIONS = (
 SHEET_UNREADABLE = _(
     "The file could not be read. Please upload a valid .xlsx or .csv file."
 )
+SHEET_ONLY_CHART = _(
+    "The file has a sheet that only holds a chart. Delete that sheet, or save the "
+    "sheet with the data as a file of its own, and try again."
+)
 
 
 class UploadRefused(ValidationError):
@@ -401,7 +405,11 @@ def _worksheet_parts(archive, names):
     _check_entries(archive, get_rels_path(workbook))
     parser = WorkbookParser(archive, workbook, keep_links=False)
     parser.parse()
-    targets = [relation.target for _sheet, relation in parser.find_sheets()]
+    relations = [relation for _sheet, relation in parser.find_sheets()]
+    # openpyxl loads such a sheet with all its drawings, charts and pictures.
+    if any("chartsheet" in relation.Type for relation in relations):
+        raise UploadRefused(SHEET_ONLY_CHART)
+    targets = [relation.target for relation in relations]
     sheets = set(targets)
     # openpyxl reads a part again for every entry that names it.
     if len(targets) > MOST_SHEETS or len(sheets) < len(targets):
