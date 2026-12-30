@@ -549,6 +549,24 @@ AUDITLOG_EXCLUDE_TRACKING_MODELS = (
 )
 
 EMAIL_BACKEND = "base.backends.ConfiguredEmailBackend"
+# Optional app dynamic_fields: a field may be added to the records of these apps.
+DYNAMIC_FIELD_APPS = env.list(
+    "DYNAMIC_FIELD_APPS",
+    default=[
+        "asset",
+        "attendance",
+        "base",
+        "employee",
+        "helpdesk",
+        "leave",
+        "offboarding",
+        "onboarding",
+        "payroll",
+        "pms",
+        "project",
+        "recruitment",
+    ],
+)
 # A WhatsApp message that arrives later than this after it was sent is not handled.
 WHATSAPP_MESSAGE_MAX_HOURS = env.int("WHATSAPP_MESSAGE_MAX_HOURS", default=24)
 # Only for horilla.backends.ZimbraBackend: check the certificate of the mail server.
