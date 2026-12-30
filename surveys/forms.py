@@ -62,6 +62,12 @@ class SurveyForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        if self.instance.pk and self.instance.status != Survey.STATUS_DRAFT:
+            # The people who were invited were told whether it is anonymous.
+            self.fields["is_anonymous"].disabled = True
+            self.fields["is_anonymous"].help_text = _(
+                "This cannot be changed after the survey was opened."
+            )
         library = [(str(q.pk), q.title) for q in Questionnaire.objects.all()]
         if self.instance.pk or not library:
             del self.fields["questionnaire"]

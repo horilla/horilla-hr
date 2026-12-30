@@ -573,6 +573,13 @@ COMPANY_SCOPED_PERMISSIONS = env.bool("COMPANY_SCOPED_PERMISSIONS", default=True
 HORILLA_ALLOW_PYTHON_TAX_FORMULAS = env.bool(
     "HORILLA_ALLOW_PYTHON_TAX_FORMULAS", default=False
 )
+
+# How many answers an anonymous survey needs before its results and its export are
+# shown. 1 shows them from the first answer.
+HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS = env.int(
+    "HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS", default=3
+)
+
 # Installation intelligence (docs/installation-intelligence.md).
 # Usage reports: sent only after a superuser accepts the terms and privacy screen at first
 # login. HORILLA_TELEMETRY=False forbids them and hides that screen.

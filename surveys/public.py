@@ -3,7 +3,8 @@
 /surveys/s/<token>/ shows the questionnaire with whatever was saved before;
 every change is autosaved (POST ?autosave=1 from htmx), "Submit" validates
 everything and closes the response. An anonymous survey forgets which
-invitation the response came from at that moment, in the same transaction.
+invitation the response came from at that moment, in the same transaction,
+together with who was signed in and the time of day.
 
 Unknown tokens are rate-limited per client address so the token space cannot
 be probed: TOKEN_PROBE_LIMIT misses within TOKEN_PROBE_WINDOW seconds answer
@@ -60,10 +61,9 @@ def answer(request, token):
     questions = list(survey.questions.all())
     autosave = request.GET.get("autosave") == "1"
 
+    already = {"survey": survey, "already": True}
     if invitation.submitted():
-        return render(
-            request, "surveys/public/done.html", {"survey": survey, "already": True}
-        )
+        return render(request, "surveys/public/done.html", already)
     if not survey.is_accepting():
         return render(request, "surveys/public/closed.html", {"survey": survey})
 
@@ -74,6 +74,16 @@ def answer(request, token):
             questions, request.POST, strict=not autosave
         )
         with transaction.atomic():
+            # One answer at a time: a save that arrives beside the submission
+            # must not start a new draft that carries the name again.
+            invitation = SurveyInvitation._base_manager.select_for_update().get(
+                pk=invitation.pk
+            )
+            if invitation.submitted():
+                return render(request, "surveys/public/done.html", already)
+            response = SurveyResponse._base_manager.filter(
+                invitation=invitation
+            ).first()
             if response is None:
                 response = SurveyResponse.objects.create(
                     survey=survey, invitation=invitation
@@ -91,9 +101,9 @@ def answer(request, token):
                 )
             if not errors:
                 now = timezone.now()
-                # An anonymous answer keeps only the day it came in: a precise
-                # time on both the answer and the invitation would let the two
-                # be matched up again.
+                # An anonymous answer keeps only the day it came in and nobody's
+                # name, and its invitation no time at all: a time on both would
+                # let the two be matched up again.
                 answered_at = (
                     timezone.localtime(now).replace(
                         hour=0, minute=0, second=0, microsecond=0
@@ -105,10 +115,20 @@ def answer(request, token):
                     is_draft=False,
                     submitted_at=answered_at,
                     invitation=None if survey.is_anonymous else invitation,
-                    **({"started_at": answered_at} if survey.is_anonymous else {}),
+                    **(
+                        {
+                            "started_at": answered_at,
+                            "created_at": answered_at,
+                            "created_by": None,
+                            "modified_by": None,
+                        }
+                        if survey.is_anonymous
+                        else {}
+                    ),
                 )
                 SurveyInvitation._base_manager.filter(pk=invitation.pk).update(
-                    status=SurveyInvitation.STATUS_SUBMITTED, submitted_at=now
+                    status=SurveyInvitation.STATUS_SUBMITTED,
+                    submitted_at=None if survey.is_anonymous else now,
                 )
                 return render(request, "surveys/public/done.html", {"survey": survey})
         saved = {q.pk: v for q, v in values.items()}

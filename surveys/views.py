@@ -3,9 +3,11 @@ standard questionnaires, the dashboard."""
 
 import csv
 import json
+import random
 from collections import Counter, defaultdict
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
@@ -255,10 +257,25 @@ def remind(request, pk):
 # --- results ---------------------------------------------------------------
 
 
+def _answers_still_needed(survey):
+    """
+    How many answers an anonymous survey needs before its results are shown; 0 when
+    they can be shown. With one or two answers the list of who has answered would
+    tell who wrote what.
+    """
+    minimum = settings.HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS
+    if not survey.is_anonymous:
+        return 0
+    given = SurveyResponse.objects.filter(survey=survey, is_draft=False).count()
+    return minimum if given < minimum else 0
+
+
 def _results(survey, department=None):
     """Per question: counts for charted types, averages for scales, texts otherwise."""
     responses = SurveyResponse.objects.filter(survey=survey, is_draft=False)
-    if department:
+    if _answers_still_needed(survey):
+        return responses.count(), []
+    if department and not survey.is_anonymous:
         responses = responses.filter(
             invitation__employee__employee_work_info__department_id=department
         )
@@ -273,6 +290,9 @@ def _results(survey, department=None):
     results = []
     for question in survey.questions.all():
         values = by_question.get(question.pk, [])
+        if survey.is_anonymous:
+            # Not in the order the answers came in.
+            random.shuffle(values)
         item = {"question": question, "answered": len(values)}
         if question.type in question.CHOICE_TYPES or question.type in (
             question.TYPE_LIKERT,
@@ -338,6 +358,7 @@ def results_tab(request, pk):
             "survey": survey,
             "total": total,
             "results": results,
+            "answers_needed": _answers_still_needed(survey),
             "departments": Department.objects.all() if not survey.is_anonymous else [],
             "department": department,
             "can_export": export_access_granted(request, Survey),
@@ -365,6 +386,15 @@ def export_results(request, pk):
     if not export_access_granted(request, Survey):
         return HorillaRedirect(
             request, message=_("You don't have access to export this data")
+        )
+    needed = _answers_still_needed(survey)
+    if needed:
+        return HorillaRedirect(
+            request,
+            message=_(
+                "The results of an anonymous survey are shown from %(n)s answers on."
+            )
+            % {"n": needed},
         )
     questions = list(survey.questions.all())
     response = HttpResponse(content_type="text/csv; charset=utf-8")

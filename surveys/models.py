@@ -9,8 +9,9 @@ Two things shape the models:
 * **Anonymity that still tells HR who has answered.** Each recipient gets a
   SurveyInvitation with a token; the response is tied to the invitation only
   while it is a draft, so the person can come back to it. Submitting an
-  anonymous survey cuts that link inside the same transaction and marks the
-  invitation submitted. From then on the invitation says "answered" and the
+  anonymous survey cuts that link inside the same transaction, with the account
+  that was signed in and the time of day, and marks the invitation submitted.
+  From then on the invitation says "answered" and the
   response says nothing about whom it came from.
 
 * **Drafts.** Answers are saved as they are typed; a half-finished response is
