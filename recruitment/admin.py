@@ -6,7 +6,7 @@ This page is used to register the model with admins site.
 
 from django.contrib import admin
 
-from horilla.secret_fields import admin_with_secrets
+from horilla.secret_fields import HiddenFieldsAdminMixin, admin_with_secrets
 from recruitment.models import (
     Candidate,
     CandidateRating,
@@ -25,7 +25,13 @@ from recruitment.models import (
 
 admin.site.register(Stage)
 admin.site.register(Recruitment)
-admin.site.register(Candidate)
+
+
+@admin.register(Candidate)
+class CandidateAdmin(HiddenFieldsAdminMixin, admin.ModelAdmin):
+    """The portal password is set by the product and has no field here."""
+
+
 admin.site.register(RejectedCandidate)
 admin.site.register(RecruitmentSurveyAnswer)
 admin.site.register(RecruitmentSurvey)

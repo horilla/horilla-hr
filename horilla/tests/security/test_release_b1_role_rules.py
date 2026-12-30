@@ -392,6 +392,37 @@ class AdminPageTests(RoleRuleCase):
                 self.assertLessEqual(set(secret), names, model._meta.label)
         self.assertEqual(uncovered, [])
 
+    def test_no_admin_list_can_be_filtered_by_a_secret(self):
+        from django.contrib import admin
+
+        from horilla.encrypted_fields import secret_field_names
+
+        # The log of sign-ins shows this one: a hash made for the log.
+        shown = {"axes.AccessLog.session_hash"}
+        open_to_filters = [
+            f"{model._meta.label}.{name}"
+            for model, model_admin in admin.site._registry.items()
+            for name in secret_field_names(model)
+            if model_admin.lookup_allowed(f"{name}__startswith", "a")
+        ]
+        self.assertEqual(set(open_to_filters) - shown, set())
+
+    def test_a_filter_on_a_hidden_field_is_refused(self):
+        client = self.client_as("superuser")
+        users = reverse("admin:horilla_auth_horillauser_changelist")
+        notes = reverse("admin:notifications_notification_changelist")
+        self.assertEqual(client.get(users + "?is_active=1").status_code, 200)
+        self.assertEqual(client.get(notes + "?unread=1").status_code, 200)
+        for url in (
+            users + "?password__startswith=a",
+            notes + "?data__redirect__startswith=a",
+            notes + "?description__contains=a",
+            reverse("admin:recruitment_candidate_changelist")
+            + "?portal_password__startswith=a",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(client.get(url).status_code, 400)
+
 
 class RecordOfNobodyTests(RoleRuleCase):
     def test_naming_an_own_report_does_not_open_a_request_of_nobody(self):
