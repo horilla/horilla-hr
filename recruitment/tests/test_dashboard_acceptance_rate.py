@@ -77,9 +77,9 @@ class AcceptanceRateTests(TestCase):
     def test_joining_does_not_lower_the_rate(self):
         candidate = self.add("accepted", 2, hired=True)[0]
         self.assertEqual(self.kpi()["acceptance_rate"], 100.0)
-        self.client.get(
-            reverse("update-offer-letter-status"),
-            {"candidate_id": candidate.pk, "status": "joined"},
+        self.client.post(
+            f"{reverse('update-offer-letter-status')}?candidate_id={candidate.pk}",
+            {"status": "joined"},
         )
         candidate.refresh_from_db()
         self.assertEqual(candidate.offer_letter_status, "joined")
@@ -181,5 +181,5 @@ class AcceptanceRateTests(TestCase):
 
     def test_card_shows_the_offers_made(self):
         response = self.client.get(reverse("recruitment-dashboard"))
-        self.assertContains(response, "${data.offers_count}")
+        self.assertContains(response, "${escHtml(data.offers_count)}")
         self.assertContains(response, "data.acceptance_rate === null")

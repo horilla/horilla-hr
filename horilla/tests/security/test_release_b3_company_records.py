@@ -56,6 +56,11 @@ class CompanyAdminCase(CompanyRoleCase):
 # The settings that are kept per company: address, what is posted, and the model.
 SETTINGS = {
     "enable-timerunner": ({"time_runner": "on"}, "attendance.AttendanceGeneralSetting"),
+    "gps-location-settings-save": (
+        {"gps_form_submit": "1", "enable_gps_tracking": "on"},
+        "attendance.AttendanceGeneralSetting",
+    ),
+    "gps-location-toggle": ({}, "attendance.AttendanceGeneralSetting"),
     "enable-ip-restriction": ({"is_enabled": "on"}, "base.AttendanceAllowedIP"),
     "enable-disable-tracking-late-come-early-out": (
         {"is_enable": "on"},

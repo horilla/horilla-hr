@@ -146,6 +146,7 @@ class TalentPoolRecruitFormView(HorillaFormView):
     form_class = TalentPoolRecruitForm
     model = SkillZoneCandidate
     new_display_title = _("Add to Recruitment")
+    write_rule = "a recruitment the user adds candidates to or manages"
 
     def dispatch(self, request, *args, **kwargs):
         """

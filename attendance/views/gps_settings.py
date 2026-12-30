@@ -10,7 +10,7 @@ from django.utils.translation import gettext_lazy as _
 
 from attendance.models import AttendanceGeneralSetting
 from base.models import Company
-from horilla.decorators import login_required, permission_required
+from horilla.decorators import company_setting, login_required, permission_required
 
 
 def _selected_company(request):
@@ -71,6 +71,7 @@ def gps_location_settings_view(request):
 
 @login_required
 @permission_required("attendance.change_attendancegeneralsetting")
+@company_setting
 def gps_location_settings_save(request):
     """Save GPS Location Tracking toggles for the selected company (or global)."""
     if request.method != "POST":
@@ -93,6 +94,7 @@ def gps_location_settings_save(request):
 
 @login_required
 @permission_required("attendance.change_attendancegeneralsetting")
+@company_setting
 def gps_location_toggle(request):
     """Toggle enable_gps_tracking from the Attendance Rules page."""
     if request.method != "POST":
