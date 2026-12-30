@@ -194,7 +194,7 @@ urlpatterns = [
     ),
     path(
         "shift-request-bulk-delete",
-        views.ShiftRequestDeleteView.as_view(),
+        views.ShiftRequestBulkDeleteView.as_view(),
         name="api-shift-request-bulk-delete",
     ),
     path(

@@ -14,7 +14,6 @@ from urllib.parse import parse_qs, unquote
 
 import pandas as pd
 from django.apps import apps
-from django.conf import settings
 from django.contrib import messages
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -68,12 +67,13 @@ from horilla.decorators import (
     permission_required,
     scoped_manager_can_enter,
 )
-from horilla.error_sheets import one_time_sheet
+from horilla.error_sheets import generate_error_report
 from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.own_request import employee_of, without_own
+from horilla.upload_limits import UploadRefused, read_sheet
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from leave import forecast
@@ -108,32 +108,6 @@ from leave.services import (
 )
 from leave.threading import LeaveMailSendThread
 from notifications.signals import notify
-
-
-def generate_error_report(error_list, error_data, file_name):
-    """
-    Function used to generate error excle file for imported datas
-    """
-    for item in error_list:
-        for key, value in error_data.items():
-            if key in item:
-                value.append(item[key])
-            else:
-                value.append(None)
-    keys_to_remove = [
-        key for key, value in error_data.items() if all(v is None for v in value)
-    ]
-    for key in keys_to_remove:
-        del error_data[key]
-    data_frame = pd.DataFrame(error_data, columns=error_data.keys())
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = f'attachment; filename="{file_name}"'
-    # Same plain .xlsx layout as the "Download Template" files
-    write_import_xlsx(data_frame, response)
-
-    from leave.urls import urlpatterns
-
-    return f"leave/{one_time_sheet(response, urlpatterns)}"
 
 
 def _leave_type_modal_response(
@@ -2336,16 +2310,11 @@ def assign_leave_type_import(request):
         error_list = []
         assign_leave_dicts = []
         try:
-            data_frame = pd.read_excel(file, dtype=object)
-        except Exception:
+            data_frame = read_sheet(file, is_csv=False, dtype=object)
+        except UploadRefused as refused:
             data_frame = None
-            error_list.append(
-                {
-                    "Other Errors": _(
-                        "The file could not be read. Please upload a valid .xlsx file."
-                    )
-                }
-            )
+            messages.error(request, str(refused))
+            error_list.append({"Other Errors": str(refused)})
         if data_frame is not None:
             data_frame.columns = [str(c).strip() for c in data_frame.columns]
             missing = [
@@ -2469,7 +2438,7 @@ def assign_leave_type_import(request):
         path_info = None
         if error_list:
             path_info = generate_error_report(
-                error_list, error_data, "AssignLeaveError.xlsx"
+                request.user, error_list, error_data, "AssignLeaveError.xlsx"
             )
         return popup(len(assign_leave_list), len(error_list), path_info)
     return HttpResponse("")
@@ -2618,19 +2587,11 @@ def leave_request_import(request):
     error_list = []
     rows = []
     try:
-        if file.name.lower().endswith(".csv"):
-            data_frame = pd.read_csv(file, dtype=object)
-        else:
-            data_frame = pd.read_excel(file, dtype=object)
-    except Exception:
+        data_frame = read_sheet(file, dtype=object)
+    except UploadRefused as refused:
         data_frame = None
-        error_list.append(
-            {
-                "Other Errors": _(
-                    "The file could not be read. Please upload a valid .xlsx or .csv file."
-                )
-            }
-        )
+        messages.error(request, str(refused))
+        error_list.append({"Other Errors": str(refused)})
     if data_frame is not None:
         data_frame.columns = [str(c).strip() for c in data_frame.columns]
         missing = [
@@ -2748,7 +2709,7 @@ def leave_request_import(request):
     path_info = None
     if error_list:
         path_info = generate_error_report(
-            error_list, error_data, "LeaveRequestError.xlsx"
+            request.user, error_list, error_data, "LeaveRequestError.xlsx"
         )
     return popup(created, len(error_list), path_info)
 

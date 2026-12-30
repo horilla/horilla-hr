@@ -8,6 +8,7 @@ import calendar
 import csv
 import functools
 import hmac
+import io
 import ipaddress
 import json
 import logging
@@ -31,7 +32,6 @@ from django.contrib.auth.models import Group, Permission
 from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetView
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.core.management import call_command
@@ -218,7 +218,7 @@ from horilla.decorators import (
     shared_setting,
     superuser_required,
 )
-from horilla.error_sheets import one_time_sheet
+from horilla.error_sheets import generate_error_report
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import _thread_locals, set_selected_company
@@ -230,6 +230,7 @@ from horilla.rate_limit import within_limit
 from horilla.security_log import log_refused
 from horilla.startup_secrets import setup_password_problem
 from horilla.stored_files import bucket_name, files_are_local
+from horilla.upload_limits import UploadRefused, csv_text, read_sheet
 from horilla.write_rules import own_write_rule
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
@@ -4247,9 +4248,10 @@ def rotating_shift_assign_import(request):
             ]
             for rot_shift in rotating_shifts
         }
-        data_frame = (
-            pd.read_csv(file) if file_extension == "csv" else pd.read_excel(file)
-        )
+        try:
+            data_frame = read_sheet(file, is_csv=file_extension == "csv")
+        except UploadRefused as refused:
+            return HorillaRedirect(request, message=str(refused))
         # Files made before the heading was spelled "Badge ID" still import.
         data_frame = data_frame.rename(columns={"Badge Id": "Badge ID"})
         work_info_dicts = data_frame.to_dict("records")
@@ -8609,34 +8611,6 @@ def get_horilla_installed_apps(request):
     return JsonResponse({"installed_apps": settings.APPS})
 
 
-def generate_error_report(error_list, error_data, file_name):
-    for item in error_list:
-        for key, value in error_data.items():
-            if key in item:
-                value.append(item[key])
-            else:
-                value.append(None)
-
-    keys_to_remove = [
-        key for key, value in error_data.items() if all(v is None for v in value)
-    ]
-    for key in keys_to_remove:
-        del error_data[key]
-
-    data_frame = pd.DataFrame(error_data, columns=error_data.keys())
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = f'attachment; filename="{file_name}"'
-    # Same plain .xlsx layout as the "Download Template" files
-    write_import_xlsx(data_frame, response)
-
-    from base.urls import urlpatterns
-
-    path_info = one_time_sheet(response, urlpatterns)
-    for key in error_data:
-        error_data[key] = []
-    return path_info
-
-
 @login_required
 @hx_request_required
 def get_upcoming_holidays(request):
@@ -8774,14 +8748,12 @@ def csv_holiday_import(file, selected_company=None):
     - "Company": Optional company name; blank applies the holiday to all companies
     """
     holiday_list, error_list = [], []
-    file_name = settings.FILE_STORAGE.save(
-        "holiday_import.csv", ContentFile(file.read())
-    )
-    holiday_file = settings.FILE_STORAGE.path(file_name)
+    total_rows = 0
+    text = csv_text(file)
 
-    with open(holiday_file, errors="ignore") as csv_file:
+    with io.StringIO(text, newline=None) as csv_file:
         reader = csv.reader(csv_file)
-        next(reader)
+        next(reader, None)
 
         for total_rows, row in enumerate(reader, start=1):
             save = True
@@ -8842,9 +8814,6 @@ def csv_holiday_import(file, selected_company=None):
 
     _bulk_create_unique_holidays(holiday_list, error_list)
 
-    if os.path.exists(holiday_file):
-        os.remove(holiday_file)
-
     return (error_list, total_rows)
 
 
@@ -8865,7 +8834,7 @@ def excel_holiday_import(file, selected_company=None):
     """
     error_list = []
     valid_holidays = []
-    data_frame = pd.read_excel(file)
+    data_frame = read_sheet(file, is_csv=False)
     holiday_dicts = data_frame.to_dict("records")
 
     for holiday in holiday_dicts:
@@ -8952,27 +8921,27 @@ def holidays_info_import(request):
     if request.method == "POST":
         file = request.FILES.get("holidays_import")
         if file:
-            content_type = file.content_type
-            if content_type == "text/csv":
-                error_list, total_count = csv_holiday_import(
-                    file, get_session_company(request)
-                )
-                if error_list:
-                    path_info = generate_error_report(error_list, error_data, file_name)
-            elif (
-                content_type
-                == "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            ):
-                error_list, total_count = excel_holiday_import(
-                    file, get_session_company(request)
-                )
-                if error_list:
-                    path_info = generate_error_report(error_list, error_data, file_name)
-            else:
+            read_holidays = {
+                "text/csv": csv_holiday_import,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": (
+                    excel_holiday_import
+                ),
+            }.get(file.content_type)
+            if read_holidays is None:
                 messages.error(
                     request, _("The file you attempted to import is unsupported")
                 )
                 return HorillaRedirect(request)
+            try:
+                error_list, total_count = read_holidays(
+                    file, get_session_company(request)
+                )
+            except UploadRefused as refused:
+                return HorillaRedirect(request, message=str(refused))
+            if error_list:
+                path_info = generate_error_report(
+                    request.user, error_list, error_data, file_name
+                )
 
             created_holidays_count = total_count - len(error_list)
             context = {

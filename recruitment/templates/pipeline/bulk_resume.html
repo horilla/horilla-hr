@@ -35,3 +35,6 @@
         <p class="text-sm text-[#666] mb-0">{% trans "Reading resumes..." %}</p>
     </div>
 </div>
+{% if messages %}
+<script>$("#reloadMessagesButton").click();</script>
+{% endif %}

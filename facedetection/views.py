@@ -17,7 +17,7 @@ from horilla.decorators import permission_required as page_permission_required
 from horilla.http.response import HorillaRedirect
 
 from . import services
-from .engine import FaceEngineUnavailable, get_engine
+from .engine import FaceEngineBusy, FaceEngineUnavailable, get_engine
 from .models import FaceChallenge, FaceDetection, FaceRegistrationRequest
 from .serializers import *
 
@@ -198,6 +198,14 @@ class FaceProbeAPIView(FaceAPIView):
                 {"error": _("Face Detection Is Not Turned On."), "code": "disabled"},
                 status=400,
             )
+        if not services.may_guide(employee):
+            return Response(
+                {
+                    "error": _("Too Many Frames. Wait A Minute And Try Again."),
+                    "code": "face_too_many",
+                },
+                status=429,
+            )
         try:
             width = int(request.query_params.get("w", ""))
             height = int(request.query_params.get("h", ""))
@@ -222,6 +230,11 @@ class FaceProbeAPIView(FaceAPIView):
                     "error": _("Face Matching Is Not Available On The Server."),
                     "code": "engine_unavailable",
                 },
+                status=503,
+            )
+        except FaceEngineBusy:
+            return Response(
+                {"error": _("The Server Is Busy. Try The Next Frame."), "code": "busy"},
                 status=503,
             )
         return Response(
@@ -353,6 +366,9 @@ class RegistrationAuthorizeAPIView(FaceAPIView):
     the registration is finished and the new status comes back; without it, a one-time grant for the employee.
     """
 
+    # a password can be tried here, so it has the limit of the sign-in
+    throttle_scope = "login"
+
     def post(self, request):
         employee = self.employee(request)
         row = _assisted_policy(employee)
@@ -388,10 +404,13 @@ class RegistrationAuthorizeAPIView(FaceAPIView):
             request=request._request, username=username, password=password
         )
         manager = getattr(manager_user, "employee_get", None) if manager_user else None
-        if manager is None:
+        # one answer for both: whether a password is right is told to nobody but a manager of this employee
+        if manager is None or not services.can_authorize(manager, employee):
             return Response(
                 {
-                    "error": _("The Manager's Sign-In Details Are Not Correct."),
+                    "error": _(
+                        "The Sign-In Details Are Not Correct, Or This Person Cannot Authorize You."
+                    ),
                     "code": "invalid_credentials",
                 },
                 status=403,

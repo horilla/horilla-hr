@@ -35,6 +35,7 @@ from horilla_api.api_serializers.recruitment.serializers import (
     StageSerializer,
     SurveyTemplateSerializer,
 )
+from horilla_documents.uploads import upload_errors
 from recruitment.filters import (
     CandidateFilter,
     InterviewFilter,
@@ -1163,6 +1164,17 @@ def _save_candidate_document(request, serializer):
             candidate = values.get("candidate_id") or getattr(
                 before, "candidate_id", None
             )
+            errors = upload_errors(
+                CandidateDocument,
+                values.get("title", getattr(before, "title", "")),
+                values.get("document"),
+                values.get(
+                    "document_request_id",
+                    getattr(before, "document_request_id", None),
+                ),
+            )
+            if errors:
+                raise ValidationError(next(iter(errors.values())))
             own = is_own_candidate(request.user, candidate)
             if own and {"document", "candidate_id"} & set(values):
                 # What was approved is no longer what is stored.

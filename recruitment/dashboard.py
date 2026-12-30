@@ -11,6 +11,7 @@ from django.utils.translation import gettext as _
 
 from employee.models import Employee
 from horilla.company_scope import rows_or_own, work_where_held
+from horilla.date_range import chart_period
 from horilla.decorators import login_required
 from horilla.methods import handle_no_permission
 from recruitment.methods import (
@@ -57,7 +58,7 @@ def _parse_period(request):
         to_date = date.fromisoformat(to_str) if to_str else today
     except (ValueError, TypeError):
         to_date = today
-    return from_date, to_date
+    return chart_period(from_date, to_date)
 
 
 def _upcoming_interview_period(request):

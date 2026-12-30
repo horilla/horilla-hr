@@ -12,6 +12,8 @@ import environ
 from django.contrib.messages import constants as messages
 from django.core.files.storage import FileSystemStorage
 
+from horilla.upload_limits import DEFAULTS as UPLOAD_LIMITS
+
 # ========================================
 # BASE PATH & ENVIRONMENT CONFIGURATION
 # ========================================
@@ -617,6 +619,27 @@ HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS = env.int(
 # True opens it to everybody, for a development server.
 HORILLA_API_DOCS_PUBLIC = env.bool("HORILLA_API_DOCS_PUBLIC", default=False)
 
+# What one tax formula may use before it is stopped.
+HORILLA_TAX_FORMULA_SECONDS = env.float("HORILLA_TAX_FORMULA_SECONDS", default=2.0)
+HORILLA_TAX_FORMULA_MEMORY_MB = env.int("HORILLA_TAX_FORMULA_MEMORY_MB", default=256)
+
+# ========================================
+# LIMITS FOR FILES, SHEETS AND PERIODS
+# ========================================
+# The names, the numbers and what each one is for: horilla/upload_limits.py.
+# Every one can be set as an environment variable of the same name.
+for _name, _default in UPLOAD_LIMITS.items():
+    globals()[_name] = env.int(_name, default=_default)
+# Face checks of one person in a minute (registration, punches): 0 is no limit.
+HORILLA_FACE_CHECKS_PER_MINUTE = env.int("HORILLA_FACE_CHECKS_PER_MINUTE", default=20)
+# Frames for the on-screen guidance of one person in a minute: 0 is no limit.
+HORILLA_FACE_GUIDES_PER_MINUTE = env.int("HORILLA_FACE_GUIDES_PER_MINUTE", default=300)
+# How many resumes one person may have read for the application form in a minute.
+HORILLA_RESUME_READS_PER_MINUTE = env.int("HORILLA_RESUME_READS_PER_MINUTE", default=20)
+# A data import that was not finished: after this many hours the uploaded sheet
+# and the corrections made to it are deleted.
+HORILLA_IMPORT_KEEP_HOURS = env.int("HORILLA_IMPORT_KEEP_HOURS", default=24)
+
 # Installation intelligence (docs/installation-intelligence.md).
 # Usage reports: sent only after a superuser accepts the terms and privacy screen at first
 # login. HORILLA_TELEMETRY=False forbids them and hides that screen.
@@ -723,8 +746,6 @@ HORILLA_TIME_FORMATS = {
 
 BIO_DEVICE_THREADS = {}
 
-DYNAMIC_URL_PATTERNS = []
-
 APP_URLS = [
     "base.urls",
     "employee.urls",
@@ -827,3 +848,4 @@ if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         scope: None for scope in REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
     }
+    HORILLA_FACE_CHECKS_PER_MINUTE = HORILLA_FACE_GUIDES_PER_MINUTE = 0

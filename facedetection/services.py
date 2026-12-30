@@ -18,6 +18,9 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from horilla.rate_limit import within_limit
+from horilla.upload_limits import UploadRefused
+
 from . import crypto
 from .engine import FaceEngineUnavailable, get_engine, similarity
 from .models import (
@@ -838,8 +841,27 @@ def read_frame(frame):
     return bytes(data)
 
 
+def _count_check(employee, purpose):
+    """Reading a face photo is a lot of work for the server, so a person has a number of tries in a minute."""
+    most = _setting("HORILLA_FACE_CHECKS_PER_MINUTE", 20)
+    if most and not within_limit(f"face-check:{purpose}:{employee.pk}", most, 60):
+        raise FaceError(
+            "face_too_many",
+            str(_("Too Many Face Checks. Wait A Minute And Try Again.")),
+        )
+
+
+def may_guide(employee):
+    """Count one frame of on-screen guidance; False after too many in a minute."""
+    most = _setting("HORILLA_FACE_GUIDES_PER_MINUTE", 300)
+    return not most or within_limit(f"face-guide:{employee.pk}", most, 60)
+
+
 def _single_face(engine, data):
-    faces = engine.analyze(data)
+    try:
+        faces = engine.analyze(data)
+    except UploadRefused as refused:
+        raise FaceError("face_invalid", str(refused)) from refused
     if not faces:
         raise FaceError(
             "face_not_found",
@@ -973,6 +995,7 @@ def register(
             "authorization_required",
             str(_("A Manager Or Admin Must Authorize Your Face Registration.")),
         )
+    _count_check(employee, FaceChallenge.REGISTER)
     try:
         engine = get_engine()
         neutral = read_frame(
@@ -1099,6 +1122,26 @@ def _hold_scan(employee, neutral, face, engine, channel, submit=False):
     return held
 
 
+def delete_expired_scans():
+    """
+    Delete the scans nobody decided about in time, with their photo and template. They could not be approved any
+    more, and the person can scan again. A decided request keeps its row but no scan.
+    """
+    expired = FaceRegistrationRequest.objects.filter(expires_at__lt=timezone.now())
+    waiting = (FaceRegistrationRequest.SCANNED, FaceRegistrationRequest.REQUESTED)
+    count, _rows = (
+        expired.filter(status__in=waiting)
+        .filter(Q(embedding__isnull=False) | (Q(image__isnull=False) & ~Q(image="")))
+        .delete()
+    )
+    for request in expired.exclude(status__in=waiting).filter(embedding__isnull=False):
+        if request.image:
+            request.image.delete(save=False)
+        request.embedding = None
+        request.save(update_fields=["image", "embedding"])
+    return count
+
+
 def revoke(actor, employee, flag_only=False):
     """Delete the template (or just flag it for re-registration)."""
     face = EmployeeFaceDetection.objects.filter(employee_id=employee).first()
@@ -1182,6 +1225,7 @@ def _verify_live(
         )
     if neutral is None or turned is None:
         raise FaceError("face_required", str(_("A Face Check Is Required.")))
+    _count_check(employee, purpose)
     mismatch, liveness = fails
     try:
         engine = get_engine()

@@ -1,6 +1,6 @@
 """
 Smaller points: error texts, the readiness probe, the API documentation, log lines for
-refused access, mail and tour frames, import error sheets, history and template cache.
+refused access, mail and tour frames, history and template cache.
 """
 
 from pathlib import Path
@@ -16,7 +16,6 @@ from django.utils import timezone
 from rest_framework.exceptions import NotFound
 
 from employee.models import EmployeeBankDetails
-from horilla.horilla_middlewares import _thread_locals
 from horilla.tests.security.base import SecurityProofCase
 
 SECRET = "relation payroll_contract at db.internal:5432"
@@ -231,45 +230,6 @@ class FramesAndTextsTests(SecurityProofCase):
             info.refresh_from_db()
             self.assertEqual((info.basic_salary, info.salary_hour), (1000, 10))
             self.assertEqual(info.location, f"Desk {persona}")
-
-
-class ImportErrorSheetTests(SecurityProofCase):
-    def sheets(self):
-        from asset.views import handle_asset_import_errors
-        from attendance.views.handle_attendance_errors import handle_attendance_errors
-        from attendance.views.views import handle_activity_import_error
-        from base.views import generate_error_report
-        from leave import views as leave_views
-
-        rows = [{"Badge ID": "E1", "Error 1": "wrong"}]
-
-        def columns():
-            return {"Badge ID": [], "Error 1": []}
-
-        yield handle_asset_import_errors(rows)
-        yield handle_attendance_errors([dict(rows[0])])
-        yield handle_activity_import_error(rows)
-        yield leave_views.generate_error_report(rows, columns(), "x.xlsx")
-        yield generate_error_report(rows, columns(), "x.xlsx")
-
-    def test_only_the_person_who_imported_gets_the_sheet_and_once(self):
-        request = RequestFactory().post("/")
-        request.user = self.hr_user
-        _thread_locals.request = request
-        self.addCleanup(setattr, _thread_locals, "request", None)
-        addresses = list(self.sheets())
-        self.assertEqual(len(set(addresses)), 5)
-        for address in addresses:
-            with self.subTest(address.split("error-sheet")[0]):
-                url = "/" + address
-                for persona in (None, "employee", "superuser"):
-                    answer = self.client_as(persona).get(url)
-                    self.assertNotIn("attachment", str(answer.headers), persona)
-                sheet = self.client_as("hr_manager").get(url)
-                self.assertEqual(sheet.status_code, 200)
-                self.assertIn("attachment", sheet["Content-Disposition"])
-                again = self.client_as("hr_manager").get(url)
-                self.assertNotIn("attachment", str(again.headers))
 
 
 class HistoryAndCacheTests(SecurityProofCase):

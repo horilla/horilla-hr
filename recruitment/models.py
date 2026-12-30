@@ -44,9 +44,11 @@ from base.models import Company, JobPosition
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel, upload_path
+from horilla.upload_limits import check_pdf, is_new_file
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_auth.models import HorillaUser
+from horilla_documents.uploads import check_document_file
 from horilla_views.cbv_methods import render_template
 
 # Create your models here.
@@ -76,6 +78,9 @@ def validate_pdf(value):
     ext = os.path.splitext(value.name)[1]  # Get file extension
     if ext.lower() != ".pdf":
         raise ValidationError(_("File must be a PDF."))
+    # A stored file is not opened again when its record is saved.
+    if is_new_file(value):
+        check_pdf(value)
 
 
 def validate_image(value):
@@ -2529,6 +2534,12 @@ class CandidateDocument(HorillaModel):
 
         if len(self.title) < 3:
             raise ValidationError({"title": _("Title must be at least 3 characters")})
+
+        if is_new_file(file):
+            try:
+                check_document_file(file.file)
+            except ValidationError as error:
+                raise ValidationError({"document": error.messages})
 
         if file and self.document_request_id:
             format = self.document_request_id.format

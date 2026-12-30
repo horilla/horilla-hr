@@ -35,6 +35,7 @@ from horilla_crumbs.views import breadcrumbs_fragment
 
 from . import settings
 from .__version__ import API_VERSION
+from .error_sheets import import_error_sheet
 
 logger = logging.getLogger(__name__)
 
@@ -160,6 +161,7 @@ urlpatterns = [
         PasswordResetCompleteView.as_view(),
         name="password_reset_complete",
     ),
+    path("import-errors/<uuid:token>/", import_error_sheet, name="import-error-sheet"),
     path("breadcrumbs-fragment/", breadcrumbs_fragment, name="breadcrumbs-fragment"),
     path("", include("base.urls")),
     path("", include("base.telemetry.urls")),

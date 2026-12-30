@@ -14,6 +14,8 @@ from pathlib import Path
 import numpy as np
 from django.conf import settings
 
+from horilla.upload_limits import check_pixels, image_header
+
 logger = logging.getLogger(__name__)
 
 DETECTOR_FILE = "face_detection_yunet_2023mar.onnx"
@@ -30,6 +32,12 @@ MODEL_SHA256 = {
 }
 
 
+# how long a guidance frame waits for its turn, in seconds: the next frame is as good
+GUIDE_WAIT = 0.2
+
+# the picture types the apps send; nothing else is given to the decoder
+PHOTO_FORMATS = ("JPEG", "PNG", "WEBP")
+
 # the head-turn ratio the checks use, scaled so the app's degree thresholds (straight within 12, a turn of 25 from
 # the straight photo) land clear of the server's own (neutral within 0.25, a turn of at least 0.18)
 PROBE_DEGREES_PER_RATIO = 100
@@ -37,6 +45,10 @@ PROBE_DEGREES_PER_RATIO = 100
 
 class FaceEngineUnavailable(Exception):
     """The models are not installed on this server."""
+
+
+class FaceEngineBusy(Exception):
+    """Another photo is being looked at; only on-screen guidance gives up on that."""
 
 
 @dataclass
@@ -67,6 +79,7 @@ class FaceEngine:
     version = "none"
 
     def analyze(self, image_bytes):
+        """Raises ``UploadRefused`` for a photo with more pixels than HORILLA_MAX_FACE_PIXELS."""
         raise NotImplementedError
 
     def probe(self, gray, width, height, rotation=0):
@@ -104,9 +117,16 @@ class OpenCVEngine(FaceEngine):
             self._detector_path, "", (320, 320), 0.85
         )
         self._recognizer = cv2.FaceRecognizerSF.create(str(recognizer), "")
+        # the detector keeps the size of its picture between two calls, and one engine serves every request
+        self._in_use = threading.Lock()
 
     def analyze(self, image_bytes):
         cv2 = self.cv2
+        # a small file can unpack to very many pixels: look at the size before it is decoded
+        header = image_header(image_bytes, PHOTO_FORMATS)
+        if header is None:
+            return []
+        check_pixels(header[1], header[2], "HORILLA_MAX_FACE_PIXELS")
         image = cv2.imdecode(
             np.frombuffer(image_bytes, dtype=np.uint8), cv2.IMREAD_COLOR
         )
@@ -118,7 +138,12 @@ class OpenCVEngine(FaceEngine):
         if longest > 1280:
             scale = 1280 / longest
             image = cv2.resize(image, (int(width * scale), int(height * scale)))
-            height, width = image.shape[:2]
+        with self._in_use:
+            return self._faces_in(image)
+
+    def _faces_in(self, image):
+        cv2 = self.cv2
+        height, width = image.shape[:2]
         self._detector.setInputSize((width, height))
         _ok, rows = self._detector.detect(image)
         if rows is None:
@@ -144,6 +169,14 @@ class OpenCVEngine(FaceEngine):
         return found
 
     def probe(self, gray, width, height, rotation=0):
+        if not self._in_use.acquire(timeout=GUIDE_WAIT):
+            raise FaceEngineBusy
+        try:
+            return self._probe(gray, width, height, rotation)
+        finally:
+            self._in_use.release()
+
+    def _probe(self, gray, width, height, rotation):
         cv2 = self.cv2
         frame = np.frombuffer(gray, dtype=np.uint8).reshape(height, width)
         turns = {

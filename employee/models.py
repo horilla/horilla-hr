@@ -5,7 +5,6 @@ This module is used to register models for employee app
 
 """
 
-import xml.etree.ElementTree as ET
 from datetime import date, datetime, timedelta
 
 from django.apps import apps
@@ -22,7 +21,6 @@ from django.templatetags.static import static
 from django.urls import reverse, reverse_lazy
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
-from PIL import Image
 
 from accessibility.accessibility import ACCESSBILITY_FEATURE
 from base.horilla_company_manager import AttachmentManager, HorillaCompanyManager
@@ -41,6 +39,7 @@ from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.models import HorillaModel, XssValidatedModelMixin, has_xss, upload_path
+from horilla.upload_limits import UploadRefused, check_photo, is_new_file
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
 from horilla_auth.methods import (
@@ -783,66 +782,19 @@ class Employee(models.Model):
         )
         return subordinates
 
-    def _employee_profile_path_matches_db(self, file) -> bool:
-        """
-        True if the in-memory file field still points at the same path as in the DB.
-        Used to skip strict validation when the file is missing from storage but the
-        row was not given a new upload (e.g. archive, other saves that touch is_active).
-        """
-        if not self.pk or not file:
-            return False
-        current = (getattr(file, "name", None) or "").strip()
-        if not current:
-            return False
-        try:
-            stored = (
-                Employee.objects.filter(pk=self.pk)
-                .values_list("employee_profile", flat=True)
-                .first()
-            )
-        except Exception:
-            return False
-        stored = (stored or "").strip()
-        return bool(stored) and stored == current
-
     def clean(self):
         super().clean()
 
+        # A stored photo is not read again: it may be an older type, or its file gone.
         file = self.employee_profile
-        if not file:
+        if not is_new_file(file):
             return
-
-        # Committed = already saved to storage; unreadable path → don't block saves.
-        committed = getattr(file, "committed", False)
-        same_as_db = self._employee_profile_path_matches_db(file)
-
         try:
-            file.seek(0)
-            content = file.read()
-        except Exception:
-            if committed or same_as_db:
-                return
+            check_photo(file)
+        except UploadRefused as refused:
+            raise ValidationError({"employee_profile": refused})
+        except (OSError, ValueError):
             raise ValidationError({"employee_profile": "Unable to read uploaded file."})
-
-        is_svg = False
-        try:
-            text = content.decode("utf-8", errors="strict")
-            root = ET.fromstring(text)
-            if root.tag.endswith("svg"):
-                is_svg = True
-        except Exception:
-            pass
-
-        if not is_svg:
-            try:
-                file.seek(0)
-                Image.open(file).verify()
-            except Exception:
-                if committed or same_as_db:
-                    return
-                raise ValidationError(
-                    {"employee_profile": "Invalid image or SVG file."}
-                )
 
     def save(self, *args, **kwargs):
         # No email is stored as NULL, so any number of employees can have none

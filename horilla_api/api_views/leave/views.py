@@ -1147,6 +1147,7 @@ class LeaveAllocationRequestRejectAPIView(APIView):
 
 class LeaveRequestBulkApproveDeleteAPIview(APIView):
     permission_classes = [IsAuthenticated]
+    throttle_scope = "bulk"
 
     def get_leave_requests(self, request):
         try:

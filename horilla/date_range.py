@@ -5,7 +5,9 @@ Without a bound, ``from_date=0001-01-01`` is millions of iterations in one
 request. Every endpoint that takes a free range goes through here.
 """
 
-from datetime import timedelta
+from datetime import date, timedelta
+
+from horilla.upload_limits import limit
 
 # A year and a day: a full year view, nothing wider.
 MAX_RANGE_DAYS = 366
@@ -33,3 +35,15 @@ def clamp_date_range(from_date, to_date, max_days=MAX_RANGE_DAYS):
         except OverflowError:
             pass
     return from_date, to_date
+
+
+def chart_period(from_date, to_date):
+    """The period of a dashboard chart, which has a bucket for every month or day.
+
+    At most HORILLA_MAX_PERIOD_DAYS (ten years), and an end that still has a
+    next month, because the calendar of Python stops with the year 9999.
+    """
+    to_date = min(to_date, date(9999, 11, 30))
+    return clamp_date_range(
+        from_date, to_date, max_days=limit("HORILLA_MAX_PERIOD_DAYS")
+    )

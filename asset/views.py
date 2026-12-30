@@ -82,13 +82,14 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
-from horilla.error_sheets import one_time_sheet
+from horilla.error_sheets import keep_error_sheet
 from horilla.error_text import error_text
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.import_permissions import may_import, refused_record_message
 from horilla.methods import handle_no_permission, horilla_users_with_perms
+from horilla.upload_limits import read_sheet
 from horilla.write_rules import own_write_rule
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -1450,18 +1451,6 @@ def _import_asset_row(row, user):
     asset.save()
 
 
-def handle_asset_import_errors(error_rows):
-    """Build a downloadable error sheet and return its dynamic URL path."""
-    from asset.urls import urlpatterns
-
-    data_frame = pd.DataFrame(error_rows)
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = 'attachment; filename="ImportError.xlsx"'
-    write_import_xlsx(data_frame, response)
-
-    return f"asset/{one_time_sheet(response, urlpatterns)}"
-
-
 @login_required
 @permission_required(perm="asset.add_asset")
 def asset_import(request):
@@ -1502,9 +1491,9 @@ def _asset_import_file(request, file, error_response):
     """Run the import for an uploaded file; returns the HTMX response."""
     name = file.name.lower()
     if name.endswith(".csv"):
-        dataframe = pd.read_csv(file)
+        dataframe = read_sheet(file, is_csv=True)
     elif name.endswith((".xlsx", ".xls")):
-        dataframe = pd.read_excel(file)
+        dataframe = read_sheet(file, is_csv=False)
     else:
         return error_response(
             _("Unsupported file type. Please upload a .csv or .xlsx file.")
@@ -1520,7 +1509,11 @@ def _asset_import_file(request, file, error_response):
         "created_count": created_count,
         "error_count": len(error_rows),
         "model": _("Assets"),
-        "path_info": handle_asset_import_errors(error_rows) if error_rows else None,
+        "path_info": (
+            keep_error_sheet(request.user, pd.DataFrame(error_rows), "ImportError.xlsx")
+            if error_rows
+            else None
+        ),
     }
     response = render(request, "import_popup.html", context)
     response["HX-Retarget"] = "#objectCreateModal"

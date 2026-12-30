@@ -46,9 +46,13 @@ from horilla.decorators import hx_request_required, manager_can_enter
 from horilla.export_safety import safe_cell
 from horilla.filters import filter_name_or_badge_terms
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import UploadRefused, open_workbook, worksheet_rows
 from horilla.week import week_start
 from horilla_views.cbv_methods import WEEK, login_required, paginator_qry
 from horilla_views.generic.cbv.views import HorillaCardView, HorillaNavView
+
+# The dates of an imported sheet may lie this many days apart; the template has 28.
+MAX_IMPORT_DAYS = 366
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -1083,8 +1087,6 @@ class RosterImportView(View):
     def post(self, request, *args, **kwargs):
         from datetime import datetime as dt
 
-        import openpyxl
-
         from base.models import EmployeeShift
         from employee.models import Employee
 
@@ -1095,17 +1097,22 @@ class RosterImportView(View):
             return self._form_error(request, _("Please upload a valid .xlsx file."))
 
         try:
-            wb = openpyxl.load_workbook(uploaded, data_only=True)
+            grid = list(worksheet_rows(open_workbook(uploaded).active))
+        except UploadRefused as refused:
+            return self._form_error(request, str(refused))
         except Exception:
             return self._form_error(
                 request,
                 _("Could not read the file. Please upload the unmodified template."),
             )
 
-        ws = wb.active
+        def cell(row, col):
+            values = grid[row - 1] if row <= len(grid) else ()
+            return values[col - 1] if col <= len(values) else None
+
         dates = []
-        for col in range(3, ws.max_column + 1):
-            val = ws.cell(1, col).value
+        for col in range(3, len(grid[0] if grid else ()) + 1):
+            val = cell(1, col)
             if val is None:
                 break
             if isinstance(val, dt):
@@ -1119,6 +1126,14 @@ class RosterImportView(View):
             return self._form_error(
                 request,
                 _("Could not read date headers. Please use the downloaded template."),
+            )
+
+        given = [d for d in dates if d]
+        if (max(given) - min(given)).days >= MAX_IMPORT_DAYS:
+            return self._form_error(
+                request,
+                _("The dates of the sheet may cover at most %(days)s days.")
+                % {"days": MAX_IMPORT_DAYS},
             )
 
         shift_map = {s.employee_shift.lower(): s for s in EmployeeShift.objects.all()}
@@ -1137,8 +1152,8 @@ class RosterImportView(View):
         today = date.today()
 
         sheet_rows = {}
-        for row in range(2, ws.max_row + 1):
-            emp_id_val = ws.cell(row, 2).value
+        for row in range(2, len(grid) + 1):
+            emp_id_val = cell(row, 2)
             if emp_id_val is None:
                 continue
             try:
@@ -1181,7 +1196,7 @@ class RosterImportView(View):
                 if not roster_date:
                     skipped += 1
                     continue
-                raw = ws.cell(row, col_offset + 3).value
+                raw = cell(row, col_offset + 3)
                 if raw is None or str(raw).strip() == "":
                     skipped += 1
                     continue

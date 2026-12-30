@@ -20,12 +20,14 @@ from horilla.company_scope import (
     may_write_record,
     rows_or_own,
 )
-from horilla.error_sheets import one_time_sheet
+from horilla.date_range import chart_period, clamp_date_range
+from horilla.error_sheets import keep_error_sheet
 from horilla.error_text import error_text
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission
 from horilla.posted_ids import posted_ids
+from horilla.upload_limits import UploadRefused, read_sheet
 
 logger = logging.getLogger(__name__)
 
@@ -298,10 +300,11 @@ def attendance_import(request):
     """
     if request.method == "POST":
         file = request.FILES["attendance_import"]
-        file_extension = file.name.split(".")[-1].lower()
-        data_frame = (
-            pd.read_csv(file) if file_extension == "csv" else pd.read_excel(file)
-        )
+        refused = None
+        try:
+            data_frame = read_sheet(file)
+        except UploadRefused as error:
+            refused = str(error)
         required_columns = [
             "Badge ID",
             "Shift",
@@ -314,9 +317,11 @@ def attendance_import(request):
             "Worked hour",
             "Minimum hour",
         ]
-        missing_columns = [c for c in required_columns if c not in data_frame.columns]
-        if missing_columns:
-            message = _(
+        missing_columns = not refused and [
+            c for c in required_columns if c not in data_frame.columns
+        ]
+        if refused or missing_columns:
+            message = refused or _(
                 "These required headers are missing in the uploaded file: "
             ) + ", ".join(missing_columns)
             response = render(
@@ -331,7 +336,7 @@ def attendance_import(request):
         attendance_import = process_attendance_data(attendance_dicts)
         path_info = None
         if attendance_import:
-            path_info = handle_attendance_errors(attendance_import)
+            path_info = handle_attendance_errors(request.user, attendance_import)
 
     created_attendance_count = len(attendance_dicts) - len(attendance_import)
     context = {
@@ -1125,32 +1130,26 @@ def process_activity_dicts(activity_dicts):
     return error_dicts
 
 
-def handle_activity_import_error(error_data):
-
-    # Directly create the DataFrame from the list of dictionaries
-    data_frame = pd.DataFrame(error_data)
-
-    # Create an HTTP response with an Excel attachment
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = 'attachment; filename="ImportError.xlsx"'
-    write_import_xlsx(data_frame, response)
-
-    from attendance.urls import urlpatterns
-
-    return f"attendance/{one_time_sheet(response, urlpatterns)}"
-
-
 @login_required
 @hx_request_required
 @permission_required("attendance.add_attendanceactivity")
 def attendance_activity_import(request):
     if request.method == "POST":
         file = request.FILES["activity_import"]
-        data_frame = pd.read_excel(file)
+        try:
+            data_frame = read_sheet(file, is_csv=False)
+        except UploadRefused as refused:
+            return HorillaRedirect(request, message=str(refused))
         activity_dicts = data_frame.to_dict("records")
         if activity_dicts:
             import_error_dicts = process_activity_dicts(activity_dicts)
-            path_info = handle_activity_import_error(import_error_dicts)
+            path_info = (
+                keep_error_sheet(
+                    request.user, pd.DataFrame(import_error_dicts), "ImportError.xlsx"
+                )
+                if import_error_dicts
+                else None
+            )
             created_activity_count = len(activity_dicts) - len(import_error_dicts)
             context = {
                 "created_count": created_activity_count,
@@ -2849,6 +2848,7 @@ def work_records_change_month(request):
         if start_date > end_date:
             # Optional: raise error or swap, depending on your use case
             start_date = date(year=end_date.year, month=end_date.month, day=1)
+        start_date, end_date = clamp_date_range(*chart_period(start_date, end_date))
 
         # Generate list of dates between start_date and end_date (inclusive)
         month_dates = []
@@ -3093,6 +3093,7 @@ def work_record_export(request):
     if start_date > end_date:
         # Optional: raise error or swap, depending on your use case
         start_date = date(year=end_date.year, month=end_date.month, day=1)
+    start_date, end_date = clamp_date_range(*chart_period(start_date, end_date))
 
     # Generate list of dates between start_date and end_date (inclusive)
     all_date_objects = []

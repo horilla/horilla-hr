@@ -38,6 +38,7 @@ from employee.models import Employee
 from horilla.date_range import range_too_wide
 from horilla.decorators import login_required, manager_can_enter
 from horilla.export_safety import safe_frame
+from horilla.upload_limits import UploadRefused, read_sheet
 
 # Sheet column -> model field. Only these four are editable: week off and
 # holiday come from the roster and the company calendar, not from anybody's
@@ -261,16 +262,6 @@ def _safe_next(request):
     return reverse("attendance-monthly-summary")
 
 
-def _read(upload):
-    """The uploaded sheet, or None if it could not be parsed."""
-    try:
-        if upload.name.lower().endswith(".csv"):
-            return pd.read_csv(upload)
-        return pd.read_excel(upload)
-    except Exception:  # noqa: BLE001 - reported to whoever uploaded it
-        return None
-
-
 def _text(value):
     """
     A cell as a stripped string, with pandas' blanks treated as blank.
@@ -405,9 +396,10 @@ def regularisation_import(request):
     if request.method != "POST" or "regularisation_file" not in request.FILES:
         return back
 
-    frame = _read(request.FILES["regularisation_file"])
-    if frame is None:
-        messages.error(request, _("That file could not be read."))
+    try:
+        frame = read_sheet(request.FILES["regularisation_file"])
+    except UploadRefused as refused:
+        messages.error(request, str(refused))
         return back
 
     # The period is not in the sheet: a stated total belongs to the month it

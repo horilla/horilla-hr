@@ -50,6 +50,7 @@ from horilla.methods import handle_no_permission
 from horilla.models import HorillaModel
 from horilla.nested_group_by import nested_group_by_queryset
 from horilla.signals import post_generic_import, pre_generic_import
+from horilla.upload_limits import UploadRefused, read_sheet
 from horilla_views import models
 from horilla_views.cbv_methods import (  # update_initial_cache,
     SESSION_CACHE_TIMEOUT,
@@ -1177,7 +1178,7 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
             if not excel_file:
                 return JsonResponse({"error": "No file uploaded"}, status=400)
 
-            df = pd.read_excel(excel_file)
+            df = read_sheet(excel_file, is_csv=False)
 
             serialized = []
             field_column_mapping_values = {}
@@ -1787,6 +1788,8 @@ class HorillaListView(DeclaredGroupsMixin, ListView):
                     "more_error": len(error_records) > 10,
                 },
             )
+        except UploadRefused as refused:
+            traceback_message, error = "", refused
         except Exception as e:
             traceback_message = traceback.format_exc()
             error = e

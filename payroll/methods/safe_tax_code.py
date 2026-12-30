@@ -19,6 +19,9 @@ This module replaces that with a dependency-free sandbox that:
   that reach into internals, etc.) *before* anything is executed;
 * executes the validated code with ``__builtins__`` reduced to a tiny, safe
   allow-list (numeric/sequence helpers only);
+* runs it in a process of its own with a limit for time and memory (see
+  ``tax_formula_child.py``), so a formula can neither hold up nor bring down
+  the server that generates the payslips;
 * exposes a single :func:`validate_tax_code` entry point used at *save time*
   (so bad code is rejected before it is ever stored) and a
   :func:`run_tax_code` entry point used at *evaluation time* (defence in
@@ -30,26 +33,44 @@ imports, file access, attribute introspection, or I/O are permitted.
 """
 
 import ast
-import ctypes
+import builtins
+import json
+import logging
+import os
 import re
-import threading
+import shutil
+import signal
+import subprocess
+import sys
+
+from payroll.methods.tax_formula_child import (  # noqa: F401 - MAX_* for callers
+    ENTRY_POINT,
+    MAX_ITERATIONS,
+    MAX_POW_EXPONENT,
+    TaxCodeValidationError,
+    pack,
+    unpack,
+)
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "PYTHON_FORMULAS_OFF_MESSAGE",
     "python_formulas_enabled",
     "same_formula",
     "TaxCodeValidationError",
+    "TaxFormulaError",
     "TaxFormulaTimeout",
     "validate_tax_code",
     "run_tax_code",
     "run_tax_formula",
 ]
 
-# Wall-clock budget for one formula evaluation. Generous for arithmetic over a
-# handful of brackets; short enough that a runaway formula cannot hold a
-# payroll run open.
-DEFAULT_TIMEOUT_SECONDS = 2.0
+# The longest formula that is looked at.
+MAX_CODE_LENGTH = 100_000
 
+# Time for the process of a formula to start, on top of the time for the formula.
+START_SECONDS = 10
 
 PYTHON_FORMULAS_OFF_MESSAGE = _(
     "Python formulas are turned off on this server. Use tax slabs, or ask whoever "
@@ -79,76 +100,13 @@ def same_formula(first, second) -> bool:
     return normalise(first) == normalise(second)
 
 
-class TaxCodeValidationError(ValueError):
-    """Raised when user-supplied tax code violates the sandbox policy."""
-
-
 class TaxFormulaTimeout(Exception):
     """Raised when a tax formula exceeds its execution time budget."""
 
 
-# Builtins that are safe to expose to the formula. Deliberately minimal:
-# numeric/sequence helpers only, nothing that touches the filesystem,
-# imports, evaluation, or introspection.
-# Ceiling on anything that can manufacture a long iteration. A tax formula
-# walks a handful of brackets; nothing legitimate needs a million steps.
-#
-# This exists because the wall-clock timeout cannot stop a C-level builtin.
-# ``sum(range(10**9))`` holds the GIL inside a single bytecode operation, so
-# the watchdog thread never gets scheduled to notice its deadline — measured at
-# 17 seconds of full-core burn against a 2 second timeout. Capping the
-# iteration at the source is what actually bounds it.
-MAX_ITERATIONS = 1_000_000
+class TaxFormulaError(Exception):
+    """Raised when a tax formula was stopped or could not be run at all."""
 
-# Largest exponent allowed to ``pow``. Big enough for any rate maths, small
-# enough that the result cannot become a multi-megabyte integer.
-MAX_POW_EXPONENT = 64
-
-
-def _guarded_range(*args):
-    """``range`` that refuses to produce an absurd number of steps."""
-    result = range(*args)
-    if len(result) > MAX_ITERATIONS:
-        raise TaxCodeValidationError(
-            f"range() of {len(result):,} steps exceeds the {MAX_ITERATIONS:,} "
-            "allowed in a tax formula."
-        )
-    return result
-
-
-def _guarded_pow(base, exponent, *args):
-    """``pow`` that refuses exponents big enough to be a memory bomb."""
-    if isinstance(exponent, (int, float)) and abs(exponent) > MAX_POW_EXPONENT:
-        raise TaxCodeValidationError(
-            f"pow() exponent {exponent} exceeds the maximum of {MAX_POW_EXPONENT} "
-            "allowed in a tax formula."
-        )
-    return pow(base, exponent, *args)
-
-
-_SAFE_BUILTINS = {
-    "abs": abs,
-    "min": min,
-    "max": max,
-    "round": round,
-    "sum": sum,
-    "len": len,
-    "range": _guarded_range,
-    "float": float,
-    "int": int,
-    "bool": bool,
-    "dict": dict,
-    "list": list,
-    "tuple": tuple,
-    "set": set,
-    "enumerate": enumerate,
-    "sorted": sorted,
-    "zip": zip,
-    "map": map,
-    "filter": filter,
-    "pow": _guarded_pow,
-    "divmod": divmod,
-}
 
 # AST node types a tax formula may contain. Anything not listed here is
 # rejected, so a construct nobody thought about is refused rather than allowed.
@@ -269,9 +227,6 @@ _FORBIDDEN_NAMES = frozenset(
     }
 )
 
-# The single required entry-point function.
-ENTRY_POINT = "calculate_federal_tax"
-
 _DUNDER_IN_STRING = re.compile(r"__\w+__")
 
 
@@ -341,14 +296,19 @@ def _check(code: str):
     """Parse ``code`` and return the parsed module, raising on any violation."""
     if not isinstance(code, str) or not code.strip():
         raise TaxCodeValidationError(_("Tax code is empty."))
-
-    try:
-        tree = ast.parse(code, mode="exec")
-    except SyntaxError as exc:
-        raise TaxCodeValidationError(f"Syntax error in tax code: {exc}") from exc
+    if len(code) > MAX_CODE_LENGTH:
+        raise TaxCodeValidationError(
+            f"Tax code is longer than {MAX_CODE_LENGTH:,} characters."
+        )
 
     visitor = _PolicyVisitor()
-    visitor.visit(tree)
+    try:
+        tree = ast.parse(code, mode="exec")
+        visitor.visit(tree)
+    except (SyntaxError, ValueError) as exc:
+        raise TaxCodeValidationError(f"Syntax error in tax code: {exc}") from exc
+    except (RecursionError, MemoryError) as exc:
+        raise TaxCodeValidationError("Tax code is nested too deeply.") from exc
     if visitor.errors:
         raise TaxCodeValidationError(
             "Tax code rejected by sandbox policy:\n  " + "\n  ".join(visitor.errors)
@@ -375,101 +335,112 @@ def validate_tax_code(code: str) -> None:
     _check(code)
 
 
-def _stop_worker(worker, attempts: int = 20, wait: float = 0.05):
-    """Ask CPython to raise ``SystemExit`` inside a worker that outran its timeout.
+_CHILD = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "tax_formula_child.py"
+)
 
-    Python cannot kill a thread, but it can raise an exception in one the next
-    time it runs bytecode, which is enough for ``while True: pass``. It is
-    repeated because a formula may catch the first one (``try/except`` around
-    its own loop). It cannot interrupt a single long C call, which is why
-    ``range()`` and ``**`` are capped at source instead.
-    """
-    for _ in range(attempts):
-        if not worker.is_alive():
-            return
-        ctypes.pythonapi.PyThreadState_SetAsyncExc(
-            ctypes.c_ulong(worker.ident), ctypes.py_object(SystemExit)
-        )
-        worker.join(wait)
+# The signals that end a process at its time limit.
+_TIME_IS_UP = {
+    int(getattr(signal, name))
+    for name in ("SIGALRM", "SIGXCPU")
+    if hasattr(signal, name)
+}
 
 
-def run_tax_formula(code: str, yearly_income, timeout: float = DEFAULT_TIMEOUT_SECONDS):
+def _python():
+    """The Python to start. Some servers are a program of their own that embeds it."""
+    names = ("python3", "python")
+    if os.path.basename(sys.executable or "").lower().startswith("python"):
+        return sys.executable
+    folder = "Scripts" if os.name == "nt" else "bin"
+    for name in names:
+        found = shutil.which(name, path=os.path.join(sys.prefix, folder))
+        if found:
+            return found
+    return next(filter(None, map(shutil.which, names)), None)
+
+
+def _formula_error(name, text):
+    """The exception a formula raised in its process, for the caller."""
+    if name == TaxCodeValidationError.__name__:
+        return TaxCodeValidationError(text)
+    if name == "MemoryError":
+        return TaxFormulaError("The formula needs more memory than it may use.")
+    kind = getattr(builtins, name, None)
+    if (
+        isinstance(kind, type)
+        and issubclass(kind, Exception)
+        and not issubclass(kind, (OSError, UnicodeError, ExceptionGroup))
+    ):
+        return kind(text)
+    return TaxFormulaError(f"{name}: {text}")
+
+
+def run_tax_formula(code: str, yearly_income, timeout: float | None = None):
     """Validate, sandbox-execute, and call the tax formula under a time limit.
 
     Returns the numeric result of ``calculate_federal_tax(yearly_income)``.
     Raises :class:`TaxCodeValidationError` if the code violates the sandbox
     policy, :class:`TaxFormulaTimeout` if it does not finish within ``timeout``
-    seconds, or propagates whatever the formula itself raised.
+    seconds (HORILLA_TAX_FORMULA_SECONDS), :class:`TaxFormulaError` if it was
+    stopped for another reason, or whatever the formula itself raised.
 
     The AST allow-list above bounds what the code may *reach*, but nothing in
-    it bounds how long the code may *run*: ``while True: pass`` passes every
-    policy check and then hangs whichever thread is generating payslips. Since
-    the code being run is operator-supplied and stored in the database, that is
-    a denial-of-service waiting to happen, and it used to be reachable through
-    ``run_tax_code``.
+    it bounds how long the code may *run* or how much memory it takes. A thread
+    cannot be stopped inside one long calculation, and it holds up every other
+    request of the server meanwhile. So the formula runs in a process of its
+    own, which the operating system ends at the limit.
 
-    The work therefore happens on a daemon worker joined with a wall-clock
-    timeout. ``threading`` rather than ``signal.alarm`` because the latter is
-    POSIX-only and this project runs on Windows too. Joining does not stop a
-    stuck worker, so on timeout it is also told to raise inside itself
-    (:func:`_stop_worker`). Without that the abandoned thread kept spinning for
-    the life of the process: every bad formula leaked a busy thread, and the
-    test suite ended up 25 minutes slower in CI waiting on the ones it made.
+    The process is a new Python that runs ``tax_formula_child.py``. It is not a
+    copy of this one: copying a server that has threads can lock up, and the
+    copy would hold its settings and database connections.
     """
+    from django.conf import settings
+
     _check(code)
-
-    # No-op stand-in for the template's debug helpers so legacy formulas that
-    # call print()/formated_result() at module load do not blow up. They simply
-    # do nothing in production.
-    def _noop(*args, **kwargs):
-        return None
-
-    sandbox_globals = {
-        "__builtins__": dict(_SAFE_BUILTINS),
-        "print": _noop,
-        "pass_print": _noop,
-        "formated_result": _noop,
-    }
-    result_box = {}
-    error_box = {}
-
-    def _worker():
-        try:
-            # The AST check above has already guaranteed there are no imports,
-            # dunder escapes, or dangerous calls; execution happens with the
-            # restricted builtins only.
-            #
-            # One namespace, deliberately: exec() with separate globals and
-            # locals puts the author's top-level definitions in locals, while a
-            # function body resolves free names through globals. So a formula
-            # that defined a helper — or recursed — died with "name 'helper' is
-            # not defined", and the only formulas that worked were ones with
-            # every helper nested inside the entry point.
-            compiled = compile(code, "<tax_code>", "exec")
-            exec(
-                compiled, sandbox_globals
-            )  # noqa: S102 - sandboxed; see module docstring
-            func = sandbox_globals.get(ENTRY_POINT)
-            if not callable(func):
-                raise TaxCodeValidationError(
-                    f"Tax code did not define a callable '{ENTRY_POINT}'."
-                )
-            result_box["value"] = func(yearly_income)
-        except BaseException as exc:  # noqa: BLE001 - re-raised in the caller's thread
-            error_box["error"] = exc
-
-    worker = threading.Thread(target=_worker, name="tax-formula-worker", daemon=True)
-    worker.start()
-    worker.join(timeout=timeout)
-
-    if worker.is_alive():
-        _stop_worker(worker)
-        raise TaxFormulaTimeout(
-            f"Tax formula did not finish within {timeout}s and was abandoned."
+    seconds = settings.HORILLA_TAX_FORMULA_SECONDS if timeout is None else timeout
+    order = json.dumps(
+        {
+            "code": code,
+            "income": pack(yearly_income),
+            "seconds": seconds,
+            "memory_mb": settings.HORILLA_TAX_FORMULA_MEMORY_MB,
+        }
+    )
+    too_slow = TaxFormulaTimeout(
+        f"Tax formula did not finish within {seconds}s and was stopped."
+    )
+    python = _python()
+    if not python:
+        raise TaxFormulaError("No Python was found to run the formula with.")
+    try:
+        done = subprocess.run(
+            # Isolated, and without the packages of the server.
+            [python, "-I", "-S", _CHILD],
+            input=order.encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            # Windows cannot start a program without its own folder.
+            env={k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ},
+            timeout=seconds + START_SECONDS,
+            check=False,
         )
-    if "error" in error_box:
-        raise error_box["error"]
-    return result_box.get("value")
+    except subprocess.TimeoutExpired:
+        raise too_slow from None
+    except OSError as exc:
+        logger.exception("The process for a tax formula could not be started")
+        raise TaxFormulaError("The formula could not be started.") from exc
+
+    if -done.returncode in _TIME_IS_UP:
+        raise too_slow
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        logger.error("A tax formula ended with code %s", done.returncode)
+        raise TaxFormulaError("The formula was stopped before it finished.") from None
+    if "error" in answer:
+        raise _formula_error(answer["error"], answer["text"])
+    return unpack(answer["result"])
 
 
 def run_tax_code(code: str, yearly_income):

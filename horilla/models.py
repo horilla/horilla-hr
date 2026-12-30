@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 from horilla.horilla_middlewares import _thread_locals
 from horilla.inherit.model_inherit import EXTENSION_REGISTRY, HorillaModelBase
 from horilla.stored_files import file_link
+from horilla.upload_limits import new_file_errors
 from horilla_auth.models import HorillaUser
 from horilla_views.cbv_methods import render_template
 
@@ -284,6 +285,9 @@ class HorillaModel(models.Model, metaclass=HorillaModelBase):
 
         # Get the list of fields to exclude from validation
         total_exclude = set(exclude or []).union(getattr(self, "xss_exempt_fields", []))
+
+        # The size of every attached file, however it arrived.
+        errors.update(new_file_errors(self, total_exclude))
 
         # Run each field's own validators too (validators=[...]); skipping them
         # left every model-level validator inert.

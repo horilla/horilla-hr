@@ -13,6 +13,7 @@ from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext_lazy as _
 
+from horilla.date_range import chart_period
 from horilla.decorators import login_required
 from project.cbv.cbv_decorators import is_projectmanager_or_member_or_perms
 from project.methods import visible_projects, visible_tasks
@@ -44,7 +45,7 @@ def _parse_period(request):
         to_date = date.fromisoformat(to_str) if to_str else today
     except (ValueError, TypeError):
         to_date = today
-    return from_date, to_date
+    return chart_period(from_date, to_date)
 
 
 def _period_overlap(qs, request):
