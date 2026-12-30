@@ -171,6 +171,7 @@
               $("[name='resume']").on("change", function(){
                 var formData = new FormData();
                 var file = this.files[0];
+                $('#resumeRefused').remove();
                 formData.append('resume', file);
 
                 $.ajax({
@@ -205,6 +206,11 @@
                   },
                   error: function(xhr, status, error) {
                       console.error('File upload failed: ', status, error);
+                      var reason = xhr.responseJSON && xhr.responseJSON.error;
+                      $("#resumeRefused").remove();
+                      if (reason) {
+                          $("<p>", {id: "resumeRefused", class: "text-danger mt-1", text: reason}).insertAfter($("[name='resume']").last());
+                      }
                   }
                 });
               })

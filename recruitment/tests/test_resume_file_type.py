@@ -11,7 +11,7 @@ ONLY_RESUME = [f.name for f in Candidate._meta.fields if f.name != "resume"]
 
 def _candidate(filename):
     c = Candidate(name="Test", email="t@example.com", mobile="1234567890")
-    c.resume = SimpleUploadedFile(filename, b"x")
+    c.resume = SimpleUploadedFile(filename, b"%PDF-1.7 synthetic")
     return c
 
 

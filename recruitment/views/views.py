@@ -13,7 +13,6 @@ provide the main entry points for interacting with the application's functionali
 
 import ast
 import contextlib
-import io
 import json
 import os
 import random
@@ -31,6 +30,7 @@ from django.contrib import messages
 from django.core import serializers
 from django.core.cache import cache
 from django.core.cache import cache as CACHE
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.mail import EmailMessage
 from django.core.paginator import Paginator
@@ -83,6 +83,7 @@ from horilla.decorators import (
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import UploadRefused
 from horilla.write_rules import declare_write_rule, own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
@@ -167,6 +168,7 @@ from recruitment.models import (
     StageFiles,
     StageNote,
 )
+from recruitment.resume_pdf import MOST_TEXT, may_read_resume, open_resume
 from recruitment.views.linkedin import delete_post, post_recruitment_in_linkedin
 from recruitment.views.paginator_qry import paginator_qry
 
@@ -4187,18 +4189,24 @@ def extract_text_with_font_info(pdf):
     Args:
         pdf (): pdf file to extract text from
     """
-    pdf_bytes = pdf.read()
-    pdf_doc = io.BytesIO(pdf_bytes)
-    doc = pymupdf.open("pdf", pdf_doc)
-    text_info = []
+    with open_resume(pdf) as doc:
+        return _text_with_font_info(doc)
 
-    for page_num in range(len(doc)):
-        page = doc[page_num]
-        blocks = page.get_text("dict")["blocks"]
+
+def _text_with_font_info(doc):
+    text_info = []
+    length = 0
+
+    for page in doc:
+        # Without the pictures of the page: only its text is used.
+        blocks = page.get_text("dict", flags=pymupdf.TEXTFLAGS_TEXT)["blocks"]
         for block in blocks:
             try:
                 for line in block["lines"]:
                     for span in line["spans"]:
+                        length += len(span["text"])
+                        if length > MOST_TEXT:
+                            return text_info
                         text_info.append(
                             {
                                 "text": span["text"],
@@ -4511,10 +4519,18 @@ def resume_completion(request):
     """
     if not request.user.is_authenticated:
         return redirect(f"{reverse('login')}?next={request.path}")
-    resume_file = request.FILES.get("resume")
-    contact_info = extract_info(resume_file)
+    return _contact_info_answer(request, request.FILES.get("resume"))
 
-    return JsonResponse(contact_info)
+
+def _contact_info_answer(request, resume_file):
+    """What a resume says about the person, or why it was not read."""
+    if resume_file and not may_read_resume(request.user):
+        message = _("Too many resumes were read. Wait a minute and try again.")
+        return JsonResponse({"error": message}, status=429)
+    try:
+        return JsonResponse(extract_info(resume_file))
+    except UploadRefused as refused:
+        return JsonResponse({"error": str(refused)}, status=400)
 
 
 def check_vaccancy(request):
@@ -4721,16 +4737,16 @@ def add_bulk_resumes(request):
     if request.method == "POST":
         files = request.FILES.getlist("files")
         for file in files:
-            Resume.objects.create(
-                file=file,
-                recruitment_id=recruitment,
-            )
+            resume = Resume(file=file, recruitment_id=recruitment)
+            try:
+                resume.full_clean()
+            except ValidationError as error:
+                messages.error(request, f"{file.name}: {' '.join(error.messages)}")
+                continue
+            resume.save()
         CACHE.delete(f"matching_resumes_{rec_id}")
 
-        url = reverse("view-bulk-resume")
-        query_params = f"?rec_id={rec_id}"
-
-        return redirect(f"{url}{query_params}")
+    return redirect(f"{reverse('view-bulk-resume')}?rec_id={rec_id}")
 
 
 @require_POST
@@ -4791,17 +4807,17 @@ def extract_words_from_pdf(pdf_file):
         pdf_file: pdf file
 
     """
-    pdf_document = pymupdf.open(pdf_file.path)
-
     text_chunks = []
+    length = 0
 
-    for page_num in range(len(pdf_document)):
-        page = pdf_document.load_page(page_num)
-        text_chunks.append(page.get_text())
+    with open_resume(pdf_file) as pdf_document:
+        for page in pdf_document:
+            text_chunks.append(page.get_text())
+            length += len(text_chunks[-1])
+            if length > MOST_TEXT:
+                break
 
-    pdf_document.close()
-
-    return "\n".join(text_chunks).lower()
+    return "\n".join(text_chunks)[:MOST_TEXT].lower()
 
 
 def skill_match_count(text, skills, threshold=85):
@@ -4851,7 +4867,11 @@ def matching_resumes(request, rec_id):
 
         resume_ranks = []
         for resume in resumes:
-            text = extract_words_from_pdf(resume.file)
+            try:
+                text = extract_words_from_pdf(resume.file)
+            except (UploadRefused, OSError):
+                # Listed as one to look at by hand; the others are still ranked.
+                text = ""
             matching_skills_count = skill_match_count(text, skills)
 
             file_name = re.sub(
@@ -4912,10 +4932,7 @@ def matching_resume_completion(request):
         or recruitment_manages(request, recruitment)
     ):
         return handle_no_permission(request)
-    resume_file = resume_obj.file
-    contact_info = extract_info(resume_file)
-
-    return JsonResponse(contact_info)
+    return _contact_info_answer(request, resume_obj.file)
 
 
 @login_required
