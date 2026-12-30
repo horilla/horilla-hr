@@ -30,9 +30,9 @@ from base.methods import (
     parse_id_list,
     parse_sequence_map,
 )
-from base.views import generate_error_report
 from horilla.company_scope import holds_everywhere, holds_permission_on, rows_or_own
 from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.error_sheets import generate_error_report
 from horilla.export_safety import safe_frame
 from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
@@ -470,7 +470,10 @@ def project_import(request):
 
     path_info = (
         generate_error_report(
-            error_list, project_import_error_template(), "ProjectsImportError.xlsx"
+            request.user,
+            error_list,
+            project_import_error_template(),
+            "ProjectsImportError.xlsx",
         )
         if error_list
         else None

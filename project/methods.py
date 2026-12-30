@@ -500,7 +500,7 @@ PROJECT_IMPORT_ERROR_COLUMNS = [
 
 
 def project_import_error_template():
-    """Fresh column map for generate_error_report (it mutates what it is given)."""
+    """The columns of the error sheet."""
     return {column: [] for column in PROJECT_IMPORT_ERROR_COLUMNS}
 
 

@@ -12,7 +12,6 @@ provide the main entry points for interacting with the application's functionali
 """
 
 import logging
-import uuid
 
 from base.import_template_data import import_template_frame, write_import_xlsx
 from horilla.company_scope import (
@@ -22,9 +21,10 @@ from horilla.company_scope import (
     rows_or_own,
 )
 from horilla.date_range import chart_period, clamp_date_range
+from horilla.error_sheets import keep_error_sheet
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
-from horilla.methods import handle_no_permission, remove_dynamic_url
+from horilla.methods import handle_no_permission
 from horilla.posted_ids import posted_ids
 from horilla.upload_limits import UploadRefused, read_sheet
 
@@ -335,7 +335,7 @@ def attendance_import(request):
         attendance_import = process_attendance_data(attendance_dicts)
         path_info = None
         if attendance_import:
-            path_info = handle_attendance_errors(attendance_import)
+            path_info = handle_attendance_errors(request.user, attendance_import)
 
     created_attendance_count = len(attendance_dicts) - len(attendance_import)
     context = {
@@ -1127,32 +1127,6 @@ def process_activity_dicts(activity_dicts):
     return error_dicts
 
 
-def handle_activity_import_error(error_data):
-
-    # Directly create the DataFrame from the list of dictionaries
-    data_frame = pd.DataFrame(error_data)
-
-    # Create an HTTP response with an Excel attachment
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = 'attachment; filename="ImportError.xlsx"'
-    write_import_xlsx(data_frame, response)
-
-    def get_activity_error_sheet(request):
-        remove_dynamic_url(path_info)
-        return response
-
-    from attendance.urls import path, urlpatterns
-
-    # Create a unique path for the error file download
-    path_info = f"activity-error-sheet-{uuid.uuid4()}"
-    urlpatterns.append(path(path_info, get_activity_error_sheet, name=path_info))
-    settings.DYNAMIC_URL_PATTERNS.append(path_info)
-
-    # Return the path information
-    path_info = f"attendance/{path_info}"
-    return path_info
-
-
 @login_required
 @hx_request_required
 @permission_required("attendance.add_attendanceactivity")
@@ -1166,7 +1140,13 @@ def attendance_activity_import(request):
         activity_dicts = data_frame.to_dict("records")
         if activity_dicts:
             import_error_dicts = process_activity_dicts(activity_dicts)
-            path_info = handle_activity_import_error(import_error_dicts)
+            path_info = (
+                keep_error_sheet(
+                    request.user, pd.DataFrame(import_error_dicts), "ImportError.xlsx"
+                )
+                if import_error_dicts
+                else None
+            )
             created_activity_count = len(activity_dicts) - len(import_error_dicts)
             context = {
                 "created_count": created_activity_count,

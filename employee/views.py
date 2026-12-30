@@ -79,7 +79,6 @@ from base.models import (
     ShiftRequest,
     WorkTypeRequest,
 )
-from base.views import generate_error_report
 from employee.bonus import add_points, locked_account
 from employee.bulk_update import (
     bulk_update_employees,
@@ -146,6 +145,7 @@ from horilla.decorators import (
     scoped_manager_can_enter,
     shared_setting,
 )
+from horilla.error_sheets import generate_error_report
 from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
 from horilla.group_by import group_by_queryset
@@ -3566,7 +3566,10 @@ def work_info_import(request):
 
             path_info = (
                 generate_error_report(
-                    error_list, error_data_template, "EmployeesImportError.xlsx"
+                    request.user,
+                    error_list,
+                    error_data_template,
+                    "EmployeesImportError.xlsx",
                 )
                 if error_list
                 else None

@@ -15,7 +15,6 @@ import logging
 import mimetypes
 import os
 import threading
-import uuid
 from datetime import datetime, timedelta
 from email.mime.image import MIMEImage
 from os import path
@@ -219,17 +218,14 @@ from horilla.decorators import (
     shared_setting,
     superuser_required,
 )
+from horilla.error_sheets import generate_error_report
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
-from horilla.methods import (
-    get_horilla_model_class,
-    handle_no_permission,
-    remove_dynamic_url,
-)
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.rate_limit import within_limit
 from horilla.startup_secrets import setup_password_problem
 from horilla.upload_limits import UploadRefused, csv_text, read_sheet
@@ -8618,41 +8614,6 @@ def get_horilla_installed_apps(request):
     return JsonResponse({"installed_apps": settings.APPS})
 
 
-def generate_error_report(error_list, error_data, file_name):
-    for item in error_list:
-        for key, value in error_data.items():
-            if key in item:
-                value.append(item[key])
-            else:
-                value.append(None)
-
-    keys_to_remove = [
-        key for key, value in error_data.items() if all(v is None for v in value)
-    ]
-    for key in keys_to_remove:
-        del error_data[key]
-
-    data_frame = pd.DataFrame(error_data, columns=error_data.keys())
-    response = HttpResponse(content_type="application/ms-excel")
-    response["Content-Disposition"] = f'attachment; filename="{file_name}"'
-    # Same plain .xlsx layout as the "Download Template" files
-    write_import_xlsx(data_frame, response)
-
-    def get_error_sheet(request):
-        remove_dynamic_url(path_info)
-        return response
-
-    from base.urls import path, urlpatterns
-
-    # Create a unique path for the error file download
-    path_info = f"error-sheet-{uuid.uuid4()}"
-    urlpatterns.append(path(path_info, get_error_sheet, name=path_info))
-    settings.DYNAMIC_URL_PATTERNS.append(path_info)
-    for key in error_data:
-        error_data[key] = []
-    return path_info
-
-
 @login_required
 @hx_request_required
 def get_upcoming_holidays(request):
@@ -8981,7 +8942,9 @@ def holidays_info_import(request):
             except UploadRefused as refused:
                 return HorillaRedirect(request, message=str(refused))
             if error_list:
-                path_info = generate_error_report(error_list, error_data, file_name)
+                path_info = generate_error_report(
+                    request.user, error_list, error_data, file_name
+                )
 
             created_holidays_count = total_count - len(error_list)
             context = {
