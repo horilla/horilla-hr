@@ -12,10 +12,14 @@ Every number is a setting with an environment variable of the same name, see
 `DEFAULTS`. A test changes them with `override_settings`.
 """
 
+import codecs
 import csv
 import io
 import os
+import posixpath
+import re
 import zipfile
+from functools import lru_cache
 from xml.parsers import expat
 
 from django.conf import settings
@@ -208,6 +212,27 @@ def check_pages(count, name="HORILLA_MAX_RESUME_PAGES"):
 
 # --- sheets ---------------------------------------------------------------
 
+# The last row and column of a worksheet in the .xlsx format.
+LAST_ROW, LAST_COLUMN = 1_048_576, 16_384
+# Empty cells, which only carry a format, are counted more generously.
+BLANK_FACTOR = 4
+# Commas in one row of a CSV file, those inside quoted texts included.
+COMMAS_PER_COLUMN = 20
+# Elements of a part, on top of those its cells may need.
+MORE_ELEMENTS = 100_000
+# Elements in the workbook, its relationships and its list of parts.
+MOST_ENTRIES = 100_000
+
+_CONTENT_TYPES = "[Content_Types].xml"
+_MAIN_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml."
+_WORKBOOK_TYPES = (
+    _MAIN_TYPE + "sheet.main+xml",
+    _MAIN_TYPE + "template.main+xml",
+    "application/vnd.ms-excel.sheet.macroEnabled.main+xml",
+    "application/vnd.ms-excel.template.macroEnabled.main+xml",
+)
+_REFERENCE = re.compile(r"([A-Za-z]{1,3})([0-9]{1,7})")
+
 
 def _sheet_too_large():
     return UploadRefused(
@@ -232,130 +257,290 @@ def _check_table(rows, columns):
         raise _sheet_too_large()
 
 
-class _NotAWorksheet(Exception):
-    pass
+def _number(digits, most):
+    """A row number: plain digits from 1 to `most`."""
+    if not (digits.isascii() and digits.isdigit() and len(digits) <= 7):
+        raise UploadRefused(SHEET_UNREADABLE)
+    number = int(digits)
+    if not 1 <= number <= most:
+        raise UploadRefused(SHEET_UNREADABLE)
+    return number
 
 
-class _WorksheetMeter:
-    """
-    Walks the XML of one worksheet and stops as soon as it is too large. What
-    counts is the last row and column that hold a value: a reader fills the
-    table up to there. Empty cells, which only carry a format, are counted
-    more generously.
-    """
+@lru_cache(maxsize=2048)
+def _column_number(letters):
+    number = 0
+    for letter in letters.upper():
+        number = number * 26 + ord(letter) - 64
+    if number > LAST_COLUMN:
+        raise UploadRefused(SHEET_UNREADABLE)
+    return number
 
-    BLANK_FACTOR = 10
+
+class _ElementMeter:
+    """Counts the elements of a part of the workbook that is no worksheet."""
 
     def __init__(self):
+        self.elements = 0
+        self.most = limit("HORILLA_MAX_SHEET_CELLS") * BLANK_FACTOR + MORE_ELEMENTS
+
+    def start(self, tag, attributes):
+        self.elements += 1
+        if self.elements > self.most:
+            raise _sheet_too_large()
+
+    def end(self, tag):
+        pass
+
+
+class _WorksheetMeter(_ElementMeter):
+    """
+    Walks the XML of one worksheet and stops as soon as it is too large. It
+    counts rows and cells the way openpyxl does: every element in a row is a
+    cell, and a number that is left out is the next one. What counts is the
+    last row and column that hold a value: a reader fills the table up to there.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.depth = self.row_depth = 0
         self.row = self.column = 0
         self.last_row = self.last_column = 0
         self.passed = 0  # cells a reader walks over, empty ones included
-        self.root_seen = False
-        self.most = limit("HORILLA_MAX_SHEET_CELLS") * self.BLANK_FACTOR
-
-    def _check_passed(self):
-        if self.passed + self.column > self.most:
-            raise _sheet_too_large()
-
-    @staticmethod
-    def _column_number(reference):
-        number = 0
-        for letter in reference:
-            if not "A" <= letter <= "Z":
-                break
-            number = number * 26 + ord(letter) - 64
-        return number
+        self.most_passed = limit("HORILLA_MAX_SHEET_CELLS") * BLANK_FACTOR
 
     def start(self, tag, attributes):
+        super().start(tag, attributes)
+        self.depth += 1
         tag = tag.rpartition(":")[2]
-        if not self.root_seen:
-            if tag != "worksheet":
-                raise _NotAWorksheet
-            self.root_seen = True
-        elif tag == "row":
-            given = attributes.get("r", "")
-            row = int(given) if given.isdigit() else self.row + 1
+        given = attributes.get("r")
+        if tag == "row":
+            if self.row_depth:
+                raise UploadRefused(SHEET_UNREADABLE)  # a row inside a row
+            row = self.row + 1 if given is None else _number(given, LAST_ROW)
             # Rows that are left out are walked over as well.
-            self.passed += self.column + max(row - self.row, 1)
-            self.row, self.column = row, 0
-            self._check_passed()
-        elif tag == "c":
-            given = self._column_number(attributes.get("r", "").upper())
-            self.column = given or self.column + 1
-            self._check_passed()
-        elif tag in ("v", "is", "f"):
+            self.passed += max(row - self.row, 1)
+            self.row, self.column, self.row_depth = row, 0, self.depth
+        elif self.row_depth and self.depth == self.row_depth + 1:
+            before = self.column
+            if given:
+                reference = _REFERENCE.fullmatch(given)
+                if reference is None:
+                    raise UploadRefused(SHEET_UNREADABLE)
+                _number(reference[2], LAST_ROW)
+                self.column = _column_number(reference[1])
+            else:
+                self.column += 1
+            self.passed += max(self.column - before, 1)
+        elif self.row_depth and tag in ("v", "is", "f"):
             if self.row > self.last_row or self.column > self.last_column:
                 self.last_row = max(self.last_row, self.row)
                 self.last_column = max(self.last_column, self.column)
                 _check_table(self.last_row, self.last_column)
+            return
+        else:
+            return
+        if self.passed > self.most_passed:
+            raise _sheet_too_large()
+
+    def end(self, tag):
+        if self.depth == self.row_depth:
+            self.row_depth = 0
+        self.depth -= 1
+
+
+def _refuse_document_type(*_arguments):
+    raise UploadRefused(SHEET_UNREADABLE)
+
+
+def _check_encoding(_version, encoding, _standalone):
+    if encoding and encoding.lower() not in ("utf-8", "utf-16"):
+        raise UploadRefused(SHEET_UNREADABLE)
+
+
+def _walk(archive, name, start, end=None, strict=True):
+    """Give each element of a part to `start` and `end`, without keeping it."""
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start
+    if end:
+        parser.EndElementHandler = end
+    if strict:
+        parser.StartDoctypeDeclHandler = _refuse_document_type
+        parser.XmlDeclHandler = _check_encoding
+    with archive.open(name) as part:
+        while chunk := part.read(MB):
+            parser.Parse(chunk)
+        parser.Parse(b"", True)
+
+
+def _attributes(archive, name):
+    """The attributes of every element of a small part of the workbook."""
+    found = []
+
+    def start(_tag, attributes):
+        found.append(attributes)
+        if len(found) > MOST_ENTRIES:
+            raise _sheet_too_large()
+
+    _walk(archive, name, start)
+    return found
+
+
+def _workbook_parts(archive, names):
+    """
+    (worksheets, other parts a reader needs) of an .xlsx file. Which part is a
+    worksheet is written in the workbook and its relationships; the name of the
+    part or its first element do not matter.
+    """
+    kinds = {}
+    for part in _attributes(archive, _CONTENT_TYPES):
+        kinds.setdefault(part.get("ContentType"), set()).add(
+            part.get("PartName", "")[1:]
+        )
+    workbooks = {"xl/workbook.xml"}.union(
+        *(kinds.get(kind, ()) for kind in _WORKBOOK_TYPES)
+    )
+    sheets = set()
+    needed = {"xl/styles.xml", *kinds.get(_MAIN_TYPE + "sharedStrings+xml", ())}
+    for workbook in workbooks & names:
+        # A relationship without a name of its own is numbered by the reader.
+        ids = {None, ""}
+        for element in _attributes(archive, workbook):
+            if "sheetId" in element:
+                ids |= {v for k, v in element.items() if k.rpartition(":")[2] == "id"}
+        folder, file_name = posixpath.split(workbook)
+        relations = posixpath.join(folder, "_rels", file_name + ".rels")
+        if relations not in names:
+            continue
+        for relation in _attributes(archive, relations):
+            target = relation.get("Target")
+            if target and relation.get("Id") in ids:
+                # From the root of the archive, or relative to the workbook.
+                sheets |= {
+                    target,
+                    target[1:],
+                    posixpath.normpath(posixpath.join(folder, target)),
+                }
+    return sheets & names, (needed & names) - sheets
 
 
 def _check_workbook(content):
     """Refuse an .xlsx file that unpacks to more than a sheet may have."""
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            members = archive.infolist()
             # The archive reader never gives more than the size named here.
-            if sum(member.file_size for member in members) > (
+            if sum(member.file_size for member in archive.infolist()) > (
                 limit("HORILLA_MAX_SHEET_UNPACKED_MB") * MB
             ):
                 raise _sheet_too_large()
-            for member in members:
-                parser = expat.ParserCreate()
-                parser.StartElementHandler = _WorksheetMeter().start
+            names = set(archive.namelist())
+            sheets, needed = _workbook_parts(archive, names)
+            if not sheets:
+                raise UploadRefused(SHEET_UNREADABLE)
+            for name in sheets:
+                meter = _WorksheetMeter()
+                _walk(archive, name, meter.start, meter.end)
+            for name in needed:
+                _walk(archive, name, _ElementMeter().start)
+            for name in names - sheets - needed:
                 try:
-                    with archive.open(member) as part:
-                        while chunk := part.read(MB):
-                            parser.Parse(chunk)
-                except (_NotAWorksheet, expat.ExpatError):
-                    continue  # another part of the workbook, or not XML
+                    _walk(archive, name, _ElementMeter().start, strict=False)
+                except expat.ExpatError:
+                    continue  # a picture or another part that is not XML
     except UploadRefused:
         raise
     except Exception as error:  # noqa: BLE001 - a damaged archive
         raise UploadRefused(SHEET_UNREADABLE) from error
 
 
-def _csv_shape(content):
-    """(lines, columns) of a CSV file, without making a table of it."""
-    most = limit("HORILLA_MAX_SHEET_COLUMNS")
-    columns = 1
-    for line in io.BytesIO(content):
-        commas = line.count(b",")
-        if commas < columns:
-            continue
-        if most <= commas < 20 * most:
-            # Commas inside a quoted text are not columns.
-            try:
-                commas = len(next(csv.reader([line.decode("latin-1")]))) - 1
-            except (csv.Error, StopIteration):
-                pass
-        columns = max(columns, commas + 1)
-        if columns > most:
-            break
-    return content.count(b"\n") + 1, columns
+def _check_csv(content):
+    """
+    Refuse a CSV file with too many rows, columns or cells. One pass with the
+    rules of the readers: a text in quotes may hold commas and line breaks, and
+    a line ends with CR, LF or both. No row is kept.
+    """
+    most = limit("HORILLA_MAX_SHEET_COLUMNS") * COMMAS_PER_COLUMN
+    commas = 0  # since the last complete row
+
+    def lines():
+        nonlocal commas
+        # Every byte is one character here. Commas, quotes and line ends are the
+        # same bytes in UTF-8, so the text does not have to be decoded.
+        for line in io.TextIOWrapper(
+            io.BytesIO(content), encoding="latin-1", newline=""
+        ):
+            commas += line.count(",")
+            if commas > most:
+                raise _sheet_too_large()
+            yield line
+
+    rows = columns = last_row = 0
+    try:
+        for row in csv.reader(lines()):
+            commas = 0
+            rows += 1
+            if len(row) > columns or rows > last_row:
+                # Shorter rows are filled up to the widest one.
+                columns = max(columns, len(row))
+                _check_table(rows, columns)
+                last_row = min(
+                    limit("HORILLA_MAX_SHEET_ROWS") + 1,
+                    limit("HORILLA_MAX_SHEET_CELLS") // max(columns, 1),
+                )
+    except csv.Error as error:  # a text longer than `csv.field_size_limit()`
+        raise UploadRefused(SHEET_UNREADABLE) from error
 
 
 def csv_content(file):
     """The bytes of an uploaded CSV file, checked, for a reader of its own."""
     check_size(file, "HORILLA_MAX_SHEET_MB")
     file.seek(0)
-    content = file.read()
-    _check_table(*_csv_shape(content))
+    # A quote right after the byte order mark would not be seen as a quote.
+    content = file.read().removeprefix(codecs.BOM_UTF8)
+    _check_csv(content)
     return content
 
 
 def sheet_content(file):
     """
     The bytes of an uploaded .xlsx file, checked. For a reader of its own, which
-    should open them with `read_only=True` and call `reset_dimensions()`: the
-    size a sheet says about itself is not checked.
+    should open them with `read_only=True` and take the rows from `worksheet_rows`.
     """
     check_size(file, "HORILLA_MAX_SHEET_MB")
     file.seek(0)
     content = file.read()
-    if content[:2] == b"PK":
-        _check_workbook(content)
+    if not content.startswith(b"PK\x03\x04"):
+        raise UploadRefused(SHEET_UNREADABLE)
+    _check_workbook(content)
     return content
+
+
+def worksheet_rows(sheet):
+    """
+    The rows of a worksheet that was opened with `read_only=True`, as tuples of
+    values without the empty cells at the end. Empty rows after the last value
+    are left out. Raises `UploadRefused` at the limits of a sheet.
+    """
+    # The size a sheet says about itself is not checked.
+    sheet.reset_dimensions()
+    most = limit("HORILLA_MAX_SHEET_CELLS") * BLANK_FACTOR
+    passed = blank = widest = 0
+    for number, row in enumerate(sheet.iter_rows(values_only=True), start=1):
+        passed += len(row) + 1
+        if passed > most:
+            raise _sheet_too_large()
+        width = len(row)
+        while width and row[width - 1] is None:
+            width -= 1
+        if not width:
+            blank += 1
+            continue
+        widest = max(widest, width)
+        _check_table(number, widest)
+        for _index in range(blank):
+            yield ()
+        blank = 0
+        yield row[:width]
 
 
 def read_sheet(file, is_csv=None, **options):
@@ -369,19 +554,10 @@ def read_sheet(file, is_csv=None, **options):
     if is_csv is None:
         is_csv = os.path.splitext(file.name or "")[1].lower() == ".csv"
     if is_csv:
-        check_size(file, "HORILLA_MAX_SHEET_MB")
-        file.seek(0)
-        content = file.read()
-        lines, columns = _csv_shape(content)
-        # A text in quotes may go over several lines, so the rows are counted later.
-        rows = limit("HORILLA_MAX_SHEET_ROWS") + 1
-        _check_table(min(lines, rows), columns)
-        reader, options = pd.read_csv, {"nrows": rows, **options}
+        content, reader = csv_content(file), pd.read_csv
     else:
-        content = sheet_content(file)
-        reader = pd.read_excel
-        if content[:2] == b"PK":
-            options = {"engine": "openpyxl", **options}
+        content, reader = sheet_content(file), pd.read_excel
+        options = {"engine": "openpyxl", **options}
     try:
         table = reader(io.BytesIO(content), **options)
     except Exception as error:  # noqa: BLE001 - whatever pandas says about the file

@@ -26,7 +26,7 @@ from base.methods import filtersubordinatesemployeemodel
 from employee.models import Employee
 from horilla.decorators import login_required, manager_can_enter
 from horilla.export_safety import safe_cell
-from horilla.upload_limits import UploadRefused, sheet_content
+from horilla.upload_limits import UploadRefused, sheet_content, worksheet_rows
 
 SHEET = "Day-Wise"
 GUIDE = "How To Fill This In"
@@ -406,8 +406,9 @@ def _read(upload):
     try:
         book = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
         sheet = book[SHEET] if SHEET in book.sheetnames else book.worksheets[0]
-        sheet.reset_dimensions()
-        grid = list(sheet.iter_rows(values_only=True))
+        grid = list(worksheet_rows(sheet))
+    except UploadRefused:
+        raise
     except Exception:  # noqa: BLE001 - reported to whoever uploaded it
         return None
     header = None

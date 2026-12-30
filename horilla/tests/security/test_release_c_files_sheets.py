@@ -2,6 +2,7 @@
 
 import io
 import zipfile
+from unittest.mock import patch
 
 from django.contrib.messages import get_messages
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -186,3 +187,228 @@ class ReaderTests(SimpleTestCase):
 
     def test_a_damaged_archive(self):
         self.refused(workbook()[:900], text="could not be read")
+
+
+def changed(content, edit=None, extra=None):
+    """An .xlsx file with other XML for its first worksheet and with more parts."""
+    stream = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(content)) as old:
+        with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as new:
+            for name in old.namelist():
+                part = old.read(name)
+                if edit and name == "xl/worksheets/sheet1.xml":
+                    part = edit(part.decode()).encode()
+                new.writestr(name, part)
+            for name, part in (extra or {}).items():
+                new.writestr(name, part)
+    return stream.getvalue()
+
+
+@override_settings(
+    HORILLA_MAX_SHEET_ROWS=50,
+    HORILLA_MAX_SHEET_COLUMNS=20,
+    HORILLA_MAX_SHEET_CELLS=200,
+)
+class EarlyCheckTests(SimpleTestCase):
+    """What is refused before pandas or openpyxl opens the file."""
+
+    def refused(self, content, name="sheet.xlsx", text=TOO_LARGE):
+        from horilla import upload_limits
+
+        own_reader = "csv_content" if name.endswith(".csv") else "sheet_content"
+        for function in ("read_sheet", own_reader):
+            with (
+                self.subTest(function=function),
+                patch("pandas.read_excel") as excel,
+                patch("pandas.read_csv") as lines,
+                patch("openpyxl.load_workbook") as book,
+                self.assertRaises(upload_limits.UploadRefused) as caught,
+            ):
+                getattr(upload_limits, function)(upload(content, name))
+            self.assertIn(text, str(caught.exception))
+            for reader in (excel, lines, book):
+                reader.assert_not_called()
+
+    def read(self, content, name="sheet.xlsx"):
+        from horilla.upload_limits import read_sheet
+
+        return read_sheet(upload(content, name))
+
+    def test_a_row_number_is_plain_digits(self):
+        small = workbook(rows=2, columns=1)
+        for number in (" 100", "1e2", "100.0", "+9", "0", "1048577", "\u0661", ""):
+            with self.subTest(number=number):
+                self.refused(
+                    changed(
+                        small,
+                        lambda xml: xml.replace(
+                            '<row r="2"', f'<row r="{number}"'
+                        ).replace('r="A2"', ""),
+                    ),
+                    text="could not be read",
+                )
+        self.refused(
+            changed(small, lambda xml: xml.replace('<row r="2"', '<row r="100"'))
+        )
+        for reference in ("XFE2", "AAAA2", "A 2", "A", "2", "A0"):
+            with self.subTest(reference=reference):
+                self.refused(
+                    changed(small, lambda xml: xml.replace("A2", reference)),
+                    text="could not be read",
+                )
+
+    def test_a_worksheet_is_found_through_the_workbook(self):
+        def other_root(xml):
+            return xml.replace("<worksheet", "<other").replace("</worksheet", "</other")
+
+        self.refused(changed(workbook(rows=100, columns=1), other_root))
+
+        def moved(content, name):
+            stream = io.BytesIO()
+            with zipfile.ZipFile(io.BytesIO(content)) as old:
+                with zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as new:
+                    for part in old.namelist():
+                        text = old.read(part).replace(b"worksheets/sheet1.xml", name)
+                        target = part.replace("worksheets/sheet1.xml", name.decode())
+                        new.writestr(target, text)
+            return stream.getvalue()
+
+        self.refused(moved(workbook(rows=100, columns=1), b"media/a.png"))
+        self.assertEqual(len(self.read(moved(workbook(rows=3), b"media/a.png"))), 2)
+
+    def test_a_worksheet_is_complete_and_plain_xml(self):
+        for edit in (
+            lambda xml: xml.replace("</sheetData>", ""),
+            lambda xml: "<!DOCTYPE worksheet>" + xml.partition("?>")[2],
+            lambda xml: '<?xml version="1.0" encoding="iso-8859-1"?>' + xml,
+            lambda xml: xml.replace("<row ", "<row><row ", 1).replace(
+                "</row>", "</row></row>", 1
+            ),
+        ):
+            self.refused(changed(workbook(), edit), text="could not be read")
+
+    def test_only_an_archive_is_an_xlsx_file(self):
+        for content in (
+            b"xx" + workbook(),
+            b"",
+            b"PK",
+            # The start of an .xls file: there is no reader for the older format.
+            b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\0" * 600,
+        ):
+            self.refused(content, text="could not be read")
+
+    @patch("horilla.upload_limits.MORE_ELEMENTS", 1000)
+    def test_many_elements_in_another_part(self):
+        def with_elements(count):
+            more = "<a>" + "<b/>" * count + "</a>"
+            return changed(workbook(), extra={"xl/more.xml": more})
+
+        self.assertEqual(len(self.read(with_elements(1000))), 1)
+        self.refused(with_elements(2000))
+
+    def test_a_workbook_with_other_parts_is_read(self):
+        from openpyxl.chart import BarChart, Reference
+        from openpyxl.comments import Comment
+
+        book = Workbook()
+        sheet = book.active
+        for number in range(5):
+            sheet.append([f"name {number}", number])
+        sheet["A1"].comment = Comment("Synthetic", "Author")
+        chart = BarChart()
+        chart.add_data(Reference(sheet, min_col=2, min_row=1, max_row=5))
+        sheet.add_chart(chart, "D2")
+        book.create_chartsheet("Chart").add_chart(BarChart())
+        book.create_sheet("Second").append(["x"])
+        stream = io.BytesIO()
+        book.save(stream)
+        content = changed(
+            stream.getvalue(),
+            extra={
+                "xl/media/image1.svg": '<!DOCTYPE svg><svg xmlns="x"/>',
+                "xl/media/image2.png": b"\x89PNG\r\n\x1a\n\0\0",
+                "xl/pivotCache/pivotCacheRecords1.xml": "<records>"
+                + '<r><x v="1"/></r>' * 300
+                + "</records>",
+            },
+        )
+        self.assertEqual(self.read(content).shape, (4, 2))
+
+    def test_empty_rows_with_a_format(self):
+        blank = "".join(f'<row r="{n}"><c r="A{n}" s="0"/></row>' for n in range(3, 90))
+        content = changed(
+            workbook(rows=2),
+            lambda xml: xml.replace("</sheetData>", blank + "</sheetData>"),
+        )
+        self.assertEqual(len(self.read(content)), 1)
+        many = '<row r="3"><c r="XFD3" s="0"/></row>'
+        self.refused(
+            changed(
+                workbook(rows=2),
+                lambda xml: xml.replace("</sheetData>", many + "</sheetData>"),
+            )
+        )
+
+    def test_exactly_at_the_limit(self):
+        self.assertEqual(self.read(workbook(rows=10, columns=20)).shape, (9, 20))
+        self.assertEqual(self.read(workbook(rows=51, columns=3)).shape, (50, 3))
+        self.refused(workbook(rows=11, columns=20))
+        self.refused(workbook(rows=52, columns=3))
+        line = b",".join([b"1"] * 20) + b"\n"
+        self.assertEqual(self.read(line * 10, "a.csv").shape, (9, 20))
+        self.assertEqual(self.read(b"a\n" * 51, "a.csv").shape, (50, 1))
+        self.refused(line * 11, "a.csv")
+        self.refused(b"a\n" * 52, "a.csv")
+
+    def test_the_line_ends_of_a_csv_file(self):
+        header = ",".join(f"c{number}" for number in range(20))
+        for end in ("\n", "\r", "\r\n"):
+            with self.subTest(end=end):
+                small = end.join(["a,b", "1,2", "3,4", ""]).encode()
+                self.assertEqual(self.read(small, "a.csv").shape, (2, 2))
+                # Short rows are filled up to the width of the header.
+                self.refused(end.join([header] + ["1"] * 40).encode(), "a.csv")
+                self.refused(("a" + end).encode() * 100, "a.csv")
+
+    def test_quoted_texts_of_a_csv_file(self):
+        text = b'name,note\n"a, b","one\ntwo\r\nthree, ""four"""\n'
+        for start in (b"", b"\xef\xbb\xbf"):
+            table = self.read(start + text, "a.csv")
+            self.assertEqual(list(table.columns), ["name", "note"])
+            self.assertEqual(table["name"][0], "a, b")
+        self.refused(b'"a\n"' + b",b" * 30 + b"\n1\n", "a.csv")
+        self.refused(b'\xef\xbb\xbf"a\n","b"' + b"\n1" * 60, "a.csv")
+        self.refused(b"," * 1000, "a.csv")
+        self.refused(b'"' + b"x" * 200_000 + b'"\n', "a.csv", text="could not be read")
+
+
+@override_settings(HORILLA_MAX_SHEET_ROWS=5, HORILLA_MAX_SHEET_CELLS=30)
+class SheetRowsTests(SimpleTestCase):
+    """The rows for a page that reads the worksheet itself."""
+
+    def rows(self, content):
+        from openpyxl import load_workbook
+
+        from horilla.upload_limits import worksheet_rows
+
+        return list(
+            worksheet_rows(load_workbook(io.BytesIO(content), read_only=True).active)
+        )
+
+    def test_rows_without_the_empty_end(self):
+        content = changed(
+            workbook(rows=1, columns=2, cells=[("B4", 7)]),
+            lambda xml: xml.replace(
+                "</sheetData>", '<row r="9"><c r="C9"/></row></sheetData>'
+            ),
+        )
+        self.assertEqual(self.rows(content), [("r0c0", "r0c1"), (), (), (None, 7)])
+        self.assertEqual(self.rows(workbook(rows=0)), [])
+
+    def test_the_limits(self):
+        from horilla.upload_limits import UploadRefused
+
+        self.assertEqual(len(self.rows(workbook(rows=6))), 6)
+        for content in (workbook(rows=7), workbook(rows=5, columns=7)):
+            with self.assertRaises(UploadRefused):
+                self.rows(content)

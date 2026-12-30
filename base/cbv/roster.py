@@ -47,7 +47,7 @@ from horilla.decorators import hx_request_required, manager_can_enter
 from horilla.export_safety import safe_cell
 from horilla.filters import filter_name_or_badge_terms
 from horilla.methods import handle_no_permission
-from horilla.upload_limits import UploadRefused, sheet_content
+from horilla.upload_limits import UploadRefused, sheet_content, worksheet_rows
 from horilla.week import week_start
 from horilla_views.cbv_methods import WEEK, login_required, paginator_qry
 from horilla_views.generic.cbv.views import HorillaCardView, HorillaNavView
@@ -1103,9 +1103,7 @@ class RosterImportView(View):
             wb = openpyxl.load_workbook(
                 io.BytesIO(sheet_content(uploaded)), data_only=True, read_only=True
             )
-            sheet = wb.active
-            sheet.reset_dimensions()
-            grid = list(sheet.iter_rows(values_only=True))
+            grid = list(worksheet_rows(wb.active))
         except UploadRefused as refused:
             return self._form_error(request, str(refused))
         except Exception:
