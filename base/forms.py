@@ -248,13 +248,14 @@ class ModelForm(WriteRuleFormMixin, forms.ModelForm):
                     }
                 )
 
-            # Number, Email, Text, File, URL fields
+            # Number, Email, Text, Password, File, URL fields
             elif isinstance(
                 widget,
                 (
                     forms.NumberInput,
                     forms.EmailInput,
                     forms.TextInput,
+                    forms.PasswordInput,
                     forms.FileInput,
                     forms.URLInput,
                 ),
