@@ -224,3 +224,7 @@ def decrypt_stored_values(apps, schema_editor, app_label, model_name, *field_nam
             if text.startswith(MARKER):
                 plain = models.Value(str(_open(text)), output_field=models.TextField())
                 rows.filter(pk=pk).update(**{name: plain})
+    if schema_editor.connection.vendor == "postgresql":
+        # The columns get their former type next, in the same transaction. PostgreSQL
+        # refuses that while a check of a changed row is still waiting.
+        schema_editor.connection.check_constraints()

@@ -115,6 +115,13 @@ class StoredSecretTests(SecurityProofCase):
                     self.assertEqual(stored(record, field), value)
             decrypt_stored_values(apps, editor, *label, *fields)
             self.assertEqual({stored(record, field) for field in fields}, {SECRET})
+            # Undoing the migration changes the columns next, in the same transaction.
+            if connection.vendor == "postgresql":
+                table, column = record._meta.db_table, fields[0]
+                with connection.cursor() as cursor:
+                    cursor.execute(
+                        f'ALTER TABLE "{table}" ALTER COLUMN "{column}" TYPE text'
+                    )
 
     def test_empty_values_stay_as_they_are(self):
         device = BiometricDevices.objects.create(
