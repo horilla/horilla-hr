@@ -1,0 +1,152 @@
+"""
+A model field for secrets: encrypted in the database, plain in Python.
+
+``EncryptedTextField`` holds a password, a token or a key of another system. The
+column holds a marker and the encrypted text (``horilla_sso/crypto.py``, a key
+made from SECRET_KEY); reading the attribute gives the secret, as before.
+
+* A row written before the field was encrypted has no marker and is read as it
+  is, so nothing stops working while a database is being upgraded.
+* A value that cannot be decrypted, because SECRET_KEY changed, reads as an empty
+  text of the type ``UnreadableSecret``. Saving the record keeps the stored
+  value: with the former key back in place it can be read again.
+* The value cannot be searched or filtered by, except for empty and null.
+
+``encrypt_stored_values`` and ``decrypt_stored_values`` are the two directions of
+the data migration of an existing column.
+"""
+
+from django import forms
+from django.core.exceptions import FieldError
+from django.core.validators import MaxLengthValidator
+from django.db import models
+from django.db.models.functions import Cast
+from django.utils.translation import gettext_lazy as _
+
+from horilla_sso.crypto import decrypt, encrypt
+
+MARKER = "enc1:"
+
+UNREADABLE_MESSAGE = _(
+    "The saved value can no longer be read, because the SECRET_KEY of this "
+    "installation changed. Enter it again."
+)
+
+
+class UnreadableSecret(str):
+    """An empty text that remembers the stored value it could not decrypt."""
+
+    stored = ""
+
+    def __new__(cls, stored=""):
+        value = super().__new__(cls, "")
+        value.stored = stored
+        return value
+
+    def __getnewargs__(self):
+        return (self.stored,)
+
+
+def is_unreadable(value):
+    return isinstance(value, UnreadableSecret)
+
+
+def unreadable_secrets(instance):
+    """The labels of the secrets of ``instance`` that cannot be decrypted."""
+    return [
+        str(field.verbose_name)
+        for field in instance._meta.concrete_fields
+        if isinstance(field, EncryptedTextField)
+        and is_unreadable(getattr(instance, field.attname))
+    ]
+
+
+def encrypted_field_names(model):
+    """The names of the encrypted fields of a model."""
+    return [
+        field.name
+        for field in model._meta.concrete_fields
+        if isinstance(field, EncryptedTextField)
+    ]
+
+
+def _open(stored):
+    if not stored or not stored.startswith(MARKER):
+        return stored
+    return decrypt(stored[len(MARKER) :]) or UnreadableSecret(stored)
+
+
+def _close(value):
+    if is_unreadable(value):
+        return value.stored
+    return MARKER + encrypt(str(value)) if value else value
+
+
+class EncryptedTextField(models.TextField):
+    """A secret; ``max_length`` counts the characters of the secret itself."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if self.max_length is not None:
+            self.validators.append(MaxLengthValidator(self.max_length))
+
+    def from_db_value(self, value, expression, connection):
+        return _open(value)
+
+    def get_prep_value(self, value):
+        return _close(value)
+
+    def to_python(self, value):
+        # Text of a serialized record (loaddata), written by value_to_string.
+        return value if value is None or is_unreadable(value) else _open(str(value))
+
+    def value_to_string(self, obj):
+        """A serialized record (dumpdata) holds the encrypted text."""
+        return _close(self.value_from_object(obj))
+
+    def clean(self, value, model_instance):
+        """What a person typed is the secret, also when it looks encrypted."""
+        self.validate(value, model_instance)
+        self.run_validators(value)
+        return value
+
+    def get_lookup(self, lookup_name):
+        if lookup_name not in ("exact", "isnull"):
+            raise FieldError("An encrypted field cannot be searched.")
+        return super().get_lookup(lookup_name)
+
+    def formfield(self, **kwargs):
+        defaults = {"widget": forms.PasswordInput, "max_length": self.max_length}
+        defaults.update(kwargs)
+        return models.Field.formfield(
+            self, **{"form_class": forms.CharField, **defaults}
+        )
+
+
+def _stored_values(apps, schema_editor, app_label, model_name, field_name):
+    """``(pk, text in the column)`` of every row that holds something."""
+    model = apps.get_model(app_label, model_name)
+    rows = model._base_manager.using(schema_editor.connection.alias)
+    values = rows.annotate(
+        stored_text=Cast(field_name, output_field=models.TextField())
+    ).values_list("pk", "stored_text")
+    return rows, [(pk, text) for pk, text in values if text]
+
+
+def encrypt_stored_values(apps, schema_editor, app_label, model_name, *field_names):
+    """Encrypt what is still plain; a second run changes nothing."""
+    for name in field_names:
+        rows, values = _stored_values(apps, schema_editor, app_label, model_name, name)
+        for pk, text in values:
+            if not text.startswith(MARKER):
+                rows.filter(pk=pk).update(**{name: text})
+
+
+def decrypt_stored_values(apps, schema_editor, app_label, model_name, *field_names):
+    """Put the plain text back; what cannot be decrypted becomes empty."""
+    for name in field_names:
+        rows, values = _stored_values(apps, schema_editor, app_label, model_name, name)
+        for pk, text in values:
+            if text.startswith(MARKER):
+                plain = models.Value(str(_open(text)), output_field=models.TextField())
+                rows.filter(pk=pk).update(**{name: plain})

@@ -4,12 +4,15 @@ password, an API key) without sending it back to the browser, and the Django
 admin pages of the same models.
 
 The field renders empty with a placeholder, and a save that leaves it blank
-keeps the stored value. Typing a new value replaces it.
+keeps the stored value. Typing a new value replaces it. A value that can no
+longer be decrypted (see ``encrypted_fields``) is asked for again.
 """
 
 from django import forms
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
+
+from horilla.encrypted_fields import UNREADABLE_MESSAGE, is_unreadable
 
 SECRET_PLACEHOLDER = "********"
 
@@ -41,8 +44,13 @@ class KeepSavedSecretsMixin:
                 attrs["placeholder"] = SECRET_PLACEHOLDER
                 field.required = False
                 field.help_text = _("Leave blank to keep the saved value.")
+            elif self._is_unreadable(name):
+                field.help_text = UNREADABLE_MESSAGE
             field.widget = forms.PasswordInput(attrs=attrs, render_value=False)
             self.initial.pop(name, None)
+
+    def _is_unreadable(self, name):
+        return is_unreadable(getattr(self.instance, name, None))
 
     def _has_saved_secret(self, name):
         instance = getattr(self, "instance", None)
@@ -66,7 +74,9 @@ class KeepSavedSecretsMixin:
         moved = set(self.secret_destinations) & set(self.changed_data)
         for name in self.secret_fields:
             if name in self.fields and not cleaned.get(name):
-                if self._has_saved_secret(name) and name not in self.errors:
+                if self._is_unreadable(name):
+                    cleaned[name] = getattr(self.instance, name)
+                elif self._has_saved_secret(name) and name not in self.errors:
                     if not moved or self._is_default(name):
                         cleaned[name] = getattr(self.instance, name)
                     elif self.secret_in_use(name):

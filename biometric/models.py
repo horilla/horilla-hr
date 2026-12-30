@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company
 from employee.models import Employee
+from horilla.encrypted_fields import EncryptedTextField
 from horilla.models import HorillaModel
 from horilla_views.cbv_methods import render_template
 
@@ -72,13 +73,13 @@ class BiometricDevices(HorillaModel):
         max_length=150, null=True, blank=True, default="", verbose_name=_("Machine IP")
     )
     port = models.IntegerField(null=True, blank=True, verbose_name=_("Port No"))
-    zk_password = models.CharField(
+    zk_password = EncryptedTextField(
         max_length=100, null=True, blank=True, default="0", verbose_name=_("Password")
     )
     bio_username = models.CharField(
         max_length=100, null=True, blank=True, default="", verbose_name=_("Username")
     )
-    bio_password = models.CharField(
+    bio_password = EncryptedTextField(
         max_length=100, null=True, blank=True, verbose_name=_("Password")
     )
     anviz_request_id = models.CharField(
@@ -87,13 +88,13 @@ class BiometricDevices(HorillaModel):
     api_url = models.CharField(
         max_length=200, null=True, blank=True, verbose_name=_("API Url")
     )
-    api_key = models.CharField(
+    api_key = EncryptedTextField(
         max_length=100, null=True, blank=True, verbose_name=_("API Key")
     )
-    api_secret = models.CharField(
+    api_secret = EncryptedTextField(
         max_length=100, null=True, blank=True, verbose_name=_("API Secret")
     )
-    api_token = models.CharField(max_length=500, null=True, blank=True)
+    api_token = EncryptedTextField(max_length=500, null=True, blank=True)
     api_expires = models.CharField(max_length=100, null=True, blank=True)
     is_live = models.BooleanField(default=False, verbose_name=_("Is Live"))
     is_scheduler = models.BooleanField(default=False, verbose_name=_("Is Scheduled"))
