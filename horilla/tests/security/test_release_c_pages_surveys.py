@@ -534,6 +534,32 @@ class FixedQuestionsTests(SurveyCase):
 class OtherPagesTests(SurveyCase):
     """Pages beside the results do not show single answers either."""
 
+    def test_the_notification_administration_hides_the_personal_link(self):
+        from notifications.models import Notification
+
+        token = SurveyInvitation.new_token()
+        link = f"https://hr.example.test/surveys/s/{token}/"
+        row = Notification.objects.create(
+            recipient=self.employee.employee_user_id,
+            actor=self.superuser,
+            verb="You are invited",
+            description=f"Open {link}",
+            data={"redirect": link, "icon": "clipboard"},
+        )
+        client = self.client_as("superuser")
+        url = reverse("admin:notifications_notification_change", args=[row.pk])
+        page = client.get(url)
+        self.assertContains(page, "clipboard")
+        self.assertNotContains(page, token)
+        own = self.superuser.employee_user_id
+        client.post(url, {"level": "info", "recipient": own.pk, "verb": "x"})
+        row.refresh_from_db()
+        self.assertEqual(row.recipient, self.employee.employee_user_id)
+        self.assertEqual(row.data["redirect"], link)
+        self.assertEqual(row.verb, "You are invited")
+        page = client.get(reverse("admin:notifications_notification_add"))
+        self.assertContains(page, 'name="verb"')
+
     def test_the_delete_dialog_shows_no_answer(self):
         survey = self.make_survey()
         self.answer(survey, self.employee, "first words")

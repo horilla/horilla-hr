@@ -1,10 +1,13 @@
 """ Django notifications admin file """
 
 # -*- coding: utf-8 -*-
+import json
+
 from django.contrib import admin
 from django.utils.translation import gettext_lazy
 from swapper import load_model
 
+from base.email_redaction import redact_credential_body
 from notifications.base.admin import AbstractNotificationAdmin
 
 Notification = load_model("notifications", "Notification")
@@ -28,6 +31,27 @@ class NotificationAdmin(AbstractNotificationAdmin):
         "timestamp",
     )
     actions = [mark_unread]
+
+    # A notification may carry the personal link of its recipient: one that was sent
+    # shows its texts as the mail log does, and stays with the recipient it has.
+    def get_exclude(self, request, obj=None):
+        return ("description", "data") if obj else None
+
+    def get_readonly_fields(self, request, obj=None):
+        fields = tuple(super().get_readonly_fields(request, obj))
+        if obj is None:
+            return fields
+        return ("recipient", "verb", "shown_description", "shown_data") + fields
+
+    @admin.display(description=gettext_lazy("description"))
+    def shown_description(self, notification):
+        return redact_credential_body("", notification.description)
+
+    @admin.display(description=gettext_lazy("data"))
+    def shown_data(self, notification):
+        if not notification.data:
+            return ""
+        return redact_credential_body("", json.dumps(notification.data, default=str))
 
     def get_queryset(self, request):
         qs = super(NotificationAdmin, self).get_queryset(request)
