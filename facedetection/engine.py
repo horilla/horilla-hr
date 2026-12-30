@@ -32,6 +32,9 @@ MODEL_SHA256 = {
 }
 
 
+# how long a guidance frame waits for its turn, in seconds: the next frame is as good
+GUIDE_WAIT = 0.2
+
 # the picture types the apps send; nothing else is given to the decoder
 PHOTO_FORMATS = ("JPEG", "PNG", "WEBP")
 
@@ -42,6 +45,10 @@ PROBE_DEGREES_PER_RATIO = 100
 
 class FaceEngineUnavailable(Exception):
     """The models are not installed on this server."""
+
+
+class FaceEngineBusy(Exception):
+    """Another photo is being looked at; only on-screen guidance gives up on that."""
 
 
 @dataclass
@@ -162,8 +169,12 @@ class OpenCVEngine(FaceEngine):
         return found
 
     def probe(self, gray, width, height, rotation=0):
-        with self._in_use:
+        if not self._in_use.acquire(timeout=GUIDE_WAIT):
+            raise FaceEngineBusy
+        try:
             return self._probe(gray, width, height, rotation)
+        finally:
+            self._in_use.release()
 
     def _probe(self, gray, width, height, rotation):
         cv2 = self.cv2

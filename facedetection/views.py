@@ -17,7 +17,7 @@ from horilla.decorators import permission_required as page_permission_required
 from horilla.http.response import HorillaRedirect
 
 from . import services
-from .engine import FaceEngineUnavailable, get_engine
+from .engine import FaceEngineBusy, FaceEngineUnavailable, get_engine
 from .models import FaceChallenge, FaceDetection, FaceRegistrationRequest
 from .serializers import *
 
@@ -198,6 +198,14 @@ class FaceProbeAPIView(FaceAPIView):
                 {"error": _("Face Detection Is Not Turned On."), "code": "disabled"},
                 status=400,
             )
+        if not services.may_guide(employee):
+            return Response(
+                {
+                    "error": _("Too Many Frames. Wait A Minute And Try Again."),
+                    "code": "face_too_many",
+                },
+                status=429,
+            )
         try:
             width = int(request.query_params.get("w", ""))
             height = int(request.query_params.get("h", ""))
@@ -222,6 +230,11 @@ class FaceProbeAPIView(FaceAPIView):
                     "error": _("Face Matching Is Not Available On The Server."),
                     "code": "engine_unavailable",
                 },
+                status=503,
+            )
+        except FaceEngineBusy:
+            return Response(
+                {"error": _("The Server Is Busy. Try The Next Frame."), "code": "busy"},
                 status=503,
             )
         return Response(

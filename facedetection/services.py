@@ -851,6 +851,12 @@ def _count_check(employee, purpose):
         )
 
 
+def may_guide(employee):
+    """Count one frame of on-screen guidance; False after too many in a minute."""
+    most = _setting("HORILLA_FACE_GUIDES_PER_MINUTE", 300)
+    return not most or within_limit(f"face-guide:{employee.pk}", most, 60)
+
+
 def _single_face(engine, data):
     try:
         faces = engine.analyze(data)

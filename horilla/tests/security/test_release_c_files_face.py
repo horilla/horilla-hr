@@ -29,6 +29,10 @@ def picture(width, height, kind="PNG"):
     return stream.getvalue()
 
 
+def frame(side):
+    return np.zeros(side * side, dtype=np.uint8).tobytes()
+
+
 class Detector:
     """Stands in for the model: remembers the pictures and whether two calls overlap."""
 
@@ -86,7 +90,8 @@ class EngineTests(SimpleTestCase):
 
         def work(side):
             engine.analyze(picture(side, side))
-            engine.probe(np.zeros(side * side, dtype=np.uint8).tobytes(), side, side)
+            with patch("facedetection.engine.GUIDE_WAIT", 10):
+                engine.probe(frame(side), side, side)
 
         threads = [threading.Thread(target=work, args=(20 + n,)) for n in range(8)]
         for thread in threads:
@@ -95,6 +100,47 @@ class EngineTests(SimpleTestCase):
             thread.join()
         self.assertEqual(len(detector.seen), 8 + 8 * 4)
         self.assertEqual(detector.mixed, 0)
+
+    def test_guidance_does_not_wait_for_a_check(self):
+        from facedetection.engine import FaceEngineBusy
+
+        engine = engine_with(Detector())
+        with engine._in_use:
+            started = time.monotonic()
+            with self.assertRaises(FaceEngineBusy):
+                engine.probe(frame(20), 20, 20)
+            self.assertLess(time.monotonic() - started, 1)
+        self.assertEqual(engine.analyze(picture(20, 20)), [])
+        self.assertEqual(engine.probe(frame(20), 20, 20).faces, 0)
+
+
+class GuidanceTests(FaceApiBase):
+    def guide(self):
+        return self.client.post(
+            FACE + "probe/?w=20&h=20",
+            frame(20),
+            content_type="application/octet-stream",
+        )
+
+    @override_settings(HORILLA_FACE_GUIDES_PER_MINUTE=3)
+    def test_a_person_has_a_number_of_frames_in_a_minute(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        answers = [self.guide() for _index in range(4)]
+        self.assertEqual([a.status_code for a in answers], [200, 200, 200, 429])
+        self.assertEqual(answers[-1].json()["code"], "face_too_many")
+        self.client.force_authenticate(user=self.manager_user)
+        self.assertEqual(self.guide().status_code, 200)
+
+    def test_the_answer_while_the_engine_is_in_use(self):
+        set_engine(engine_with(Detector()))
+        from facedetection.engine import get_engine
+
+        with get_engine()._in_use:
+            response = self.guide()
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["code"], "busy")
+        self.assertEqual(self.guide().status_code, 200)
 
 
 class FacePhotoTests(FaceApiBase):

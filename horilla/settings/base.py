@@ -588,6 +588,8 @@ for _name, _default in UPLOAD_LIMITS.items():
     globals()[_name] = env.int(_name, default=_default)
 # Face checks of one person in a minute (registration, punches): 0 is no limit.
 HORILLA_FACE_CHECKS_PER_MINUTE = env.int("HORILLA_FACE_CHECKS_PER_MINUTE", default=20)
+# Frames for the on-screen guidance of one person in a minute: 0 is no limit.
+HORILLA_FACE_GUIDES_PER_MINUTE = env.int("HORILLA_FACE_GUIDES_PER_MINUTE", default=300)
 # How many resumes one person may have read for the application form in a minute.
 HORILLA_RESUME_READS_PER_MINUTE = env.int("HORILLA_RESUME_READS_PER_MINUTE", default=20)
 # A data import that was not finished: after this many hours the uploaded sheet
@@ -800,4 +802,4 @@ if "test" in sys.argv:
     REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"] = {
         scope: None for scope in REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]
     }
-    HORILLA_FACE_CHECKS_PER_MINUTE = 0
+    HORILLA_FACE_CHECKS_PER_MINUTE = HORILLA_FACE_GUIDES_PER_MINUTE = 0
