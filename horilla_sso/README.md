@@ -84,7 +84,7 @@ The page shows a **Redirect URI** box. This is the address Microsoft must be tol
 | **Enable Microsoft Sign-In** | Turn **on** |
 | **Tenant ID** | **Company (single tenant):** paste the *Directory (tenant) ID* from Azure. **Work accounts from any company:** `organizations`. **Work and personal accounts (testing):** `common` |
 | **Client ID** | The *Application (client) ID* from Azure |
-| **Client Secret** | The secret **Value** from Azure (see Part 1, Step 3). The saved secret is filled in on later visits; click the eye icon to show it |
+| **Client Secret** | The secret **Value** from Azure (see Part 1, Step 3). On later visits the box is empty: leave it empty to keep the saved secret, or enter a new one to replace it |
 | **Allowed Email Domains** | Optional. For example `yourcompany.com`. Leave empty to allow any domain. Separate several with commas |
 | **Hide Password Sign-In** | Optional. One switch shared by Microsoft and Google. Turn on once sign-in works and you want only the sign-in buttons on the login page |
 
@@ -117,7 +117,7 @@ The button only appears when Microsoft sign-in is **enabled and fully filled in*
 - **Limit who can sign in (optional):** in Entra open **Enterprise applications → Horilla Sign-In → Properties**, set **Assignment required** to **Yes**, then add people under **Users and groups**. Without this, everyone in your directory can reach the Microsoft sign-in, but Horilla still lets in only matching employees.
 - **Single directory is the safest setup.** With the *Directory (tenant) ID* only people from that one directory can sign in. If you use `organizations` or `common`, people from any Microsoft directory can reach the sign-in, so Horilla then matches them **only by their sign-in name** (the user principal name), never by the `email` claim, which each directory's own admin can type freely.
 - **Several environments (test and live):** add each address as its own **Web** redirect URI in Azure (**Authentication**).
-- **The secret is stored encrypted** in the Horilla database. Anyone who opens the settings page as a superuser can reveal it, so keep that page to administrators.
+- **The secret is stored encrypted** in the Horilla database. The settings page never shows it again; only a superuser can replace it.
 
 ---
 
@@ -201,7 +201,7 @@ You set it up in **two places**: the Google Cloud Console, and one Horilla setti
 |---|---|
 | **Enable Google Sign-In** | Turn **on** |
 | **Client ID** | The Client ID from Google (ends in `.apps.googleusercontent.com`) |
-| **Client Secret** | The Client secret from Google. The saved secret is filled in on later visits; click the eye icon to show it |
+| **Client Secret** | The Client secret from Google. On later visits the box is empty: leave it empty to keep the saved secret, or enter a new one to replace it |
 | **Allowed Workspace Domains** | **Required.** Your Workspace domain, for example `yourcompany.com`. Separate several with commas |
 | **Hide Password Sign-In** | Optional. The same shared switch as on the Microsoft page |
 

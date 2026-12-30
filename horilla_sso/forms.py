@@ -5,6 +5,8 @@ from django.template.loader import render_to_string
 from django.utils.translation import gettext_lazy as _
 
 from base.forms import ModelForm
+from horilla.encrypted_fields import UNREADABLE_MESSAGE
+from horilla.secret_fields import SECRET_PLACEHOLDER
 from horilla_sso import providers
 from horilla_sso.models import GoogleSSOSettings, MicrosoftSSOSettings, SSOLoginSettings
 from horilla_sso.providers import GUID
@@ -27,10 +29,7 @@ class SSOSettingsForm(ModelForm):
     client_secret = forms.CharField(
         label=_("Client Secret"),
         required=False,
-        widget=forms.PasswordInput(
-            attrs={"autocomplete": "new-password"}, render_value=True
-        ),
-        help_text=_("The Saved Secret Is Filled In. Replace It To Change It."),
+        widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
     )
     hide_password_form = forms.BooleanField(
         label=_("Hide Password Sign-In"),
@@ -42,8 +41,13 @@ class SSOSettingsForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if self.instance.pk:
-            self.initial["client_secret"] = self.instance.client_secret
+        # The saved secret never goes back to the browser.
+        field = self.fields["client_secret"]
+        if self.instance.client_secret:
+            field.widget.attrs["placeholder"] = SECRET_PLACEHOLDER
+            field.help_text = _("Leave blank to keep the saved value.")
+        elif self.instance.client_secret_encrypted:
+            field.help_text = UNREADABLE_MESSAGE
         self.initial["hide_password_form"] = SSOLoginSettings.hides_password_form()
 
     def clean_client_secret(self):
@@ -140,7 +144,7 @@ class SSOSettingsForm(ModelForm):
 
 
 class MicrosoftSSOSettingsForm(SSOSettingsForm):
-    """The Microsoft sign-in settings; the saved client secret is filled in, and kept when the box is emptied."""
+    """The Microsoft sign-in settings; the saved client secret is kept when the box is left empty."""
 
     label = "Microsoft"
 

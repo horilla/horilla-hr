@@ -332,16 +332,15 @@ class SettingsTests(TestCase):
         payload.update(data)
         return self.client.post(reverse("microsoft-sso-settings"), payload)
 
-    def test_saving_stores_the_secret_encrypted_and_fills_it_back_in(self):
+    def test_saving_stores_the_secret_encrypted_and_never_shows_it_again(self):
         self.post()
         config = MicrosoftSSOSettings.current()
         self.assertEqual(config.client_secret, "s3cret")
         self.assertNotIn("s3cret", config.client_secret_encrypted)
         page = self.client.get(reverse("microsoft-sso-settings"))
         self.assertEqual(page.status_code, 200)
-        self.assertRegex(
-            page.content.decode(), r'name="client_secret"[^>]*value="s3cret"'
-        )
+        self.assertContains(page, 'name="client_secret"')
+        self.assertNotContains(page, "s3cret")
         self.assertContains(page, reverse("microsoft-sso-callback"))
 
     def test_blank_secret_keeps_the_saved_one(self):

@@ -567,15 +567,14 @@ class SettingsTests(TestCase):
         self.assertContains(page, reverse("google-sso-callback"))
         self.assertContains(page, "Google Cloud Console")
 
-    def test_saving_stores_the_secret_encrypted_and_fills_it_back_in(self):
+    def test_saving_stores_the_secret_encrypted_and_never_shows_it_again(self):
         self.post()
         config = GoogleSSOSettings.current()
         self.assertEqual(config.client_secret, "GOCSPX-s3cret")
         self.assertNotIn("GOCSPX-s3cret", config.client_secret_encrypted)
         page = self.client.get(reverse("google-sso-settings"))
-        self.assertRegex(
-            page.content.decode(), r'name="client_secret"[^>]*value="GOCSPX-s3cret"'
-        )
+        self.assertContains(page, 'name="client_secret"')
+        self.assertNotContains(page, "GOCSPX-s3cret")
 
     def test_blank_secret_keeps_the_saved_one(self):
         self.post()
