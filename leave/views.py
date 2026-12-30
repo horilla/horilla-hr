@@ -72,7 +72,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.own_request import employee_of, without_own
-from horilla.upload_limits import UploadRefused, read_sheet
+from horilla.upload_limits import UploadRefused, read_sheet, sized_files
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from leave import forecast
@@ -5471,7 +5471,7 @@ def view_leaverequest_comment(request, leave_id):
         no_comments = True
 
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment = _comment_on(
             LeaverequestComment, request.GET.get("comment_id"), leave_id
         )
@@ -5648,7 +5648,7 @@ def view_allocationrequest_comment(request, leave_id):
         no_comments = True
 
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment = _comment_on(
             LeaveallocationrequestComment, request.GET.get("comment_id"), leave_id
         )
@@ -6521,7 +6521,7 @@ if apps.is_installed("attendance"):
             no_comments = True
 
         if request.FILES:
-            files = request.FILES.getlist("files")
+            files = sized_files(request.FILES, "files")
             comment = _comment_on(
                 CompensatoryLeaverequestComment,
                 request.GET.get("comment_id"),

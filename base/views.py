@@ -230,7 +230,7 @@ from horilla.rate_limit import within_limit
 from horilla.security_log import log_refused
 from horilla.startup_secrets import setup_password_problem
 from horilla.stored_files import bucket_name, files_are_local
-from horilla.upload_limits import UploadRefused, csv_text, read_sheet
+from horilla.upload_limits import UploadRefused, csv_text, read_sheet, sized_files
 from horilla.write_rules import own_write_rule
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
@@ -8006,7 +8006,7 @@ def view_shift_comment(request, shift_id):
     if not comments.exists():
         no_comments = True
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment_id = request.GET["comment_id"]
         comment = ShiftRequestComment.objects.get(
             id=comment_id, request_id=shift_request
@@ -8090,7 +8090,7 @@ def view_work_type_comment(request, work_type_id):
     if not comments.exists():
         no_comments = True
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment_id = request.GET["comment_id"]
         comment = WorkTypeRequestComment.objects.get(
             id=comment_id, request_id=work_type_request

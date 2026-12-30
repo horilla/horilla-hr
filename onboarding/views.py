@@ -59,6 +59,7 @@ from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import sized_files
 from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
@@ -844,7 +845,7 @@ def email_send(request):
     protocol = address.protocol
     no_portal = request.GET.get("no_portal") == "True"
 
-    other_attachments = request.FILES.getlist("other_attachments")
+    other_attachments = sized_files(request.FILES, "other_attachments")
     candidates = parse_id_list(request.POST.getlist("ids"))
     template_attachment_ids = parse_id_list(
         request.POST.getlist("template_attachment_ids")

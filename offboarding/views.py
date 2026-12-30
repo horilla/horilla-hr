@@ -37,6 +37,7 @@ from horilla.http.response import HorillaRedirect
 from horilla.http.values import request_values
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.privilege import can_modify_employee_account
+from horilla.upload_limits import sized_files
 from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_views.generic.cbv.views import HorillaFormView
@@ -1851,7 +1852,7 @@ def view_resignation_comment(request, letter_id):
             comment.files.add(
                 *[
                     ResignationFile.objects.create(file=file)
-                    for file in request.FILES.getlist("files")
+                    for file in sized_files(request.FILES, "files")
                 ]
             )
     comments = ResignationComment.objects.filter(request_id=letter).order_by(

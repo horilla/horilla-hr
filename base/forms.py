@@ -88,6 +88,7 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
 from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla.shared_records import is_shared_with_others
+from horilla.upload_limits import check_size
 from horilla.write_rules import WriteRuleFormMixin
 from horilla_audit.models import AuditTag
 from horilla_auth.models import HorillaUser
@@ -3086,6 +3087,7 @@ class MultipleFileInput(forms.ClearableFileInput):
 class MultipleFileField(forms.FileField):
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("widget", MultipleFileInput())
+        kwargs.setdefault("validators", [check_size])
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):

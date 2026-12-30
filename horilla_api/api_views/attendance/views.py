@@ -41,6 +41,7 @@ from base.views import is_reportingmanger
 from employee.filters import EmployeeFilter
 from employee.not_in_out_dashboard import parse_numeric_ids
 from horilla.decorators import can_act_on_employee
+from horilla.upload_limits import sized_files
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 
 from ...api_decorators.base.decorators import (
@@ -1320,7 +1321,7 @@ class OfflineEmployeeMailsend(APIView):
             return denied
         subject = request.POST.get("subject", "")
         bdy = request.POST.get("body", "")
-        other_attachments = request.FILES.getlist("other_attachments")
+        other_attachments = sized_files(request.FILES, "other_attachments")
         attachments = [
             (file.name, file.read(), file.content_type) for file in other_attachments
         ]

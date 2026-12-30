@@ -2,6 +2,7 @@ from django.utils.translation import gettext_lazy as _
 from rest_framework import serializers
 
 from employee.models import Employee
+from horilla.upload_limits import sized_files
 from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from payroll.methods.claims import quantity_problems
 from payroll.models.models import (
@@ -282,8 +283,9 @@ class ReimbursementSerializer(ScopedModelSerializer):
         return data
 
     def save(self, **kwargs):
+        attachments = sized_files(self.context["request"].FILES, "attachment")
         instance = super().save(**kwargs)
-        for attachment in self.context["request"].FILES.getlist("attachment"):
+        for attachment in attachments:
             instance.other_attachments.add(
                 ReimbursementMultipleAttachment.objects.create(attachment=attachment)
             )

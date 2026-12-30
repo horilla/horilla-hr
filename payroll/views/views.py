@@ -51,6 +51,7 @@ from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission, is_choice
 from horilla.pdf import PDFError, html_to_pdf
 from horilla.posted_ids import posted_ids
+from horilla.upload_limits import sized_files
 from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from payroll.context_processors import get_active_employees
@@ -1887,7 +1888,7 @@ def view_payrollrequest_comment(request, payroll_id):
         no_comments = True
 
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment_id = request.GET.get("comment_id")
         # files go only on the caller's own comment on this request
         comment = ReimbursementrequestComment.objects.filter(

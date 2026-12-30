@@ -82,7 +82,7 @@ from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
-from horilla.upload_limits import UploadRefused
+from horilla.upload_limits import UploadRefused, sized_files
 from horilla.write_rules import declare_write_rule, own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
@@ -2826,7 +2826,7 @@ def send_acknowledgement(request):
     allowed = manageable_candidates(request)
     candidates = allowed.filter(id__in=candidate_ids)
 
-    other_attachments = request.FILES.getlist("other_attachments")
+    other_attachments = sized_files(request.FILES, "other_attachments")
 
     if candidate_id:
         candidate_obj = allowed.filter(id=candidate_id)

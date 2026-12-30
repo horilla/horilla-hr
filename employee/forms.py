@@ -52,6 +52,7 @@ from employee.models import (
     PolicyMultipleFile,
 )
 from horilla import horilla_middlewares
+from horilla.upload_limits import check_size
 from horilla.write_rules import WriteRuleFormMixin
 from horilla_auth.models import HorillaUser
 from horilla_widgets.forms import _clean_multi_select_ids
@@ -818,6 +819,7 @@ class MultipleFileField(forms.FileField):
 
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("widget", MultipleFileInput())
+        kwargs.setdefault("validators", [check_size])
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):

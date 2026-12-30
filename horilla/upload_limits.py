@@ -107,6 +107,17 @@ def check_size(file, name="HORILLA_MAX_UPLOAD_MB"):
         )
 
 
+def sized_files(files, name):
+    """
+    All files a request sends under one name, each within the size limit. Checked before
+    the first one is stored or read, so nothing is left half done.
+    """
+    found = files.getlist(name)
+    for file in found:
+        check_size(file)
+    return found
+
+
 def is_new_file(file):
     """Whether a value of a file field is an upload that is not stored yet."""
     return bool(file) and not getattr(file, "_committed", True)
@@ -134,6 +145,16 @@ def new_file_errors(instance, exclude=()):
             except UploadRefused as refused:
                 errors[field.name] = refused
     return errors
+
+
+def check_saved_files(sender, instance, raw=False, **kwargs):
+    """
+    Before any record is saved: the size of its new files. The models of Horilla look at
+    it in `clean_fields` as well, a plain Django model only here. `bulk_create` does not
+    come by; a caller uses `sized_files`.
+    """
+    if not raw and (errors := new_file_errors(instance)):
+        raise ValidationError(errors)
 
 
 def _start(file, count):
@@ -463,6 +484,11 @@ def _check_csv(text):
     rules of the readers: a text in quotes may hold commas and line breaks, and
     a line ends with CR, LF or both. No row is kept.
     """
+    # The module stops at 131,072 characters in one cell, for the whole process. The size of
+    # the file is the limit here. Always the same number, so requests do not disturb another.
+    csv.field_size_limit(
+        max(csv.field_size_limit(), limit("HORILLA_MAX_SHEET_MB") * MB)
+    )
     most = limit("HORILLA_MAX_SHEET_COLUMNS") * COMMAS_PER_COLUMN
     commas = 0  # since the last complete row
 
@@ -484,11 +510,6 @@ def _check_csv(text):
             if len(row) > columns or rows > last_row:
                 # Shorter rows are filled up to the widest one.
                 columns = max(columns, len(row))
-    # The module stops at 131,072 characters in one cell, for the whole process. The size of
-    # the file is the limit here. Always the same number, so requests do not disturb another.
-    csv.field_size_limit(
-        max(csv.field_size_limit(), limit("HORILLA_MAX_SHEET_MB") * MB)
-    )
                 _check_table(rows, columns)
                 last_row = min(
                     limit("HORILLA_MAX_SHEET_ROWS") + 1,
