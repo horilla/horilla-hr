@@ -38,11 +38,13 @@ import json
 import logging
 import os
 import re
-import shutil
-import signal
-import subprocess
-import sys
 
+from horilla.limited_process import (
+    ProcessNotStarted,
+    ProcessStopped,
+    ProcessTooSlow,
+    run_limited,
+)
 from payroll.methods.tax_formula_child import (  # noqa: F401 - MAX_* for callers
     ENTRY_POINT,
     MAX_ITERATIONS,
@@ -68,9 +70,6 @@ __all__ = [
 
 # The longest formula that is looked at.
 MAX_CODE_LENGTH = 100_000
-
-# Time for the process of a formula to start, on top of the time for the formula.
-START_SECONDS = 10
 
 PYTHON_FORMULAS_OFF_MESSAGE = _(
     "Python formulas are turned off on this server. Use tax slabs, or ask whoever "
@@ -339,26 +338,6 @@ _CHILD = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "tax_formula_child.py"
 )
 
-# The signals that end a process at its time limit.
-_TIME_IS_UP = {
-    int(getattr(signal, name))
-    for name in ("SIGALRM", "SIGXCPU")
-    if hasattr(signal, name)
-}
-
-
-def _python():
-    """The Python to start. Some servers are a program of their own that embeds it."""
-    names = ("python3", "python")
-    if os.path.basename(sys.executable or "").lower().startswith("python"):
-        return sys.executable
-    folder = "Scripts" if os.name == "nt" else "bin"
-    for name in names:
-        found = shutil.which(name, path=os.path.join(sys.prefix, folder))
-        if found:
-            return found
-    return next(filter(None, map(shutil.which, names)), None)
-
 
 def _formula_error(name, text):
     """The exception a formula raised in its process, for the caller."""
@@ -410,33 +389,15 @@ def run_tax_formula(code: str, yearly_income, timeout: float | None = None):
     too_slow = TaxFormulaTimeout(
         f"Tax formula did not finish within {seconds}s and was stopped."
     )
-    python = _python()
-    if not python:
-        raise TaxFormulaError("No Python was found to run the formula with.")
     try:
-        done = subprocess.run(
-            # Isolated, and without the packages of the server.
-            [python, "-I", "-S", _CHILD],
-            input=order.encode(),
-            stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
-            # Windows cannot start a program without its own folder.
-            env={k: os.environ[k] for k in ("SYSTEMROOT",) if k in os.environ},
-            timeout=seconds + START_SECONDS,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
+        answer = run_limited(_CHILD, order.encode(), seconds)
+    except ProcessTooSlow:
         raise too_slow from None
-    except OSError as exc:
+    except ProcessNotStarted as exc:
         logger.exception("The process for a tax formula could not be started")
         raise TaxFormulaError("The formula could not be started.") from exc
-
-    if -done.returncode in _TIME_IS_UP:
-        raise too_slow
-    try:
-        answer = json.loads(done.stdout)
-    except ValueError:
-        logger.error("A tax formula ended with code %s", done.returncode)
+    except ProcessStopped as exc:
+        logger.error("A tax formula ended with code %s", exc.code)
         raise TaxFormulaError("The formula was stopped before it finished.") from None
     if "error" in answer:
         raise _formula_error(answer["error"], answer["text"])

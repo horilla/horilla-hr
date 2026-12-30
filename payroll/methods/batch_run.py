@@ -33,9 +33,10 @@ import logging
 import time
 from contextvars import ContextVar
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils.translation import gettext_lazy as _
 
+from horilla.error_text import error_text
 from payroll.methods.component_catalog import use_catalog
 from payroll.methods.contract_periods import (
     PAYABLE_STATUSES,
@@ -379,6 +380,7 @@ def generate_slice(batch, size=SLICE_SIZE):
             else:
                 handled = len(queued)
                 employees = [line.employee_id for line in queued]
+                _hold(employees)
                 summaries = _summaries_for(employees, batch)
 
                 for line in queued:
@@ -412,7 +414,7 @@ def generate_slice(batch, size=SLICE_SIZE):
                             "Payroll batch %s failed for %s", batch.pk, employee
                         )
                         line.status = PayrollBatchLine.FAILED
-                        line.message = f"{type(exc).__name__}: {exc}"
+                        line.message = error_text(exc)
                         line.save(update_fields=["status", "message"])
     finally:
         defer_batch_totals.reset(token)
@@ -454,11 +456,29 @@ def _summaries_for(employees, batch):
         return {}
 
 
+def _hold(employees):
+    """
+    Let one run at a time write payslips for these people, until the slice commits. All at
+    once and by id, so two runs do not wait for each other. SQLite writes one at a time anyway.
+    """
+    from employee.models import Employee
+
+    if connection.features.has_select_for_no_key_update:
+        ids = [employee.pk for employee in employees]
+        rows = Employee._base_manager.filter(pk__in=ids).order_by("pk")
+        list(
+            rows.select_for_update(no_key=True, of=("self",)).values_list(
+                "pk", flat=True
+            )
+        )
+
+
 def _generate_one(
     batch, line, employee, summary, payslip_fields, save_payslip, payroll_calculation
 ):
     """One payslip, attached to the batch."""
-    from payroll.models.models import PayrollBatchLine
+    from payroll.methods.payslip_rules import why_closed
+    from payroll.models.models import PayrollBatchLine, Payslip
 
     # Checked again here, not only when the run was scoped: someone can be
     # deactivated, or their contract ended, between reviewing and generating.
@@ -472,6 +492,24 @@ def _generate_one(
     if not slices:
         line.status = PayrollBatchLine.SKIPPED
         line.message = str(_("No contract in force in this period"))
+        line.save(update_fields=["status", "message"])
+        return
+
+    # Another run, or the payslip page, may have paid these days since this run was made.
+    # The payslips of this run itself are written again.
+    others = (
+        Payslip.objects.entire()
+        .filter(
+            employee_id=employee,
+            start_date__lte=batch.period_end,
+            end_date__gte=batch.period_start,
+        )
+        .exclude(payroll_batch=batch)
+    )
+    if others:
+        closed = next(filter(None, map(why_closed, others)), None)
+        line.status = PayrollBatchLine.FAILED if closed else PayrollBatchLine.SKIPPED
+        line.message = str(closed or _("Already has a payslip for this period"))
         line.save(update_fields=["status", "message"])
         return
 

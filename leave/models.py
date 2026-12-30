@@ -45,6 +45,7 @@ from leave.methods import (
     due_available_leaves,
     effective_requested_days,
     excluded_leave_dates,
+    leave_too_long,
 )
 from leave.threading import LeaveClashThread
 
@@ -2289,6 +2290,9 @@ class LeaveRequest(HorillaModel):
         if not leave_type:  # 836
             return
         attachment = getattr(self, "attachment", None)
+        too_long = leave_too_long(self.start_date, self.end_date)
+        if too_long:
+            raise ValidationError(too_long)
         requ_days = set(self.requested_dates())
         restricted_leaves = RestrictLeave.objects.all()
         request = getattr(horilla_middlewares._thread_locals, "request", None)

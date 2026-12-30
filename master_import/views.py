@@ -17,6 +17,7 @@ from django.utils.translation import gettext_lazy as _
 
 from base.methods import get_session_company
 from horilla.decorators import login_required
+from horilla.error_text import error_text
 from horilla.export_safety import safe_frame
 from horilla.import_permissions import (
     must_select_company,
@@ -620,7 +621,7 @@ def run(request, job_id):
     except Exception as exc:  # noqa: BLE001 - recorded on the job, shown to the user
         logger.exception("Master import %s failed", job.pk)
         job.status = ImportJob.FAILED
-        job.summary = {"failure": f"{type(exc).__name__}: {exc}"}
+        job.summary = {"failure": error_text(exc)}
         job.finished_at = timezone.now()
         job.save()
         messages.error(request, _("The import failed and nothing was saved."))

@@ -13,6 +13,7 @@ from django.http import HttpRequest
 from django.utils.translation import gettext as _
 
 from horilla.company_scope import writable_company_ids
+from horilla.date_range import chart_period
 
 EMPLOYMENT_STATUS_ACTIVE = "active"
 EMPLOYMENT_STATUS_INACTIVE = "inactive"
@@ -32,6 +33,14 @@ PERIOD_PRESETS = {
 
 # Wide sentinel window for ``all_time`` — metrics keep required date fields.
 ALL_TIME_FROM = date(2010, 1, 1)
+
+
+def read_day(value: str) -> date:
+    """A date of a request; ValueError when it is none, or far outside of any record."""
+    day = date.fromisoformat(value)
+    if not date(1900, 1, 1) <= day < date(9999, 1, 1):
+        raise ValueError(f"{day} is outside of the reports")
+    return day
 
 
 @dataclass
@@ -237,14 +246,12 @@ def parse_period(
         to_str = request.GET.get("to_date")
         try:
             from_date = (
-                date.fromisoformat(from_str)
-                if from_str
-                else (from_date or today.replace(day=1))
+                read_day(from_str) if from_str else (from_date or today.replace(day=1))
             )
         except (ValueError, TypeError):
             from_date = from_date or today.replace(day=1)
         try:
-            to_date = date.fromisoformat(to_str) if to_str else (to_date or today)
+            to_date = read_day(to_str) if to_str else (to_date or today)
         except (ValueError, TypeError):
             to_date = to_date or today
     else:
@@ -253,6 +260,7 @@ def parse_period(
 
     if from_date > to_date:
         from_date, to_date = to_date, from_date
+    from_date, to_date = chart_period(from_date, to_date)
     return from_date, to_date, preset or "custom"
 
 
@@ -327,16 +335,20 @@ def filters_from_dict(
     to_date = None
     if preset == "custom" or raw.get("from_date") or raw.get("to_date"):
         try:
-            from_date = (
-                date.fromisoformat(raw["from_date"]) if raw.get("from_date") else None
-            )
+            from_date = read_day(raw["from_date"]) if raw.get("from_date") else None
         except (TypeError, ValueError):
             from_date = None
         try:
-            to_date = date.fromisoformat(raw["to_date"]) if raw.get("to_date") else None
+            to_date = read_day(raw["to_date"]) if raw.get("to_date") else None
         except (TypeError, ValueError):
             to_date = None
         if from_date and to_date:
+            # "All time" is stored with its dates and is longer than a chosen period may be.
+            # It ends on the day it was saved, never after today.
+            if (preset, from_date) == ("all_time", ALL_TIME_FROM):
+                to_date = min(to_date, today)
+            else:
+                from_date, to_date = chart_period(from_date, to_date)
             preset = "custom"
         else:
             from_date, to_date = resolve_period_preset(

@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase, override_settings
 
+from horilla.limited_process import python_program
 from payroll.methods import safe_tax_code
 from payroll.methods.safe_tax_code import (
     TaxCodeValidationError,
@@ -69,7 +70,7 @@ class TaxFormulaProcessTests(SimpleTestCase):
 
     def test_a_server_that_embeds_python_finds_one(self):
         with patch.object(sys, "executable", "/usr/sbin/some-server"):
-            self.assertTrue(os.path.basename(safe_tax_code._python()).startswith("py"))
+            self.assertTrue(os.path.basename(python_program()).startswith("py"))
             self.assertEqual(run_tax_formula(formula("return y"), 2), 2)
 
 

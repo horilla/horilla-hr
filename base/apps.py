@@ -4,6 +4,7 @@ This module contains the configuration for the 'base' app.
 
 from django.apps import AppConfig, apps
 from django.conf import settings
+from django.db.models.signals import pre_save
 
 
 class BaseConfig(AppConfig):
@@ -21,6 +22,9 @@ class BaseConfig(AppConfig):
         from horilla import shared_records
 
         shared_records.connect()
+        from horilla.upload_limits import check_saved_files
+
+        pre_save.connect(check_saved_files, dispatch_uid="upload_limits")
         check_for_no_permissions_models()
         _start_installation_intelligence()
         from horilla.rate_limit import warn_about_per_process_cache

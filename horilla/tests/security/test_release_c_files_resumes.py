@@ -1,6 +1,9 @@
 """Resumes: a PDF of a usual size, read a limited number of times, with a clear answer when it is not."""
 
+import os
+import subprocess
 import tempfile
+import zlib
 from unittest.mock import patch
 
 import pymupdf
@@ -14,6 +17,9 @@ from django.urls import reverse
 
 from horilla.tests.security.base import SecurityProofCase
 from recruitment.models import Recruitment, Resume, Skill
+from recruitment.resume_pdf import read_resume
+
+MB = 1024 * 1024
 
 
 def pdf(*pages, password=None):
@@ -28,6 +34,28 @@ def pdf(*pages, password=None):
             "owner_pw": password,
         }
     return document.tobytes(**options)
+
+
+def packed_page(megabytes):
+    """A file of a few hundred bytes with one page that unpacks to so many MB."""
+    unit = b"(abcdefgh) Tj\n"
+    page = b"BT /F1 12 Tf 10 10 Td\n" + unit * (megabytes * MB // len(unit)) + b"ET"
+    for _layer in range(2):
+        page = zlib.compress(page, 9)
+    font = b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"
+    objects = [
+        b"<</Type/Catalog/Pages 2 0 R>>",
+        b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
+        b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 800]/Contents 4 0 R"
+        b"/Resources<</Font<</F1 5 0 R>>>>>>",
+        b"<</Length %d/Filter[/FlateDecode/FlateDecode]>>stream\n%b\nendstream"
+        % (len(page), page),
+        font,
+    ]
+    content = b"%PDF-1.4\n"
+    for number, value in enumerate(objects, 1):
+        content += b"%d 0 obj\n%b\nendobj\n" % (number, value)
+    return content + b"trailer<</Size 6/Root 1 0 R>>\n%%EOF"
 
 
 def upload(content, name="cv.pdf"):
@@ -90,7 +118,7 @@ class CompletionTests(ResumeCase):
         self.assertEqual(self.fill(content).json()["email_id"], "late@example.com")
 
 
-class BulkResumeTests(ResumeCase):
+class StoredResumeCase(ResumeCase):
     def setUp(self):
         super().setUp()
         self.recruitment = Recruitment.objects.create(
@@ -109,6 +137,8 @@ class BulkResumeTests(ResumeCase):
         resume.save()
         return resume
 
+
+class BulkResumeTests(StoredResumeCase):
     @override_settings(HORILLA_MAX_RESUME_MB=1)
     def test_each_file_of_an_upload_is_checked(self):
         address = reverse("add-bulk-resume") + f"?rec_id={self.recruitment.pk}"
@@ -161,3 +191,73 @@ class BulkResumeTests(ResumeCase):
             Resume(
                 recruitment_id=self.recruitment, file=upload(b"older file")
             ).full_clean()
+
+
+class LimitedReadingTests(StoredResumeCase):
+    """The PDF is opened in a process of its own that ends at a limit."""
+
+    def ranked(self):
+        return self.browser.get(
+            reverse("matching-resumes", args=[self.recruitment.pk]), **self.HTMX
+        )
+
+    @override_settings(HORILLA_RESUME_SECONDS=0.05)
+    def test_a_page_that_takes_too_long_gets_a_clear_answer(self):
+        content = packed_page(2)
+        self.assertLess(len(content), 1000)
+        response = self.fill(content)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("too long", response.json()["error"])
+        with override_settings(HORILLA_RESUME_SECONDS=30):
+            self.assertEqual(self.fill(content).status_code, 200)
+
+    def test_the_process_gets_no_settings_and_opens_no_file(self):
+        with (
+            patch.dict(os.environ, SYNTHETIC_SECRET="value"),
+            patch.object(subprocess, "run", wraps=subprocess.run) as run,
+        ):
+            self.assertEqual(self.fill(pdf("a")).status_code, 200)
+        self.assertEqual(run.call_args.args[0][1:3], ["-I", "-S"])
+        self.assertLessEqual(set(run.call_args.kwargs["env"]), {"SYSTEMROOT"})
+        self.assertNotIn(b"SYNTHETIC", run.call_args.kwargs["input"])
+
+    def test_the_text_and_the_font_sizes_are_those_of_the_file(self):
+        document = pymupdf.open()
+        for page_number in range(2):
+            page = document.new_page()
+            page.insert_text((72, 72), f"JANE Sample {page_number}", fontsize=18.5)
+            page.insert_text((72, 120), "caf\u00e9 \u20ac naive", fontsize=9)
+        content = document.tobytes()
+        whole = []
+        flags = pymupdf.TEXTFLAGS_TEXT
+        with pymupdf.open(stream=content, filetype="pdf") as opened:
+            text = "\n".join(page.get_text() for page in opened)
+            for page in opened:
+                for block in page.get_text("dict", flags=flags)["blocks"]:
+                    for line in block["lines"]:
+                        whole += [[s["text"], s["size"]] for s in line["spans"]]
+        self.assertEqual(read_resume(upload(content), fonts=True), whole)
+        self.assertEqual(read_resume(upload(content)), text)
+        self.assertGreater(len(whole), 3)
+
+    def test_a_list_has_a_time_for_all_and_goes_on_at_the_next_visit(self):
+        for _index in range(3):
+            self.store(pdf("Python developer"))
+        clock = [0, 0, 100, 100]  # the start, then one for each resume
+        with patch("recruitment.resume_pdf.time") as time:
+            time.monotonic.side_effect = clock
+            response = self.ranked()
+        self.assertContains(response, "2 resumes were not read yet")
+        with patch("recruitment.resume_pdf.read_resume", return_value="python") as read:
+            response = self.ranked()
+        self.assertEqual(read.call_count, 2)
+        self.assertNotContains(response, "not read yet")
+
+    def test_a_slow_resume_costs_its_time_once(self):
+        self.store(packed_page(2), "slow.pdf")
+        with override_settings(HORILLA_RESUME_SECONDS=0.05):
+            self.assertContains(self.ranked(), "warning-outline")
+        cache.delete(f"matching_resumes_{self.recruitment.pk}")
+        with patch("recruitment.resume_pdf.read_resume") as read:
+            self.assertContains(self.ranked(), "warning-outline")
+        read.assert_not_called()

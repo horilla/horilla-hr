@@ -19,6 +19,9 @@
     }
 </style>
 
+{% if unread %}
+    <p class="p-2 text-xs text-[#ff1414]">{% blocktrans %}{{ unread }} resumes were not read yet. Open this list again to read more.{% endblocktrans %}</p>
+{% endif %}
 {% if matched_resumes %}
     <div class="bg-white p-2 rounded-md shadow-card relative">
         <div class="max-h-[420px] overflow-hidden overflow-y-auto overflow-x-auto">

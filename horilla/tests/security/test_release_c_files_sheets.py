@@ -485,7 +485,11 @@ class EarlyCheckTests(SimpleTestCase):
                 b"\xef\xbb\xbf" * marks + b'"a\n"b"\n' + b"x\n" * 100 + b'"\n', "a.csv"
             )
         self.refused(b"," * 1000, "a.csv")
-        self.refused(b'"' + b"x" * 200_000 + b'"\n', "a.csv", text="could not be read")
+
+    def test_a_long_text_in_one_cell_of_a_csv_file(self):
+        text = "a long note; " * 20_000
+        table = self.read(f'name,note\nx,"{text}"\n'.encode(), "a.csv")
+        self.assertEqual(table["note"][0], text)
 
     def test_a_part_is_named_by_one_entry(self):
         def entries(count):

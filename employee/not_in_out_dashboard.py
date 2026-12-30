@@ -34,6 +34,7 @@ from horilla.company_scope import holds_permission_on
 from horilla.decorators import hx_request_required, login_required, manager_can_enter
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import sized_files
 
 
 def paginator_qry(qryset, page_number):
@@ -324,7 +325,7 @@ def send_mail_to_employee(request):
 
     employees = Employee.objects.filter(id__in=employee_ids)
 
-    other_attachments = request.FILES.getlist("other_attachments")
+    other_attachments = sized_files(request.FILES, "other_attachments")
 
     employee_obj = Employee.objects.filter(id__in=single_ids)
     employees = (employees | employee_obj).distinct()

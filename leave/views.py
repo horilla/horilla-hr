@@ -42,10 +42,8 @@ from base.methods import (
     export_data,
     filtersubordinates,
     filtersubordinatesemployeemodel,
-    get_date_range,
     get_key_instances,
     get_pagination,
-    is_holiday,
     parse_id_list,
     sortby,
 )
@@ -57,6 +55,7 @@ from horilla.company_scope import (
     rows_or_own,
     work_where_held,
 )
+from horilla.date_range import chart_period
 from horilla.decorators import (
     can_act_on_employee,
     company_setting,
@@ -73,7 +72,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.own_request import employee_of, without_own
-from horilla.upload_limits import UploadRefused, read_sheet
+from horilla.upload_limits import UploadRefused, read_sheet, sized_files
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from leave import forecast
@@ -85,6 +84,8 @@ from leave.methods import (
     decide_leave_cancellation,
     effective_requested_days,
     filter_conditional_leave_request,
+    holiday_names_between,
+    leave_too_long,
     may_see_leave_balance,
     parse_excel_date,
     request_leave_cancellation,
@@ -3902,6 +3903,9 @@ def leave_over_period(request):
         try:
             range_start = date.fromisoformat(from_param)
             range_end = date.fromisoformat(to_param)
+            range_start, range_end = chart_period(range_start, range_end)
+            if range_end < range_start:
+                raise ValueError
             period_dates = [
                 range_start + timedelta(days=i)
                 for i in range((range_end - range_start).days + 1)
@@ -5172,6 +5176,9 @@ def employee_available_leave_count(request):
         end_date = datetime.strptime(end_date_str, "%Y-%m-%d").date()
     except (TypeError, ValueError):
         end_date = None
+    too_long = leave_too_long(start_date, end_date) if leave_type_id else None
+    if too_long:
+        end_date = None
 
     if leave_type_id and start_date and end_date and end_date >= start_date:
         leave_type = LeaveType.objects.filter(id=leave_type_id).first()
@@ -5253,12 +5260,7 @@ def employee_available_leave_count(request):
             if available_leave
             else Employee.objects.filter(id=employee_id).first()
         )
-        seen = set()
-        for single_date in get_date_range(start_date, end_date):
-            holiday = is_holiday(single_date, employee_obj)
-            if holiday and holiday.name not in seen:
-                seen.add(holiday.name)
-                holiday_names.append(holiday.name)
+        holiday_names = holiday_names_between(start_date, end_date, employee_obj)
 
     context = {
         "hx_target": hx_target,
@@ -5273,6 +5275,7 @@ def employee_available_leave_count(request):
         "effective_requested_days": effective_days,
         "zero_requested_days": effective_days is not None and effective_days <= 0,
         "holiday_names": holiday_names,
+        "too_long": too_long,
     }
     return render(
         request, "leave/leave_request/employee_available_leave_count.html", context
@@ -5468,7 +5471,7 @@ def view_leaverequest_comment(request, leave_id):
         no_comments = True
 
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment = _comment_on(
             LeaverequestComment, request.GET.get("comment_id"), leave_id
         )
@@ -5645,7 +5648,7 @@ def view_allocationrequest_comment(request, leave_id):
         no_comments = True
 
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         comment = _comment_on(
             LeaveallocationrequestComment, request.GET.get("comment_id"), leave_id
         )
@@ -6518,7 +6521,7 @@ if apps.is_installed("attendance"):
             no_comments = True
 
         if request.FILES:
-            files = request.FILES.getlist("files")
+            files = sized_files(request.FILES, "files")
             comment = _comment_on(
                 CompensatoryLeaverequestComment,
                 request.GET.get("comment_id"),

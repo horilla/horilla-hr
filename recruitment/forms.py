@@ -23,6 +23,7 @@ from employee.models import Employee
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.secret_fields import KeepSavedSecretsMixin
+from horilla.upload_limits import check_size
 from horilla.write_rules import WriteRuleFormMixin
 from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
@@ -816,6 +817,7 @@ class MultipleFileInput(forms.ClearableFileInput):
 class MultipleFileField(forms.FileField):
     def __init__(self, *args, **kwargs):
         kwargs.setdefault("widget", MultipleFileInput())
+        kwargs.setdefault("validators", [check_size])
         super().__init__(*args, **kwargs)
 
     def clean(self, data, initial=None):

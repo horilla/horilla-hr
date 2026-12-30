@@ -14,7 +14,7 @@ from horilla.tests.security.base import SecurityProofCase
 from master_import.models import ImportJob
 
 
-class UnfinishedImportTests(SecurityProofCase):
+class ImportCase(SecurityProofCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -40,6 +40,8 @@ class UnfinishedImportTests(SecurityProofCase):
         )
         return job
 
+
+class UnfinishedImportTests(ImportCase):
     def clean(self):
         from master_import.scheduler import delete_unfinished_import_files
 
@@ -86,3 +88,24 @@ class UnfinishedImportTests(SecurityProofCase):
             delete_unfinished_import_files,
             [job.func for job in scheduling._REGISTRY.values()],
         )
+
+
+class FailedImportTests(ImportCase):
+    """The person reads that it failed; the details are in the log."""
+
+    def test_the_page_names_no_inner_detail(self):
+        job = self.job(1)
+        detail = "relation secret_table at /srv/app/file.py"
+        browser = self.client_as("superuser")
+        with patch(
+            "master_import.views._split", side_effect=RuntimeError(detail)
+        ), self.assertLogs("master_import.views", "ERROR") as log:
+            response = browser.post(
+                reverse("master-import-run", args=[job.pk]), follow=True
+            )
+        self.assertContains(response, "The import failed and nothing was saved.")
+        self.assertNotContains(response, "secret_table")
+        self.assertIn("secret_table", "".join(log.output))
+        job.refresh_from_db()
+        self.assertNotIn("secret_table", str(job.summary))
+        self.assertTrue(job.file)

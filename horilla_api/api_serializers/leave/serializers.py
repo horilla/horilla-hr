@@ -10,7 +10,7 @@ from employee.models import Employee
 from horilla import horilla_middlewares
 from horilla_api.api_serializers.scoped import ScopedModelSerializer, ScopedRelatedField
 from leave import forecast
-from leave.methods import calculate_requested_days
+from leave.methods import calculate_requested_days, leave_too_long
 from leave.models import *
 from leave.services import lock_waiting
 
@@ -58,6 +58,9 @@ def leave_Validations(self, data):
         if data.get("end_date_breakdown") is not None
         else "full_day"
     )
+    too_long = leave_too_long(start_date, end_date)
+    if too_long:
+        raise serializers.ValidationError({"end_date": [too_long]})
     employee = data.get("employee_id")
     leave_type_id = data.get("leave_type_id")
     attachment = data.get("attachment") or getattr(self.instance, "attachment", None)

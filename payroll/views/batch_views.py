@@ -37,6 +37,7 @@ from base.models import Company
 from employee.models import Employee
 from horilla.company_scope import may_write_company
 from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.error_text import error_text
 from horilla.horilla_middlewares import get_selected_company
 from horilla.http.response import HorillaRedirect
 from payroll.forms.batch_forms import PayPeriodSettingsForm, PayrollBatchScopeForm
@@ -583,7 +584,7 @@ def wizard_generate_slice(request, batch_id):
         except Exception as exc:  # noqa: BLE001 - reported, not swallowed
             logger.exception("Payroll batch %s stopped", batch.pk)
             batch.progress_state = PayrollBatch.FAILED
-            batch.last_error = f"{type(exc).__name__}: {exc}"
+            batch.last_error = error_text(exc)
             batch.save(update_fields=["progress_state", "last_error"])
 
     batch.refresh_from_db()
