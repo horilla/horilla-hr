@@ -11,10 +11,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock, skipUnless
 
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, override_settings
 
 from horilla_backup import scheduler as drive
-from horilla_backup.pgdump import dump_postgres_db
+from horilla_backup.forms import GdriveBackupSetupForm
+from horilla_backup.pgdump import dump_command, dump_postgres_db
 from pg_backup import scheduler as backups
 
 PASSWORD = "db-password-1"
@@ -124,6 +126,30 @@ class DriveBackupTests(BackupCase):
         self.assertEqual([path for path in sent if os.path.exists(path)], [])
 
 
+class DriveFormTests(BackupCase):
+    def test_the_file_with_the_client_secret_is_not_copied(self):
+        def errors(content):
+            form = GdriveBackupSetupForm(
+                {"gdrive_folder_id": "f", "backup_db": "on"},
+                {"oauth_credentials_file": SimpleUploadedFile("c.json", content)},
+            )
+            form.fields = {
+                name: field
+                for name, field in form.fields.items()
+                if name in ("oauth_credentials_file", "backup_db", "gdrive_folder_id")
+            }
+            with mock.patch.object(form, "_post_clean"):
+                return str(form.errors)
+
+        with mock.patch.object(tempfile, "tempdir", str(self.folder)):
+            before = sorted(self.folder.iterdir())
+            for content in (b"{", b"[]", b"\xff", b'{"web": {"client_secret": "S"}}'):
+                self.assertIn("valid OAuth credentials file", errors(content))
+            good = b'{"web": {"client_id": "i", "client_secret": "S"}}'
+            self.assertNotIn("valid OAuth credentials file", errors(good))
+            self.assertEqual(sorted(self.folder.iterdir()), before)
+
+
 class ScheduledBackupTests(BackupCase):
     def setUp(self):
         super().setUp()
@@ -152,10 +178,14 @@ class ScheduledBackupTests(BackupCase):
 
     def test_a_failed_backup_leaves_nothing_and_deletes_nothing(self):
         self.target.mkdir()
-        old = [self.old_file(f"hr_backup_{n}.dump", 90) for n in range(5)]
+        old = [self.old_file(self.own_name(n), 90) for n in range(5)]
         with mock.patch.dict(os.environ, {"FAKE_EXIT": "1"}):
             with self.assertLogs("pg_backup", "ERROR"):
                 self.assertEqual(self.back_up(), sorted(old))
+
+    @staticmethod
+    def own_name(number, suffix=".dump"):
+        return f"hr_backup_2025-01-02_03-04-{number:02}{suffix}"
 
     def old_file(self, name, days):
         file = self.target / name
@@ -166,23 +196,52 @@ class ScheduledBackupTests(BackupCase):
 
     def test_old_backups_are_deleted_but_never_the_newest(self):
         self.target.mkdir()
-        gone = [self.old_file(f"hr_backup_{n}.dump", 40 + n) for n in range(2, 5)]
+        gone = [self.old_file(self.own_name(n), 40 + n) for n in range(2, 5)]
         kept = [
-            self.old_file("hr_backup_0.dump", 40),
-            self.old_file("hr_backup_1.dump.enc", 41),
+            self.old_file(self.own_name(0), 40),
+            self.old_file(self.own_name(1, ".dump.enc"), 41),
             self.old_file("hr_backup_old.sql", 400),
             self.old_file("other.dump", 400),
+            self.old_file("hr_backup_before-upgrade.dump", 400),
+            self.old_file("hr_backup_test_backup_2025-01-02_03-04-05.dump", 400),
         ]
         files = self.back_up()
         self.assertEqual([file for file in gone if file.exists()], [])
         self.assertEqual([file for file in kept if not file.exists()], [])
         self.assertEqual(len(files), len(kept) + 1)
 
+    def test_what_a_stopped_process_left_is_deleted(self):
+        self.target.mkdir()
+        left = self.old_file(self.own_name(1, ".dump.part"), 3)
+        running = self.old_file(self.own_name(2, ".dump.enc.part"), 0)
+        self.change(BACKUP_KEEP_DAYS=0)
+        self.back_up()
+        self.assertEqual((left.exists(), running.exists()), (False, True))
+
+    def test_another_worker_may_delete_the_same_backup(self):
+        self.target.mkdir()
+        for number in range(6):
+            self.old_file(self.own_name(number), 90)
+        real = Path.unlink
+
+        def unlink(path, missing_ok=False):
+            real(path)
+            real(path, missing_ok=missing_ok)
+
+        with mock.patch.object(Path, "unlink", unlink):
+            with self.assertNoLogs("pg_backup", "ERROR"):
+                self.assertEqual(len(self.back_up()), 3)
+
+    def test_without_a_host_the_local_socket_is_used(self):
+        for host in ("", None):
+            self.assertNotIn("-h", dump_command("hr", "u", host, ""))
+        self.assertIn("-h", dump_command("hr", "u", "db.example"))
+
     def test_zero_days_keeps_every_backup(self):
         self.change(BACKUP_KEEP_DAYS=0)
         self.target.mkdir()
         for number in range(5):
-            self.old_file(f"hr_backup_{number}.dump", 900)
+            self.old_file(self.own_name(number), 900)
         self.assertEqual(len(self.back_up()), 6)
 
     @skipUnless(shutil.which("openssl"), "openssl is not installed")

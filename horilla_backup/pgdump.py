@@ -6,11 +6,13 @@ logger = logging.getLogger(__name__)
 
 
 def dump_command(db_name, username, host="localhost", port=5432):
-    """The pg_dump call, without the password: a command line is visible to all."""
+    """
+    The pg_dump call, without the password: a command line is visible to all.
+    Without a host it uses the local socket, as Django does.
+    """
     return [
         "pg_dump",
-        "-h",
-        host or "localhost",
+        *(["-h", host] if host else []),
         "-p",
         str(port or 5432),
         "-U",
