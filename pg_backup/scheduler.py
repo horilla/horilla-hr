@@ -17,11 +17,24 @@ Environment Variables:
 
 - BACKUP_DIR (str, optional)
     Directory path where PostgreSQL backups will be stored.
-    Default: <project_root>/pg_backup/backups
+    Default: a folder beside the project, <project_root>_backups. When it cannot be
+    created there, <project_root>/pg_backup/backups as in earlier versions.
+    A backup is readable for the user of this process only.
+
+- BACKUP_KEEP_DAYS (int, optional)
+    Backups older than this are deleted after a new one was made; the newest three
+    always stay, and files of earlier versions (*.sql) are never deleted.
+    Default: 30. 0 keeps every backup.
+
+- BACKUP_PASSPHRASE (str, optional)
+    Encrypts each backup (*.dump.enc). Keep it outside this server: without it
+    nobody can read the backup. To get the dump back:
+    openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in FILE -out backup.dump
+    Default: not set, backups are not encrypted.
 
 Requirements:
 -------------
-- The system must have `pg_dump` available in PATH.
+- The system must have `pg_dump` available in PATH, and `openssl` for encryption.
 - The database user must have permission to perform backups.
 - APScheduler and django-environ must be installed and configured.
 
@@ -41,13 +54,15 @@ import datetime
 import logging
 import logging.config
 import os
-import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import environ
 from apscheduler.schedulers.background import BackgroundScheduler
 from django.conf import settings
+
+from horilla_backup.pgdump import child_environment, dump_command
 
 # === Logging Configuration ===
 
@@ -79,89 +94,150 @@ logger = logging.getLogger("pg_backup")
 
 env = environ.Env()
 
-default_backup_dir = Path(settings.BASE_DIR) / "pg_backup" / "backups"
-BACKUP_DIR = Path(env("BACKUP_DIR", default=str(default_backup_dir)))
+PROJECT_DIR = Path(settings.BASE_DIR)
+OLD_BACKUP_DIR = PROJECT_DIR / "pg_backup" / "backups"
+BACKUP_DIR = env("BACKUP_DIR", default="")
+BACKUP_KEEP_DAYS = env.int("BACKUP_KEEP_DAYS", default=30)
+BACKUP_PASSPHRASE = env("BACKUP_PASSPHRASE", default="")
 BACKUP_CRON_TIMES = env("BACKUP_CRON_TIMES", default="02:00,10:00,18:00")
 DATE_FORMAT = "%Y-%m-%d_%H-%M-%S"
+ALWAYS_KEPT = 3
 
-# Load DB settings
-db = settings.DATABASES["default"]
-DB_ENGINE = db["ENGINE"]
+
+def backup_directory():
+    """The folder of the backups; one made here is private."""
+    if BACKUP_DIR:
+        folder = Path(BACKUP_DIR)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        return folder
+    if OLD_BACKUP_DIR.is_dir():
+        OLD_BACKUP_DIR.chmod(0o700)
+    folder = PROJECT_DIR.with_name(f"{PROJECT_DIR.name}_backups")
+    try:
+        folder.mkdir(mode=0o700, exist_ok=True)
+        if os.access(folder, os.W_OK):
+            return folder
+    except OSError:
+        pass
+    logger.warning(
+        "%s cannot be used, backups stay inside the project. Set BACKUP_DIR.", folder
+    )
+    OLD_BACKUP_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
+    return OLD_BACKUP_DIR
+
+
+def delete_old_backups(folder, db_name):
+    """Delete what is older than BACKUP_KEEP_DAYS, never the newest backups."""
+    if BACKUP_KEEP_DAYS <= 0:
+        return
+    limit = time.time() - BACKUP_KEEP_DAYS * 86400
+    prefix = f"{db_name}_backup_"
+    backups = sorted(
+        (
+            file
+            for file in folder.iterdir()
+            if file.name.startswith(prefix)
+            and file.name.endswith((".dump", ".dump.enc"))
+        ),
+        key=lambda file: file.stat().st_mtime,
+        reverse=True,
+    )
+    for file in backups[ALWAYS_KEPT:]:
+        if file.stat().st_mtime < limit:
+            file.unlink()
+            logger.info("Old backup deleted: %s", file)
+
+
+def write_dump(db, target):
+    """Write the dump of a database, encrypted when there is a passphrase."""
+    command = dump_command(db["NAME"], db["USER"], db.get("HOST"), db.get("PORT"))
+    environment = child_environment(PGPASSWORD=db.get("PASSWORD"))
+    if not BACKUP_PASSPHRASE:
+        subprocess.run(command, check=True, stdout=target, env=environment)
+        return
+    encrypt = ["openssl", "enc", "-aes-256-cbc", "-pbkdf2", "-iter", "200000"]
+    encrypt += ["-salt", "-pass", "env:BACKUP_PASSPHRASE"]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, env=environment) as dump:
+        try:
+            subprocess.run(
+                encrypt,
+                check=True,
+                stdin=dump.stdout,
+                stdout=target,
+                env=child_environment(BACKUP_PASSPHRASE=BACKUP_PASSPHRASE),
+            )
+        finally:
+            dump.stdout.close()
+    if dump.returncode:
+        raise subprocess.CalledProcessError(dump.returncode, command[0])
+
+
+def backup_postgres():
+    """
+    Method that dump pg data
+    """
+    db = settings.DATABASES["default"]
+    timestamp = datetime.datetime.now().strftime(DATE_FORMAT)
+    suffix = ".dump.enc" if BACKUP_PASSPHRASE else ".dump"
+    unfinished = None
+    try:
+        folder = backup_directory()
+        backup_file = folder / f"{db['NAME']}_backup_{timestamp}{suffix}"
+        partial = backup_file.with_name(f"{backup_file.name}.part")
+        # Fails when another worker is making the same backup.
+        descriptor = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        unfinished = partial
+        logger.info("Starting backup: %s", backup_file)
+        with open(descriptor, "wb") as target:
+            write_dump(db, target)
+        partial.rename(backup_file)
+        unfinished = None
+        logger.info("Backup successful: %s", backup_file)
+        delete_old_backups(folder, db["NAME"])
+    except FileExistsError:
+        logger.info("This backup is already being made.")
+    except (subprocess.CalledProcessError, OSError) as e:
+        logger.error("Backup failed: %s", e)
+    finally:
+        if unfinished:
+            unfinished.unlink(missing_ok=True)
+
+
+def start():
+    """
+    Start the scheduler
+    """
+    if not BACKUP_CRON_TIMES:
+        logger.warning("BACKUP_CRON_TIMES not set. Scheduler is disabled.")
+        return
+
+    scheduler = BackgroundScheduler()
+    times = [t.strip() for t in BACKUP_CRON_TIMES.split(",")]
+
+    for time_str in times:
+        try:
+            hour, minute = map(int, time_str.split(":"))
+            scheduler.add_job(
+                backup_postgres,
+                "cron",
+                hour=hour,
+                minute=minute,
+                id=f"backup_{hour}_{minute}",
+                replace_existing=True,
+            )
+            logger.info("Backup scheduled at %02d:%02d", hour, minute)
+        except ValueError:
+            logger.error("Invalid time format in BACKUP_CRON_TIMES: '%s'", time_str)
+
+    scheduler.start()
+
+
+DB_ENGINE = settings.DATABASES["default"]["ENGINE"]
 
 if "postgresql" not in DB_ENGINE:
     logger.warning(
         "Skipping backup scheduler: not a PostgreSQL database (engine: %s)", DB_ENGINE
     )
 else:
-    DB_NAME = db["NAME"]
-    DB_USER = db["USER"]
-    DB_PASSWORD = db["PASSWORD"]
-    DB_HOST = db.get("HOST", "localhost")
-    DB_PORT = str(db.get("PORT", 5432))
-
-    def backup_postgres():
-        """
-        Method that dump pg data
-        """
-        timestamp = datetime.datetime.now().strftime(DATE_FORMAT)
-        backup_file = BACKUP_DIR / f"{DB_NAME}_backup_{timestamp}.sql"
-
-        os.makedirs(BACKUP_DIR, exist_ok=True)
-        os.environ["PGPASSWORD"] = DB_PASSWORD
-
-        command = [
-            shutil.which("pg_dump"),
-            "-h",
-            DB_HOST,
-            "-p",
-            DB_PORT,
-            "-U",
-            DB_USER,
-            "-F",
-            "c",
-            "-b",
-            "-v",
-            "-f",
-            str(backup_file),
-            DB_NAME,
-        ]
-
-        try:
-            logger.info("Starting backup: %s", backup_file)
-            subprocess.run(command, check=True)
-            logger.info("Backup successful: %s", backup_file)
-        except subprocess.CalledProcessError as e:
-            logger.error("Backup failed: %s", e)
-        finally:
-            os.environ.pop("PGPASSWORD", None)
-
-    def start():
-        """
-        Start the scheduler
-        """
-        if not BACKUP_CRON_TIMES:
-            logger.warning("BACKUP_CRON_TIMES not set. Scheduler is disabled.")
-            return
-
-        scheduler = BackgroundScheduler()
-        times = [t.strip() for t in BACKUP_CRON_TIMES.split(",")]
-
-        for time_str in times:
-            try:
-                hour, minute = map(int, time_str.split(":"))
-                scheduler.add_job(
-                    backup_postgres,
-                    "cron",
-                    hour=hour,
-                    minute=minute,
-                    id=f"backup_{hour}_{minute}",
-                    replace_existing=True,
-                )
-                logger.info("Backup scheduled at %02d:%02d", hour, minute)
-            except ValueError:
-                logger.error("Invalid time format in BACKUP_CRON_TIMES: '%s'", time_str)
-
-        scheduler.start()
-
     # Start the scheduler
     start()
