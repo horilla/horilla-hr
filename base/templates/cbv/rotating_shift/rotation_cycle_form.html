@@ -23,7 +23,7 @@ and the forecast of what that cycle looks like for one person starting today.
   {{ form.non_field_errors }}
   <input type="hidden" name="unit" value="days">
   <div hidden>
-    <input type="hidden" name="weekoff" value="{{ form.weekoff.value|default:'none' }}">
+    <input type="hidden" name="weekoff" value="{{ form.weekoff.value|default:'shift' }}">
     {% for value in form.weekoff_days.value %}<input type="hidden" name="weekoff_days" value="{{ value }}">{% endfor %}
     {% for value in form.weekoff_weeks.value %}<input type="hidden" name="weekoff_weeks" value="{{ value }}">{% endfor %}
     <input type="hidden" name="work_days" value="{{ form.work_days.value|default:5 }}">

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 
 from django import forms
 from django.db import transaction
+from django.utils.formats import date_format
 from django.utils.translation import gettext_lazy as _
 
 from base.methods import WEEKDAY_NAMES, get_company_leave_dates
@@ -109,8 +110,6 @@ class RotationWizardForm(forms.Form):
     matching ``block_days`` field, in the order the person works them.
     """
 
-    preserve_legacy = False
-
     name = forms.CharField(
         max_length=50,
         label=_("Rotation Name"),
@@ -165,7 +164,7 @@ class RotationWizardForm(forms.Form):
     )
     resolve = forms.CharField(required=False, widget=forms.HiddenInput)
     weekoff = forms.ChoiceField(
-        label=_("Week-Off Pattern"), choices=WEEKOFF_PATTERNS, initial="none"
+        label=_("Week-Off Pattern"), choices=WEEKOFF_PATTERNS, initial="shift"
     )
     weekoff_days = forms.MultipleChoiceField(
         label=_("Week-Off Days"),
@@ -194,9 +193,12 @@ class RotationWizardForm(forms.Form):
         required=False,
     )
 
-    def __init__(self, *args, employees=None, revise=None, preview=False, **kwargs):
+    def __init__(
+        self, *args, employees=None, revise=None, preview=False, user=None, **kwargs
+    ):
         self.revise = revise
         self.preview = preview
+        self.user = user
         self.conflicts = []
         self.moves = []
         if revise is not None:
@@ -293,7 +295,8 @@ class RotationWizardForm(forms.Form):
         saved = cleaned.get("saved_rotation")
         name = (cleaned.get("name") or "").strip()
         if saved is None and name and self.revise is None:
-            saved = RotatingShift.objects.filter(name__iexact=name).first()
+            # Older versions saved a copy on every edit: the newest copy is the one in use.
+            saved = RotatingShift.objects.filter(name__iexact=name).order_by("-pk").first()
         if saved is not None and self.revise is None:
             cleaned["saved_rotation"] = saved
             cleaned["name"] = saved.name
@@ -468,10 +471,10 @@ class RotationWizardForm(forms.Form):
         cleaned["rest_on_change"] = False
 
     def _clean_rule(self, cleaned):
-        mode = cleaned.get("weekoff")
+        # "shift" keeps the days a shift has no schedule for as week-offs, as the review
+        # step says and as the shift does outside a rotation.
+        mode = cleaned.get("weekoff") or "shift"
         has_off = OFF in (cleaned.get("cycle") or [])
-        if self.revise is None and not self.preserve_legacy and mode == "shift":
-            mode = "none"
         if has_off and mode in ("none", "shift"):
             mode = "cycle"
         elif not has_off and mode == "cycle":
@@ -522,20 +525,10 @@ class RotationWizardForm(forms.Form):
         """
         cleaned = self.cleaned_data
         rotating = cleaned.get("saved_rotation")
+        if rotating is None and self.revise is not None:
+            rotating = self._unchanged_cycle()
         if rotating is None:
-            entries = cleaned["cycle"]
-            cycle = [value for value in entries if value != OFF]
-            rotating = RotatingShift(
-                name=cleaned["name"],
-                shift1_id=cycle[0],
-                shift2_id=cycle[1] if len(cycle) > 1 else None,
-                additional_data=(
-                    {"additional_shifts": [str(value) for value in cycle[2:]]}
-                    if cycle[2:]
-                    else {}
-                ),
-                rule=cleaned["rule"],
-            )
+            rotating = self._new_rotating_shift()
         size = len(cycle_entries(rotating))
         rule = rotating.rule or {}
         cycle_days = (
@@ -571,6 +564,132 @@ class RotationWizardForm(forms.Form):
                 )
             )
         return rotating, assigns
+
+    def _new_rotating_shift(self):
+        """
+        The rotating shift the posted cycle describes, not saved.
+
+        Returns:
+            a RotatingShift.
+        """
+        cleaned = self.cleaned_data
+        cycle = [value for value in cleaned["cycle"] if value != OFF]
+        return RotatingShift(
+            name=cleaned["name"],
+            shift1_id=cycle[0],
+            shift2_id=cycle[1] if len(cycle) > 1 else None,
+            additional_data=(
+                {"additional_shifts": [str(value) for value in cycle[2:]]} if cycle[2:] else {}
+            ),
+            rule=cleaned["rule"],
+        )
+
+    def _unchanged_cycle(self):
+        """
+        The edited rotation's own rotating shift, when the edit keeps its shift cycle and
+        week-off rule, so an edit of the dates alone saves no copy.
+
+        Returns:
+            the RotatingShift or None.
+        """
+        if "cycle" not in self.cleaned_data or "rule" not in self.cleaned_data:
+            return None
+        current = self.revise.rotating_shift_id
+        posted = self._new_rotating_shift()
+        if cycle_entries(posted) != cycle_entries(current) or parse_rule(
+            posted.rule
+        ) != parse_rule(current.rule):
+            return None
+        return current
+
+    def _name_edited_rotation(self, rotating):
+        """
+        Keep rotating shift names unique when an edit saves a new rotating shift.
+
+        The edited rotation's old rotating shift still describes the days already
+        worked, so it is kept. When nobody else is on it, it gives its name to the new
+        one and is renamed "<name> (Until <date>)"; when any other rotation, past or
+        present, uses it, or the person editing may not change rotating shifts, the new
+        one gets the first free "<name> (2)", "<name> (3)"
+        and so on, so an edit never renames what other people's rotations show.
+
+        Parameters:
+            rotating: the new, unsaved RotatingShift; its name may change.
+
+        Returns:
+            None.
+        """
+        name = rotating.name.strip()
+        taken = RotatingShift.objects.filter(name__iexact=name)
+        if not taken.exists():
+            return
+        old = self.revise.rotating_shift_id
+        if (
+            self._may_rename(old)
+            and list(taken.values_list("pk", flat=True)) == [old.pk]
+        ):
+            until = self.cleaned_data["start_date"] - timedelta(days=1)
+            old.name = _unique_name(
+                _("%(name)s (Until %(date)s)")
+                % {"name": old.name, "date": date_format(until, "j M Y")}
+            )
+            old.save(update_fields=["name"])
+            return
+        rotating.name = _unique_name(name)
+
+    def _rename_kept_rotation(self, rotating):
+        """
+        Give a kept rotating shift the name typed in the edit, when no other rotating
+        shift has it and no other rotation, past or present, uses it.
+
+        Parameters:
+            rotating: the edited rotation's own RotatingShift.
+
+        Returns:
+            None.
+        """
+        wanted = (self.cleaned_data.get("name") or "").strip()
+        if not wanted or wanted.lower() == rotating.name.lower():
+            return
+        if not self._may_rename(rotating):
+            return
+        if RotatingShift.objects.filter(name__iexact=wanted).exclude(pk=rotating.pk).exists():
+            return
+        rotating.name = wanted
+        rotating.save(update_fields=["name"])
+
+    def _may_rename(self, rotating):
+        """
+        Whether this edit may change the name of an existing rotating shift: the person
+        editing may change rotating shifts, and no other rotation, past or present, is
+        on it.
+
+        Parameters:
+            rotating: a RotatingShift.
+
+        Returns:
+            bool.
+        """
+        allowed = self.user is not None and self.user.has_perm("base.change_rotatingshift")
+        return allowed and self._only_this_rotation(rotating)
+
+    def _only_this_rotation(self, rotating):
+        """
+        Whether the rotation being edited is the only one, active or not, on a rotating
+        shift, so changing its name affects nobody else.
+
+        Parameters:
+            rotating: a RotatingShift.
+
+        Returns:
+            bool.
+        """
+        return (
+            not RotatingShiftAssign.objects.entire()
+            .filter(rotating_shift_id=rotating)
+            .exclude(pk=self.revise.pk)
+            .exists()
+        )
 
     def _position(self, index, size, rotating):
         """
@@ -616,7 +735,11 @@ class RotationWizardForm(forms.Form):
         employees = self.members_in_order()
         rotating, assigns = self.build(employees)
         if rotating.pk is None:
+            if self.revise is not None:
+                self._name_edited_rotation(rotating)
             rotating.save()
+        elif self.revise is not None and rotating.pk == self.revise.rotating_shift_id_id:
+            self._rename_kept_rotation(rotating)
         for old in self.moves:
             old.is_active = False
             old.valid_to = max(
@@ -636,6 +759,26 @@ class RotationWizardForm(forms.Form):
             assign.next_shift_id = rotating.shift1_id
             assign.save()
         return assigns
+
+
+def _unique_name(name):
+    """
+    A rotating shift name no other rotating shift has, within the name's 50 characters.
+
+    Parameters:
+        name: the wanted name.
+
+    Returns:
+        the name itself when free, else the name with " (2)", " (3)" and so on.
+    """
+    limit = RotatingShift._meta.get_field("name").max_length
+    name = str(name)[:limit].strip()
+    candidate, number = name, 1
+    while RotatingShift.objects.filter(name__iexact=candidate).exists():
+        number += 1
+        suffix = f" ({number})"
+        candidate = name[: limit - len(suffix)].rstrip() + suffix
+    return candidate
 
 
 def initial_from(assign):
@@ -1007,7 +1150,6 @@ class RotationCycleForm(RotationWizardForm):
 
     def __init__(self, *args, cycle=None, **kwargs):
         self.cycle = cycle
-        self.preserve_legacy = cycle is not None
         if cycle is not None:
             kwargs["initial"] = {
                 **initial_from_cycle(cycle),

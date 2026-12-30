@@ -239,7 +239,7 @@ with the same rule engine the roster uses.
 
       {% comment %}The week-off pattern follows the cycle: week off rows give the rest days. A rotation edited from an older pattern keeps it through these hidden values.{% endcomment %}
       <div hidden>
-        <input type="hidden" name="weekoff" value="{{ form.weekoff.value|default:'none' }}">
+        <input type="hidden" name="weekoff" value="{{ form.weekoff.value|default:'shift' }}">
         {% for value in form.weekoff_days.value %}<input type="hidden" name="weekoff_days" value="{{ value }}">{% endfor %}
         {% for value in form.weekoff_weeks.value %}<input type="hidden" name="weekoff_weeks" value="{{ value }}">{% endfor %}
         <input type="hidden" name="work_days" value="{{ form.work_days.value|default:5 }}">

@@ -51,7 +51,12 @@ def _form(request, data=None, revise=None, preview=False):
         employees = Employee.objects.filter(pk=emp_id)
         initial["employee_id"] = [emp_id]
     form = RotationWizardForm(
-        data, initial=initial, employees=employees, revise=revise, preview=preview
+        data,
+        initial=initial,
+        employees=employees,
+        revise=revise,
+        preview=preview,
+        user=request.user,
     )
     if revise is None:
         form = choosesubordinates(request, form, ADD_PERM)
