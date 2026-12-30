@@ -3,7 +3,7 @@
 from datetime import date
 
 from django.db import connection
-from django.test import SimpleTestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import get_resolver, reverse
 from rest_framework.test import APIClient
@@ -134,6 +134,27 @@ class StandardReportPeriodTests(SecurityProofCase):
                 "to_date": whole.to_date.isoformat(),
             }
             self.assertEqual(filters_from_dict(stored).from_date, ALL_TIME_FROM)
+            # Saved on an earlier day: it keeps that day.
+            kept = filters_from_dict({**stored, "to_date": "2026-03-31"})
+            self.assertEqual(kept.from_date, ALL_TIME_FROM)
+            self.assertEqual(kept.to_date, date(2026, 3, 31))
+
+    def test_all_time_ends_today(self):
+        from report.engine import ALL_TIME_FROM, filters_from_dict
+        from report.personalization import filters_dict_from_request
+
+        for end in ("2090-12-31", "9998-12-31", "9999-12-31"):
+            with self.subTest(end=end):
+                asked = {
+                    "period_preset": "all_time",
+                    "from_date": ALL_TIME_FROM.isoformat(),
+                    "to_date": end,
+                }
+                request = RequestFactory().get("/", asked)
+                for raw in (asked, filters_dict_from_request(request)):
+                    found = filters_from_dict(raw)
+                    self.assertEqual(found.from_date, ALL_TIME_FROM)
+                    self.assertEqual(found.to_date, date.today())
 
     def test_the_first_and_the_last_year_of_the_calendar(self):
         for start, end in (

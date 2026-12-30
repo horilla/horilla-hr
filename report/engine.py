@@ -344,7 +344,10 @@ def filters_from_dict(
             to_date = None
         if from_date and to_date:
             # "All time" is stored with its dates and is longer than a chosen period may be.
-            if (preset, from_date) != ("all_time", ALL_TIME_FROM):
+            # It ends on the day it was saved, never after today.
+            if (preset, from_date) == ("all_time", ALL_TIME_FROM):
+                to_date = min(to_date, today)
+            else:
                 from_date, to_date = chart_period(from_date, to_date)
             preset = "custom"
         else:
