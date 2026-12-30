@@ -43,7 +43,10 @@
         // Show relevant elements based on the selected machine type
         switch (machineType) {
             case "anviz":
-                $("input[name='api_url']").val("");
+                // The address of the other service; an address of this device stays.
+                if ($("input[name='api_url']").val() === "https://api.etimeoffice.com/api/") {
+                    $("input[name='api_url']").val("");
+                }
                 $("#id_api_url_parent_div, #id_api_key_parent_div, #id_api_secret_parent_div, #id_anviz_request_id_parent_div").show();
                 break;
             case "zk":
@@ -66,7 +69,12 @@
     }
 
     $(document).ready(function (e) {
-        $('select[name="machine_type"]').change();
+        $("#machineTypeInput").change();
+        // A form that comes back with errors gets its first attributes again when htmx
+        // is done, and the fields with their messages would be hidden.
+        document.body.addEventListener("htmx:afterSettle", function () {
+            $("#machineTypeInput").change();
+        }, { once: true });
 
         var passwordField = $('input[type="password"]');
         passwordField.wrap('<div class="password-wrapper" style="position: relative;"></div>');
