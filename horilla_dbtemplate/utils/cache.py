@@ -5,6 +5,8 @@ Cache keys include the resolved site and language so that the same template name
 can resolve to different content per site/language. Avoids DB hits when cached.
 """
 
+import hashlib
+
 from django.conf import settings
 from django.contrib.sites.models import Site
 from django.core import signals
@@ -47,6 +49,15 @@ if cache is not None:
         pass
 
 
+def _name_key(template_name):
+    """A part of the cache key that belongs to this template name only.
+
+    ``slugify`` leaves out "/" and ".", so by itself it gives two names one key.
+    """
+    digest = hashlib.sha256(str(template_name).encode()).hexdigest()[:20]
+    return f"{slugify(template_name)[:80]}-{digest}"
+
+
 def get_cache_key(template_name, site=None, language=""):
     """
     Return cache key for a template, optional site, and optional language.
@@ -57,7 +68,7 @@ def get_cache_key(template_name, site=None, language=""):
     """
     site_id = "global" if site is None else getattr(site, "pk", "global")
     lang = slugify(language) if language else "all"
-    return f"horilla_dbtemplate::{slugify(template_name)}::{site_id}::{lang}"
+    return f"horilla_dbtemplate::{_name_key(template_name)}::{site_id}::{lang}"
 
 
 def get_cache_notfound_key(template_name, site=None, language=""):
