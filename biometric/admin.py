@@ -10,7 +10,7 @@ from django.contrib import admin
 
 from horilla.secret_fields import admin_with_secrets
 
-from .forms import device_uses_secret
+from .forms import AnvizSignInMixin, device_uses_secret
 from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArguments
 
 # Register your models here.
@@ -24,6 +24,7 @@ admin.site.register(
         "api_token",
         destinations=["machine_ip", "api_url"],
         in_use=device_uses_secret,
+        form_mixins=[AnvizSignInMixin],
     ),
 )
 admin.site.register(BiometricEmployees)

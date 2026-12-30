@@ -6,7 +6,6 @@ and employee attendance within a company.
 
 import uuid
 
-import requests
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
@@ -293,57 +292,6 @@ class BiometricDevices(HorillaModel):
                 required_fields["api_secret"] = _(
                     "The API Secret is required for Anviz Biometric Device."
                 )
-            if self.anviz_request_id and self.api_key and self.api_secret:
-                payload = {
-                    "header": {
-                        "nameSpace": "authorize.token",
-                        "nameAction": "token",
-                        "version": "1.0",
-                        "requestId": self.anviz_request_id,
-                        "timestamp": "2022-10-21T07:39:07+00:00",
-                    },
-                    "payload": {"api_key": self.api_key, "api_secret": self.api_secret},
-                }
-                error = {
-                    "header": {"nameSpace": "System", "name": "Exception"},
-                    "payload": {"type": "AUTH_ERROR", "message": "AUTH_ERROR"},
-                }
-                try:
-                    response = requests.post(
-                        self.api_url,
-                        json=payload,
-                        timeout=10,
-                    )
-                    if response.status_code != 200:
-                        raise ValidationError(
-                            {f"API call failed with status code {response.status_code}"}
-                        )
-
-                    api_response = response.json()
-                    if api_response == error:
-                        raise ValidationError(
-                            {
-                                "api_url": _(
-                                    "Authentication failed. Please check your API Url\
-                                    , API Key and API Secret."
-                                )
-                            }
-                        )
-
-                    payload = api_response["payload"]
-                    api_token = payload["token"]
-                    api_expires = payload["expires"]
-                    self.api_token = api_token
-                    self.api_expires = api_expires
-                except Exception as exc:
-                    raise ValidationError(
-                        {
-                            "api_url": _(
-                                "Authentication failed. Please check your API Url , API Key\
-                                and API Secret."
-                            )
-                        }
-                    ) from exc
         if required_fields:
             raise ValidationError(required_fields)
 

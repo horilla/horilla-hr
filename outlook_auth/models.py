@@ -47,6 +47,14 @@ class AzureApi(models.Model):
     last_refreshed = models.DateTimeField(null=True, editable=False)
 
     def save(self, *args, **kwargs):
+        # The token of the sign-in belongs to the addresses it was made for.
+        saved = AzureApi.objects.filter(pk=self.pk).first() if self.pk else None
+        if saved and any(
+            getattr(saved, name) != getattr(self, name)
+            for name in ("outlook_token_url", "outlook_api_endpoint")
+        ):
+            self.token = {}
+            self.last_refreshed = None
         if self.is_primary:
             AzureApi.objects.filter(is_primary=True).update(is_primary=False)
         elif not AzureApi.objects.filter(is_primary=True).first():

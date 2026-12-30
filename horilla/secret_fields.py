@@ -76,20 +76,20 @@ class KeepSavedSecretsMixin:
             cleaned = self.cleaned_data
         moved = set(self.secret_destinations) & set(self.changed_data)
         for name in self.secret_fields:
-            if name in self.fields and not cleaned.get(name):
-                saved = self._has_saved_secret(name) or self._is_unreadable(name)
-                if saved and name not in self.errors:
-                    if not moved or self._is_default(name):
-                        cleaned[name] = getattr(self.instance, name)
-                    elif self.secret_in_use(name):
-                        self.add_error(
-                            name,
-                            _("The address changed. Enter this value again."),
-                        )
-                    else:
-                        # Django keeps the saved value of a field that has a
-                        # default and was not posted; this one is given up.
-                        setattr(self.instance, name, cleaned.get(name))
+            if name not in self.fields or cleaned.get(name):
+                continue
+            if not (self._has_saved_secret(name) or self._is_unreadable(name)):
+                continue
+            refused = name in self.errors
+            if not moved or self._is_default(name):
+                if not refused:
+                    cleaned[name] = getattr(self.instance, name)
+                continue
+            # Whatever reads the record from here on, Model.clean() for one,
+            # must not find the saved value beside the new address.
+            setattr(self.instance, name, cleaned.get(name))
+            if self.secret_in_use(name) and not refused:
+                self.add_error(name, _("The address changed. Enter this value again."))
         return cleaned
 
 
@@ -106,6 +106,8 @@ class SecretFieldsAdmin(admin.ModelAdmin):
 
     secret_fields: tuple = ()
     secret_destinations: tuple = ()
+    # Mixins for the form, for a model that does more when a form is accepted.
+    form_mixins: tuple = ()
 
     def secret_in_use(self, values, name):
         """Whether a record with these posted values uses this secret."""
@@ -114,7 +116,7 @@ class SecretFieldsAdmin(admin.ModelAdmin):
     def get_form(self, request, obj=None, change=False, **kwargs):
         kwargs["form"] = type(
             "SecretFieldsForm",
-            (_AdminForm,),
+            (*self.form_mixins, _AdminForm),
             {
                 "secret_fields": self.secret_fields,
                 "secret_destinations": self.secret_destinations,
@@ -136,12 +138,14 @@ class SecretFieldsAdmin(admin.ModelAdmin):
         return [name for name in super().get_fields(request, obj) if name not in hidden]
 
 
-def admin_with_secrets(*names, destinations=(), in_use=None):
+def admin_with_secrets(*names, destinations=(), in_use=None, form_mixins=()):
     """
     The admin class of a model whose fields ``names`` hold secrets. ``in_use``
     takes the posted values and a name; without it every secret is in use.
+    ``form_mixins`` are put before the form of the page.
     """
     options = {"secret_fields": names, "secret_destinations": tuple(destinations)}
+    options["form_mixins"] = tuple(form_mixins)
     if in_use is not None:
         options["secret_in_use"] = staticmethod(in_use)
     return type("SecretFieldsAdmin", (SecretFieldsAdmin,), options)

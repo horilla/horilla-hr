@@ -6,6 +6,8 @@ This module provides Django forms for creating and managing biometric devices,
 employee biometric data, COSEC users, and related configurations.
 """
 
+import logging
+
 from django import forms
 from django.db.models import Q
 from django.template.loader import render_to_string
@@ -18,7 +20,10 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_widgets.forms import default_select_option_template
 
+from .anviz import sign_in
 from .models import BiometricDevices, BiometricEmployees, validate_schedule_time_format
+
+logger = logging.getLogger(__name__)
 
 # The other fields are hidden for the type, so nobody could fill them in.
 SECRETS_OF_TYPE = {
@@ -32,7 +37,35 @@ def device_uses_secret(values, name):
     return name in SECRETS_OF_TYPE.get(values.get("machine_type"), ("bio_password",))
 
 
-class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
+class AnvizSignInMixin:
+    """
+    Signs in to the Anviz service with the values of a form that was accepted.
+    Nothing is sent while the values are still being checked: a refused form can
+    hold a new address beside the saved keys.
+    """
+
+    def _post_clean(self):
+        super()._post_clean()
+        if self.errors or self.instance.machine_type != "anviz":
+            return
+        try:
+            sign_in(self.instance)
+        except Exception as error:
+            logger.warning(
+                "Anviz sign-in failed for device '%s': %s",
+                self.instance.name,
+                type(error).__name__,
+            )
+            self.add_error(
+                "api_url",
+                _(
+                    "Authentication failed. Please check your API Url , API Key\
+                                and API Secret."
+                ),
+            )
+
+
+class BiometricDeviceForm(AnvizSignInMixin, KeepSavedSecretsMixin, ModelForm):
     """
     Form for creating and updating biometric device configurations.
 

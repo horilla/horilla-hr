@@ -12,6 +12,32 @@ from datetime import datetime
 import requests
 
 
+def sign_in(device):
+    """
+    Get a token with the keys of ``device`` and keep it on the record, which is
+    not saved here. Raises when the service does not answer with a token.
+    """
+    response = requests.post(
+        device.api_url,
+        json={
+            "header": {
+                "nameSpace": "authorize.token",
+                "nameAction": "token",
+                "version": "1.0",
+                "requestId": device.anviz_request_id,
+                "timestamp": "2022-10-21T07:39:07+00:00",
+            },
+            "payload": {"api_key": device.api_key, "api_secret": device.api_secret},
+        },
+        timeout=10,
+        allow_redirects=False,
+    )
+    if response.status_code != 200:
+        raise ValueError(f"The service answered with status {response.status_code}")
+    payload = response.json()["payload"]
+    device.api_token, device.api_expires = payload["token"], payload["expires"]
+
+
 class CrossChexCloudAPI:
     """
     CrossChexCloudAPI: A class to interact with the CrossChex Cloud API for attendance data
