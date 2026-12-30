@@ -125,9 +125,9 @@ def _history_display_value(history_record, field_name, raw_value, field):
 
 def get_diff(instance):
     """
-    This method is used to find the differences in the history
+    This method is used to find the differences in the history. It only reads:
+    a version without a change is left out of the answer and stays stored.
     """
-    remove_duplicate_history(instance)
     history = instance.history_set.all()
     if hasattr(instance.history_set.model, "history_tags"):
         history = history.prefetch_related("history_tags")

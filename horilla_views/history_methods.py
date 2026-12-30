@@ -25,33 +25,6 @@ class Bot:
         return "https://ui-avatars.com/api/?name=Horilla+Bot&background=random"
 
 
-def _check_and_delete(entry1, entry2, dry_run=False):
-    delta = entry1.diff_against(entry2)
-    if not delta.changed_fields:
-        if not dry_run:
-            entry1.delete()
-        return 1
-    return 0
-
-
-def remove_duplicate_history(instance, history_related_name):
-    """
-    This method is used to remove duplicate entries
-    """
-    o_qs = getattr(instance, history_related_name).all()
-    entries_deleted = 0
-    # ordering is ('-history_date', '-history_id') so this is ok
-    f1 = o_qs.first()
-    if not f1:
-        return
-    for f2 in o_qs[1:]:
-        entries_deleted += _check_and_delete(
-            f1,
-            f2,
-        )
-        f1 = f2
-
-
 def get_field_label(model_class, field_name):
     # Check if the field exists in the model class
     if hasattr(model_class, field_name):
@@ -147,10 +120,10 @@ def _actor_from_user(user, cache=None):
 def get_diff(instance, history_related_name, history_list=None, actor_cache=None):
     """
     Find the differences in the history. Pass a preloaded newest-first
-    ``history_list`` to skip the per-record queries and duplicate cleanup.
+    ``history_list`` to skip the per-record queries. It only reads: a version
+    without a change is left out of the answer and stays stored.
     """
     if history_list is None:
-        remove_duplicate_history(instance, history_related_name)
         history_list = list(getattr(instance, history_related_name).all())
     pairs = [
         [history_list[i], history_list[i + 1]] for i in range(len(history_list) - 1)
