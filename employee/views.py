@@ -160,7 +160,7 @@ from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_per
 from horilla.own_request import decide, may_decide, without_own
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_employee_account
-from horilla.upload_limits import UploadRefused, read_sheet
+from horilla.upload_limits import UploadRefused, check_photo, read_sheet
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
@@ -1994,6 +1994,25 @@ def employee_view_update(request, obj_id, **kwargs):
     return HorillaRedirect(request, fallback_url="/employee/employee-view")
 
 
+def _save_profile_image(request, employee):
+    """Store the uploaded photo, or tell the user why it is not accepted."""
+    image = request.FILES.get("employee_profile")
+    if employee is None or not image:
+        messages.error(request, _("Upload a valid image."))
+        return
+    try:
+        check_photo(image)
+        employee.employee_profile = image
+        employee.save()
+    except UploadRefused as refused:
+        messages.error(request, str(refused))
+    except Exception:
+        logger.exception("The profile image could not be saved")
+        messages.error(request, _("Upload a valid image."))
+    else:
+        messages.success(request, _("Profile image updated."))
+
+
 @login_required
 @require_http_methods(["POST"])
 @permission_required("employee.change_employee")
@@ -2001,14 +2020,7 @@ def update_profile_image(request, obj_id):
     """
     This method is used to upload a profile image
     """
-    try:
-        employee = Employee.objects.get(id=obj_id)
-        img = request.FILES["employee_profile"]
-        employee.employee_profile = img
-        employee.save()
-        messages.success(request, _("Profile image updated."))
-    except Exception:
-        messages.error(request, _("Upload a valid image."))
+    _save_profile_image(request, Employee.objects.filter(id=obj_id).first())
     response = render(
         request,
         "employee/profile/profile_modal.html",
@@ -2024,14 +2036,10 @@ def update_own_profile_image(request):
     """
     This method is used to update own profile image from profile view form
     """
-    try:
-        employee = request.user.employee_get
-        img = request.FILES.get("employee_profile")
-        employee.employee_profile = img
-        employee.save()
-        messages.success(request, _("Profile image updated."))
-    except Exception:
-        messages.error(request, _("Upload a valid image."))
+    employee = request.user.employee_get
+    if not may_edit_own_or_report(request, employee.pk, "employee.change_employee"):
+        return handle_no_permission(request)
+    _save_profile_image(request, employee)
     response = render(
         request,
         "employee/profile/profile_modal.html",
@@ -2050,7 +2058,7 @@ def remove_profile_image(request, obj_id):
     Args: obj_id : Employee model instance id
     """
     employee = Employee.objects.get(id=obj_id)
-    if employee.employee_profile.name == "":
+    if not employee.employee_profile:
         messages.info(request, _("No profile image to remove."))
         response = render(
             request,
@@ -2059,10 +2067,7 @@ def remove_profile_image(request, obj_id):
         return HttpResponse(
             response.content.decode("utf-8") + "<script>location.reload();</script>"
         )
-    file_path = employee.employee_profile.path
-    absolute_path = os.path.join(settings.MEDIA_ROOT, file_path)
-    os.remove(absolute_path)
-    employee.employee_profile = None
+    employee.employee_profile.delete(save=False)
     employee.save()
     messages.success(request, _("Profile image removed."))
     response = render(
@@ -2081,7 +2086,9 @@ def remove_own_profile_image(request):
     This method is used to remove own profile image
     """
     employee = request.user.employee_get
-    if employee.employee_profile.name == "":
+    if not may_edit_own_or_report(request, employee.pk, "employee.change_employee"):
+        return handle_no_permission(request)
+    if not employee.employee_profile:
         messages.info(request, _("No profile image to remove."))
         response = render(
             request,
@@ -2090,10 +2097,7 @@ def remove_own_profile_image(request):
         return HttpResponse(
             response.content.decode("utf-8") + "<script>location.reload();</script>"
         )
-    file_path = employee.employee_profile.path
-    absolute_path = os.path.join(settings.MEDIA_ROOT, file_path)
-    os.remove(absolute_path)
-    employee.employee_profile = None
+    employee.employee_profile.delete(save=False)
     employee.save()
 
     messages.success(request, _("Profile image removed."))

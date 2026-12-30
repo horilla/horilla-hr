@@ -35,6 +35,7 @@ from xhtml2pdf import pisa
 from horilla.config import logger
 from horilla.export_safety import safe_cell
 from horilla.http.response import HorillaRedirect
+from horilla.upload_limits import upload_refusal
 
 _request_var = ContextVar("request", default=None)
 current_company_id = ContextVar("current_company_id", default=None)
@@ -127,7 +128,7 @@ class SVGSecurityMiddleware:
         # Apply security headers to SVG files
         if request.path.endswith(".svg") and response.status_code == 200:
             response["Content-Security-Policy"] = (
-                "default-src 'none'; style-src 'unsafe-inline';"
+                "sandbox; default-src 'none'; style-src 'unsafe-inline';"
             )
             response["X-Content-Type-Options"] = "nosniff"
 
@@ -230,6 +231,11 @@ class MissingParameterMiddleware:
             if self._is_script_request(request):
                 return JsonResponse({"error": str(exception)}, status=409)
             return HorillaRedirect(request, message=str(exception))
+
+        if refused := upload_refusal(exception):
+            if self._is_script_request(request):
+                return JsonResponse({"error": str(refused)}, status=400)
+            return HorillaRedirect(request, message=str(refused))
 
         if isinstance(exception, (ValueError, TypeError)) and (
             self.INVALID_NUMBER.match(str(exception))

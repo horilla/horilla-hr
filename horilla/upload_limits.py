@@ -46,7 +46,10 @@ DEFAULTS = {
 }
 
 # The picture types a browser shows and Pillow reads. No SVG: that is a document.
-PHOTO_FORMATS = ("JPEG", "MPO", "PNG", "GIF", "WEBP", "BMP", "TIFF")
+PHOTO_FORMATS = ("JPEG", "PNG", "GIF", "WEBP", "BMP", "TIFF")
+PHOTO_EXTENSIONS = (
+    "", ".jpg", ".jpeg", ".jfif", ".mpo", ".png", ".gif", ".webp", ".bmp", ".tif", ".tiff",
+)  # fmt: skip
 
 SHEET_UNREADABLE = _(
     "The file could not be read. Please upload a valid .xlsx or .csv file."
@@ -58,6 +61,21 @@ class UploadRefused(ValidationError):
 
     def __str__(self):
         return str(self.messages[0])
+
+
+def upload_refusal(error):
+    """The `UploadRefused` in a validation error, which may be about several fields."""
+    if not isinstance(error, ValidationError):
+        return None
+    return next(
+        (e for e in _single_errors(error) if isinstance(e, UploadRefused)), None
+    )
+
+
+def _single_errors(error):
+    if hasattr(error, "error_dict"):
+        return [e for errors in error.error_dict.values() for e in errors]
+    return error.error_list
 
 
 def limit(name):
@@ -90,7 +108,7 @@ def is_new_file(file):
 
 def new_file_errors(instance, exclude=()):
     """{field name: error} for the new files of a record above the size limit."""
-    from django.db.models import FileField
+    from django.db.models import FileField, ImageField
 
     errors = {}
     for field in instance._meta.concrete_fields:
@@ -104,8 +122,9 @@ def new_file_errors(instance, exclude=()):
             # An upload that was just assigned; a name is a stored file.
             new = bool(file) and hasattr(file, "size")
         if new:
+            picture = isinstance(field, ImageField)
             try:
-                check_size(file)
+                check_size(file, f"HORILLA_MAX_{'IMAGE' if picture else 'UPLOAD'}_MB")
             except UploadRefused as refused:
                 errors[field.name] = refused
     return errors
@@ -159,7 +178,8 @@ def check_photo(file):
     """Refuse a photo that is too large or is not a picture of a usual type."""
     check_size(file, "HORILLA_MAX_IMAGE_MB")
     header = image_header(file)
-    if header is None:
+    extension = os.path.splitext(getattr(file, "name", "") or "")[1].lower()
+    if header is None or extension not in PHOTO_EXTENSIONS:
         raise UploadRefused(
             _("Upload a photo as a JPG, PNG, GIF, WEBP, BMP or TIFF file.")
         )
