@@ -118,6 +118,20 @@ def sized_files(files, name):
     return found
 
 
+def say_refused_files(request, form):
+    """
+    A message for every error of the file fields of a form. For a page that does not
+    show these errors next to the field.
+    """
+    from django.contrib import messages
+    from django.forms import FileField
+
+    for name, errors in form.errors.items():
+        if isinstance(form.fields.get(name), FileField):
+            for error in errors:
+                messages.error(request, error)
+
+
 def is_new_file(file):
     """Whether a value of a file field is an upload that is not stored yet."""
     return bool(file) and not getattr(file, "_committed", True)

@@ -37,7 +37,7 @@ from horilla.http.response import HorillaRedirect
 from horilla.http.values import request_values
 from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.privilege import can_modify_employee_account
-from horilla.upload_limits import sized_files
+from horilla.upload_limits import say_refused_files, sized_files
 from horilla.write_rules import own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_views.generic.cbv.views import HorillaFormView
@@ -696,7 +696,7 @@ def view_notes(request, employee_id=None):
     ):
         return handle_no_permission(request)
     if request.FILES:
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         note = OffboardingNote.objects.filter(
             id=request.GET.get("note_id") or 0, employee_id=offboarding_employee
         ).first()
@@ -747,6 +747,7 @@ def add_note(request):
             form.save()
             messages.success(request, _("Note added successfully"))
             return redirect("view-offboarding-note", employee_id=employee.id)
+        say_refused_files(request, form)
     return render(
         request,
         "offboarding/note/view_notes.html",

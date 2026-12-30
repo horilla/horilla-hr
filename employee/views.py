@@ -160,7 +160,13 @@ from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_per
 from horilla.own_request import decide, may_decide, without_own
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_employee_account
-from horilla.upload_limits import UploadRefused, check_photo, read_sheet
+from horilla.upload_limits import (
+    UploadRefused,
+    check_photo,
+    read_sheet,
+    say_refused_files,
+    sized_files,
+)
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
@@ -4212,6 +4218,7 @@ def add_note(request, emp_id=None):
             note.note_files.set(attachment_ids)
             messages.success(request, _("Note added successfully.."))
             return redirect(f"/employee/note-tab/{emp_id}")
+        say_refused_files(request, form)
 
     return render(
         request,
@@ -4307,7 +4314,7 @@ def add_more_employee_files(request, note_id):
     employee_id = note.employee_id.id
 
     if request.method == "POST":
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
 
         for file in files:
             ext = os.path.splitext(file.name)[1].lower()

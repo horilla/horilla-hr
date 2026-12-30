@@ -82,7 +82,7 @@ from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
-from horilla.upload_limits import UploadRefused, sized_files
+from horilla.upload_limits import UploadRefused, say_refused_files, sized_files
 from horilla.write_rules import declare_write_rule, own_write_rule
 from horilla_auth.models import HorillaUser
 from horilla_documents.models import Document
@@ -1140,6 +1140,8 @@ def add_note(request, pk=None):
             note.save()
             note.stage_files.set(attachment_ids)
             messages.success(request, _("Note added successfully.."))
+        else:
+            say_refused_files(request, form)
     notes = candidate_obj.stagenote_set.all().order_by("-id")
     notes = paginator_qry(notes, request.GET.get("page"))
     return render(
@@ -1181,6 +1183,7 @@ def create_note(request, cand_id=None):
             note.stage_files.set(attachment_ids)
             messages.success(request, _("Note added successfully.."))
             return redirect("view-note", cand_id=cand_id)
+        say_refused_files(request, form)
     notes = candidate_obj.stagenote_set.all().order_by("-id")
     return render(
         request,
@@ -1216,6 +1219,7 @@ def note_update(request, note_id):
             messages.success(request, _("Note updated successfully..."))
             cand_id = note.candidate_id.id
             return redirect("view-note", cand_id=cand_id)
+        say_refused_files(request, form)
 
     return render(
         request, "pipeline/pipeline_components/update_note.html", {"form": form}
@@ -1245,6 +1249,7 @@ def note_update_individual(request, note_id):
             form.save()
             messages.success(request, _("Note updated successfully..."))
             return HorillaRedirect(request)
+        say_refused_files(request, form)
     return render(
         request,
         "pipeline/pipeline_components/update_note_individual.html",
@@ -1269,7 +1274,7 @@ def add_more_files(request, id):
     if not can_manage_candidate_notes(request, note.candidate_id):
         return handle_no_permission(request)
     if request.method == "POST":
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         files_ids = []
         for file in files:
             instance = StageFiles.objects.create(files=file)
@@ -1294,7 +1299,7 @@ def add_more_individual_files(request, id):
     if not can_manage_candidate_notes(request, note.candidate_id):
         return handle_no_permission(request)
     if request.method == "POST":
-        files = request.FILES.getlist("files")
+        files = sized_files(request.FILES, "files")
         files_ids = []
         for file in files:
             instance = StageFiles.objects.create(files=file)
@@ -5403,6 +5408,8 @@ def candidate_add_notes(request, cand_id):
                         "candidate-view-individual", kwargs={"cand_id": cand_id}
                     ),
                 )
+        else:
+            say_refused_files(request, form)
 
     return render(
         request,

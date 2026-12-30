@@ -25,6 +25,10 @@ from base.models import (
     WorkTypeRequest,
     WorkTypeRequestComment,
 )
+from employee.models import EmployeeNote, NoteFiles, PolicyMultipleFile
+from helpdesk.models import Attachment as TicketAttachment
+from helpdesk.models import TicketType
+from horilla.testkit.factories import make_candidate, make_recruitment, make_stage
 from horilla.tests.security.base import SecurityProofCase
 from horilla.upload_limits import upload_refusal
 from leave.models import (
@@ -35,13 +39,23 @@ from leave.models import (
     LeaverequestFile,
     LeaveType,
 )
-from offboarding.models import ResignationComment, ResignationFile, ResignationLetter
+from offboarding.models import (
+    Offboarding,
+    OffboardingEmployee,
+    OffboardingNote,
+    OffboardingStage,
+    OffboardingStageMultipleFile,
+    ResignationComment,
+    ResignationFile,
+    ResignationLetter,
+)
 from payroll.models.models import (
     Reimbursement,
     ReimbursementFile,
     ReimbursementMultipleAttachment,
     ReimbursementrequestComment,
 )
+from recruitment.models import StageFiles, StageNote
 
 TOO_LARGE = "The file is too large. The limit is 1 MB."
 DAY = date(2027, 1, 4)
@@ -228,6 +242,111 @@ class UploadSizeTests(SecurityProofCase):
         files = [small(), small()]
         browser.post(address, {**data, "attachments": files}, **self.HTMX)
         self.assertEqual(Announcement.objects.get().attachments.count(), 2)
+
+    def leaver(self):
+        offboarding = Offboarding.objects.create(
+            title="Exit", description="x", company_id=self.company_a
+        )
+        stage = OffboardingStage.objects.create(
+            title="Notice", type="notice_period", offboarding_id=offboarding
+        )
+        return OffboardingEmployee.objects.create(
+            employee_id=self.report, stage_id=stage
+        )
+
+    def test_a_form_that_refuses_a_file_says_why(self):
+        """Also a page that does not show the errors of its file field."""
+        recruitment = make_recruitment(company=self.company_a)
+        candidate = make_candidate(
+            recruitment=recruitment,
+            stage=make_stage(recruitment=recruitment),
+            email="c@example.test",
+        )
+        ticket_type = TicketType.objects.create(
+            title="Question", type="suggestion", prefix="QST"
+        )
+        data = {
+            "description": "Note",
+            "title": "Title",
+            "body": "<p>Text</p>",
+            "is_visible_to_all": "on",
+            "company_id": self.company_a.pk,
+            "employee_id": self.superuser.pk,
+            "ticket_type": ticket_type.pk,
+            "assigning_type": "department",
+            "raised_on": recruitment.job_position_id.department_id.pk,
+            "priority": "low",
+            "deadline": "2099-01-04",
+        }
+        leaver = self.leaver()
+        leaving = reverse("add-offboarding-note") + f"?employee_id={leaver.pk}"
+        for address, field, files_of in (
+            (
+                reverse("add-employee-note", args=[self.report.pk]),
+                "note_files",
+                NoteFiles,
+            ),
+            (reverse("add-note", args=[candidate.pk]), "stage_files", StageFiles),
+            (reverse("create-note", args=[candidate.pk]), "stage_files", StageFiles),
+            (
+                reverse("candidate-add-notes", args=[candidate.pk]),
+                "stage_files",
+                StageFiles,
+            ),
+            (leaving, "attachment", OffboardingStageMultipleFile),
+            (reverse("create-policy"), "attachment", PolicyMultipleFile),
+            (reverse("ticket-create"), "attachment", TicketAttachment),
+        ):
+            for files, refused in (((small(), large()), True), ((small(),), False)):
+                with self.subTest(address=address, refused=refused):
+                    before = files_of.objects.count()
+                    answer = self.client_as("superuser").post(
+                        address, {**data, field: files}, **self.HTMX
+                    )
+                    self.assertLess(answer.status_code, 400)
+                    seen = " ".join(self.said(answer)) + answer.content.decode()
+                    self.assertEqual(TOO_LARGE in seen, refused)
+                    self.assertEqual(
+                        files_of.objects.count(), before + (0 if refused else 1)
+                    )
+
+    def test_more_files_for_a_note_are_taken_together_or_not_at_all(self):
+        recruitment = make_recruitment(company=self.company_a)
+        stage = make_stage(recruitment=recruitment)
+        candidate = make_candidate(
+            recruitment=recruitment, stage=stage, email="c@example.test"
+        )
+        note = StageNote.objects.create(
+            candidate_id=candidate,
+            stage_id=stage,
+            description="x",
+            updated_by=self.superuser,
+        )
+        about = EmployeeNote.objects.create(
+            employee_id=self.report, description="x", updated_by=self.superuser
+        )
+        leaver = self.leaver()
+        leaving = OffboardingNote.objects.create(employee_id=leaver, description="x")
+        for address, files_of in (
+            (reverse("add-more-files", args=[note.pk]), StageFiles),
+            (reverse("add-more-files-individual", args=[note.pk]), StageFiles),
+            (reverse("add-more-files-employee", args=[about.pk]), NoteFiles),
+            (
+                reverse("view-offboarding-note", args=[leaver.pk])
+                + f"?note_id={leaving.pk}",
+                OffboardingStageMultipleFile,
+            ),
+        ):
+            with self.subTest(address=address):
+                client = self.client_as("superuser")
+                before = files_of.objects.count()
+                answer = client.post(
+                    address, {"files": (small(), large())}, **self.HTMX
+                )
+                self.assertIn(TOO_LARGE, self.said(answer))
+                self.assertEqual(files_of.objects.count(), before)
+                client.post(address, {"files": (small(), small("b.pdf"))}, **self.HTMX)
+                self.assertEqual(files_of.objects.count(), before + 2)
 
     def test_the_administration_site(self):
         self.super_user.is_staff = True
