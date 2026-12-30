@@ -11,7 +11,6 @@ urlpatterns = [
     path("login/", views.outlook_login, name="outlook_login"),
     path("refresh/<int:pk>/", views.refresh_token, name="refresh_outlook_token"),
     path("callback/", views.outlook_callback, name="outlook_callback"),
-    path("send_email/", views.send_outlook_email, name="send_email"),
     path(
         "view-outlook-servers/", views.view_outlook_records, name="outlook_view_records"
     ),

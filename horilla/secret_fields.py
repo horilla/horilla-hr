@@ -4,12 +4,15 @@ password, an API key) without sending it back to the browser, and the Django
 admin pages of the same models.
 
 The field renders empty with a placeholder, and a save that leaves it blank
-keeps the stored value. Typing a new value replaces it.
+keeps the stored value. Typing a new value replaces it. A value that can no
+longer be decrypted (see ``encrypted_fields``) is asked for again.
 """
 
 from django import forms
 from django.contrib import admin
 from django.utils.translation import gettext_lazy as _
+
+from horilla.encrypted_fields import UNREADABLE_MESSAGE, is_unreadable
 
 SECRET_PLACEHOLDER = "********"
 
@@ -41,8 +44,13 @@ class KeepSavedSecretsMixin:
                 attrs["placeholder"] = SECRET_PLACEHOLDER
                 field.required = False
                 field.help_text = _("Leave blank to keep the saved value.")
+            elif self._is_unreadable(name):
+                field.help_text = UNREADABLE_MESSAGE
             field.widget = forms.PasswordInput(attrs=attrs, render_value=False)
             self.initial.pop(name, None)
+
+    def _is_unreadable(self, name):
+        return is_unreadable(getattr(self.instance, name, None))
 
     def _has_saved_secret(self, name):
         instance = getattr(self, "instance", None)
@@ -57,7 +65,10 @@ class KeepSavedSecretsMixin:
     def _is_default(self, name):
         """A value the model fills in by itself is not a secret."""
         saved = getattr(self.instance, name)
-        return saved == self.instance._meta.get_field(name).get_default()
+        return (
+            not is_unreadable(saved)
+            and saved == self.instance._meta.get_field(name).get_default()
+        )
 
     def clean(self):
         cleaned = super().clean()
@@ -65,15 +76,20 @@ class KeepSavedSecretsMixin:
             cleaned = self.cleaned_data
         moved = set(self.secret_destinations) & set(self.changed_data)
         for name in self.secret_fields:
-            if name in self.fields and not cleaned.get(name):
-                if self._has_saved_secret(name) and name not in self.errors:
-                    if not moved or self._is_default(name):
-                        cleaned[name] = getattr(self.instance, name)
-                    elif self.secret_in_use(name):
-                        self.add_error(
-                            name,
-                            _("The address changed. Enter this value again."),
-                        )
+            if name not in self.fields or cleaned.get(name):
+                continue
+            if not (self._has_saved_secret(name) or self._is_unreadable(name)):
+                continue
+            refused = name in self.errors
+            if not moved or self._is_default(name):
+                if not refused:
+                    cleaned[name] = getattr(self.instance, name)
+                continue
+            # Whatever reads the record from here on, Model.clean() for one,
+            # must not find the saved value beside the new address.
+            setattr(self.instance, name, cleaned.get(name))
+            if self.secret_in_use(name) and not refused:
+                self.add_error(name, _("The address changed. Enter this value again."))
         return cleaned
 
 
@@ -90,14 +106,23 @@ class SecretFieldsAdmin(admin.ModelAdmin):
 
     secret_fields: tuple = ()
     secret_destinations: tuple = ()
+    # Mixins for the form, for a model that does more when a form is accepted.
+    form_mixins: tuple = ()
+
+    def secret_in_use(self, values, name):
+        """Whether a record with these posted values uses this secret."""
+        return True
 
     def get_form(self, request, obj=None, change=False, **kwargs):
         kwargs["form"] = type(
             "SecretFieldsForm",
-            (_AdminForm,),
+            (*self.form_mixins, _AdminForm),
             {
                 "secret_fields": self.secret_fields,
                 "secret_destinations": self.secret_destinations,
+                "secret_in_use": lambda form, name: self.secret_in_use(
+                    form.cleaned_data, name
+                ),
             },
         )
         return super().get_form(request, obj, change=change, **kwargs)
@@ -113,10 +138,14 @@ class SecretFieldsAdmin(admin.ModelAdmin):
         return [name for name in super().get_fields(request, obj) if name not in hidden]
 
 
-def admin_with_secrets(*names, destinations=()):
-    """The admin class of a model whose fields ``names`` hold secrets."""
-    return type(
-        "SecretFieldsAdmin",
-        (SecretFieldsAdmin,),
-        {"secret_fields": names, "secret_destinations": tuple(destinations)},
-    )
+def admin_with_secrets(*names, destinations=(), in_use=None, form_mixins=()):
+    """
+    The admin class of a model whose fields ``names`` hold secrets. ``in_use``
+    takes the posted values and a name; without it every secret is in use.
+    ``form_mixins`` are put before the form of the page.
+    """
+    options = {"secret_fields": names, "secret_destinations": tuple(destinations)}
+    options["form_mixins"] = tuple(form_mixins)
+    if in_use is not None:
+        options["secret_in_use"] = staticmethod(in_use)
+    return type("SecretFieldsAdmin", (SecretFieldsAdmin,), options)

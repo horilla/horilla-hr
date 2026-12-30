@@ -2,13 +2,19 @@
 dynamic_fields/forms.py
 """
 
+import copy
+
 from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from base.forms import ModelForm
 from dynamic_fields import models
-from dynamic_fields.df_not_allowed_models import DF_NOT_ALLOWED_MODELS
 from dynamic_fields.models import DynamicField
+from dynamic_fields.rules import (
+    form_shows_fields,
+    is_own_personnel_record,
+    may_have_fields,
+)
 from horilla.horilla_middlewares import _thread_locals
 
 
@@ -114,34 +120,37 @@ def init_override(self: forms.ModelForm, *args, **kwargs):
     for df in removed_fields:
         if df in self.fields.keys():
             del self.fields[df]
-    other_df = DynamicField.objects.filter(model=model_path, remove_column=False)
-    for df in other_df:
-        if df not in self.fields:
-            form_field = df.get_field().formfield()
-            form_field.widget = DFWidget(attrs=form_field.widget.attrs, form=self)
-            attrs = form_field.widget.attrs
-            attrs["pk"] = df.pk
-            attrs["class"] = attrs.get("class", "") + "oh-input w-100"
-            if df.type == "2":
-                attrs["type"] = "number"
-            elif df.type == "3":
-                attrs["type"] = "text_area"
-                attrs["cols"] = "40"
-                attrs["rows"] = "2"
-            elif df.type == "4":
-                attrs["type"] = "date"
-            elif df.type == "5":
-                attrs["type"] = "file"
-            self.fields[df.field_name] = form_field
-            if self._meta.fields is not None:
-                self._meta.fields.append(df.field_name)
+    if not form_shows_fields(self):
+        return
+    read_only = is_own_personnel_record(self)
+    for df in DynamicField.objects.filter(model=model_path, remove_column=False):
+        form_field = df.get_field().formfield()
+        form_field.widget = DFWidget(attrs=form_field.widget.attrs, form=self)
+        attrs = form_field.widget.attrs
+        attrs["pk"] = df.pk
+        attrs["class"] = attrs.get("class", "") + "oh-input w-100"
+        if df.type == "2":
+            attrs["type"] = "number"
+        elif df.type == "3":
+            attrs["type"] = "text_area"
+            attrs["cols"] = "40"
+            attrs["rows"] = "2"
+        elif df.type == "4":
+            attrs["type"] = "date"
+        elif df.type == "5":
+            attrs["type"] = "file"
+        form_field.disabled = read_only
+        self.fields[df.field_name] = form_field
+        if self._meta.fields is not None:
+            # For this form only: the options belong to the class.
+            self._meta = copy.copy(self._meta)
+            self._meta.fields = [*self._meta.fields, df.field_name]
 
     # A form can be built outside a request, by a background job for example.
     request = getattr(_thread_locals, "request", None)
     if (
         request
-        # self._meta.model in DF_ALLOWED_MODELS and
-        and self._meta.model not in DF_NOT_ALLOWED_MODELS
+        and may_have_fields(self._meta.model)
         and request.user.has_perm("dynamic_fields.add_dynamicfield")
     ):
         self.df_user_has_change_perm = request.user.has_perm(

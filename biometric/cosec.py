@@ -5,9 +5,11 @@ managing users, retrieving attendance events, etc.
 """
 
 import xml.etree.ElementTree as ET
-from base64 import b64encode
 
 import requests
+from requests.auth import HTTPBasicAuth, HTTPDigestAuth
+
+from .connections import DeviceSession, device_url
 
 cosec_api_response_codes = {
     "0": "Successful",
@@ -106,28 +108,27 @@ class COSECBiometric:
             password (str): The password for accessing the biometric device.
             timeout (int, optional): The timeout for HTTP requests (default is 60 seconds).
         """
-        self.__ip = machine_ip
         self.__port = port
-        self.__timeout = timeout
         self.__username = username
         self.__password = password
-        self.__header = {"Authorization": self.__generate_auth_header()}
-        self.__base_url = f"http://{self.__ip}/device.cgi"
+        self.__session = DeviceSession(timeout=timeout)
+        # An address that starts with https:// is reached over TLS.
+        self.__base_url = f"{device_url(machine_ip)}/device.cgi"
         self.__user_fields = []
 
-    def __generate_auth_header(self):
+    def __get(self, url):
         """
-        Generate the Authorization header for making authenticated requests to the COSEC
-        biometric device.
-
-        This method creates an Authorization header using the provided username and
-        password, encoded in Base64 format as per the Basic authentication scheme.
-
-        Returns:
-            str: The Authorization header value in the format 'Basic <base64_encoded_credentials>'.
+        A request with the credentials. Before the first one the device is asked
+        without them how it wants them: a digest hides the password, so it is used
+        by every device that offers it; any other device gets Basic, as before.
         """
-        credentials = f"{self.__username}:{self.__password}".encode()
-        return "Basic " + b64encode(credentials).decode()
+        if self.__session.auth is None:
+            harmless = f"{self.__base_url}/device-basic-config?action=get&format=xml"
+            answer = self.__session.get(harmless)
+            offer = answer.headers.get("WWW-Authenticate") or ""
+            kind = HTTPDigestAuth if "digest" in offer.lower() else HTTPBasicAuth
+            self.__session.auth = kind(self.__username, self.__password)
+        return self.__session.get(url)
 
     def __send_request(self, url):
         """
@@ -136,16 +137,7 @@ class COSECBiometric:
         such as timeouts, access errors, unsupported content types, and valid responses.
         """
         try:
-            # Some Device API uses HTTPDigestAuth for authentication
-            # response = requests.get(
-            # url + "&format=xml",
-            # timeout=self.__timeout,
-            # auth=HTTPDigestAuth(self.__username, self.__password)
-            # )
-            response = requests.get(
-                url + "&format=xml", headers=self.__header, timeout=self.__timeout
-            )
-            return self.__parse_response(response)
+            return self.__parse_response(self.__get(url + "&format=xml"))
         except requests.Timeout:
             return {"Timeout": "Request Timeout"}
 
@@ -478,9 +470,7 @@ class COSECBiometric:
                     f"&ref-user-id={ref_user_id}&format=xml"
                 )
 
-                response = requests.get(
-                    url, headers=self.__header, timeout=self.__timeout
-                )
+                response = self.__get(url)
                 if response.status_code == 200:
                     response_data = response.content.decode("utf-8")
                     root = ET.fromstring(response_data)

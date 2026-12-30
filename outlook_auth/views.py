@@ -6,12 +6,12 @@ from datetime import datetime
 
 from django.contrib import messages
 from django.core.cache import cache
-from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.utils.translation import gettext_lazy as _
 from requests_oauthlib import OAuth2Session
 
 from horilla.decorators import login_required, permission_required
+from horilla.http.response import HorillaRedirect
 from outlook_auth import models
 
 
@@ -74,6 +74,9 @@ def refresh_token(request, pk, *args, **kwargs):
     outlook_freshe
     """
     api = models.AzureApi.objects.get(pk=pk)
+    if not api.token.get("refresh_token"):
+        messages.info(request, _("Token not refreshed, Login required"))
+        return HorillaRedirect(request)
     old_token = api.token.get("access_token")
     api = refresh_outlook_token(api)
     if api.token.get("access_token") == old_token:
@@ -81,7 +84,7 @@ def refresh_token(request, pk, *args, **kwargs):
     else:
         messages.success(request, _("Token refreshed successfully"))
 
-    return HttpResponseRedirect(request.META.get("HTTP_REFERER", "/"))
+    return HorillaRedirect(request)
 
 
 @login_required
@@ -97,6 +100,11 @@ def outlook_callback(request):
         api = models.AzureApi.objects.filter(company=selected_company).first()
 
     state = api.oauth_state
+    if not state or request.GET.get("state") != state:
+        messages.error(
+            request, _("Invalid or expired Outlook sign-in. Please try again.")
+        )
+        return redirect("outlook_view_records")
 
     oauth = OAuth2Session(
         api.outlook_client_id,
@@ -115,6 +123,7 @@ def outlook_callback(request):
         authorization_response=authorization_response_uri,  # Use the modified URI
     )
     api.token = token
+    api.oauth_state = None
     api.save()
 
     return redirect("/")
@@ -132,11 +141,11 @@ def send_outlook_email(request, email_data=None):
     else:
         api = models.AzureApi.objects.filter(company=selected_company).first()
     token = api.token
-    if not token and not api.is_token_expired():
-        refresh_outlook_token(api)
-    if not token and request:
-        messages.info(request, _("Mail not sent"))
-        return redirect("outlook_login")
+    if not token:
+        if request:
+            messages.info(request, _("Mail not sent"))
+            messages.info(request, _("Outlook authentication required/expired"))
+        return None, email_data
 
     oauth = OAuth2Session(
         api.outlook_client_id,
@@ -151,12 +160,14 @@ def send_outlook_email(request, email_data=None):
 
     try:
         response.raise_for_status()  # Raise an exception for bad status codes (4xx or 5xx)
-        messages.success(request, _("Mail sent"))
+        if request:
+            messages.success(request, _("Mail sent"))
         # Email sent successfully!
         return response, email_data
-    except Exception as e:
-        messages.error(_("Something went wrong"))
-        messages.info(_("Outlook authentication required/expired"))
+    except Exception:
+        if request:
+            messages.error(request, _("Something went wrong"))
+            messages.info(request, _("Outlook authentication required/expired"))
         return None, email_data
 
 

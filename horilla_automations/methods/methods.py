@@ -14,6 +14,7 @@ from django.http import QueryDict
 from base.templatetags.horillafilters import app_installed
 from employee.models import Employee
 from horilla.models import HorillaModel
+from horilla_automations.methods.field_rules import may_send_field
 
 REFRESH_PENDING_KEY = "mail_automations_refresh_pending"
 
@@ -243,6 +244,18 @@ def split_query_string(query_string):
     return result
 
 
+def split_condition(query_string):
+    """The parts of a saved condition; the form prefixes the names it posts."""
+    return split_query_string((query_string or "").replace("automation_multiple_", ""))
+
+
+def compared_fields(conditions):
+    """The field each part of a condition looks at."""
+    return [
+        values[0] for part in conditions if (values := part.getlist("condition")[:1])
+    ]
+
+
 def evaluate_condition(value1, operator_str, value2):
     op_func = operator_map.get(operator_str)
     if op_func is None:
@@ -273,7 +286,8 @@ def get_related_field_model(model: Employee, field_path):
 
 def get_textfield_paths(model):
     """
-    get all text field mapping / or relation
+    The text fields of the model and of the records it points to, except those that
+    a mail may not carry (see field_rules)
     """
     paths = []
 
@@ -290,4 +304,4 @@ def get_textfield_paths(model):
                 traverse(field.related_model, prefix + field.name + "__")
 
     traverse(model)
-    return paths
+    return [choice for choice in paths if may_send_field(model, choice[0])]

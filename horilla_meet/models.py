@@ -14,6 +14,7 @@ from google.oauth2.credentials import Credentials
 from base.horilla_company_manager import HorillaCompanyManager
 from base.models import Company
 from employee.models import Employee
+from horilla.encrypted_fields import EncryptedTextField
 from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel, NoPermissionModel
 from horilla_views.cbv_methods import render_template
@@ -29,7 +30,7 @@ class GoogleCloudCredential(models.Model):
 
     project_id = models.CharField(max_length=255, blank=True, null=True)
     client_id = models.CharField(max_length=255)
-    client_secret = models.CharField(max_length=255)
+    client_secret = EncryptedTextField(max_length=255)
     redirect_uris = models.TextField(help_text=_("Comma separated URIs"))
     company_id = models.ForeignKey(
         Company,
@@ -140,11 +141,11 @@ class GoogleCredential(HorillaModel, NoPermissionModel):
     employee_id = models.OneToOneField(
         Employee, on_delete=models.CASCADE, related_name="google_credential"
     )
-    token = models.TextField()
-    refresh_token = models.TextField()
+    token = EncryptedTextField()
+    refresh_token = EncryptedTextField()
     token_uri = models.CharField(max_length=255)
     client_id = models.CharField(max_length=255)
-    client_secret = models.CharField(max_length=255)
+    client_secret = EncryptedTextField(max_length=255)
     scopes = models.TextField()
     expires_at = models.DateTimeField()
 

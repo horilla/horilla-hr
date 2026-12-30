@@ -4,21 +4,23 @@ horilla/backends.py
 
 import ssl
 
+from django.conf import settings
 from django.core.mail.backends.smtp import EmailBackend as SMTPBackend
 
-# import certifi
 from base.email_redaction import body_for_log
 from base.models import EmailLog
 
 
-class CustomSSLContext(ssl.SSLContext):
+def mail_tls_context():
     """
-    CustomSSLContext
+    The certificate of the mail server is checked; ZIMBRA_VERIFY_TLS=False ends
+    the check for a server with an own certificate.
     """
-
-    def __init__(self):
-        super().__init__()
-        # self.load_verify_locations(cafile=certifi.where())
+    context = ssl.create_default_context()
+    if not settings.ZIMBRA_VERIFY_TLS:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    return context
 
 
 class ZimbraBackend(SMTPBackend):
@@ -29,7 +31,7 @@ class ZimbraBackend(SMTPBackend):
     def __init__(self, *args, **kwargs):
         # Initialize the parent SMTP backend
         super().__init__(*args, **kwargs)
-        self.ssl_context = CustomSSLContext()
+        self.ssl_context = mail_tls_context()
 
     def open(self):
         """Establish the SMTP connection using the custom SSL context and TLS."""
@@ -38,8 +40,9 @@ class ZimbraBackend(SMTPBackend):
 
         try:
             # Create the SMTP connection with the custom SSL context
+            options = {"context": self.ssl_context} if self.use_ssl else {}
             self.connection = self.connection_class(
-                host=self.host, port=self.port, timeout=self.timeout
+                host=self.host, port=self.port, timeout=self.timeout, **options
             )
 
             if self.use_tls:

@@ -1,3 +1,4 @@
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
@@ -5,7 +6,18 @@ from django.utils.translation import gettext_lazy as _
 from base.methods import eval_validate
 from base.models import HorillaMailTemplate
 from employee.models import Employee
+from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel
+from horilla_automations.methods.field_rules import (
+    author_may_compare,
+    author_may_send,
+    may_send_to,
+)
+from horilla_automations.methods.methods import (
+    compared_fields,
+    get_model_class,
+    split_condition,
+)
 from horilla_views.cbv_methods import render_template
 
 MODEL_CHOICES = []
@@ -100,7 +112,59 @@ class MailAutomation(HorillaModel):
         "condition_querystring",
     ]
 
+    def clean(self):
+        super().clean()
+        self.check_fields()
+
+    def check_fields(self):
+        """
+        The author reads what an automation sends and learns what it compares, so
+        both take the rights of the person who saves it. Without a request (a
+        command) nobody is asked; the rules of a running automation still count.
+        """
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        if user is None or not user.is_authenticated:
+            return
+        try:
+            model = get_model_class(self.model)
+        except LookupError:
+            return
+        refused = {
+            "condition": [
+                path
+                for path in compared_fields(split_condition(self.condition_querystring))
+                if not author_may_compare(model, path, user)
+            ],
+            "mail_details": [
+                path
+                for path in [self.mail_details]
+                if path and not author_may_send(model, path, user)
+            ],
+            "mail_to": [
+                path for path in self.recipient_paths() if not may_send_to(model, path)
+            ],
+        }
+        errors = {
+            name: _("This field is not available to you in automations: %(field)s")
+            % {"field": ", ".join(paths)}
+            for name, paths in refused.items()
+            if paths
+        }
+        if errors:
+            raise ValidationError(errors)
+
+    def recipient_paths(self):
+        """``mail_to`` as a list: a form sets a list, the column holds its text."""
+        paths = self.mail_to
+        if isinstance(paths, str):
+            try:
+                paths = eval_validate(paths or "[]")
+            except (ValueError, SyntaxError):
+                return []
+        return [str(path) for path in paths] if isinstance(paths, (list, tuple)) else []
+
     def save(self, *args, **kwargs):
+        self.check_fields()
         if not self.pk:
             self.method_title = self.title.replace(" ", "_").lower()
         return super().save(*args, **kwargs)

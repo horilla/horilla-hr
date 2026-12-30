@@ -9,7 +9,31 @@ attendance records .
 
 from datetime import datetime
 
-import requests
+from .connections import DeviceSession
+
+
+def sign_in(device):
+    """
+    Get a token with the keys of ``device`` and keep it on the record, which is
+    not saved here. Raises when the service does not answer with a token.
+    """
+    response = DeviceSession(timeout=10).post(
+        device.api_url,
+        json={
+            "header": {
+                "nameSpace": "authorize.token",
+                "nameAction": "token",
+                "version": "1.0",
+                "requestId": device.anviz_request_id,
+                "timestamp": "2022-10-21T07:39:07+00:00",
+            },
+            "payload": {"api_key": device.api_key, "api_secret": device.api_secret},
+        },
+    )
+    if response.status_code != 200:
+        raise ValueError(f"The service answered with status {response.status_code}")
+    payload = response.json()["payload"]
+    device.api_token, device.api_expires = payload["token"], payload["expires"]
 
 
 class CrossChexCloudAPI:
@@ -49,13 +73,13 @@ class CrossChexCloudAPI:
         Sends a POST request with the given data to the API and handles the response, including
         automatic token renewal in case of expiration or authentication error.
         """
-        response = requests.post(self.api_url, json=data, timeout=5)
+        response = DeviceSession(timeout=5).post(self.api_url, json=data)
         response_data = response.json()
 
         if "payload" in response_data:
             if response_data["payload"] == self.expires_error:
                 self.get_token()
-                response = requests.post(self.api_url, json=data, timeout=5)
+                response = DeviceSession(timeout=5).post(self.api_url, json=data)
                 response_data = response.json()
             elif response_data["payload"] == self.auth_error:
                 raise Exception("Authentication error: API key or secret is incorrect.")
@@ -66,7 +90,10 @@ class CrossChexCloudAPI:
     def _is_token_expired(self):
         """Check if the token is expired."""
         if self.expires:
-            expires_datetime = datetime.fromisoformat(self.expires)
+            try:
+                expires_datetime = datetime.fromisoformat(self.expires)
+            except ValueError:
+                return True
             # Remove timezone info to make it offset-naive
             expires_datetime = expires_datetime.replace(tzinfo=None)
             return datetime.utcnow() > expires_datetime

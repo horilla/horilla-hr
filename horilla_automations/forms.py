@@ -115,6 +115,9 @@ class AutomationForm(ModelForm):
             )
             cleaned_data["also_sent_to"] = employee_data
 
+        # MailAutomation.clean checks the condition with the rights of the author.
+        self.instance.condition_querystring = cleaned_data.get("condition_querystring")
+
         return cleaned_data
 
     def save(self, commit: bool = ...) -> Any:

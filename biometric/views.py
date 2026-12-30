@@ -8,15 +8,15 @@ registered on biometric devices.
 
 import json
 import logging
-from datetime import datetime, timedelta
+import time
+from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote
 
-import pytz
-from apscheduler.schedulers.background import BackgroundScheduler
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.db import connection
 from django.db.models import Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
@@ -26,12 +26,9 @@ from django.utils.html import format_html
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
-from zk import ZK
 from zk import exception as zk_exception
 
-from attendance.methods.utils import Request
 from attendance.models import AttendanceActivity
-from attendance.views.clock_in_out import clock_in, clock_out
 from base.methods import get_key_instances, get_pagination
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.company_scope import holds_permission_on
@@ -44,16 +41,19 @@ from horilla.decorators import (
 from horilla.filters import HorillaPaginator
 from horilla.http.response import HorillaRedirect
 from horilla.scheduling import register_job
-from horilla.settings import TIME_ZONE
 
-from .anviz import CrossChexCloudAPI
-from .cosec import COSECBiometric
-from .dahua import DahuaAPI
-from .etimeoffice import ETimeOfficeAPI
+from .connections import (
+    DeviceConnectionError,
+    anviz_client,
+    cosec_client,
+    dahua_client,
+    device_errors,
+    etimeoffice_client,
+    zk_client,
+)
 from .filters import BiometricDeviceFilter
 from .forms import (
     BiometricDeviceForm,
-    BiometricDeviceSchedulerForm,
     CosecUserAddForm,
     COSECUserForm,
     DahuaUserForm,
@@ -61,6 +61,13 @@ from .forms import (
     MapBioUsers,
 )
 from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArguments
+from .punches import (
+    is_possible,
+    read_until,
+    report_unknown_user,
+    save_punch,
+    set_read_until,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,214 +131,129 @@ def biometric_set_time(conn):
     conn.set_time(new_time)
 
 
-class ZKBioAttendance(Thread):
+class LiveCapture(Thread):
     """
-    Represents a thread for capturing live attendance data from a ZKTeco biometric device.
+    Listens to one device and saves its punches as they are made.
 
-    Attributes:
-    - machine_ip: The IP address of the ZKTeco biometric device.
-    - port_no: The port number for communication with the ZKTeco biometric device.
-    - conn: The connection object to the ZKTeco biometric device.
-    - _stop_event: Event flag to signal thread termination.
-
-    Methods:
-    - run(): Overrides the run method of the Thread class to capture live attendance data.
-    - stop(): Sets the _stop_event to signal the thread to stop gracefully.
+    A device has one thread at most: ``start_live_capture`` keeps it in
+    ``settings.BIO_DEVICE_THREADS`` and ``stop_live_capture`` ends it. The switch
+    may be turned off in another worker process, so the thread also reads
+    ``is_live`` from the database now and then.
     """
 
-    def __init__(self, machine_ip, port_no, password):
-        super().__init__()
-        self.machine_ip = machine_ip
-        self.port_no = port_no
-        self.password = int(password)
-        self._stop_event = Event()  # Initialize stop event
-        self.conn = None
-
-    def run(self):
-        try:
-            zk_device = ZK(
-                self.machine_ip,
-                port=self.port_no,
-                timeout=60,
-                password=self.password,
-                force_udp=False,
-                ommit_ping=False,
-            )
-            conn = zk_device.connect()
-            self.conn = conn
-            if conn:
-                device = BiometricDevices.objects.filter(
-                    machine_ip=self.machine_ip, port=self.port_no
-                ).first()
-                if device and device.is_live:
-                    while not self._stop_event.is_set():
-                        attendances = conn.live_capture()
-                        for attendance in attendances:
-                            if attendance:
-                                user_id = attendance.user_id
-                                punch_code = attendance.punch
-                                date_time = django_timezone.make_aware(
-                                    attendance.timestamp
-                                )
-                                # date_time = attendance.timestamp
-                                date = date_time.date()
-                                time = date_time.time()
-                                device.last_fetch_date = date
-                                device.last_fetch_time = time
-                                device.save()
-                                bio_id = BiometricEmployees.objects.filter(
-                                    user_id=user_id, device_id=device
-                                ).first()
-                                if bio_id:
-                                    if punch_code in {0, 3, 4}:
-                                        try:
-                                            clock_in(
-                                                Request(
-                                                    user=bio_id.employee_id.employee_user_id,
-                                                    date=date,
-                                                    time=time,
-                                                    datetime=date_time,
-                                                )
-                                            )
-                                        except Exception as error:
-                                            logger.error(
-                                                "Got an error in clock_in %s", error
-                                            )
-
-                                            continue
-                                    else:
-                                        try:
-                                            clock_out(
-                                                Request(
-                                                    user=bio_id.employee_id.employee_user_id,
-                                                    date=date,
-                                                    time=time,
-                                                    datetime=date_time,
-                                                )
-                                            )
-                                        except Exception as error:
-                                            logger.error(
-                                                "Got an error in clock_out", error
-                                            )
-                                            continue
-                            else:
-                                continue
-        except ConnectionResetError as error:
-            ZKBioAttendance(self.machine_ip, self.port_no, self.password).start()
-
-    def stop(self):
-        """To stop the ZK live capture mode"""
-        self.conn.end_live_capture = True
-
-
-class COSECBioAttendanceThread(Thread):
-    """
-    A thread class that handles the real-time retrieval and processing of
-    biometric attendance data from a COSEC biometric device.
-
-    Attributes:
-        device_id (int): The ID of the biometric device to interact with.
-        _stop_event (threading.Event): An event to signal when to stop the thread.
-
-    Methods:
-        run():
-            Continuously fetches attendance data from the COSEC device, processes
-            it, and updates the last fetched sequence and rollover count.
-
-        stop():
-            Signals the thread to stop by setting the _stop_event.
-    """
+    machine_type = ""
+    CHECK_SECONDS = 10
+    RETRY_SECONDS = 10
 
     def __init__(self, device_id):
-        super().__init__()
+        super().__init__(daemon=True)
         self.device_id = device_id
         self._stop_event = Event()
+        self._checked = None
+
+    def stop(self):
+        """Ask the thread to end."""
+        self._stop_event.set()
+
+    def is_wanted(self):
+        """Whether the thread goes on."""
+        now = time.monotonic()
+        if self._checked is None or now - self._checked >= self.CHECK_SECONDS:
+            self._checked = now
+            if not BiometricDevices.objects.filter(
+                id=self.device_id, is_live=True, machine_type=self.machine_type
+            ).exists():
+                self._stop_event.set()
+        return not self._stop_event.is_set()
 
     def run(self):
         try:
-            device = BiometricDevices.objects.get(id=self.device_id)
-            if not device.is_live:
-                return
+            device = BiometricDevices.objects.filter(id=self.device_id).first()
+            if device and self.is_wanted():
+                self.listen(device)
+        except Exception:
+            logger.exception("Live capture of device %s ended", self.device_id)
+            BiometricDevices.objects.filter(id=self.device_id).update(is_live=False)
+        finally:
+            if settings.BIO_DEVICE_THREADS.get(self.device_id) is self:
+                del settings.BIO_DEVICE_THREADS[self.device_id]
+            connection.close()
 
-            device_args = COSECAttendanceArguments.objects.filter(
-                device_id=device
-            ).first()
-            last_fetch_roll_ovr_count = (
-                int(device_args.last_fetch_roll_ovr_count) if device_args else 0
-            )
-            last_fetch_seq_number = (
-                int(device_args.last_fetch_seq_number) if device_args else 1
-            )
+    def listen(self, device):
+        """Read the device until the thread is not wanted any more."""
+        raise NotImplementedError
 
-            cosec = COSECBiometric(
-                device.machine_ip,
-                device.port,
-                device.bio_username,
-                device.bio_password,
-                timeout=10,
-            )
-            while not self._stop_event.is_set():
-                attendances = cosec.get_attendance_events(
-                    last_fetch_roll_ovr_count, int(last_fetch_seq_number) + 1
-                )
-                if not isinstance(attendances, list):
-                    self._stop_event.wait(5)
-                    continue
 
-                for attendance in attendances:
-                    ref_user_id = attendance["detail-1"]
-                    employee = BiometricEmployees.objects.filter(
-                        ref_user_id=ref_user_id
-                    ).first()
-                    if not employee:
-                        continue
+class ZKBioAttendance(LiveCapture):
+    """Live capture of a ZKTeco device; a lost connection is made again."""
 
-                    date_str = attendance["date"]
-                    time_str = attendance["time"]
-                    attendance_date = datetime.strptime(date_str, "%d/%m/%Y").date()
-                    attendance_time = datetime.strptime(time_str, "%H:%M:%S").time()
-                    attendance_datetime = datetime.combine(
-                        attendance_date, attendance_time
-                    )
-                    punch_code = attendance["detail-2"]
+    machine_type = "zk"
 
-                    request_data = Request(
-                        user=employee.employee_id.employee_user_id,
-                        date=attendance_date,
-                        time=attendance_time,
-                        datetime=django_timezone.make_aware(attendance_datetime),
-                    )
+    def listen(self, device):
+        while self.is_wanted():
+            conn = None
+            try:
+                conn = zk_client(device).connect()
+                # Without a punch this gives None every few seconds.
+                for attendance in conn.live_capture():
+                    if attendance:
+                        self.save(device, attendance)
+                    if not self.is_wanted():
+                        conn.end_live_capture = True
+            except ConnectionResetError:
+                logger.warning("Device '%s' closed the connection", device.name)
+                self._stop_event.wait(self.RETRY_SECONDS)
+                # the address or the password may be new by now
+                device = BiometricDevices.objects.get(id=self.device_id)
+            finally:
+                if conn:
                     try:
-                        if punch_code in ["1", "3", "5", "7", "9", "0"]:
-                            clock_in(request_data)
-                        elif punch_code in ["2", "4", "6", "8", "10"]:
-                            clock_out(request_data)
-                    except Exception as error:
-                        logger.error("Error processing attendance: ", error)
+                        conn.disconnect()
+                    except Exception:
+                        logger.info("Device '%s' was already disconnected", device.name)
 
-                if attendances:
-                    last_attendance = attendances[-1]
-                    last_fetch_seq_number = last_attendance["seq-No"]
-                    last_fetch_roll_ovr_count = last_attendance["roll-over-count"]
-                    COSECAttendanceArguments.objects.update_or_create(
-                        device_id=device,
-                        defaults={
-                            "last_fetch_roll_ovr_count": last_fetch_roll_ovr_count,
-                            "last_fetch_seq_number": last_fetch_seq_number,
-                        },
-                    )
-                # Sleep to prevent overwhelming the device with requests
-                self._stop_event.wait(2)
+    def save(self, device, attendance):
+        when = django_timezone.make_aware(attendance.timestamp)
+        since = read_until(device)
+        if not is_possible(device, attendance.user_id, when, since):
+            return
+        if since is None or when > since:
+            set_read_until(device, when)
+        mapping = BiometricEmployees.objects.filter(
+            user_id=attendance.user_id, device_id=device
+        ).first()
+        if mapping is None:
+            report_unknown_user(device, attendance.user_id, when)
+            return
+        save_punch(device, mapping.employee_id, when, attendance.punch in {0, 3, 4})
 
-        except Exception as error:
-            device = BiometricDevices.objects.get(id=self.device_id)
-            device.is_live = False
-            device.save()
-            logger.error("Error in COSECBioAttendanceThread: ", error)
 
-    def stop(self):
-        """Set the stop event to signal the thread to stop gracefully."""
-        self._stop_event.set()
+class COSECBioAttendanceThread(LiveCapture):
+    """Live capture of a COSEC device: asks for new events every two seconds."""
+
+    machine_type = "cosec"
+
+    def listen(self, device):
+        cosec = cosec_client(device, timeout=10)
+        while self.is_wanted():
+            events = fetch_cosec_events(device, cosec)
+            # Sleep to prevent overwhelming the device with requests
+            self._stop_event.wait(5 if events is None else 2)
+
+
+def start_live_capture(device):
+    """Start the one live thread of a device; an older one ends first."""
+    kind = ZKBioAttendance if device.machine_type == "zk" else COSECBioAttendanceThread
+    stop_live_capture(device.id)
+    thread = settings.BIO_DEVICE_THREADS[device.id] = kind(device.id)
+    thread.start()
+
+
+def stop_live_capture(device_id):
+    """End the live thread of a device, if this process has one."""
+    thread = settings.BIO_DEVICE_THREADS.pop(device_id, None)
+    if thread:
+        thread.stop()
 
 
 @login_required
@@ -385,144 +307,23 @@ def biometric_devices_view(request):
     )
 
 
-@login_required
-@install_required
-@permission_required("biometric.change_biometricdevices")
-def biometric_device_schedule(request, device_id):
+def schedule_device(device, duration):
     """
-    Handles scheduling of attendance capture from a biometric device.
-
-    Parameters:
-    - request (HttpRequest): The HTTP request object.
-    - device_id (uuid): The ID of the biometric device for which scheduling is being done.
-
-    Returns:
-    - HttpResponse: HTML response indicating success or failure of the scheduling operation.
+    Read the device every ``duration`` from now on. The scheduler process does
+    it (``poll_biometric_devices``); a ZKTeco device must answer first.
     """
-    device = BiometricDevices.objects.get(id=device_id)
-    initial_data = {"scheduler_duration": device.scheduler_duration}
-    scheduler_form = BiometricDeviceSchedulerForm(initial=initial_data)
-    context = {
-        "scheduler_form": scheduler_form,
-        "device_id": device_id,
-    }
-    if request.method == "POST":
-        scheduler_form = BiometricDeviceSchedulerForm(request.POST)
-        if scheduler_form.is_valid():
-            duration = scheduler_form.cleaned_data["scheduler_duration"]
-            if device.machine_type == "zk":
-                try:
-                    port_no = device.port
-                    machine_ip = device.machine_ip
-                    password = device.zk_password
-                    conn = None
-                    zk_device = ZK(
-                        machine_ip,
-                        port=port_no,
-                        timeout=60,
-                        password=int(password),
-                        force_udp=False,
-                        ommit_ping=False,
-                    )
-                    conn = zk_device.connect()
-                    conn.test_voice(index=0)
-                    device = BiometricDevices.objects.get(id=device_id)
-                    device.scheduler_duration = duration
-                    device.is_scheduler = True
-                    device.is_live = False
-                    device.save()
-                    scheduler = BackgroundScheduler()
-                    scheduler.add_job(
-                        lambda: zk_biometric_attendance_scheduler(device.id),
-                        "interval",
-                        seconds=str_time_seconds(device.scheduler_duration),
-                    )
-                    scheduler.start()
-                    return HorillaRedirect(request)
-                except Exception as error:
-                    logger.error("An error comes in biometric_device_schedule ", error)
-                    script = """
-                    <script>
-                        Swal.fire({
-                          title : "Schedule Attendance unsuccessful",
-                          text: "Please double-check the accuracy of the provided IP Address and Port Number for correctness",
-                          icon: "warning",
-                          showConfirmButton: false,
-                          timer: 3500,
-                          timerProgressBar: true,
-                          didClose: () => {
-                            location.reload();
-                            },
-                        });
-                    </script>
-                    """
-                    return HttpResponse(script)
-            elif device.machine_type == "anviz":
-                device.is_scheduler = True
-                device.scheduler_duration = duration
-                device.save()
-                scheduler = BackgroundScheduler()
-                scheduler.add_job(
-                    lambda: anviz_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
-                return HorillaRedirect(request)
-            elif device.machine_type == "dahua":
-                device.is_scheduler = True
-                device.is_live = False
-                device.scheduler_duration = duration
-                device.save()
-                scheduler = BackgroundScheduler()
-                scheduler.add_job(
-                    lambda: dahua_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
-                return HorillaRedirect(request)
-            elif device.machine_type == "cosec":
-                device.is_scheduler = True
-                device.is_live = False
-                device.scheduler_duration = duration
-                device.save()
-                scheduler = BackgroundScheduler()
-                existing_thread = settings.BIO_DEVICE_THREADS.get(device.id)
-                if existing_thread:
-                    existing_thread.stop()
-                    del settings.BIO_DEVICE_THREADS[device.id]
-                scheduler.add_job(
-                    lambda: cosec_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
-                return HorillaRedirect(request)
-            elif device.machine_type == "etimeoffice":
-                device.is_scheduler = True
-                device.is_live = False
-                device.scheduler_duration = duration
-                device.save()
-                scheduler = BackgroundScheduler()
-                scheduler.add_job(
-                    lambda: etimeoffice_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
-                return HorillaRedirect(request)
-            else:
-                return HorillaRedirect(request)
-
-        context["scheduler_form"] = scheduler_form
-        response = render(request, "biometric/scheduler_device_form.html", context)
-        return HttpResponse(
-            response.content.decode("utf-8")
-            + "<script>$('#BiometricDeviceTestModal').removeClass('oh-modal--show');\
-            $('#BiometricDeviceModal').toggleClass('oh-modal--show');</script>"
-        )
-    return render(request, "biometric/scheduler_device_form.html", context)
+    if device.machine_type == "zk":
+        conn = zk_client(device, timeout=10).connect()
+        try:
+            conn.test_voice(index=0)
+        finally:
+            conn.disconnect()
+    device.scheduler_duration = duration
+    device.is_scheduler = True
+    if device.machine_type != "anviz":
+        device.is_live = False
+        stop_live_capture(device.id)
+    device.save()
 
 
 @login_required
@@ -679,14 +480,7 @@ def test_zkteco_connection(device):
     port_no = device.port
     machine_ip = device.machine_ip
     password = device.zk_password
-    zk_device = ZK(
-        machine_ip,
-        port=port_no,
-        timeout=60,
-        password=int(password),
-        force_udp=False,
-        ommit_ping=False,
-    )
+    zk_device = zk_client(device)
     try:
         conn = zk_device.connect()
         conn.test_voice(index=0)
@@ -718,14 +512,7 @@ def test_anviz_connection(device):
     """Test connection for Anviz device."""
 
     try:
-        from .anviz import CrossChexCloudAPI
-
-        anviz = CrossChexCloudAPI(
-            api_url=device.api_url,
-            api_key=device.api_key,
-            api_secret=device.api_secret,
-            anviz_request_id=device.anviz_request_id,
-        )
+        anviz = anviz_client(device)
         test_response = anviz.test_connection()
 
         if test_response.get("token"):
@@ -754,13 +541,7 @@ def test_anviz_connection(device):
 
 def test_cosec_connection(device):
     """Test connection for COSEC device."""
-    cosec = COSECBiometric(
-        device.machine_ip,
-        device.port,
-        device.bio_username,
-        device.bio_password,
-        timeout=10,
-    )
+    cosec = cosec_client(device, timeout=10)
     response = cosec.basic_config()
     if response.get("app"):
         find_employees_in_cosec(device.id)
@@ -779,11 +560,7 @@ def test_cosec_connection(device):
 
 def test_dahua_connection(device):
     """Test connection for Dahua device."""
-    dahua = DahuaAPI(
-        ip=device.machine_ip,
-        username=device.bio_username,
-        password=device.bio_password,
-    )
+    dahua = dahua_client(device)
     response = dahua.get_system_info()
     if response.get("status_code") == 200:
         return render_connection_response(
@@ -802,10 +579,7 @@ def test_dahua_connection(device):
 def test_etimeoffice_connection(device):
     """Test connection for e-TimeOffice device."""
     now = datetime.now()
-    etimeoffice = ETimeOfficeAPI(
-        username=device.bio_username,
-        password=device.bio_password,
-    )
+    etimeoffice = etimeoffice_client(device)
 
     from_date = f"{now.day:02d}/{now.month:02d}/{now.year}_00:00"
     to_date = (
@@ -870,7 +644,11 @@ def biometric_device_test(request, device_id):
                 "Please select a valid biometric device.",
                 "warning",
             )
-    except Exception as error:
+    except DeviceConnectionError as error:
+        script = render_connection_response(
+            _("Connection unsuccessful"), str(error), "warning"
+        )
+    except Exception:
         logger.error("Error in biometric_device_test", exc_info=True)
         script = render_connection_response(
             "Connection unsuccessful", "An unexpected error occurred.", "warning"
@@ -884,6 +662,7 @@ def biometric_device_test(request, device_id):
 @install_required
 @hx_request_required
 @permission_required("biometric.view_biometricdevices")
+@device_errors
 def biometric_device_bulk_fetch_logs(request):
     script = ""
     zk_ids = request.POST.getlist("selected_device_ids")
@@ -929,6 +708,7 @@ def biometric_device_bulk_fetch_logs(request):
 @install_required
 @hx_request_required
 @permission_required("biometric.view_biometricdevices")
+@device_errors
 def biometric_device_fetch_logs(request, device_id=None):
     """
     Fetches biometric attendance logs from a specified device.
@@ -1049,14 +829,7 @@ def zk_employees_fetch(device):
             with associated data including user ID, employee ID, work email,
             phone number, job position, badge ID, and fingerprint data.
     """
-    zk_device = ZK(
-        device.machine_ip,
-        port=device.port,
-        timeout=1,
-        password=int(device.zk_password),
-        force_udp=False,
-        ommit_ping=False,
-    )
+    zk_device = zk_client(device, timeout=1)
     conn = zk_device.connect()
     conn.enable_device()
     users = conn.get_users()
@@ -1123,9 +896,7 @@ def cosec_employee_fetch(device_id):
     users = []
     device = BiometricDevices.objects.get(id=device_id)
     employees = BiometricEmployees.objects.filter(device_id=device)
-    cosec = COSECBiometric(
-        device.machine_ip, device.port, device.bio_username, device.bio_password
-    )
+    cosec = cosec_client(device)
     for employee in employees:
         user = cosec.get_cosec_user(user_id=employee.user_id)
         if user.get("user-id"):
@@ -1157,9 +928,7 @@ def find_employees_in_cosec(device_id):
     """
     device = BiometricDevices.objects.get(id=device_id)
     employees = Employee.objects.filter(is_active=True).values_list("id", "badge_id")
-    cosec = COSECBiometric(
-        device.machine_ip, device.port, device.bio_username, device.bio_password
-    )
+    cosec = cosec_client(device)
     existing_user_ids = BiometricEmployees.objects.filter(device_id=device).values_list(
         "user_id", flat=True
     )
@@ -1197,12 +966,7 @@ def find_employees_in_zk(device_id):
             "user_id", flat=True
         )
     )
-    zk_device = ZK(
-        device.machine_ip,
-        port=device.port,
-        password=int(device.zk_password),
-        timeout=60,
-    )
+    zk_device = zk_client(device)
     conn = zk_device.connect()
     zk_users = {user.user_id: user.uid for user in conn.get_users()}
     biometric_employees_to_create = [
@@ -1289,7 +1053,7 @@ def biometric_device_employees(request, device_id, **kwargs):
                     context,
                 )
         except Exception as error:
-            logger.error("An error occurred: ", error)
+            logger.error("An error occurred: %s", error)
             messages.info(
                 request,
                 _(
@@ -1306,6 +1070,7 @@ def biometric_device_employees(request, device_id, **kwargs):
 @install_required
 @hx_request_required
 @permission_required("biometric.view_biometricemployees")
+@device_errors
 def search_employee_device(request):
     """
     View function to search for employees associated with a specific biometric device.
@@ -1328,6 +1093,8 @@ def search_employee_device(request):
         employees = zk_employees_fetch(device)
         if search:
             search_employees = BiometricEmployees.objects.filter(
+                device_id=device
+            ).filter(
                 Q(employee_id__employee_first_name__icontains=search)
                 | Q(employee_id__employee_last_name__icontains=search)
             )
@@ -1363,6 +1130,8 @@ def search_employee_device(request):
         employees = cosec_employee_fetch(device_id)
         if search:
             search_employees = BiometricEmployees.objects.filter(
+                device_id=device
+            ).filter(
                 Q(employee_id__employee_first_name__icontains=search)
                 | Q(employee_id__employee_last_name__icontains=search)
             )
@@ -1390,6 +1159,7 @@ def search_employee_device(request):
 @require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.delete_biometricemployees")
+@device_errors
 def delete_biometric_user(request, uid, device_id):
     """
     This function connects to the specified biometric device, deletes the user
@@ -1411,14 +1181,7 @@ def delete_biometric_user(request, uid, device_id):
         messages.error(request, _("Biometric user not found."))
         return redirect("/biometric/view-biometric-devices/")
     device = employee_bio.device_id
-    zk_device = ZK(
-        device.machine_ip,
-        port=device.port,
-        timeout=60,
-        password=int(device.zk_password),
-        force_udp=False,
-        ommit_ping=False,
-    )
+    zk_device = zk_client(device)
     conn = zk_device.connect()
     conn.delete_user(uid=uid)
     employee_bio.delete()
@@ -1436,6 +1199,7 @@ def delete_biometric_user(request, uid, device_id):
 @require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.change_biometricemployees")
+@device_errors
 def enable_cosec_face_recognition(request, user_id, device_id):
     """
     View function to enable face recognition for a user on a COSEC biometric device
@@ -1451,12 +1215,7 @@ def enable_cosec_face_recognition(request, user_id, device_id):
     """
     device = BiometricDevices.find(device_id)
     if device:
-        cosec = COSECBiometric(
-            device.machine_ip,
-            device.port,
-            device.bio_username,
-            device.bio_password,
-        )
+        cosec = cosec_client(device)
         enable_fr = cosec.enable_user_face_recognition(user_id=user_id, enable_fr=True)
         response_code = enable_fr.get("Response-Code")
         if response_code == "0":
@@ -1472,6 +1231,7 @@ def enable_cosec_face_recognition(request, user_id, device_id):
 @install_required
 @hx_request_required
 @permission_required("biometric.change_biometricemployees")
+@device_errors
 def edit_cosec_user(request, user_id, device_id):
     """
     View function to edit the details of a COSEC biometric user.
@@ -1488,12 +1248,7 @@ def edit_cosec_user(request, user_id, device_id):
 
     """
     device = BiometricDevices.objects.get(id=device_id)
-    cosec = COSECBiometric(
-        device.machine_ip,
-        device.port,
-        device.bio_username,
-        device.bio_password,
-    )
+    cosec = cosec_client(device)
     user = cosec.get_cosec_user(user_id)
     if user.get("name"):
         year = int(user["validity-date-yyyy"])
@@ -1570,6 +1325,7 @@ def edit_cosec_user(request, user_id, device_id):
 @require_http_methods(["POST"])
 @install_required
 @permission_required("biometric.delete_biometricemployees")
+@device_errors
 def delete_horilla_cosec_user(request, user_id, device_id):
     """
     View function to delete a user from a COSEC biometric device and database.
@@ -1588,12 +1344,7 @@ def delete_horilla_cosec_user(request, user_id, device_id):
         employee_bio = BiometricEmployees.objects.filter(
             user_id=user_id, device_id=device
         ).first()
-        cosec = COSECBiometric(
-            device.machine_ip,
-            device.port,
-            device.bio_username,
-            device.bio_password,
-        )
+        cosec = cosec_client(device)
         response = cosec.delete_cosec_user(user_id)
         if response.get("Response-Code") and response.get("Response-Code") == "0":
             employee_bio.delete()
@@ -1636,14 +1387,7 @@ def bio_users_bulk_delete(request):
     ids = json.loads(json_ids)
     device = BiometricDevices.objects.get(id=device_id)
     try:
-        zk_device = ZK(
-            device.machine_ip,
-            port=device.port,
-            timeout=60,
-            password=int(device.zk_password),
-            force_udp=False,
-            ommit_ping=False,
-        )
+        zk_device = zk_client(device)
         conn = zk_device.connect()
         for user_id in ids:
             user_id = int(user_id)
@@ -1662,7 +1406,7 @@ def bio_users_bulk_delete(request):
                 ),
             )
     except Exception as error:
-        logger.error("An error occurred: ", error)
+        logger.error("An error occurred: %s", error)
     return JsonResponse({"messages": "Success"})
 
 
@@ -1685,12 +1429,7 @@ def cosec_users_bulk_delete(request):
     ids = json.loads(json_ids)
     device = BiometricDevices.objects.get(id=device_id)
     try:
-        cosec = COSECBiometric(
-            device.machine_ip,
-            device.port,
-            device.bio_username,
-            device.bio_password,
-        )
+        cosec = cosec_client(device)
         for user_id in ids:
             cosec.delete_cosec_user(user_id=user_id)
             employee_bio = BiometricEmployees.objects.filter(
@@ -1705,7 +1444,7 @@ def cosec_users_bulk_delete(request):
             )
 
     except Exception as error:
-        logger.error("An error occurred: ", error)
+        logger.error("An error occurred: %s", error)
     return JsonResponse({"messages": "Success"})
 
 
@@ -1738,14 +1477,7 @@ def add_biometric_user(request, device_id):
         device = BiometricDevices.objects.get(id=device_id)
         try:
             if device.machine_type == "zk":
-                zk_device = ZK(
-                    device.machine_ip,
-                    port=device.port,
-                    timeout=60,
-                    password=int(device.zk_password),
-                    force_udp=False,
-                    ommit_ping=False,
-                )
+                zk_device = zk_client(device)
                 conn = zk_device.connect()
                 conn.enable_device()
                 # Fetch once: get_users() is a round trip to the device.
@@ -1798,12 +1530,7 @@ def add_biometric_user(request, device_id):
                             _("{} already added to biometric device").format(employee),
                         )
             else:
-                cosec = COSECBiometric(
-                    device.machine_ip,
-                    device.port,
-                    device.bio_username,
-                    device.bio_password,
-                )
+                cosec = cosec_client(device)
                 basic = cosec.basic_config()
                 if basic.get("app"):
                     employee_ids = request.POST.getlist("employee_ids")
@@ -1840,7 +1567,7 @@ def add_biometric_user(request, device_id):
         except Exception as error:
             if device.machine_type == "zk":
                 conn.disable_device()
-                logger.error("An error occurred: ", str(error))
+                logger.error("An error occurred: %s", error)
         return HorillaRedirect(request)
     return render(
         request,
@@ -1895,6 +1622,7 @@ def map_biometric_users(request, device_id):
 @install_required
 @hx_request_required
 @permission_required("biometric.add_biometricemployees")
+@device_errors
 def add_dahua_biometric_user(request, device_id):
     """
     Adds a new employee to a Dahua biometric device.
@@ -1924,11 +1652,7 @@ def add_dahua_biometric_user(request, device_id):
                     {"form": form, "device_id": device_id},
                 )
 
-            dahua = DahuaAPI(
-                ip=device.machine_ip,
-                username=device.bio_username,
-                password=device.bio_password,
-            )
+            dahua = dahua_client(device)
 
             response = dahua.enroll_new_user(
                 card_name=employee.get_full_name() if employee else "",
@@ -2124,6 +1848,7 @@ def delete_etimeoffice_user(request, obj_id=None):
 @install_required
 @hx_request_required
 @permission_required("biometric.change_biometricdevices")
+@device_errors
 def biometric_device_live(request):
     """
     Activate or deactivate live capture mode for a biometric device based on the request parameters.
@@ -2136,49 +1861,21 @@ def biometric_device_live(request):
     device = BiometricDevices.objects.get(id=device_id)
     is_live = is_live == "on"
     if is_live:
-        port_no = device.port
-        machine_ip = device.machine_ip
-        password = int(device.zk_password)
-        conn = None
-        # create ZK instance
         try:
             if device.machine_type == "zk":
-                zk_device = ZK(
-                    machine_ip,
-                    port=port_no,
-                    timeout=60,
-                    password=int(password),
-                    force_udp=False,
-                    ommit_ping=False,
-                )
-                conn = zk_device.connect()
-                instance = ZKBioAttendance(machine_ip, port_no, password)
-                conn.test_voice(index=14)
-                if conn:
-                    device.is_live = True
-                    device.is_scheduler = False
-                    device.save()
-                    instance.start()
+                conn = zk_client(device).connect()
+                try:
+                    conn.test_voice(index=14)
+                finally:
+                    conn.disconnect()
             elif device.machine_type == "cosec":
-                cosec = COSECBiometric(
-                    device.machine_ip,
-                    device.port,
-                    device.bio_username,
-                    device.bio_password,
-                    timeout=10,
-                )
-                response = cosec.basic_config()
-                if response.get("app"):
-                    device.is_live = True
-                    device.is_scheduler = False
-                    device.save()
-                    thread = COSECBioAttendanceThread(device.id)
-                    thread.start()
-                    settings.BIO_DEVICE_THREADS[device.id] = thread
-                else:
-                    raise TimeoutError
-            else:
-                pass
+                if not cosec_client(device, timeout=10).basic_config().get("app"):
+                    raise TimeoutError("the device did not answer as expected")
+            if device.machine_type in ("zk", "cosec"):
+                device.is_live = True
+                device.is_scheduler = False
+                device.save()
+                start_live_capture(device)
 
             script = """<script>
                     Swal.fire({
@@ -2193,10 +1890,10 @@ def biometric_device_live(request):
                     });
                     </script>
                 """
-        except TimeoutError as error:
+        except (OSError, zk_exception.ZKError) as error:
             device.is_live = False
             device.save()
-            logger.error("An error comes in biometric_device_live", error)
+            logger.error("Live capture could not start: %s", error)
             script = """
            <script>
                 Swal.fire({
@@ -2212,17 +1909,10 @@ def biometric_device_live(request):
                 });
             </script>
             """
-        finally:
-            if conn:
-                conn.disconnect()
     else:
         device.is_live = False
         device.save()
-        if device.machine_type == "cosec":
-            existing_thread = settings.BIO_DEVICE_THREADS.get(device.id)
-            if existing_thread:
-                existing_thread.stop()
-                del settings.BIO_DEVICE_THREADS[device.id]
+        stop_live_capture(device.id)
 
         script = """
            <script>
@@ -2267,44 +1957,26 @@ def zk_biometric_attendance_logs(device_or_devices):
     }
 
     for device in devices:
-        port_no = device.port
-        machine_ip = device.machine_ip
         conn = None
-        zk_device = ZK(
-            machine_ip,
-            port=port_no,
-            timeout=60,
-            password=int(device.zk_password),
-            force_udp=False,
-            ommit_ping=False,
-        )
-
         try:
-            conn = zk_device.connect()
+            conn = zk_client(device).connect()
             conn.enable_device()
             attendances = conn.get_attendance()
             if not attendances:
                 continue
 
-            last_attendance_datetime = attendances[-1].timestamp
-
-            if device.last_fetch_date and device.last_fetch_time:
-                filtered = [
-                    att
-                    for att in attendances
-                    if (att.timestamp.date() > device.last_fetch_date)
-                    or (
-                        att.timestamp.date() == device.last_fetch_date
-                        and att.timestamp.time() > device.last_fetch_time
-                    )
-                ]
-            else:
-                filtered = attendances
+            since = read_until(device)
+            filtered = []
+            for attendance in attendances:
+                attendance.when = django_timezone.make_aware(attendance.timestamp)
+                if (since is None or attendance.when > since) and is_possible(
+                    device, attendance.user_id, attendance.when, since
+                ):
+                    filtered.append(attendance)
 
             # Update last fetch markers
-            device.last_fetch_date = last_attendance_datetime.date()
-            device.last_fetch_time = last_attendance_datetime.time()
-            device.save()
+            if filtered:
+                set_read_until(device, max(entry.when for entry in filtered))
             for attendance in filtered:
                 attendance.device = device  # Attach device info
                 attendance.punch = (
@@ -2327,41 +1999,50 @@ def zk_biometric_attendance_logs(device_or_devices):
     combined_attendances.sort(key=lambda a: a.timestamp)
 
     for attendance in combined_attendances:
-        user_id = attendance.user_id
-        punch_code = attendance.punch
-        date_time = django_timezone.make_aware(attendance.timestamp)
-        date = date_time.date()
-        time = date_time.time()
-        device_id = attendance.device.id
-        bio_id = bio_id_map.get((device_id, user_id))
-        if bio_id:
-            request_data = Request(
-                user=bio_id.employee_id.employee_user_id,
-                date=date,
-                time=time,
-                datetime=date_time,
+        device = attendance.device
+        mapping = bio_id_map.get((device.id, attendance.user_id))
+        if mapping is None:
+            report_unknown_user(device, attendance.user_id, attendance.when)
+        elif attendance.punch in {0, 1, 2, 3, 4, 5}:
+            save_punch(
+                device,
+                mapping.employee_id,
+                attendance.when,
+                check_in=attendance.punch in {0, 3, 4},
             )
-            try:
-                if punch_code in {0, 3, 4}:
-                    clock_in(request_data)
-                elif punch_code in {1, 2, 5}:
-                    clock_out(request_data)
-            except Exception:
-                logger.error(
-                    f"[Device: {attendance.device.name}] Punch processing error",
-                    exc_info=True,
-                )
 
     return len(combined_attendances), "; ".join(errors) if errors else None
+
+
+def scheduled_device(device_id, machine_type):
+    """The device if it is still scheduled and still of this type, or None."""
+    device = BiometricDevices.find(device_id)
+    if device and device.is_scheduler and device.machine_type == machine_type:
+        return device
+    return None
 
 
 def zk_biometric_attendance_scheduler(device_id):
     """
     Scheduler function used for attendance logs
     """
-    device = BiometricDevices.find(device_id)
-    if device and device.is_scheduler:
+    device = scheduled_device(device_id, "zk")
+    if device:
         zk_biometric_attendance_logs(device)
+
+
+def employee_with_badge(device, badge_id):
+    """
+    The employee an Anviz punch belongs to: of the company of the device. A badge
+    id that several employees have names nobody.
+    """
+    employees = Employee.objects.filter(badge_id=badge_id)
+    if device.company_id_id:
+        employees = employees.filter(
+            employee_work_info__company_id=device.company_id_id
+        )
+    found = list(employees[:2])
+    return found[0] if len(found) == 1 else None
 
 
 def anviz_biometric_attendance_logs(device):
@@ -2372,22 +2053,28 @@ def anviz_biometric_attendance_logs(device):
 
     current_utc_time = datetime.utcnow()
 
-    anviz_device = CrossChexCloudAPI(
-        api_url=device.api_url,
-        api_key=device.api_key,
-        api_secret=device.api_secret,
-        anviz_request_id=device.anviz_request_id,
-    )
+    anviz_device = anviz_client(device)
 
+    since = read_until(device, zone=timezone.utc)
     begin_time = (
-        datetime.combine(device.last_fetch_date, device.last_fetch_time)
-        if device.last_fetch_date and device.last_fetch_time
+        since.replace(tzinfo=None)
+        if since
         else current_utc_time.replace(hour=0, minute=0, second=0, microsecond=0)
     )
 
+    # The saved token, or a new one when there is none or it expired.
+    anviz_device.token = device.api_token or None
+    anviz_device.expires = device.api_expires
+    token, expires = anviz_device.get_token()
+    if not token:
+        raise DeviceConnectionError(_("API credentials might be incorrect."))
+    if token != device.api_token:
+        device.api_token, device.api_expires = token, expires
+        device.save(update_fields=["api_token", "api_expires"])
+
     attendance_records = anviz_device.get_attendance_records(
         begin_time=begin_time,
-        token=device.api_token,
+        token=token,
     )
 
     # Update last fetch time immediately
@@ -2406,65 +2093,35 @@ def anviz_biometric_attendance_logs(device):
         )
         date_time_obj = date_time_utc.astimezone(django_timezone.get_current_timezone())
 
-        employee = Employee.objects.filter(badge_id=badge_id).first()
-        if not employee:
+        if not is_possible(device, badge_id, date_time_obj, since):
             continue
 
-        request_data = Request(
-            user=employee.employee_user_id,
-            date=date_time_obj.date(),
-            time=date_time_obj.time(),
-            datetime=date_time_obj,
-        )
+        employee = employee_with_badge(device, badge_id)
+        if not employee:
+            report_unknown_user(device, badge_id, date_time_obj)
+            continue
 
-        try:
-            # --------------------------------------------------
-            # SYSTEM DIRECTION (auto based on punch code)
-            # --------------------------------------------------
-            if device.device_direction == "system":
-                if punch_code in {0, 128}:
-                    clock_in(request_data)
-                else:
-                    clock_out(request_data)
-
-            # --------------------------------------------------
-            # FORCE IN DEVICE
-            # --------------------------------------------------
-            elif device.device_direction == "in":
-                clock_in(request_data)
-
-            # --------------------------------------------------
-            # FORCE OUT DEVICE
-            # --------------------------------------------------
-            elif device.device_direction == "out":
-                clock_out(request_data)
-
-            # --------------------------------------------------
-            # ALTERNATE IN / OUT DEVICE
-            # --------------------------------------------------
-            elif device.device_direction == "alternate":
-                last_activity = (
-                    AttendanceActivity.objects.filter(
-                        employee_id=employee,
-                        attendance_date=date_time_obj.date(),
-                    )
-                    .order_by("-in_datetime", "-out_datetime")
-                    .first()
+        if device.device_direction == "in":
+            check_in = True
+        elif device.device_direction == "out":
+            check_in = False
+        elif device.device_direction == "alternate":
+            last_activity = (
+                AttendanceActivity.objects.filter(
+                    employee_id=employee,
+                    attendance_date=date_time_obj.date(),
                 )
-
-                # If no record or last record has clock_out → IN
-                if not last_activity or last_activity.clock_out:
-                    clock_in(request_data)
-                else:
-                    clock_out(request_data)
-
-            processed_count += 1
-
-        except Exception as error:
-            logger.error(
-                f"Attendance sync failed for employee {employee.id}",
-                exc_info=error,
+                .order_by("-in_datetime", "-out_datetime")
+                .first()
             )
+            # If no record or last record has clock_out → IN
+            check_in = not last_activity or bool(last_activity.clock_out)
+        else:
+            # The device says it: 0 and 128 are a check in
+            check_in = punch_code in {0, 128}
+
+        if save_punch(device, employee, date_time_obj, check_in):
+            processed_count += 1
 
     return processed_count
 
@@ -2473,8 +2130,8 @@ def anviz_biometric_attendance_scheduler(device_id):
     """
     Schedules the attendance log retrieval for an Anviz biometric device.
     """
-    device = BiometricDevices.find(device_id)
-    if device and device.is_scheduler:
+    device = scheduled_device(device_id, "anviz")
+    if device:
         anviz_biometric_attendance_logs(device)
 
 
@@ -2482,55 +2139,47 @@ def cosec_biometric_attendance_logs(device):
     """
     Retrieves and processes attendance logs from a COSEC biometric device.
     """
+    return fetch_cosec_events(device, cosec_client(device, timeout=10))
+
+
+def fetch_cosec_events(device, cosec):
+    """Save the new events of a COSEC device; None when it gave no list."""
     device_args = COSECAttendanceArguments.objects.filter(device_id=device).first()
     last_fetch_roll_ovr_count = (
         int(device_args.last_fetch_roll_ovr_count) if device_args else 0
     )
     last_fetch_seq_number = int(device_args.last_fetch_seq_number) if device_args else 1
 
-    cosec = COSECBiometric(
-        device.machine_ip,
-        device.port,
-        device.bio_username,
-        device.bio_password,
-        timeout=10,
-    )
     attendances = cosec.get_attendance_events(
-        last_fetch_roll_ovr_count, int(last_fetch_seq_number) + 1
+        last_fetch_roll_ovr_count, last_fetch_seq_number + 1
     )
-
     if not isinstance(attendances, list):
-        return
+        return None
 
+    since = newest = read_until(device)
     for attendance in attendances:
         ref_user_id = attendance["detail-1"]
-        employee = BiometricEmployees.objects.filter(ref_user_id=ref_user_id).first()
-        if not employee:
-            continue
-
-        date_str = attendance["date"]
-        time_str = attendance["time"]
-        attendance_date = datetime.strptime(date_str, "%d/%m/%Y").date()
-        attendance_time = datetime.strptime(time_str, "%H:%M:%S").time()
-        attendance_datetime = datetime.combine(attendance_date, attendance_time)
-        punch_code = attendance["detail-2"]
-
-        request_data = Request(
-            user=employee.employee_id.employee_user_id,
-            date=attendance_date,
-            time=attendance_time,
-            datetime=django_timezone.make_aware(attendance_datetime),
+        when = django_timezone.make_aware(
+            datetime.strptime(
+                f"{attendance['date']} {attendance['time']}", "%d/%m/%Y %H:%M:%S"
+            )
         )
-
-        try:
-            if punch_code in ["1", "3", "5", "7", "9", "0"]:
-                clock_in(request_data)
-            elif punch_code in ["2", "4", "6", "8", "10"]:
-                clock_out(request_data)
-            else:
-                pass
-        except Exception as error:
-            logger.error("Error processing attendance: ", error)
+        if not is_possible(device, ref_user_id, when, since):
+            continue
+        newest = max(newest or when, when)
+        # The number counts from 100 on each device, so it says who somebody is
+        # only together with the device.
+        mapping = BiometricEmployees.objects.filter(
+            ref_user_id=ref_user_id, device_id=device
+        ).first()
+        if mapping is None:
+            report_unknown_user(device, ref_user_id, when)
+            continue
+        punch_code = attendance["detail-2"]
+        if punch_code in ["1", "3", "5", "7", "9", "0"]:
+            save_punch(device, mapping.employee_id, when, check_in=True)
+        elif punch_code in ["2", "4", "6", "8", "10"]:
+            save_punch(device, mapping.employee_id, when, check_in=False)
 
     if attendances:
         last_attendance = attendances[-1]
@@ -2541,6 +2190,8 @@ def cosec_biometric_attendance_logs(device):
                 "last_fetch_seq_number": last_attendance["seq-No"],
             },
         )
+        if newest != since:
+            set_read_until(device, newest)
     return len(attendances)
 
 
@@ -2554,9 +2205,16 @@ def cosec_biometric_attendance_scheduler(device_id):
     Args:
         device_id (uuid): The ID of the COSEC biometric device.
     """
-    device = BiometricDevices.find(device_id)
-    if device and device.is_scheduler:
+    device = scheduled_device(device_id, "cosec")
+    if device:
         cosec_biometric_attendance_logs(device)
+
+
+def is_checked_in(employee):
+    """Whether the next punch of the employee is a check out."""
+    return AttendanceActivity.objects.filter(
+        employee_id=employee, clock_out=None
+    ).exists()
 
 
 def dahua_biometric_attendance_logs(device):
@@ -2573,60 +2231,41 @@ def dahua_biometric_attendance_logs(device):
     Returns:
         None
     """
+    since = newest = read_until(device)
     begin_time = (
-        datetime.combine(device.last_fetch_date, device.last_fetch_time)
-        + timedelta(seconds=1)
-        if device.last_fetch_date and device.last_fetch_time
+        django_timezone.make_naive(since) + timedelta(seconds=1)
+        if since
         else datetime.combine(datetime.today(), datetime.min.time())
     )
 
-    dahua = DahuaAPI(
-        ip=device.machine_ip, username=device.bio_username, password=device.bio_password
-    )
+    dahua = dahua_client(device)
     logs = dahua.get_control_card_rec(start_time=begin_time)
 
     if logs.get("status_code") == 200:
         for log in logs.get("records", []):
             user_id = log.get("user_id")
-            if not user_id:
+            if not user_id or not log.get("create_time"):
                 continue
 
-            employee = BiometricEmployees.objects.filter(
+            when = log["create_time"].astimezone(django_timezone.get_default_timezone())
+            if not is_possible(device, user_id, when, since):
+                continue
+            newest = max(newest or when, when)
+            mapping = BiometricEmployees.objects.filter(
                 user_id=user_id, device_id=device
             ).first()
-            if not employee:
+            if not mapping:
+                report_unknown_user(device, user_id, when)
                 continue
-
-            attendance_datetime = log.get("create_time")
-            user_tz = pytz.timezone(TIME_ZONE)
-            attendance_datetime = attendance_datetime.astimezone(user_tz)
-
-            last_none_activity = (
-                AttendanceActivity.objects.filter(
-                    employee_id=employee.employee_id,
-                    clock_out=None,
-                )
-                .order_by("in_datetime")
-                .last()
+            save_punch(
+                device,
+                mapping.employee_id,
+                when,
+                check_in=not is_checked_in(mapping.employee_id),
             )
 
-            request_data = Request(
-                user=employee.employee_id.employee_user_id,
-                date=attendance_datetime.date(),
-                time=attendance_datetime.time(),
-                datetime=attendance_datetime,
-            )
-
-            if last_none_activity:
-                clock_out(request_data)
-            else:
-                clock_in(request_data)
-
-        if logs.get("records"):
-            last_log = logs["records"][-1]
-            device.last_fetch_date = last_log["create_time"].date()
-            device.last_fetch_time = last_log["create_time"].time()
-            device.save()
+        if newest != since:
+            set_read_until(device, newest)
         return len(logs.get("records", []))
     else:
         return "error"
@@ -2636,8 +2275,8 @@ def dahua_biometric_attendance_scheduler(device_id):
     """
     Schedules the attendance log retrieval for a Dahua biometric device.
     """
-    device = BiometricDevices.find(device_id)
-    if device and device.is_scheduler:
+    device = scheduled_device(device_id, "dahua")
+    if device:
         dahua_biometric_attendance_logs(device)
 
 
@@ -2646,14 +2285,12 @@ def etimeoffice_biometric_attendance_logs(device):
     Retrieves and processes attendance logs from an eTimeOffice biometric device.
     """
     now = datetime.now()
-    etimeoffice = ETimeOfficeAPI(
-        username=device.bio_username,
-        password=device.bio_password,
-    )
+    etimeoffice = etimeoffice_client(device)
 
+    since = newest = read_until(device)
     from_date = (
-        f"{(datetime.combine(device.last_fetch_date, device.last_fetch_time) + timedelta(minutes=1)):%d/%m/%Y_%H:%M}"
-        if device.last_fetch_date and device.last_fetch_time
+        f"{django_timezone.make_naive(since) + timedelta(minutes=1):%d/%m/%Y_%H:%M}"
+        if since
         else f"{now:%d/%m/%Y}_00:00"
     )
     to_date = f"{now:%d/%m/%Y_%H:%M}"
@@ -2666,47 +2303,26 @@ def etimeoffice_biometric_attendance_logs(device):
     if not punch_data:
         return 0
 
-    user_tz = pytz.timezone(TIME_ZONE)
-
     employee_map = {
         emp.user_id: emp for emp in BiometricEmployees.objects.filter(device_id=device)
     }
 
     for log in reversed(punch_data):
         user_id = log.get("Empcode")
-        if not user_id or user_id not in employee_map:
+        if not user_id or not isinstance(log.get("PunchDate"), datetime):
             continue
+        when = log["PunchDate"].astimezone(django_timezone.get_default_timezone())
+        if not is_possible(device, user_id, when, since):
+            continue
+        newest = max(newest or when, when)
+        if user_id not in employee_map:
+            report_unknown_user(device, user_id, when)
+            continue
+        employee = employee_map[user_id].employee_id
+        save_punch(device, employee, when, check_in=not is_checked_in(employee))
 
-        employee = employee_map[user_id]
-        attendance_datetime = log["PunchDate"].astimezone(user_tz)
-
-        request_data = Request(
-            user=employee.employee_id.employee_user_id,
-            date=attendance_datetime.date(),
-            time=attendance_datetime.time(),
-            datetime=attendance_datetime,
-        )
-
-        last_none_activity = (
-            AttendanceActivity.objects.filter(
-                employee_id=employee.employee_id,
-                clock_out=None,
-            )
-            .order_by("in_datetime")
-            .last()
-        )
-
-        if last_none_activity:
-            clock_out(request_data)
-        else:
-            clock_in(request_data)
-
-    last_log = punch_data[0]
-    device.last_fetch_date, device.last_fetch_time = (
-        last_log["PunchDate"].date(),
-        last_log["PunchDate"].time(),
-    )
-    device.save()
+    if newest != since:
+        set_read_until(device, newest)
 
     return len(punch_data)
 
@@ -2715,8 +2331,8 @@ def etimeoffice_biometric_attendance_scheduler(device_id):
     """
     Schedules the attendance log retrieval for an eTimeOffice biometric device.
     """
-    device = BiometricDevices.find(device_id)
-    if device and device.is_scheduler:
+    device = scheduled_device(device_id, "etimeoffice")
+    if device:
         etimeoffice_biometric_attendance_logs(device)
 
 
@@ -2743,8 +2359,6 @@ _biometric_last_run: dict[int, float] = {}
 
 def poll_biometric_devices():
     """Poll each scheduler-enabled device when its interval has elapsed."""
-    import time
-
     now = time.monotonic()
     for device in BiometricDevices.objects.filter(is_scheduler=True):
         handler = _BIOMETRIC_SCHEDULERS.get(device.machine_type)

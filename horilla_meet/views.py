@@ -4,7 +4,7 @@ from datetime import datetime
 from django.apps import apps
 from django.conf import settings
 from django.contrib import messages
-from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.translation import gettext as _
 from django.views.decorators.http import require_POST
@@ -162,7 +162,7 @@ def create_google_meet_link(request):
     messages.error(
         request, _("Google Credential not found. Please authenticate first.")
     )
-    return HttpResponseRedirect(request.META.get("HTTP_REFERER", "/"))
+    return HorillaRedirect(request)
 
 
 @login_required

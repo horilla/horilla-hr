@@ -6,6 +6,8 @@ This module provides Django forms for creating and managing biometric devices,
 employee biometric data, COSEC users, and related configurations.
 """
 
+import logging
+
 from django import forms
 from django.db.models import Q
 from django.template.loader import render_to_string
@@ -18,10 +20,69 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_widgets.forms import default_select_option_template
 
+from .anviz import sign_in
+from .connections import DeviceConnectionError, check_device_address, check_service_url
 from .models import BiometricDevices, BiometricEmployees, validate_schedule_time_format
 
+logger = logging.getLogger(__name__)
 
-class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
+# The other fields are hidden for the type, so nobody could fill them in.
+SECRETS_OF_TYPE = {
+    "zk": ("zk_password",),
+    "anviz": ("api_key", "api_secret"),
+}
+
+
+def device_uses_secret(values, name):
+    """Whether a device with the posted ``values`` needs this secret typed in."""
+    return name in SECRETS_OF_TYPE.get(values.get("machine_type"), ("bio_password",))
+
+
+class DeviceConnectionMixin:
+    """
+    Checks the address of the device. Then, for an Anviz device, signs in to the Anviz service with the values of a form that was accepted.
+    Nothing is sent while the values are still being checked: a refused form can
+    hold a new address beside the saved keys.
+    """
+
+    def _check_address(self):
+        """The address of a device can be a device; see biometric/connections.py."""
+        kind = self.instance.machine_type
+        name = "api_url" if kind == "anviz" else "machine_ip"
+        address = self.cleaned_data.get(name)
+        if not address or kind not in ("zk", "cosec", "dahua", "anviz"):
+            return
+        try:
+            if kind == "anviz":
+                check_service_url(address)
+            else:
+                check_device_address(address, http=kind != "zk")
+        except DeviceConnectionError as error:
+            self.add_error(name, str(error))
+
+    def _post_clean(self):
+        super()._post_clean()
+        self._check_address()
+        if self.errors or self.instance.machine_type != "anviz":
+            return
+        try:
+            sign_in(self.instance)
+        except Exception as error:
+            logger.warning(
+                "Anviz sign-in failed for device '%s': %s",
+                self.instance.name,
+                type(error).__name__,
+            )
+            self.add_error(
+                "api_url",
+                _(
+                    "Authentication failed. Please check your API Url , API Key\
+                                and API Secret."
+                ),
+            )
+
+
+class BiometricDeviceForm(DeviceConnectionMixin, KeepSavedSecretsMixin, ModelForm):
     """
     Form for creating and updating biometric device configurations.
 
@@ -33,12 +94,6 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
 
     secret_fields = ("zk_password", "bio_password", "api_key", "api_secret")
     secret_destinations = ("machine_ip", "api_url")
-    # The other fields are hidden for the type, so nobody could fill them in.
-    secrets_of_type = {
-        "zk": ("zk_password",),
-        "anviz": ("api_key", "api_secret"),
-    }
-
     cols = {
         "name": 12,
         "machine_type": 12,
@@ -86,8 +141,7 @@ class BiometricDeviceForm(KeepSavedSecretsMixin, ModelForm):
             company_widget.option_template_name = default_select_option_template
 
     def secret_in_use(self, name):
-        machine_type = self.cleaned_data.get("machine_type")
-        return name in self.secrets_of_type.get(machine_type, ("bio_password",))
+        return device_uses_secret(self.cleaned_data, name)
 
 
 class BiometricDeviceSchedulerForm(ModelForm):

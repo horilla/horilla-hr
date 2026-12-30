@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from dynamic_fields.df_not_allowed_models import DF_NOT_ALLOWED_MODELS
+from dynamic_fields.rules import may_have_fields
 from horilla.horilla_middlewares import _thread_locals
 from horilla_automations.methods.methods import get_model_class
 
@@ -108,6 +109,20 @@ class DynamicField(models.Model):
         """
         return get_model_class(self.model)
 
+    @staticmethod
+    def check_model(model_path):
+        """
+        Saving a new field changes the table of the model
+        """
+        try:
+            allowed = may_have_fields(get_model_class(model_path))
+        except LookupError:
+            allowed = False
+        if not allowed:
+            raise forms.ValidationError(
+                _("Dynamic fields cannot be added to this kind of record.")
+            )
+
     def clean(self):
         """
         Clean method to write the validations
@@ -126,6 +141,8 @@ class DynamicField(models.Model):
         model = self.model
         if not model and request:
             model = request.GET.get("df_model_path", "")
+        if not self.pk:
+            self.check_model(model)
         if model:
             records = DynamicField.objects.filter(model=model).values_list(
                 "field_name", flat=True

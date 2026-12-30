@@ -6,7 +6,6 @@ and employee attendance within a company.
 
 import uuid
 
-import requests
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
@@ -17,6 +16,7 @@ from django.utils.translation import gettext_lazy as _
 from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
 from base.models import Company
 from employee.models import Employee
+from horilla.encrypted_fields import EncryptedTextField, end_sign_in_on_change
 from horilla.models import HorillaModel
 from horilla_views.cbv_methods import render_template
 
@@ -72,13 +72,13 @@ class BiometricDevices(HorillaModel):
         max_length=150, null=True, blank=True, default="", verbose_name=_("Machine IP")
     )
     port = models.IntegerField(null=True, blank=True, verbose_name=_("Port No"))
-    zk_password = models.CharField(
+    zk_password = EncryptedTextField(
         max_length=100, null=True, blank=True, default="0", verbose_name=_("Password")
     )
     bio_username = models.CharField(
         max_length=100, null=True, blank=True, default="", verbose_name=_("Username")
     )
-    bio_password = models.CharField(
+    bio_password = EncryptedTextField(
         max_length=100, null=True, blank=True, verbose_name=_("Password")
     )
     anviz_request_id = models.CharField(
@@ -87,13 +87,13 @@ class BiometricDevices(HorillaModel):
     api_url = models.CharField(
         max_length=200, null=True, blank=True, verbose_name=_("API Url")
     )
-    api_key = models.CharField(
+    api_key = EncryptedTextField(
         max_length=100, null=True, blank=True, verbose_name=_("API Key")
     )
-    api_secret = models.CharField(
+    api_secret = EncryptedTextField(
         max_length=100, null=True, blank=True, verbose_name=_("API Secret")
     )
-    api_token = models.CharField(max_length=500, null=True, blank=True)
+    api_token = EncryptedTextField(max_length=500, null=True, blank=True)
     api_expires = models.CharField(max_length=100, null=True, blank=True)
     is_live = models.BooleanField(default=False, verbose_name=_("Is Live"))
     is_scheduler = models.BooleanField(default=False, verbose_name=_("Is Scheduled"))
@@ -227,6 +227,16 @@ class BiometricDevices(HorillaModel):
         url = f"https://ui-avatars.com/api/?name={self.name}&background=random"
         return url
 
+    def save(self, *args, **kwargs):
+        """The Anviz token is never used with another address, key or type."""
+        kwargs["update_fields"] = end_sign_in_on_change(
+            self,
+            ("machine_type", "api_url", "anviz_request_id", "api_key", "api_secret"),
+            {"api_token": None, "api_expires": None},
+            kwargs.get("update_fields"),
+        )
+        super().save(*args, **kwargs)
+
     def clean_fields(self, exclude=None):
         """
         The scheduler interval only matters while the scheduler is on. It
@@ -292,57 +302,6 @@ class BiometricDevices(HorillaModel):
                 required_fields["api_secret"] = _(
                     "The API Secret is required for Anviz Biometric Device."
                 )
-            if self.anviz_request_id and self.api_key and self.api_secret:
-                payload = {
-                    "header": {
-                        "nameSpace": "authorize.token",
-                        "nameAction": "token",
-                        "version": "1.0",
-                        "requestId": self.anviz_request_id,
-                        "timestamp": "2022-10-21T07:39:07+00:00",
-                    },
-                    "payload": {"api_key": self.api_key, "api_secret": self.api_secret},
-                }
-                error = {
-                    "header": {"nameSpace": "System", "name": "Exception"},
-                    "payload": {"type": "AUTH_ERROR", "message": "AUTH_ERROR"},
-                }
-                try:
-                    response = requests.post(
-                        self.api_url,
-                        json=payload,
-                        timeout=10,
-                    )
-                    if response.status_code != 200:
-                        raise ValidationError(
-                            {f"API call failed with status code {response.status_code}"}
-                        )
-
-                    api_response = response.json()
-                    if api_response == error:
-                        raise ValidationError(
-                            {
-                                "api_url": _(
-                                    "Authentication failed. Please check your API Url\
-                                    , API Key and API Secret."
-                                )
-                            }
-                        )
-
-                    payload = api_response["payload"]
-                    api_token = payload["token"]
-                    api_expires = payload["expires"]
-                    self.api_token = api_token
-                    self.api_expires = api_expires
-                except Exception as exc:
-                    raise ValidationError(
-                        {
-                            "api_url": _(
-                                "Authentication failed. Please check your API Url , API Key\
-                                and API Secret."
-                            )
-                        }
-                    ) from exc
         if required_fields:
             raise ValidationError(required_fields)
 

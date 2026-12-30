@@ -4,12 +4,15 @@ import json
 import logging
 import string
 import threading
+import time
 from typing import Iterable
 from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 from django.apps import apps
+from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.db.models.signals import m2m_changed, post_save
 from django.dispatch import receiver
 from django.http.response import HttpResponse
@@ -18,7 +21,7 @@ from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
-from base.models import Announcement, IntegrationApps
+from base.models import Announcement, Company, IntegrationApps
 from employee.models import Employee
 from horilla.base_address import mail_base_address
 from horilla.decorators import (
@@ -26,6 +29,7 @@ from horilla.decorators import (
     login_required,
     permission_required,
 )
+from horilla.encrypted_fields import matches_secret
 from horilla.horilla_middlewares import _thread_locals
 from notifications.signals import notify
 from whatsapp.flows import (
@@ -99,7 +103,6 @@ DETAILED_FLOW = [
     },
 ]
 
-processed_messages = set()
 logger = logging.getLogger(__name__)
 
 
@@ -139,8 +142,9 @@ def _webhook_signature_valid(request, credentials):
     secret = (getattr(credentials, "meta_app_secret", "") or "").strip()
     if not secret:
         logger.error(
-            "WhatsApp webhook rejected: no meta_app_secret configured. "
-            "Set the App Secret on the WhatsApp credentials to enable delivery."
+            "WhatsApp number %s has no app secret, its messages are refused. "
+            "Set the App Secret on the WhatsApp credentials to enable delivery.",
+            credentials.pk,
         )
         return False
 
@@ -152,10 +156,48 @@ def _webhook_signature_valid(request, credentials):
     expected = hmac.new(
         secret.encode("utf-8"), request.body, hashlib.sha256
     ).hexdigest()
-    if not hmac.compare_digest(expected, header[len("sha256=") :].strip()):
-        logger.warning("WhatsApp webhook rejected: signature mismatch.")
+    if not matches_secret(expected, header[len("sha256=") :].strip()):
         return False
     return True
+
+
+def _receiving_credential(credentials, verified, value):
+    """
+    The saved number that a message was sent to: one whose app secret signed
+    the delivery. A delivery that names no number belongs to the only one.
+    """
+    number_id = str((value.get("metadata") or {}).get("phone_number_id") or "")
+    if not number_id and len(credentials) == 1:
+        return verified[0]
+    for credential in verified:
+        if number_id and credential.meta_phone_number_id.strip() == number_id:
+            return credential
+    return None
+
+
+def _serves(credential, credentials, employee):
+    """With several saved numbers each one serves the people of its companies."""
+    if len(credentials) == 1:
+        return True
+    company = employee.get_company() or Company.objects.filter(hq=True).first()
+    return bool(company) and credential.company_id.filter(pk=company.pk).exists()
+
+
+def _is_new_message(message):
+    """
+    Whether this message has to be handled: each one is handled once, and a
+    message older than WHATSAPP_MESSAGE_MAX_HOURS is not handled any more.
+    """
+    max_age = settings.WHATSAPP_MESSAGE_MAX_HOURS * 3600
+    message_id = str(message.get("id") or "")
+    sent_at = str(message.get("timestamp") or "")
+    if sent_at.isascii() and sent_at.isdigit() and len(sent_at) <= 15:
+        if time.time() - int(sent_at) > max_age:
+            logger.warning("WhatsApp message %s is too old, not handled.", message_id)
+            return False
+    digest = hashlib.sha256(message_id.encode("utf-8")).hexdigest()
+    # Kept a little longer than a message is accepted.
+    return cache.add(f"whatsapp-message-{digest}", 1, max_age + 3600)
 
 
 @csrf_exempt
@@ -171,136 +213,141 @@ def whatsapp(request):
         HttpResponse: A response indicating the status of the operation.
     """
     if request.method == "GET":
-        credentials = WhatsappCredientials.objects.first()
-        if not credentials:
-            return HttpResponse(status=403)
         token = request.GET.get("hub.verify_token")
         challenge = request.GET.get("hub.challenge")
-        if token == credentials.meta_webhook_token:
-            return HttpResponse(challenge, status=200)
+        if not any(
+            matches_secret(credential.meta_webhook_token, token)
+            for credential in WhatsappCredientials.objects.all()
+        ):
+            return HttpResponse(status=403)
+        return HttpResponse(challenge or "", content_type="text/plain")
 
     if request.method == "POST":
-        credentials = WhatsappCredientials.objects.first()
-        if not credentials or not _webhook_signature_valid(request, credentials):
+        credentials = list(WhatsappCredientials.objects.all())
+        verified = [
+            credential
+            for credential in credentials
+            if _webhook_signature_valid(request, credential)
+        ]
+        if not verified:
+            logger.warning("WhatsApp webhook rejected: no saved app secret matches.")
             return HttpResponse(status=403)
         try:
             data = json.loads(request.body)
-        except json.JSONDecodeError:
+        except ValueError:
             return HttpResponse(status=400)
-        if "object" in data and "entry" in data:
-            if data["object"] == "whatsapp_business_account":
-                for entry in data["entry"]:
-                    changes = entry.get("changes", [])[0]
-                    value = changes.get("value", {})
-
-                    if "messages" in value:
-                        try:
-                            metadata = value.get("metadata", {})
-                            contacts = value.get("contacts", [])[0]
-                            messages = value.get("messages", [])[0]
-
-                            message_id = messages.get("id")
-                            if message_id in processed_messages:
-                                continue
-
-                            processed_messages.add(message_id)
-
-                            profile_name = contacts.get("profile", {}).get("name")
-                            from_number = messages.get("from")
-                            # Everything below is for an employee who may
-                            # still sign in. Anybody else gets one short
-                            # answer, and Meta gets 200 so that it does not
-                            # deliver the message again.
-                            sender = employee_for_number(from_number)
-                            if sender is None:
-                                send_text_message(
-                                    from_number, refusal_for_number(from_number)
-                                )
-                                return HttpResponse("Message processed", status=200)
-                            text = messages.get("text", {}).get("body")
-                            type = messages.get("type", {})
-                            flow_response = (
-                                messages.get("interactive", {})
-                                .get("nfm_reply", {})
-                                .get("response_json", {})
-                            )
-
-                            if type == "interactive":
-                                flow_conversion(from_number, flow_response)
-                            if type == "button":
-                                text = messages.get("button", {}).get("text", {})
-
-                            text = clean_string(text)
-
-                            # Handle different messages based on cleaned text
-                            if text == "helloworld":
-                                send_template_message(from_number, "hello_world")
-                            elif text == "help":
-                                send_template_message(from_number, "help_text")
-                            elif text in ["asset", "assetrequest"]:
-                                send_flow_message(from_number, "asset")
-                            elif text in ["shift", "shiftrequest"]:
-                                send_flow_message(from_number, "shift")
-                            elif text in ["worktype", "worktyperequest"]:
-                                send_flow_message(from_number, "work_type")
-                            elif text in ["attendance", "attendancerequest"]:
-                                send_flow_message(from_number, "attendance")
-                            elif text in ["leave", "leaverequest"]:
-                                send_flow_message(from_number, "leave")
-                            elif text in ["reimbursement", "reimbursementrequest"]:
-                                send_flow_message(from_number, "reimbursement")
-                            elif text in ["bonus", "bonuspoint", "bonuspointredeem"]:
-                                send_flow_message(from_number, "bonus_point")
-                            elif text in [
-                                "hi",
-                                "hello",
-                                "goodmorning",
-                                "goodafternoon",
-                                "goodevening",
-                                "goodnight",
-                                "hlo",
-                            ]:
-                                send_template_message(from_number, "welcome_message")
-                            elif text == "image":
-                                try:
-                                    image_relative_url = sender.employee_profile.url
-                                    image_link = request.build_absolute_uri(
-                                        image_relative_url
-                                    )
-                                except Exception as e:
-                                    print(e)
-
-                                send_image_message(from_number, image_link)
-                            elif text == "document":
-                                try:
-                                    document_relative_url = sender.employee_profile.url
-                                    document_link = request.build_absolute_uri(
-                                        document_relative_url
-                                    )
-                                except Exception as e:
-                                    print(e)
-
-                                send_document_message(from_number, document_link)
-                            elif text == "string":
-                                send_text_message(
-                                    from_number, "test message", "test heading"
-                                )
-                            else:
-                                if text:
-                                    send_template_message(
-                                        from_number, "button_template"
-                                    )
-
-                        except KeyError as e:
-                            print(f"KeyError: {e}")
-                            return HttpResponse("Bad Request", status=400)
-                        except Exception as e:
-                            print(f"Unexpected error: {e}")
-                            return HttpResponse("Internal Server Error", status=500)
-
-                        return HttpResponse("Message processed", status=403)
+        if (
+            isinstance(data, dict)
+            and data.get("object") == "whatsapp_business_account"
+            and "entry" in data
+        ):
+            for value in _changes(data["entry"]):
+                credential = _receiving_credential(credentials, verified, value)
+                for message in value.get("messages") or []:
+                    if credential is None:
+                        logger.warning(
+                            "WhatsApp message for a number that is not saved here, "
+                            "not handled."
+                        )
+                        continue
+                    if not _is_new_message(message):
+                        continue
+                    # Meta gets 200 also after an error: it would deliver the
+                    # message again, and each message is handled once.
+                    try:
+                        _handle_message(request, credential, credentials, message)
+                    except Exception:
+                        logger.exception("A WhatsApp message could not be handled.")
+            return HttpResponse("Message processed", status=200)
 
     return HttpResponse("error", status=200)
+
+
+def _changes(entries):
+    """The content of each change of a delivery."""
+    for entry in entries or []:
+        for change in entry.get("changes") or []:
+            yield change.get("value") or {}
+
+
+def _handle_message(request, credential, credentials, message):
+    """Answer one message of an employee, or file the request it carries."""
+    from_number = message.get("from")
+    # Everything below is for an employee who may still sign in. Anybody else
+    # gets one short answer.
+    sender = employee_for_number(from_number)
+    if sender is None:
+        send_text_message(from_number, refusal_for_number(from_number))
+        return
+    if not _serves(credential, credentials, sender):
+        logger.warning(
+            "WhatsApp message of an employee of another company than the number "
+            "it was sent to, not handled."
+        )
+        return
+    text = message.get("text", {}).get("body")
+    type = message.get("type", {})
+    flow_response = (
+        message.get("interactive", {}).get("nfm_reply", {}).get("response_json", {})
+    )
+
+    if type == "interactive":
+        flow_conversion(from_number, flow_response)
+    if type == "button":
+        text = message.get("button", {}).get("text", {})
+
+    text = clean_string(text)
+
+    # Handle different messages based on cleaned text
+    if text == "helloworld":
+        send_template_message(from_number, "hello_world")
+    elif text == "help":
+        send_template_message(from_number, "help_text")
+    elif text in ["asset", "assetrequest"]:
+        send_flow_message(from_number, "asset")
+    elif text in ["shift", "shiftrequest"]:
+        send_flow_message(from_number, "shift")
+    elif text in ["worktype", "worktyperequest"]:
+        send_flow_message(from_number, "work_type")
+    elif text in ["attendance", "attendancerequest"]:
+        send_flow_message(from_number, "attendance")
+    elif text in ["leave", "leaverequest"]:
+        send_flow_message(from_number, "leave")
+    elif text in ["reimbursement", "reimbursementrequest"]:
+        send_flow_message(from_number, "reimbursement")
+    elif text in ["bonus", "bonuspoint", "bonuspointredeem"]:
+        send_flow_message(from_number, "bonus_point")
+    elif text in [
+        "hi",
+        "hello",
+        "goodmorning",
+        "goodafternoon",
+        "goodevening",
+        "goodnight",
+        "hlo",
+    ]:
+        send_template_message(from_number, "welcome_message")
+    elif text == "image":
+        try:
+            image_relative_url = sender.employee_profile.url
+            image_link = request.build_absolute_uri(image_relative_url)
+        except Exception as e:
+            logger.exception(e)
+
+        send_image_message(from_number, image_link)
+    elif text == "document":
+        try:
+            document_relative_url = sender.employee_profile.url
+            document_link = request.build_absolute_uri(document_relative_url)
+        except Exception as e:
+            logger.exception(e)
+
+        send_document_message(from_number, document_link)
+    elif text == "string":
+        send_text_message(from_number, "test message", "test heading")
+    else:
+        if text:
+            send_template_message(from_number, "button_template")
 
 
 @require_POST

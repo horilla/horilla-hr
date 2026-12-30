@@ -5,40 +5,47 @@ import subprocess
 logger = logging.getLogger(__name__)
 
 
-def dump_postgres_db(
-    db_name, username, output_file, password=None, host="localhost", port=5432
-):
-    # Set environment variable for the password if provided
-    if password:
-        os.environ["PGPASSWORD"] = password
-
-    # Construct the pg_dump command
-    dump_command = [
+def dump_command(db_name, username, host="localhost", port=5432):
+    """The pg_dump call, without the password: a command line is visible to all."""
+    return [
         "pg_dump",
         "-h",
-        host,
+        host or "localhost",
         "-p",
-        str(port),
+        str(port or 5432),
         "-U",
         username,
         "-F",
         "c",  # Custom format
-        "-f",
-        output_file,
         db_name,
     ]
 
-    try:
-        # Execute the pg_dump command
-        result = subprocess.run(
-            dump_command, check=True, text=True, capture_output=True
-        )
-    except subprocess.CalledProcessError as e:
-        # Swallowing this uploaded whatever stale backupdb.dump was on disk (or
-        # crashed on a missing file) while the job logged success.
-        logger.error("pg_dump failed (exit %s): %s", e.returncode, e.stderr)
-        raise
-    finally:
-        # Clean up the environment variable
-        if password:
-            del os.environ["PGPASSWORD"]
+
+def child_environment(**values):
+    """The environment of one child process; this process keeps its own."""
+    return {**os.environ, **{name: value for name, value in values.items() if value}}
+
+
+def dump_postgres_db(
+    db_name, username, output_file, password=None, host="localhost", port=5432
+):
+    # Only the owner of the process may read a copy of the database.
+    descriptor = os.open(output_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with open(descriptor, "wb") as target:
+        try:
+            subprocess.run(
+                dump_command(db_name, username, host, port),
+                check=True,
+                stdout=target,
+                stderr=subprocess.PIPE,
+                env=child_environment(PGPASSWORD=password),
+            )
+        except subprocess.CalledProcessError as e:
+            # Swallowing this uploaded whatever stale backupdb.dump was on disk (or
+            # crashed on a missing file) while the job logged success.
+            logger.error(
+                "pg_dump failed (exit %s): %s",
+                e.returncode,
+                (e.stderr or b"").decode("utf-8", "replace"),
+            )
+            raise

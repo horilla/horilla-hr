@@ -3,7 +3,8 @@ horilla_automation/methods/serialize.py
 """
 
 from django import forms
-from django.db import models
+
+from horilla_automations.methods.field_rules import is_secret_name
 
 
 def get_related_model_fields(model):
@@ -17,6 +18,8 @@ def get_related_model_fields(model):
 
     instant_form = _InstantModelForm()
     for field_name, field in instant_form.fields.items():
+        if is_secret_name(field_name):
+            continue
         field_info = {
             "name": field_name,
             "type": field.widget.__class__.__name__,
@@ -36,14 +39,18 @@ def get_related_model_fields(model):
     return fields
 
 
-def serialize_form(form, prefix=""):
+def serialize_form(form, prefix="", offers=None):
     """
-    serialize_form
+    The fields of a form, and of the records it points to, for the condition table.
+
+    ``offers`` is asked for the path of each field; a refused one is left out.
     """
     form_fields = form.fields
     form_structure = []
 
     for field_name, field in form_fields.items():
+        if is_secret_name(field_name):
+            continue
         field_structure = {
             "name": prefix + field_name,
             "type": field.widget.__class__.__name__,
@@ -62,13 +69,16 @@ def serialize_form(form, prefix=""):
             field_structure["options"] = [
                 {"value": str(key), "label": str(value)} for key, value in field.choices
             ]
-        form_structure.append(field_structure)
+        if not offers or offers(field_name):
+            form_structure.append(field_structure)
 
         if isinstance(field, forms.ModelChoiceField):
             related_model = field.queryset.model
             related_fields = get_related_model_fields(related_model)
             related_field_structures = []
             for related_field in related_fields:
+                if offers and not offers(f"{field_name}__{related_field['name']}"):
+                    continue
                 related_field_structure = {
                     "name": prefix + field_name + "__" + related_field["name"],
                     "type": related_field["type"],

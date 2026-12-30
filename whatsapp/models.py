@@ -4,23 +4,24 @@ from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
 from base.models import Company
+from horilla.encrypted_fields import EncryptedTextField
 from horilla.models import HorillaModel
 from horilla.secret_fields import SECRET_PLACEHOLDER
 from horilla_views.cbv_methods import render_template
 
 
 class WhatsappCredientials(HorillaModel):
-    meta_token = models.TextField()
+    meta_token = EncryptedTextField()
     meta_business_id = models.CharField(max_length=255)
     meta_phone_number_id = models.CharField(max_length=255)
     meta_phone_number = models.CharField(max_length=20)
     created_templates = models.BooleanField(default=False)
-    meta_webhook_token = models.CharField(
+    meta_webhook_token = EncryptedTextField(
         max_length=50,
         verbose_name="Webhook Token",
         help_text=_("This token is used to connect webhook to the server"),
     )
-    meta_app_secret = models.CharField(
+    meta_app_secret = EncryptedTextField(
         max_length=255,
         blank=True,
         default="",

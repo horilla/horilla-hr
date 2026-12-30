@@ -17,6 +17,7 @@ from horilla.decorators import (
     permission_required,
 )
 from horilla.http.response import HorillaRedirect
+from horilla_automations.methods.field_rules import author_may_compare, author_may_send
 from horilla_automations.methods.methods import (
     clear_refresh_pending,
     generate_choices,
@@ -62,12 +63,20 @@ def get_to_field(request):
             model = model_class
             fields = "__all__"
 
-    serialized_form = serialize_form(InstantModelForm(), "automation_multiple_")
+    serialized_form = serialize_form(
+        InstantModelForm(),
+        "automation_multiple_",
+        offers=lambda path: author_may_compare(model_class, path, request.user),
+    )
 
     return JsonResponse(
         {
             "choices": to_fields,
-            "mail_details_choice": mail_details_choice,
+            "mail_details_choice": [
+                choice
+                for choice in mail_details_choice
+                if author_may_send(model_class, choice[0], request.user)
+            ],
             "serialized_form": serialized_form,
         }
     )

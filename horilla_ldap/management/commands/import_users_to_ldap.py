@@ -1,7 +1,8 @@
 from django.core.management.base import BaseCommand
-from ldap3 import ALL, ALL_ATTRIBUTES, Connection, Server
+from ldap3 import ALL, ALL_ATTRIBUTES, Connection, Server, Tls
 
 from employee.models import Employee
+from horilla_ldap.connection import escape_filter, escape_name, server_tls
 from horilla_ldap.models import LDAPSettings
 
 
@@ -30,7 +31,7 @@ class Command(BaseCommand):
             return
 
         # Connect to the LDAP server
-        server = Server(ldap_server, get_info=ALL)
+        server = Server(ldap_server, get_info=ALL, tls=server_tls(Tls, ldap_server))
 
         try:
             conn = Connection(server, bind_dn, bind_password, auto_bind=True)
@@ -47,7 +48,8 @@ class Command(BaseCommand):
                     )
                     continue
 
-                dn = f"uid={user.employee_user_id.username},{base_dn}"
+                username = user.employee_user_id.username
+                dn = f"uid={escape_name(username)},{base_dn}"
 
                 if user.employee_last_name is None:
                     user.employee_last_name = " "
@@ -57,7 +59,7 @@ class Command(BaseCommand):
                     "givenName": user.employee_first_name or "",
                     "sn": user.employee_last_name or "",
                     "cn": f"{user.employee_first_name} {user.employee_last_name}",
-                    "uid": user.employee_user_id.username,
+                    "uid": username,
                     "telephoneNumber": user.phone or "",
                     # No userPassword is set on purpose: passwords must never be
                     # derived from employee data. The entry cannot bind until a
@@ -69,7 +71,7 @@ class Command(BaseCommand):
                 # Check if the user already exists in LDAP
                 conn.search(
                     base_dn,
-                    f"(uid={user.employee_user_id.username})",
+                    f"(uid={escape_filter(username)})",
                     attributes=ALL_ATTRIBUTES,
                 )
 

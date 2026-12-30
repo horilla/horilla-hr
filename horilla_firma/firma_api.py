@@ -647,14 +647,17 @@ def verify_signature_header(header, raw_body, secret, now=None):
     if not secret or not header:
         return "invalid"
     timestamp, signatures = _parse_signature_header(header)
-    if not timestamp or not timestamp.isdigit() or not signatures:
+    # A Unix time has ten digits; anything that is not one is no valid header.
+    if not re.fullmatch(r"[0-9]{1,15}", timestamp or "") or not signatures:
         return "invalid"
     if isinstance(raw_body, str):
         raw_body = raw_body.encode("utf-8")
     signed = timestamp.encode("ascii") + b"." + raw_body
     expected = hmac.new(secret.encode("utf-8"), signed, hashlib.sha256).hexdigest()
     if not any(
-        hmac.compare_digest(expected, candidate.strip().lower())
+        hmac.compare_digest(
+            expected.encode("ascii"), candidate.strip().lower().encode("utf-8")
+        )
         for candidate in signatures
     ):
         return "invalid"

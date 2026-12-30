@@ -73,7 +73,7 @@ def start_automation():
     Automation signals
     """
     from base.models import HorillaMailTemplate
-    from horilla_automations.methods.methods import get_model_class, split_query_string
+    from horilla_automations.methods.methods import get_model_class, split_condition
     from horilla_automations.models import MailAutomation
 
     @receiver(post_delete, sender=MailAutomation)
@@ -167,11 +167,7 @@ def start_automation():
         automations = MailAutomation.objects.filter(is_active=True)
         for automation in automations:
 
-            condition_querystring = automation.condition_querystring.replace(
-                "automation_multiple_", ""
-            )
-
-            query_strings = split_query_string(condition_querystring)
+            query_strings = split_condition(automation.condition_querystring)
 
             model_path = automation.model
             model_class = get_model_class(model_path)
@@ -325,6 +321,35 @@ def start_automation():
     start_connection()
 
 
+REPORTED_FIELDS = set()
+
+
+def report_guarded_field(automation, model, path):
+    """
+    An automation saved earlier may use a pay, bank or payroll field although its
+    author may not read it. It keeps working; the log names it once per process.
+    """
+    from horilla_auth.models import HorillaUser
+    from horilla_automations.methods.field_rules import permissions_to_read
+
+    permissions = permissions_to_read(model, path)
+    if not permissions or (automation.pk, path) in REPORTED_FIELDS:
+        return
+    author_id = automation.modified_by_id or automation.created_by_id
+    author = HorillaUser.objects.filter(pk=author_id).first() if author_id else None
+    if author is not None and author.has_perms(permissions):
+        return
+    REPORTED_FIELDS.add((automation.pk, path))
+    logger.warning(
+        "Automation '%s' uses the field '%s', and the person who saved it is "
+        "unknown or may not read that field (%s). It keeps running; check whether "
+        "it is still wanted.",
+        automation.title,
+        path,
+        ", ".join(permissions),
+    )
+
+
 def send_automated_mail(
     request,
     created,
@@ -333,8 +358,24 @@ def send_automated_mail(
     instance,
     previous_instance,
 ):
-    from horilla_automations.methods.methods import evaluate_condition, operator_map
+    from horilla_automations.methods.field_rules import may_compare_field
+    from horilla_automations.methods.methods import (
+        compared_fields,
+        evaluate_condition,
+        operator_map,
+    )
     from horilla_views.templatetags.generic_template_filters import getattribute
+
+    for path in compared_fields(query_strings):
+        if not may_compare_field(type(instance), path):
+            logger.error(
+                "Automation '%s' sends nothing: its condition uses the field '%s', "
+                "which is not available to automations. Edit the automation.",
+                automation.title,
+                path,
+            )
+            return
+        report_guarded_field(automation, type(instance), path)
 
     applicable = False
     and_exists = False
@@ -406,6 +447,11 @@ def send_mail(request, automation, instance):
     from base.backends import ConfiguredEmailBackend
     from base.methods import eval_validate, mail_document
     from employee.models import Employee
+    from horilla_automations.methods.field_rules import (
+        is_record,
+        may_send_field,
+        may_send_to,
+    )
     from horilla_automations.methods.methods import (
         get_model_class,
         get_related_field_model,
@@ -438,6 +484,17 @@ def send_mail(request, automation, instance):
             return
         instance = refreshed
 
+    if not may_send_field(type(instance), automation.mail_details):
+        logger.error(
+            "Automation '%s' sends nothing: its mail details '%s' are not available "
+            "to mails. Edit the automation and select another value.",
+            automation.title,
+            automation.mail_details,
+        )
+        return
+    if not is_record(automation.mail_details):
+        report_guarded_field(automation, type(instance), automation.mail_details)
+
     pk_or_text = getattribute(instance, automation.mail_details)
     model_class = get_model_class(automation.model)
     model_class = get_related_field_model(model_class, automation.mail_details)
@@ -446,6 +503,14 @@ def send_mail(request, automation, instance):
         context_instance = model_class.objects.filter(pk=pk_or_text).first()
 
     for mapping in eval_validate(automation.mail_to):
+        if not may_send_to(type(instance), mapping):
+            logger.error(
+                "Automation '%s': the recipient '%s' is skipped, it is not the mail "
+                "address of a person. Edit the automation.",
+                automation.title,
+                mapping,
+            )
+            continue
         result = getattribute(instance, mapping)
         if isinstance(result, list):
             to_emails.extend(result)
