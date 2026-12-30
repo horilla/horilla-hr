@@ -220,6 +220,8 @@ COMMAS_PER_COLUMN = 20
 MORE_ELEMENTS = 100_000
 # Elements in the workbook, its relationships and its list of parts.
 MOST_ENTRIES = 100_000
+# Worksheets in one workbook.
+MOST_SHEETS = 300
 
 _CONTENT_TYPES = "[Content_Types].xml"
 # With the separator of the parser: an element is called "namespace name".
@@ -399,7 +401,12 @@ def _worksheet_parts(archive, names):
     _check_entries(archive, get_rels_path(workbook))
     parser = WorkbookParser(archive, workbook, keep_links=False)
     parser.parse()
-    sheets = {relation.target for _sheet, relation in parser.find_sheets()} & names
+    targets = [relation.target for _sheet, relation in parser.find_sheets()]
+    sheets = set(targets)
+    # openpyxl reads a part again for every entry that names it.
+    if len(targets) > MOST_SHEETS or len(sheets) < len(targets):
+        raise UploadRefused(SHEET_UNREADABLE)
+    sheets &= names
 
     others = {ARC_CORE, ARC_CUSTOM, ARC_STYLE}
     others |= {name for name in names if name.endswith(".rels")}
@@ -490,17 +497,14 @@ def csv_text(file, errors="ignore"):
         text = file.read().decode("utf-8", errors=errors)
     except UnicodeDecodeError as error:
         raise UploadRefused(SHEET_UNREADABLE) from error
-    # A quote right after the byte order mark would not be seen as a quote.
-    text = text.removeprefix("\ufeff")
+    # A quote right after a byte order mark would not be seen as a quote.
+    text = text.lstrip("\ufeff")
     _check_csv(text)
     return text
 
 
 def sheet_content(file):
-    """
-    The bytes of an uploaded .xlsx file, checked. For a reader of its own, which
-    should open them with `read_only=True` and take the rows from `worksheet_rows`.
-    """
+    """The bytes of an uploaded .xlsx file, checked."""
     check_size(file, "HORILLA_MAX_SHEET_MB")
     file.seek(0)
     content = file.read()
@@ -510,11 +514,27 @@ def sheet_content(file):
     return content
 
 
+def open_workbook(file):
+    """
+    An uploaded .xlsx file as a workbook of openpyxl, checked. For a page that
+    reads the cells itself: it takes the rows of a sheet from `worksheet_rows`.
+    """
+    from openpyxl import load_workbook
+
+    content = sheet_content(file)
+    try:
+        # The links to other files are not checked, so they are not read either.
+        return load_workbook(
+            io.BytesIO(content), read_only=True, data_only=True, keep_links=False
+        )
+    except Exception as error:  # noqa: BLE001 - whatever openpyxl says about it
+        raise UploadRefused(SHEET_UNREADABLE) from error
+
+
 def worksheet_rows(sheet):
     """
-    The rows of a worksheet that was opened with `read_only=True`, as tuples of
-    values without the empty cells at the end. Empty rows after the last value
-    are left out. Raises `UploadRefused` at the limits of a sheet.
+    The rows of a worksheet from `open_workbook`, as tuples of values without
+    the empty cells at the end. Empty rows after the last value are left out. Raises `UploadRefused` at the limits of a sheet.
     """
     # The size a sheet says about itself is not checked.
     sheet.reset_dimensions()
@@ -557,6 +577,5 @@ def read_sheet(file, is_csv=None, **options):
         table = reader(io.BytesIO(content), **options)
     except Exception as error:  # noqa: BLE001 - whatever pandas says about the file
         raise UploadRefused(SHEET_UNREADABLE) from error
-    if len(table) > limit("HORILLA_MAX_SHEET_ROWS"):
-        raise _sheet_too_large()
+    _check_table(len(table) + 1, len(table.columns))
     return table

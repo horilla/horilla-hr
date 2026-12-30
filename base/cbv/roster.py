@@ -47,7 +47,7 @@ from horilla.decorators import hx_request_required, manager_can_enter
 from horilla.export_safety import safe_cell
 from horilla.filters import filter_name_or_badge_terms
 from horilla.methods import handle_no_permission
-from horilla.upload_limits import UploadRefused, sheet_content, worksheet_rows
+from horilla.upload_limits import UploadRefused, open_workbook, worksheet_rows
 from horilla.week import week_start
 from horilla_views.cbv_methods import WEEK, login_required, paginator_qry
 from horilla_views.generic.cbv.views import HorillaCardView, HorillaNavView
@@ -1088,8 +1088,6 @@ class RosterImportView(View):
     def post(self, request, *args, **kwargs):
         from datetime import datetime as dt
 
-        import openpyxl
-
         from base.models import EmployeeShift
         from employee.models import Employee
 
@@ -1100,10 +1098,7 @@ class RosterImportView(View):
             return self._form_error(request, _("Please upload a valid .xlsx file."))
 
         try:
-            wb = openpyxl.load_workbook(
-                io.BytesIO(sheet_content(uploaded)), data_only=True, read_only=True
-            )
-            grid = list(worksheet_rows(wb.active))
+            grid = list(worksheet_rows(open_workbook(uploaded).active))
         except UploadRefused as refused:
             return self._form_error(request, str(refused))
         except Exception:

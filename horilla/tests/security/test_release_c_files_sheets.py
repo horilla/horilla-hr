@@ -204,12 +204,13 @@ SHEET_1 = "xl/worksheets/sheet1.xml"
 def changed(content, edit=None, extra=None, **edits):
     """
     An .xlsx file with other XML for its first worksheet and with more parts.
-    `edits` change the workbook and its relationships.
+    `edits` change the workbook, its relationships and the list of parts.
     """
     changes = {
         SHEET_1: edit,
         "xl/workbook.xml": edits.get("workbook"),
         "xl/_rels/workbook.xml.rels": edits.get("relations"),
+        "[Content_Types].xml": edits.get("types"),
     }
     stream = io.BytesIO()
     with zipfile.ZipFile(io.BytesIO(content)) as old:
@@ -458,8 +459,83 @@ class EarlyCheckTests(SimpleTestCase):
             self.assertEqual(table["name"][0], "a, b")
         self.refused(b'"a\n"' + b",b" * 30 + b"\n1\n", "a.csv")
         self.refused(b'\xef\xbb\xbf"a\n","b"' + b"\n1" * 60, "a.csv")
+        for marks in range(4):
+            self.refused(
+                b"\xef\xbb\xbf" * marks + b'"a\n"b"\n' + b"x\n" * 100 + b'"\n', "a.csv"
+            )
         self.refused(b"," * 1000, "a.csv")
         self.refused(b'"' + b"x" * 200_000 + b'"\n', "a.csv", text="could not be read")
+
+    def test_a_part_is_named_by_one_entry(self):
+        def entries(count):
+            return lambda xml: re.sub(
+                r"<sheet [^>]*/>",
+                lambda entry: "".join(
+                    entry[0]
+                    .replace('name="Sheet"', f'name="S{number}"')
+                    .replace('sheetId="1"', f'sheetId="{number}"')
+                    for number in range(1, count + 1)
+                ),
+                xml,
+            )
+
+        self.assertEqual(len(self.read(changed(workbook(), workbook=entries(1)))), 1)
+        self.refused(changed(workbook(), workbook=entries(2)), text="could not be read")
+        book = Workbook()
+        for number in range(4):
+            book.create_sheet(f"More {number}")
+        stream = io.BytesIO()
+        book.save(stream)
+        self.assertEqual(len(self.read(stream.getvalue())), 0)
+        with patch("horilla.upload_limits.MOST_SHEETS", 4):
+            self.refused(stream.getvalue(), text="could not be read")
+
+    def test_a_link_to_another_file_is_not_opened(self):
+        from horilla.upload_limits import open_workbook, worksheet_rows
+
+        main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+        office = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+        package = "http://schemas.openxmlformats.org/package/2006/relationships"
+        link = (
+            f'<externalLink xmlns="{main}"><externalBook xmlns:r="{office}" '
+            'r:id="rId1"><sheetNames><sheetName val="a"/></sheetNames><sheetDataSet>'
+            '<sheetData sheetId="0"><row r="900000"><cell r="A900000"><v>1</v></cell>'
+            "</row></sheetData></sheetDataSet></externalBook></externalLink>"
+        )
+        part = "xl/externalLinks/externalLink1.xml"
+        kind = "application/vnd.openxmlformats-officedocument.spreadsheetml"
+        content = changed(
+            workbook(rows=3),
+            extra={
+                part: link,
+                "xl/externalLinks/_rels/externalLink1.xml.rels": (
+                    f'<Relationships xmlns="{package}"><Relationship Id="rId1" '
+                    f'Type="{office}/externalLinkPath" Target="other.xlsx" '
+                    'TargetMode="External"/></Relationships>'
+                ),
+            },
+            types=lambda xml: xml.replace(
+                "</Types>",
+                f'<Override PartName="/{part}" ContentType="{kind}.externalLink+xml"/>'
+                "</Types>",
+            ),
+            workbook=lambda xml: xml.replace(
+                "</sheets>",
+                "</sheets><externalReferences>"
+                + f'<externalReference xmlns:r="{office}" r:id="rId77"/>' * 3
+                + "</externalReferences>",
+            ),
+            relations=lambda xml: xml.replace(
+                "</Relationships>",
+                f'<Relationship Id="rId77" Type="{office}/externalLink" '
+                f'Target="/{part}"/></Relationships>',
+            ),
+        )
+        self.assertEqual(self.read(content).shape, (2, 3))
+        with patch("openpyxl.reader.workbook.read_external_link") as opened:
+            book = open_workbook(upload(content))
+            self.assertEqual(len(list(worksheet_rows(book.active))), 3)
+        opened.assert_not_called()
 
     def test_a_large_second_worksheet(self):
         book = Workbook()
@@ -515,13 +591,18 @@ class ComparisonTests(SimpleTestCase):
         compared = 0
         for _index in range(2500):
             length = draw.randint(1, 24)
-            content = "".join(draw.choice('",\r\n a1\t\xe9') for _ in range(length))
-            content = content.encode(draw.choice(["utf-8", "utf-8", "cp1252"]))
-            text = content.decode("utf-8", errors="ignore")
+            content = "\ufeff" * draw.choice([0, 0, 0, 1, 2, 3]) + "".join(
+                draw.choice('",\r\n a1\t\xe9') for _ in range(length)
+            )
+            content = content.encode(
+                draw.choice(["utf-8", "utf-8", "cp1252"]), "ignore"
+            )
+            # The text that is handed on, for a reader of either kind.
+            text = csv_text(upload(content, "a.csv"))
             rows = list(csv.reader(io.StringIO(text, newline=None)))
             sizes = [(len(rows), max(map(len, rows), default=0))]
             try:
-                sizes.append(pd.read_csv(io.BytesIO(content), header=None).shape)
+                sizes.append(pd.read_csv(io.BytesIO(text.encode()), header=None).shape)
             except Exception:  # noqa: BLE001 - no table, nothing to compare
                 pass
             for size in sizes:
@@ -595,13 +676,10 @@ class SheetRowsTests(SimpleTestCase):
     """The rows for a page that reads the worksheet itself."""
 
     def rows(self, content):
-        from openpyxl import load_workbook
+        from horilla.upload_limits import open_workbook, worksheet_rows
 
-        from horilla.upload_limits import worksheet_rows
-
-        return list(
-            worksheet_rows(load_workbook(io.BytesIO(content), read_only=True).active)
-        )
+        with patch("horilla.upload_limits._check_workbook"):
+            return list(worksheet_rows(open_workbook(upload(content)).active))
 
     def test_rows_without_the_empty_end(self):
         content = changed(

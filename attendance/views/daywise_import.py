@@ -26,7 +26,7 @@ from base.methods import filtersubordinatesemployeemodel
 from employee.models import Employee
 from horilla.decorators import login_required, manager_can_enter
 from horilla.export_safety import safe_cell
-from horilla.upload_limits import UploadRefused, sheet_content, worksheet_rows
+from horilla.upload_limits import UploadRefused, open_workbook, worksheet_rows
 
 SHEET = "Day-Wise"
 GUIDE = "How To Fill This In"
@@ -400,11 +400,8 @@ def _guide(book, fmt):
 
 def _read(upload):
     """``(employee_ids, dates, {(employee_id, date): code})`` from an uploaded sheet, or None when it is not one."""
-    from openpyxl import load_workbook
-
-    content = sheet_content(upload)
+    book = open_workbook(upload)
     try:
-        book = load_workbook(io.BytesIO(content), data_only=True, read_only=True)
         sheet = book[SHEET] if SHEET in book.sheetnames else book.worksheets[0]
         grid = list(worksheet_rows(sheet))
     except UploadRefused:
