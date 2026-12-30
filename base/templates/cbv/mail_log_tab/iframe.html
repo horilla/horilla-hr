@@ -41,9 +41,7 @@ The mail is shown in a frame of its own origin that runs no scripts.
     if (logBody.trim().length > 0) {
       content = '<div class="oh-modal__dialog-body">' + logBody + '</div>';
     } else {
-      var subjectNode = document.createElement('div');
-      subjectNode.textContent = logSubject;
-      content = '<div class="oh-modal__dialog-title" style="padding:25px;">' + subjectNode.innerHTML + '</div>';
+      content = '<div class="oh-modal__dialog-title" style="padding:25px;">' + escHtml(logSubject) + '</div>';
     }
     iframe.srcdoc = content;
 </script>

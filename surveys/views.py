@@ -339,6 +339,7 @@ def results_tab(request, pk):
         return denied
     department = request.GET.get("department") or None
     total, results = _results(survey, department)
+    waiting = survey.waiting_message()
     from base.models import Department
 
     return render(
@@ -348,12 +349,12 @@ def results_tab(request, pk):
             "survey": survey,
             "total": total,
             "results": results,
-            "waiting": survey.waiting_message(),
+            "waiting": waiting,
             "departments": Department.objects.all() if not survey.is_anonymous else [],
             "department": department,
-            # An anonymous survey has nothing to export before the first group.
+            # The export refuses while every answer still waits for its group.
             "can_export": export_access_granted(request, Survey)
-            and (total or not survey.is_anonymous),
+            and (total or not waiting),
             "chart_data": json.dumps(
                 [
                     {
