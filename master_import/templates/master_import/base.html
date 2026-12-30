@@ -204,7 +204,7 @@
   {% endif %}
 
   {% for message in messages %}
-    <div class="mi__alert {% if message.tags == 'error' %}mi__alert--bad{% else %}mi__alert--ok{% endif %}">{{ message }}</div>
+    <div class="mi__alert {% if message.level >= 40 %}mi__alert--bad{% else %}mi__alert--ok{% endif %}">{{ message }}</div>
   {% endfor %}
 
   {% block mi_body %}{% endblock %}
