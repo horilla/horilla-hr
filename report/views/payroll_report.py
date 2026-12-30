@@ -14,14 +14,17 @@ if apps.is_installed("payroll"):
     from horilla.decorators import login_required
     from payroll.filters import PayslipFilter
     from payroll.models.models import Payslip
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
+        may_filter_by,
+        shows_contacts,
+        without_contacts,
+    )
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
-    )
-    from report.data_permissions import (
-        explorer_data_required,
-        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -239,6 +242,8 @@ if apps.is_installed("payroll"):
             connector = row.get("connector") or "and"
             if not field or not operator:
                 continue
+            if not may_filter_by(request.user, field):
+                continue
             row_qs = _apply_dynamic_filter_row(
                 base_qs, model_type, field, operator, value
             )
@@ -283,7 +288,7 @@ if apps.is_installed("payroll"):
             return JsonResponse({"options": options})
 
         path = DYNAMIC_FILTER_FIELD_PATHS.get(model_type, {}).get(field)
-        if not path:
+        if not path or not may_filter_by(request.user, field):
             return JsonResponse({"options": []})
 
         values = qs.exclude(**{f"{path}__isnull": True})
@@ -323,6 +328,7 @@ if apps.is_installed("payroll"):
             {
                 "company": company,
                 "allowed_models": request.report_allowed_models,
+                "shows_contacts": shows_contacts(request.user),
                 "f": filter_form,
                 "export_access_map": export_access_map,
             },
@@ -673,4 +679,4 @@ if apps.is_installed("payroll"):
         else:
             data_list = []
 
-        return pivot_json_with_meta(data_list)
+        return pivot_json_with_meta(without_contacts(request.user, data_list))

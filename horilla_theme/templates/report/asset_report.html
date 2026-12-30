@@ -667,7 +667,7 @@
 
                     // Initialize pivot table with Plotly enabled
                 $("#pivot-container").pivotUI(data, {
-                    rows: ["Asset Name","Category","Serial No.","Batch Number","Status","Asset Cost","Asset User","Phone"],
+                    rows: ["Asset Name","Category","Serial No.","Batch Number","Status","Asset Cost","Asset User"{% if shows_contacts %},"Phone"{% endif %}],
                     cols: [],
                     aggregatorName: "Count",
                     rendererName: "Table", // Default view as Table
@@ -711,7 +711,7 @@
 
                 // Initialize pivot table with Plotly enabled
                 $("#pivot-container").pivotUI(data, {
-                    rows: ["Asset Name","Category","Serial No.","Batch Number","Status","Asset Cost","Asset User","Phone"],
+                    rows: ["Asset Name","Category","Serial No.","Batch Number","Status","Asset Cost","Asset User"{% if shows_contacts %},"Phone"{% endif %}],
                     cols: [],
                     aggregatorName: "Count",
                     rendererName: "Table", // Default view as Table
@@ -1243,8 +1243,10 @@
             { value: "expiry_date", label: "{% trans 'Warranty Expiry Date'|escapejs %}", type: "date" },
             { value: "asset_user", label: "{% trans 'Asset User'|escapejs %}", type: "dropdown" },
             { value: "badge_id", label: "{% trans 'Asset User Badge ID'|escapejs %}", type: "dropdown" },
+            {% if shows_contacts %}
             { value: "email", label: "{% trans 'Email'|escapejs %}", type: "dropdown" },
             { value: "phone", label: "{% trans 'Phone'|escapejs %}", type: "dropdown" },
+            {% endif %}
             { value: "gender", label: "{% trans 'Gender'|escapejs %}", type: "dropdown" },
             { value: "department", label: "{% trans 'Department'|escapejs %}", type: "dropdown" },
             { value: "job_position", label: "{% trans 'Job Position'|escapejs %}", type: "dropdown" },

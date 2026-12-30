@@ -1334,8 +1334,10 @@
                 { value: "work_type", label: "{% trans 'Work Type'|escapejs %}", type: "dropdown" },
                 { value: "badge_id", label: "{% trans 'Badge ID'|escapejs %}", type: "dropdown" },
                 { value: "gender", label: "{% trans 'Gender'|escapejs %}", type: "dropdown" },
+                {% if shows_contacts %}
                 { value: "email", label: "{% trans 'Email'|escapejs %}", type: "dropdown" },
                 { value: "phone", label: "{% trans 'Phone'|escapejs %}", type: "dropdown" },
+                {% endif %}
                 { value: "experience", label: "{% trans 'Experience'|escapejs %}", type: "number" },
                 { value: "start_date", label: "{% trans 'Start Date'|escapejs %}", type: "date" },
                 { value: "end_date", label: "{% trans 'End Date'|escapejs %}", type: "date" },
@@ -1354,8 +1356,10 @@
                 { value: "work_type", label: "{% trans 'Work Type'|escapejs %}", type: "dropdown" },
                 { value: "badge_id", label: "{% trans 'Badge ID'|escapejs %}", type: "dropdown" },
                 { value: "gender", label: "{% trans 'Gender'|escapejs %}", type: "dropdown" },
+                {% if shows_contacts %}
                 { value: "email", label: "{% trans 'Email'|escapejs %}", type: "dropdown" },
                 { value: "phone", label: "{% trans 'Phone'|escapejs %}", type: "dropdown" },
+                {% endif %}
                 { value: "experience", label: "{% trans 'Experience'|escapejs %}", type: "number" },
                 { value: "available_days", label: "{% trans 'Available Days'|escapejs %}", type: "number" },
                 { value: "carryforward_days", label: "{% trans 'Carryforward Days'|escapejs %}", type: "number" },

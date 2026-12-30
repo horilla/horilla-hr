@@ -17,7 +17,7 @@ from functools import wraps
 
 from django.apps import apps
 
-from horilla.company_scope import work_where_held
+from horilla.company_scope import holds_everywhere, work_where_held
 from horilla.methods import handle_no_permission
 
 # The most rows one drill-down request returns, whatever the request asks for.
@@ -204,6 +204,35 @@ def opens_any_report(user) -> bool:
     ) or any(
         allowed_explorer_models(user, explorer) for explorer in EXPLORER_PERMISSIONS
     )
+
+
+# Phone number and e-mail address of an employee: columns of the pivots and fields of
+# the Filters panel.
+CONTACT_COLUMNS = ("Email", "Phone")
+CONTACT_FIELDS = ("email", "phone")
+
+
+def shows_contacts(user) -> bool:
+    """
+    Whether the explorers of other records (attendance, leave, payroll, assets) may show
+    the contact data of employees: for a user who may view employees, in every company
+    the request reads.
+    """
+    return holds_everywhere(user, "employee.view_employee")
+
+
+def without_contacts(user, rows: list[dict]) -> list[dict]:
+    """The rows of a pivot, without the contact columns unless ``user`` may see them."""
+    if not shows_contacts(user):
+        for row in rows:
+            for column in CONTACT_COLUMNS:
+                row.pop(column, None)
+    return rows
+
+
+def may_filter_by(user, field) -> bool:
+    """A filter on a column that is not shown would still tell its values."""
+    return field not in CONTACT_FIELDS or shows_contacts(user)
 
 
 def explorer_data_required(explorer: str):

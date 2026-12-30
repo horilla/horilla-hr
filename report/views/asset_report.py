@@ -11,14 +11,17 @@ if apps.is_installed("asset"):
     from base.methods import has_export_access
     from base.models import Company
     from horilla.decorators import login_required
+    from report.data_permissions import (
+        explorer_data_required,
+        explorer_page_required,
+        may_filter_by,
+        shows_contacts,
+        without_contacts,
+    )
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
-    )
-    from report.data_permissions import (
-        explorer_data_required,
-        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 
@@ -196,6 +199,8 @@ if apps.is_installed("asset"):
             connector = row.get("connector") or "and"
             if not field or not operator:
                 continue
+            if not may_filter_by(request.user, field):
+                continue
             row_qs = _apply_dynamic_filter_row(base_qs, field, operator, value)
             if row_qs is base_qs:
                 continue
@@ -231,7 +236,7 @@ if apps.is_installed("asset"):
             return JsonResponse({"options": options})
 
         path = DYNAMIC_FILTER_FIELD_PATHS.get(field)
-        if not path:
+        if not path or not may_filter_by(request.user, field):
             return JsonResponse({"options": []})
 
         values = qs.exclude(**{f"{path}__isnull": True})
@@ -256,6 +261,7 @@ if apps.is_installed("asset"):
             {
                 "company": company,
                 "allowed_models": request.report_allowed_models,
+                "shows_contacts": shows_contacts(request.user),
                 "export_access": has_export_access(request, Asset),
             },
         )
@@ -375,4 +381,4 @@ if apps.is_installed("asset"):
             }
             for item in data
         ]
-        return pivot_json_with_meta(data_list)
+        return pivot_json_with_meta(without_contacts(request.user, data_list))
