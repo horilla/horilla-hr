@@ -1,5 +1,6 @@
 import inspect
 import json
+import logging
 from datetime import datetime
 
 import requests
@@ -55,6 +56,9 @@ def get_meta_url(id, service):
     return f"https://graph.facebook.com/v24.0/{id}/{service}"
 
 
+logger = logging.getLogger(__name__)
+
+REQUEST_FAILED = _("The request could not be created. Please contact HR.")
 NOT_AN_ACTIVE_EMPLOYEE = "This number does not belong to an active employee."
 SHARED_NUMBER = _(
     "This number is saved for more than one employee. Ask HR to correct it."
@@ -617,8 +621,10 @@ def create_request(
     try:
         function = inspect.unwrap(view_function)
         _response = function(request=request)
-    except Exception as e:
-        message = f"Error in {view_function.__name__}: {e}"
+    except Exception:
+        # The cause is for the log, not for the sender.
+        logger.exception("Error in %s", view_function.__name__)
+        message = str(REQUEST_FAILED)
 
     return message
 
@@ -917,7 +923,7 @@ def get_whatsapp_media_file(media_id, file_name, token):
         file = download_whatsapp_media(media_url, file_name, token)
         return file
     else:
-        print(f"Failed to fetch media: {response.text}")
+        logger.warning("Failed to fetch media: %s", response.status_code)
         return None
 
 
@@ -943,7 +949,7 @@ def download_whatsapp_media(media_url, file_name, token):
         file_content.name = file_name
         return file_content
     else:
-        print(f"Failed to download media: {response.status_code}")
+        logger.warning("Failed to download media: %s", response.status_code)
         return None
 
 
