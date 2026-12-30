@@ -31,12 +31,13 @@ class SendMailMissingInstanceTests(TestCase):
     def _automation(self):
         """A stand-in for MailAutomation.
 
-        send_mail only reaches automation.method_title before the early
-        return under test, so a stub keeps the test focused on the re-read
-        rather than on building a valid automation row.
+        send_mail only reads method_title and mail_details before the points
+        under test, so a stub keeps the test focused on the re-read rather
+        than on building a valid automation row.
         """
         automation = MagicMock()
         automation.method_title = "race_probe"
+        automation.mail_details = "employee_id__pk"
         return automation
 
     def test_deleted_instance_returns_quietly(self):

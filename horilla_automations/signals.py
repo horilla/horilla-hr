@@ -333,8 +333,20 @@ def send_automated_mail(
     instance,
     previous_instance,
 ):
+    from horilla_automations.methods.field_rules import may_compare_field
     from horilla_automations.methods.methods import evaluate_condition, operator_map
     from horilla_views.templatetags.generic_template_filters import getattribute
+
+    for condition in query_strings:
+        compared = condition.getlist("condition")[:1]
+        if compared and not may_compare_field(type(instance), compared[0]):
+            logger.error(
+                "Automation '%s' sends nothing: its condition uses the field '%s', "
+                "which is not available to automations. Edit the automation.",
+                automation.title,
+                compared[0],
+            )
+            return
 
     applicable = False
     and_exists = False
@@ -406,6 +418,7 @@ def send_mail(request, automation, instance):
     from base.backends import ConfiguredEmailBackend
     from base.methods import eval_validate, mail_document
     from employee.models import Employee
+    from horilla_automations.methods.field_rules import may_send_field
     from horilla_automations.methods.methods import (
         get_model_class,
         get_related_field_model,
@@ -437,6 +450,15 @@ def send_mail(request, automation, instance):
             )
             return
         instance = refreshed
+
+    if not may_send_field(type(instance), automation.mail_details):
+        logger.error(
+            "Automation '%s' sends nothing: its mail details '%s' are not available "
+            "to mails. Edit the automation and select another value.",
+            automation.title,
+            automation.mail_details,
+        )
+        return
 
     pk_or_text = getattribute(instance, automation.mail_details)
     model_class = get_model_class(automation.model)

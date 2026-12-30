@@ -3,7 +3,8 @@ horilla_automation/methods/serialize.py
 """
 
 from django import forms
-from django.db import models
+
+from horilla_automations.methods.field_rules import is_secret_name
 
 
 def get_related_model_fields(model):
@@ -17,6 +18,8 @@ def get_related_model_fields(model):
 
     instant_form = _InstantModelForm()
     for field_name, field in instant_form.fields.items():
+        if is_secret_name(field_name):
+            continue
         field_info = {
             "name": field_name,
             "type": field.widget.__class__.__name__,
@@ -44,6 +47,8 @@ def serialize_form(form, prefix=""):
     form_structure = []
 
     for field_name, field in form_fields.items():
+        if is_secret_name(field_name):
+            continue
         field_structure = {
             "name": prefix + field_name,
             "type": field.widget.__class__.__name__,
