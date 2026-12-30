@@ -116,12 +116,17 @@ def masked(value):
     return value if value in ("", "None") else "********"
 
 
-def encrypted_field_names(model):
-    """The names of the encrypted fields of a model."""
+def secret_field_names(model):
+    """
+    The fields of a model that the change log masks: every encrypted field, and any
+    other field whose name says that it holds a password, a token or a key.
+    """
+    from horilla.field_paths import SECRET_PART
+
     return [
         field.name
         for field in model._meta.concrete_fields
-        if isinstance(field, EncryptedTextField)
+        if isinstance(field, EncryptedTextField) or SECRET_PART.search(field.name)
     ]
 
 

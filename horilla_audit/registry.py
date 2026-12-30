@@ -12,7 +12,7 @@ from auditlog.registry import auditlog
 from django.apps import apps
 from django.db.utils import OperationalError, ProgrammingError
 
-from horilla.encrypted_fields import encrypted_field_names
+from horilla.encrypted_fields import secret_field_names
 
 logger = logging.getLogger(__name__)
 
@@ -91,7 +91,7 @@ def _register(model, fields):
     kwargs = {"serialize_data": True}
     if fields:
         kwargs["include_fields"] = list(fields)
-    kwargs["mask_fields"] = encrypted_field_names(model)
+    kwargs["mask_fields"] = secret_field_names(model)
     kwargs["mask_callable"] = "horilla.encrypted_fields.masked"
     try:
         # auditlog.register no-ops silently if already registered, but we
