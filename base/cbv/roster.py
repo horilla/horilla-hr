@@ -6,7 +6,6 @@ Provides roster grid, cell editing, publish, my roster, and import/export.
 """
 
 import calendar
-import io
 import json
 from datetime import date, timedelta
 from types import SimpleNamespace
