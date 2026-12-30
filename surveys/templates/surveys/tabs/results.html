@@ -15,7 +15,7 @@
             </select>
         </div>
         {% endif %}
-        {% if can_export and not answers_needed %}
+        {% if can_export %}
         <a href="{% url 'survey-export' survey.pk %}"
            class="oh-btn oh-btn--light-bkg">
             <ion-icon name="download-outline"></ion-icon>{% trans "Export" %} CSV
@@ -24,8 +24,8 @@
     </div>
 </div>
 {% if survey.is_anonymous %}<p class="text-xs text-[#666] mb-3">{% trans "Anonymous survey: results cannot be filtered by employee or department." %}</p>{% endif %}
-{% if total and answers_needed %}<p class="text-sm text-[#666] mb-3">{% blocktrans with n=answers_needed %}The results of an anonymous survey are shown from {{ n }} answers on.{% endblocktrans %}</p>{% endif %}
-{% if not total %}
+{% if waiting %}<p class="text-sm text-[#666] mb-3">{{ waiting }}</p>{% endif %}
+{% if not total and not waiting %}
     <div class="flex flex-col items-center justify-center py-10">
         <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="160" class="mb-4">
         <p class="text-[#666] text-sm">{% trans "No responses yet." %}</p>

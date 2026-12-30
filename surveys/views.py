@@ -7,7 +7,6 @@ import random
 from collections import Counter, defaultdict
 from datetime import timedelta
 
-from django.conf import settings
 from django.contrib import messages
 from django.core.mail import EmailMultiAlternatives
 from django.db import transaction
@@ -35,6 +34,7 @@ from surveys import answers as answer_rules
 from surveys.access import can_manage, can_view, can_view_results
 from surveys.library import load_standard
 from surveys.models import (
+    QUESTIONS_ARE_FIXED,
     Survey,
     SurveyAnswer,
     SurveyInvitation,
@@ -79,7 +79,11 @@ def questions_tab(request, pk):
     return render(
         request,
         "surveys/tabs/questions.html",
-        {"survey": survey, "can_manage": can_manage(request.user, survey)},
+        {
+            "survey": survey,
+            "can_manage": can_manage(request.user, survey),
+            "questions_are_fixed": QUESTIONS_ARE_FIXED,
+        },
     )
 
 
@@ -257,24 +261,9 @@ def remind(request, pk):
 # --- results ---------------------------------------------------------------
 
 
-def _answers_still_needed(survey):
-    """
-    How many answers an anonymous survey needs before its results are shown; 0 when
-    they can be shown. With one or two answers the list of who has answered would
-    tell who wrote what.
-    """
-    minimum = settings.HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS
-    if not survey.is_anonymous:
-        return 0
-    given = SurveyResponse.objects.filter(survey=survey, is_draft=False).count()
-    return minimum if given < minimum else 0
-
-
 def _results(survey, department=None):
     """Per question: counts for charted types, averages for scales, texts otherwise."""
-    responses = SurveyResponse.objects.filter(survey=survey, is_draft=False)
-    if _answers_still_needed(survey):
-        return responses.count(), []
+    responses = survey.shown_responses()
     if department and not survey.is_anonymous:
         responses = responses.filter(
             invitation__employee__employee_work_info__department_id=department
@@ -358,10 +347,12 @@ def results_tab(request, pk):
             "survey": survey,
             "total": total,
             "results": results,
-            "answers_needed": _answers_still_needed(survey),
+            "waiting": survey.waiting_message(),
             "departments": Department.objects.all() if not survey.is_anonymous else [],
             "department": department,
-            "can_export": export_access_granted(request, Survey),
+            # An anonymous survey has nothing to export before the first group.
+            "can_export": export_access_granted(request, Survey)
+            and (total or not survey.is_anonymous),
             "chart_data": json.dumps(
                 [
                     {
@@ -387,49 +378,43 @@ def export_results(request, pk):
         return HorillaRedirect(
             request, message=_("You don't have access to export this data")
         )
-    needed = _answers_still_needed(survey)
-    if needed:
-        return HorillaRedirect(
-            request,
-            message=_(
-                "The results of an anonymous survey are shown from %(n)s answers on."
-            )
-            % {"n": needed},
-        )
+    waiting = survey.waiting_message()
+    if waiting and not survey.shown_responses().exists():
+        return HorillaRedirect(request, message=waiting)
     questions = list(survey.questions.all())
     response = HttpResponse(content_type="text/csv; charset=utf-8")
     response["Content-Disposition"] = f'attachment; filename="survey-{survey.pk}.csv"'
     response.write("﻿")
     writer = csv.writer(response)
     anonymous = survey.is_anonymous
-    # An anonymous export carries no row number and no time of day, and its rows
-    # come in random order: any of them would line the answers up with the
-    # Audience list again.
-    header = [_("Submitted on")] if anonymous else ["#", _("Submitted at")]
-    if not anonymous:
-        header += [_("Employee"), _("Department")]
+    # An anonymous export carries no row number and no day, and its rows come in
+    # random order: any of them would line the answers up with the Audience list
+    # again.
+    header = (
+        [] if anonymous else ["#", _("Submitted at"), _("Employee"), _("Department")]
+    )
     # Answers are free text typed by respondents: guard every cell so none
     # runs as a formula when the file is opened.
     writer.writerow(
         [safe_cell(cell) for cell in header + [q.question for q in questions]]
     )
-    rows = SurveyResponse.objects.filter(survey=survey, is_draft=False).select_related(
+    rows = survey.shown_responses().select_related(
         "invitation__employee__employee_work_info__department_id"
     )
     rows = rows.order_by("?") if anonymous else rows.order_by("submitted_at")
     for index, row in enumerate(rows, start=1):
         values = row.answers_by_question()
-        moment = (
-            timezone.localtime(row.submitted_at).strftime(
-                "%Y-%m-%d" if anonymous else "%Y-%m-%d %H:%M"
-            )
-            if row.submitted_at
-            else ""
-        )
-        line = [moment] if anonymous else [index, moment]
+        line = []
         if not anonymous:
+            moment = (
+                timezone.localtime(row.submitted_at).strftime("%Y-%m-%d %H:%M")
+                if row.submitted_at
+                else ""
+            )
             employee = row.invitation.employee if row.invitation else None
-            line += [
+            line = [
+                index,
+                moment,
                 employee.get_full_name() if employee else "",
                 str(employee.get_department() or "") if employee else "",
             ]

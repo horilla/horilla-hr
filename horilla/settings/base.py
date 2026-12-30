@@ -574,8 +574,8 @@ HORILLA_ALLOW_PYTHON_TAX_FORMULAS = env.bool(
     "HORILLA_ALLOW_PYTHON_TAX_FORMULAS", default=False
 )
 
-# How many answers an anonymous survey needs before its results and its export are
-# shown. 1 shows them from the first answer.
+# The answers of an anonymous survey are shown in groups of at least this many, in the
+# results and in the export. 1 shows each answer at once.
 HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS = env.int(
     "HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS", default=3
 )

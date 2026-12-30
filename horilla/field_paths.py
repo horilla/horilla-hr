@@ -91,7 +91,9 @@ DENIED_MODELS = frozenset(
         "horilla_firma.firmasettings",
         "horilla_firma.firmasignaturerequest",
         "recruitment.linkedinaccount",
+        "surveys.surveyanswer",
         "surveys.surveyinvitation",
+        "surveys.surveyresponse",
         "whatsapp.whatsappcredientials",
     }
 )

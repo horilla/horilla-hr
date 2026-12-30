@@ -6,6 +6,10 @@ everything and closes the response. An anonymous survey forgets which
 invitation the response came from at that moment, in the same transaction,
 together with who was signed in and the time of day.
 
+The link decides everything here: whoever opens it may be signed in with another
+company selected, so the rows are read and written through the managers without a
+company filter, always those of the survey or the response of this invitation.
+
 Unknown tokens are rate-limited per client address so the token space cannot
 be probed: TOKEN_PROBE_LIMIT misses within TOKEN_PROBE_WINDOW seconds answer
 429 for the rest of the window.
@@ -23,7 +27,13 @@ from django.views.decorators.http import require_http_methods
 
 import horilla.client_ip as client_address
 from surveys import answers as answer_rules
-from surveys.models import SurveyAnswer, SurveyInvitation, SurveyResponse
+from surveys.models import (
+    Survey,
+    SurveyAnswer,
+    SurveyInvitation,
+    SurveyQuestion,
+    SurveyResponse,
+)
 
 TOKEN_PROBE_LIMIT = 30
 TOKEN_PROBE_WINDOW = 600
@@ -49,6 +59,60 @@ def find_invitation(request, token):
     return None, False
 
 
+class ResponseNotClosed(RuntimeError):
+    """The answers could not be closed; nothing of the submission is kept."""
+
+
+def _questions_of(survey):
+    return list(SurveyQuestion._base_manager.filter(survey=survey))
+
+
+def _response_of(invitation):
+    return SurveyResponse._base_manager.filter(invitation=invitation).first()
+
+
+def _saved_answers(response):
+    if response is None:
+        return {}
+    return dict(
+        SurveyAnswer._base_manager.filter(response=response).values_list(
+            "question_id", "value"
+        )
+    )
+
+
+def _close_response(response, invitation, survey, now):
+    """Mark the response as submitted; the number of rows changed."""
+    # An anonymous answer keeps only the day it came in and nobody's name, and its
+    # invitation no time at all: a time on both would let the two be matched up again.
+    if survey.is_anonymous:
+        day = timezone.localtime(now).replace(hour=0, minute=0, second=0, microsecond=0)
+        values = {
+            "submitted_at": day,
+            "started_at": day,
+            "created_at": day,
+            "created_by": None,
+            "modified_by": None,
+            "invitation": None,
+        }
+    else:
+        values = {"submitted_at": now, "invitation": invitation}
+    return SurveyResponse._base_manager.filter(pk=response.pk, survey=survey).update(
+        is_draft=False, **values
+    )
+
+
+def _submit(response, invitation, survey):
+    now = timezone.now()
+    if _close_response(response, invitation, survey, now) != 1:
+        raise ResponseNotClosed(f"survey {survey.pk}: the response was not closed")
+    SurveyInvitation._base_manager.filter(pk=invitation.pk).update(
+        status=SurveyInvitation.STATUS_SUBMITTED,
+        submitted_at=None if survey.is_anonymous else now,
+    )
+    survey.release_waiting_answers()
+
+
 @require_http_methods(["GET", "POST"])
 def answer(request, token):
     invitation, throttled = find_invitation(request, token)
@@ -58,7 +122,6 @@ def answer(request, token):
         return render(request, "surveys/public/not_found.html", status=404)
 
     survey = invitation.survey
-    questions = list(survey.questions.all())
     autosave = request.GET.get("autosave") == "1"
 
     already = {"survey": survey, "already": True}
@@ -67,12 +130,7 @@ def answer(request, token):
     if not survey.is_accepting():
         return render(request, "surveys/public/closed.html", {"survey": survey})
 
-    response = getattr(invitation, "response", None)
-
     if request.method == "POST":
-        values, errors = answer_rules.collect(
-            questions, request.POST, strict=not autosave
-        )
         with transaction.atomic():
             # One answer at a time: a save that arrives beside the submission
             # must not start a new draft that carries the name again.
@@ -81,18 +139,24 @@ def answer(request, token):
             )
             if invitation.submitted():
                 return render(request, "surveys/public/done.html", already)
-            response = SurveyResponse._base_manager.filter(
-                invitation=invitation
-            ).first()
+            response = _response_of(invitation)
+            if response is None or not autosave:
+                # The first answer fixes the questions, and a submission may
+                # release a group of answers: one after the other per survey.
+                survey = Survey._base_manager.select_for_update().get(pk=survey.pk)
+            questions = _questions_of(survey)
+            values, errors = answer_rules.collect(
+                questions, request.POST, strict=not autosave
+            )
             if response is None:
-                response = SurveyResponse.objects.create(
+                response = SurveyResponse._base_manager.create(
                     survey=survey, invitation=invitation
                 )
                 SurveyInvitation._base_manager.filter(pk=invitation.pk).update(
                     status=SurveyInvitation.STATUS_STARTED
                 )
             for question, value in values.items():
-                SurveyAnswer.objects.update_or_create(
+                SurveyAnswer._base_manager.update_or_create(
                     response=response, question=question, defaults={"value": value}
                 )
             if autosave:
@@ -100,41 +164,13 @@ def answer(request, token):
                     {"saved": True, "at": timezone.localtime().strftime("%H:%M")}
                 )
             if not errors:
-                now = timezone.now()
-                # An anonymous answer keeps only the day it came in and nobody's
-                # name, and its invitation no time at all: a time on both would
-                # let the two be matched up again.
-                answered_at = (
-                    timezone.localtime(now).replace(
-                        hour=0, minute=0, second=0, microsecond=0
-                    )
-                    if survey.is_anonymous
-                    else now
-                )
-                SurveyResponse.objects.filter(pk=response.pk).update(
-                    is_draft=False,
-                    submitted_at=answered_at,
-                    invitation=None if survey.is_anonymous else invitation,
-                    **(
-                        {
-                            "started_at": answered_at,
-                            "created_at": answered_at,
-                            "created_by": None,
-                            "modified_by": None,
-                        }
-                        if survey.is_anonymous
-                        else {}
-                    ),
-                )
-                SurveyInvitation._base_manager.filter(pk=invitation.pk).update(
-                    status=SurveyInvitation.STATUS_SUBMITTED,
-                    submitted_at=None if survey.is_anonymous else now,
-                )
+                _submit(response, invitation, survey)
                 return render(request, "surveys/public/done.html", {"survey": survey})
         saved = {q.pk: v for q, v in values.items()}
     else:
         errors = {}
-        saved = response.answers_by_question() if response else {}
+        questions = _questions_of(survey)
+        saved = _saved_answers(_response_of(invitation))
 
     return render(
         request,

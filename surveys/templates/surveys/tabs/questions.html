@@ -10,7 +10,9 @@ replace the modal's body instead of filling it.
       hx-target="#surveyQuestions" hx-swap="outerHTML"></span>
 <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
     <p class="text-xs text-[#666] mb-0">{% trans "Drag the handle to reorder. Employees see the questions in this order." %}</p>
-    {% if can_manage %}
+    {% if can_manage and survey.questions_are_fixed %}
+    <p class="text-xs text-[#666] mb-0">{{ questions_are_fixed }}</p>
+    {% elif can_manage %}
     <a hx-get="{% url 'survey-question-add' %}?survey={{ survey.pk }}" hx-target="#genericModalBody" data-target="#genericModal" data-toggle="oh-modal-toggle"
        class="oh-btn oh-btn--secondary">
         <ion-icon name="add-outline"></ion-icon>{% trans "Add question" %}

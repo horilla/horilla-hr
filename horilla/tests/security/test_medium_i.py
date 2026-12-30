@@ -878,14 +878,18 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
             self.assertEqual((local.hour, local.minute, local.second), (0, 0, 0))
 
     def test_pms_PMS_71_anonymous_export_has_no_row_numbers_or_times(self):
-        from surveys.models import Survey, SurveyResponse
+        from surveys.models import Survey, SurveyQuestion, SurveyResponse
 
         survey = Survey.objects.create(
             title="Pulse", is_anonymous=True, status=Survey.STATUS_OPEN
         )
+        SurveyQuestion.objects.create(survey=survey, type="text", question="Note?")
         for _ in range(3):
             SurveyResponse.objects.create(
-                survey=survey, is_draft=False, submitted_at=timezone.now()
+                survey=survey,
+                is_draft=False,
+                is_released=True,
+                submitted_at=timezone.now(),
             )
         response = self.client_as("superuser").get(
             __import__("django.urls", fromlist=["reverse"]).reverse(
@@ -893,6 +897,7 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
             )
         )
         lines = response.content.decode("utf-8-sig").splitlines()
+        self.assertEqual(len(lines), 4)
         self.assertNotIn("#", lines[0])
         for line in lines[1:]:
             self.assertNotRegex(line, r"\d\d:\d\d")
