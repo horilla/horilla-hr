@@ -132,7 +132,8 @@ def resolve_treatment(employee, company):
     """
     The treatment that applies to ``employee`` in ``company``: the one set for the employee, else the most
     specific rule that reaches them, else the default (any one active restriction is enough). The one set for the
-    employee says only how the checks are combined; whether the network is checked on mobile stays as the rule says.
+    employee says only how the checks are combined; whether the network is checked on mobile and whether a face is
+    asked for stay as the rule says.
     """
     own = getattr(employee, "punch_treatment", None) if employee is not None else None
     covering = [t for t in _rules(PunchTreatment, company) if _covers(t, employee)]
@@ -145,7 +146,11 @@ def resolve_treatment(employee, company):
         else PunchTreatment(mode=PunchTreatment.DEFAULT_MODE)
     )
     if own is not None:
-        return PunchTreatment(mode=own.mode, check_ip_on_mobile=rule.check_ip_on_mobile)
+        return PunchTreatment(
+            mode=own.mode,
+            check_ip_on_mobile=rule.check_ip_on_mobile,
+            face_mode=rule.face_mode,
+        )
     return rule
 
 
