@@ -42,6 +42,35 @@ SHARED_FILE = re.compile(
     r"{% static '(images/ionicons|jquery/|build/js/sweetAlert|cdn/chartJs|cdn/font)"
 )
 
+# A script that sets the address of a picture, a sound, a frame or another script to
+# another server, or loads one from there.
+OUTSIDE = r"((?:https?:)?//[^\"'`\\\s>?]+)"
+LOADED_BY_SCRIPT = (
+    re.compile(r"\.src\s*=\s*[\"'`]" + OUTSIDE),
+    re.compile(r"setAttribute\(\s*[\"']src[\"']\s*,\s*[\"'`]" + OUTSIDE),
+    re.compile(
+        r"(?:new\s+Audio|importScripts|getScript|\bimport)\(\s*[\"'`]" + OUTSIDE
+    ),
+    re.compile(
+        r"<(?:script|audio|video|source|iframe|img)\b[^>]{0,200}?\bsrc=\\?[\"']?"
+        + OUTSIDE,
+        re.IGNORECASE,
+    ),
+)
+# Pictures only: the initials of a person without a photo, and the logo of the maker
+# of the organisation chart.
+KEPT_IN_SCRIPTS = {
+    "https://ui-avatars.com/api/",
+    "https://orgchartjs.balkan.app/logo.svg",
+}
+# Part of a library that acted on the page by the language of the browser.
+REMOVED = ("swal-initiation", "flag-gimn")
+
+
+def loaded_by_script(source):
+    """The addresses on other servers that a script loads something from."""
+    return [found for pattern in LOADED_BY_SCRIPT for found in pattern.findall(source)]
+
 
 def outside_files(source):
     """The scripts and stylesheets of a page that come from another server."""
@@ -53,12 +82,16 @@ def outside_files(source):
     return found
 
 
-def pages():
+def files(ending):
     root = Path(settings.BASE_DIR)
-    for path in root.rglob("*.html"):
+    for path in root.rglob(f"*{ending}"):
         parts = path.relative_to(root).parts
         if not SKIP_DIRS.intersection(parts):
             yield path.relative_to(root), path.read_text(errors="replace")
+
+
+def pages():
+    return files(".html")
 
 
 class NoOutsideScriptsTests(unittest.TestCase):
@@ -84,6 +117,16 @@ class NoOutsideScriptsTests(unittest.TestCase):
             if "templates" in name.parts and SHARED_FILE.search(source):
                 with self.subTest(page=str(name)):
                     engine.from_string(source)
+
+    def test_the_texts_of_the_dialogs_are_there_before_the_dialog_library(self):
+        """Our copy of SweetAlert reads ``i18nMessages`` while it loads."""
+        checked = 0
+        for name, source in pages():
+            if "build/js/sweetAlert.js" in source:
+                before = source[: source.index("build/js/sweetAlert.js")]
+                self.assertRegex(before, r"i18nMessages\s*=|index/index\.js", str(name))
+                checked += 1
+        self.assertGreater(checked, 0)
 
     def test_the_search_finds_each_way_to_load_a_file(self):
         for source in (
@@ -123,3 +166,32 @@ class NoOutsideScriptsTests(unittest.TestCase):
                 if static_name.endswith((".js", ".css")):
                     with self.subTest(page=name, file=static_name):
                         self.assertIsNotNone(finders.find(static_name.lstrip("/")))
+
+
+class BundledScriptsTests(unittest.TestCase):
+    def test_no_bundled_script_loads_from_another_server(self):
+        found, used = [], set()
+        for name, source in files(".js"):
+            for address in loaded_by_script(source):
+                used.add(address)
+                if address not in KEPT_IN_SCRIPTS:
+                    found.append(f"{name}: {address}")
+        self.assertEqual(found, [])
+        self.assertEqual(used, KEPT_IN_SCRIPTS)
+
+    def test_no_bundled_script_has_the_removed_part(self):
+        for ending in (".js", ".html"):
+            for name, source in files(ending):
+                for text in REMOVED:
+                    self.assertNotIn(text, source, str(name))
+
+    def test_the_search_finds_each_way_a_script_loads(self):
+        for source in (
+            'a.src =\n "https://example.com/a.mp3"',
+            "e.setAttribute('src', '//example.com/a.js')",
+            'new Audio("https://example.com/a.mp3")',
+            '$.getScript("https://example.com/a.js")',
+            '"<audio loop src=\\"https://example.com/a.mp3\\">"',
+        ):
+            self.assertEqual(len(loaded_by_script(source)), 1, source)
+        self.assertEqual(loaded_by_script('a.src = "/static/a.js"'), [])

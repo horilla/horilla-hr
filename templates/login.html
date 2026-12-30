@@ -161,6 +161,7 @@
         <script src="{% static '/build/js/web.frontend.min.js' %}"></script>
         <script src="{% static 'jquery/jquery.min.js' %}"></script>
         <script type="module" src="{% static 'images/ionicons/ui_icons/ionicons/ionicons.esm.js' %}"></script>
+        <script>var i18nMessages = { cancel: '{% trans "Cancel"|escapejs %}' };</script>
         <script src="{% static 'build/js/sweetAlert.js' %}"></script>
         <script>
             $(document).ready(function () {
