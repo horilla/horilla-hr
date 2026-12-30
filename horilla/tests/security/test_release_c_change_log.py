@@ -1,9 +1,14 @@
 """The change log never holds a secret, whatever kind of field keeps it."""
 
+from types import SimpleNamespace
+
 from auditlog.models import LogEntry
 from auditlog.registry import auditlog
+from django.db import models
 
 from base.models import DynamicEmailConfiguration
+from facedetection.models import EmployeeFacePolicy
+from horilla.encrypted_fields import secret_field_names
 from horilla.tests.security.base import SecurityProofCase
 from horilla_audit import registry
 from recruitment.models import LinkedInAccount
@@ -51,3 +56,17 @@ class PlainSecretTests(SecurityProofCase):
         self.assert_masked(
             LinkedInAccount, "api_token", "username", email="li@example.test"
         )
+
+    def test_a_token_that_is_not_text_stays_out_of_the_copy_of_the_record(self):
+        token = models.JSONField()
+        token.name = "token"
+        name = models.CharField()
+        name.name = "name"
+        record = SimpleNamespace(
+            _meta=SimpleNamespace(concrete_fields=[token, name], many_to_many=[])
+        )
+        self.assertEqual(secret_field_names(record), ["token"])
+        self.assertEqual(registry._copied_fields(record, ["token"]), ["name"])
+
+    def test_who_may_skip_the_face_check_stays_readable(self):
+        self.assertEqual(secret_field_names(EmployeeFacePolicy), [])

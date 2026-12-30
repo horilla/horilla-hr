@@ -10,6 +10,7 @@ import logging
 
 from auditlog.registry import auditlog
 from django.apps import apps
+from django.db import models
 from django.db.utils import OperationalError, ProgrammingError
 
 from horilla.encrypted_fields import secret_field_names
@@ -86,12 +87,27 @@ def _resolve_model(app_label, model_name):
         return None
 
 
+def _copied_fields(model, secrets):
+    """
+    The fields for the copy of the whole record in an entry. The library masks only
+    text in that copy, so a secret of another kind, such as JSON, stays out of it.
+    """
+    return [
+        field.name
+        for field in (*model._meta.concrete_fields, *model._meta.many_to_many)
+        if field.name not in secrets
+        or isinstance(field, (models.CharField, models.TextField, models.FileField))
+    ]
+
+
 def _register(model, fields):
     """Register ``model`` with auditlog using optional include_fields."""
     kwargs = {"serialize_data": True}
     if fields:
         kwargs["include_fields"] = list(fields)
-    kwargs["mask_fields"] = secret_field_names(model)
+    secrets = secret_field_names(model)
+    kwargs["serialize_kwargs"] = {"fields": _copied_fields(model, secrets)}
+    kwargs["mask_fields"] = secrets
     kwargs["mask_callable"] = "horilla.encrypted_fields.masked"
     try:
         # auditlog.register no-ops silently if already registered, but we

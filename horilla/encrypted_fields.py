@@ -116,6 +116,15 @@ def masked(value):
     return value if value in ("", "None") else "********"
 
 
+# Fields that say something about a secret, or link to another record, but hold none.
+_NO_SECRET_IN = (
+    models.BooleanField,
+    models.DateField,
+    models.TimeField,
+    models.DurationField,
+)
+
+
 def secret_field_names(model):
     """
     The fields of a model that the change log masks: every encrypted field, and any
@@ -126,7 +135,12 @@ def secret_field_names(model):
     return [
         field.name
         for field in model._meta.concrete_fields
-        if isinstance(field, EncryptedTextField) or SECRET_PART.search(field.name)
+        if isinstance(field, EncryptedTextField)
+        or (
+            SECRET_PART.search(field.name.replace("bypass", ""))
+            and not field.is_relation
+            and not isinstance(field, _NO_SECRET_IN)
+        )
     ]
 
 
