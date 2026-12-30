@@ -17,8 +17,10 @@ from horilla.testkit.factories import make_payslip
 from horilla.tests.security.base import SecurityProofCase
 from horilla_auth.models import HorillaUser
 from horilla_automations import signals
+from horilla_automations.methods.field_rules import author_may_compare, author_may_send
 from horilla_automations.methods.methods import (
     generate_choices,
+    get_model_class,
     split_condition,
     split_query_string,
 )
@@ -442,9 +444,15 @@ class AutomationPayrollTests(AuthorCase):
             with self.subTest(model=model, field=field):
                 page = self.post("colleague", self.data(model, condition))
                 self.assertEqual(MailAutomation.objects.count(), 0)
-                self.assertContains(page, "not available to you in automations")
+                self.assertContains(page, "You may not view these records")
                 with self.assertRaises(ValidationError):
                     self.as_author(model=model, condition_querystring=condition)
+                # The rule of the field alone, for a path that leads to the record.
+                self.assertFalse(
+                    author_may_compare(
+                        get_model_class(model), field, self.colleague_user
+                    )
+                )
 
     def test_the_right_opens_its_own_model_only(self):
         self.colleague_user.user_permissions.add(*self.permissions("view_payslip"))
@@ -465,9 +473,13 @@ class AutomationPayrollTests(AuthorCase):
                 mail_details="description",
                 condition_querystring="",
             )
-        self.assertEqual(list(refused.exception.message_dict), ["mail_details"])
-        self.as_author(model=CLAIM, condition_querystring="")
-        MailAutomation.objects.all().delete()
+        self.assertEqual(list(refused.exception.message_dict), ["model"])
+        self.assertFalse(
+            author_may_send(get_model_class(CLAIM), "description", self.colleague_user)
+        )
+        with self.assertRaises(ValidationError):
+            self.as_author(model=CLAIM, condition_querystring="")
+        self.assertEqual(MailAutomation.objects.count(), 0)
         self.colleague_user.user_permissions.add(
             *self.permissions("view_reimbursement")
         )

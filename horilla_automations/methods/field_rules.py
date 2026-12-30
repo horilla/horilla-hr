@@ -118,13 +118,14 @@ def author_may_send(model, path, user):
 def author_may_use(model, user):
     """
     Whether ``user`` may save an automation for this model at all. A mail template
-    prints any field of the record, so notes that HR keeps from an employee take the
-    right to view them.
+    prints fields of the record, the amount of a claim for one, so payroll records and
+    notes that HR keeps from an employee take the right to view them.
     """
     meta = model._meta
-    return meta.label_lower not in HIDDEN_FROM_OWNER_MODELS or user.has_perm(
-        f"{meta.app_label}.view_{meta.model_name}"
+    confidential = (
+        meta.app_label in PROTECTED_APPS or meta.label_lower in HIDDEN_FROM_OWNER_MODELS
     )
+    return not confidential or user.has_perm(f"{meta.app_label}.view_{meta.model_name}")
 
 
 def is_record(path):
