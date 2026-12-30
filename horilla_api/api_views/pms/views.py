@@ -33,7 +33,6 @@ from horilla_api.api_serializers.pms.serializers import (
     QuestionOptionsSerializer,
     QuestionSerializer,
     QuestionTemplateSerializer,
-    anonymous_feedback_serializer_for,
 )
 from pms.access import (
     may_give_points,
@@ -1482,12 +1481,11 @@ class AnonymousFeedbackGetCreateAPIView(APIView):
         return visible_anonymous_feedback(request.user)
 
     def get(self, request, pk=None):
-        serializer_class = anonymous_feedback_serializer_for(request.user)
         if pk:
             feedback = self.get_queryset(request).filter(pk=pk).first()
             if feedback is None:
                 return Response({"error": _("AnonymousFeedback not found")}, status=404)
-            serializer = serializer_class(feedback)
+            serializer = AnonymousFeedbackSerializer(feedback)
             return Response(serializer.data, status=200)
 
         feedbacks = self.get_queryset(request)
@@ -1495,7 +1493,7 @@ class AnonymousFeedbackGetCreateAPIView(APIView):
 
         paginator = HorillaPageNumberPagination()
         page = paginator.paginate_queryset(filterset.qs, request)
-        serializer = serializer_class(page, many=True)
+        serializer = AnonymousFeedbackSerializer(page, many=True)
         return paginator.get_paginated_response(serializer.data)
 
     @permission_required("pms.add_anonymousfeedback")
@@ -1517,7 +1515,7 @@ class AnonymousFeedbackGetUpdateDeleteAPIView(APIView):
         feedback = visible_anonymous_feedback(request.user).filter(pk=pk).first()
         if feedback is None:
             return Response({"error": _("AnonymousFeedback not found")}, status=404)
-        serializer = anonymous_feedback_serializer_for(request.user)(feedback)
+        serializer = AnonymousFeedbackSerializer(feedback)
         return Response(serializer.data, status=200)
 
     @permission_required("pms.change_anonymousfeedback")

@@ -1682,14 +1682,13 @@ class AnonymousFeedbackApiTests(SecurityProofCase):
         resp = api_client(self.report_user).get("/api/pms/anonymous-feedback/")
         self.assertEqual(resp.json()["results"], [])
 
-    def test_permission_holder_sees_author(self):
+    def test_permission_holder_reads_the_feedback_without_the_author(self):
         resp = api_client(self.hr_user).get(
             f"/api/pms/anonymous-feedback/{self.feedback.pk}/"
         )
         self.assertEqual(resp.status_code, 200)
-        self.assertEqual(
-            resp.json()["anonymous_feedback_id"], str(self.colleague_user.id)
-        )
+        self.assertEqual(resp.json()["id"], self.feedback.pk)
+        self.assertNotIn("anonymous_feedback_id", resp.json())
 
 
 class CandidateSerializerTests(SecurityProofCase):
