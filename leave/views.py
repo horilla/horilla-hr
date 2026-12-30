@@ -77,6 +77,7 @@ from horilla.methods import (
     remove_dynamic_url,
 )
 from horilla.own_request import employee_of, without_own
+from horilla.upload_limits import UploadRefused, read_sheet
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from leave import forecast
@@ -2347,16 +2348,11 @@ def assign_leave_type_import(request):
         error_list = []
         assign_leave_dicts = []
         try:
-            data_frame = pd.read_excel(file, dtype=object)
-        except Exception:
+            data_frame = read_sheet(file, is_csv=False, dtype=object)
+        except UploadRefused as refused:
             data_frame = None
-            error_list.append(
-                {
-                    "Other Errors": _(
-                        "The file could not be read. Please upload a valid .xlsx file."
-                    )
-                }
-            )
+            messages.error(request, str(refused))
+            error_list.append({"Other Errors": str(refused)})
         if data_frame is not None:
             data_frame.columns = [str(c).strip() for c in data_frame.columns]
             missing = [
@@ -2629,19 +2625,11 @@ def leave_request_import(request):
     error_list = []
     rows = []
     try:
-        if file.name.lower().endswith(".csv"):
-            data_frame = pd.read_csv(file, dtype=object)
-        else:
-            data_frame = pd.read_excel(file, dtype=object)
-    except Exception:
+        data_frame = read_sheet(file, dtype=object)
+    except UploadRefused as refused:
         data_frame = None
-        error_list.append(
-            {
-                "Other Errors": _(
-                    "The file could not be read. Please upload a valid .xlsx or .csv file."
-                )
-            }
-        )
+        messages.error(request, str(refused))
+        error_list.append({"Other Errors": str(refused)})
     if data_frame is not None:
         data_frame.columns = [str(c).strip() for c in data_frame.columns]
         missing = [

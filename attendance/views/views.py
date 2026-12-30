@@ -21,10 +21,12 @@ from horilla.company_scope import (
     may_write_record,
     rows_or_own,
 )
+from horilla.date_range import chart_period, clamp_date_range
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission, remove_dynamic_url
 from horilla.posted_ids import posted_ids
+from horilla.upload_limits import UploadRefused, read_sheet
 
 logger = logging.getLogger(__name__)
 
@@ -297,10 +299,11 @@ def attendance_import(request):
     """
     if request.method == "POST":
         file = request.FILES["attendance_import"]
-        file_extension = file.name.split(".")[-1].lower()
-        data_frame = (
-            pd.read_csv(file) if file_extension == "csv" else pd.read_excel(file)
-        )
+        refused = None
+        try:
+            data_frame = read_sheet(file)
+        except UploadRefused as error:
+            refused = str(error)
         required_columns = [
             "Badge ID",
             "Shift",
@@ -313,9 +316,11 @@ def attendance_import(request):
             "Worked hour",
             "Minimum hour",
         ]
-        missing_columns = [c for c in required_columns if c not in data_frame.columns]
-        if missing_columns:
-            message = _(
+        missing_columns = not refused and [
+            c for c in required_columns if c not in data_frame.columns
+        ]
+        if refused or missing_columns:
+            message = refused or _(
                 "These required headers are missing in the uploaded file: "
             ) + ", ".join(missing_columns)
             response = render(
@@ -1154,7 +1159,10 @@ def handle_activity_import_error(error_data):
 def attendance_activity_import(request):
     if request.method == "POST":
         file = request.FILES["activity_import"]
-        data_frame = pd.read_excel(file)
+        try:
+            data_frame = read_sheet(file, is_csv=False)
+        except UploadRefused as refused:
+            return HorillaRedirect(request, message=str(refused))
         activity_dicts = data_frame.to_dict("records")
         if activity_dicts:
             import_error_dicts = process_activity_dicts(activity_dicts)
@@ -2857,6 +2865,7 @@ def work_records_change_month(request):
         if start_date > end_date:
             # Optional: raise error or swap, depending on your use case
             start_date = date(year=end_date.year, month=end_date.month, day=1)
+        start_date, end_date = clamp_date_range(*chart_period(start_date, end_date))
 
         # Generate list of dates between start_date and end_date (inclusive)
         month_dates = []
@@ -3101,6 +3110,7 @@ def work_record_export(request):
     if start_date > end_date:
         # Optional: raise error or swap, depending on your use case
         start_date = date(year=end_date.year, month=end_date.month, day=1)
+    start_date, end_date = clamp_date_range(*chart_period(start_date, end_date))
 
     # Generate list of dates between start_date and end_date (inclusive)
     all_date_objects = []

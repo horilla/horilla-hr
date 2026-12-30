@@ -15,6 +15,7 @@ from django.db import transaction
 from django.utils.translation import gettext_lazy as _
 
 from employee.models import Employee
+from horilla import upload_limits
 from payroll.models.models import PayAdjustment
 
 # The sheet's columns, as the template has them.
@@ -86,15 +87,13 @@ def read_sheet(file):
     name = (getattr(file, "name", "") or "").lower()
     try:
         if name.endswith(".csv"):
-            frame = pd.read_csv(file, dtype=object)
+            frame = upload_limits.read_sheet(file, is_csv=True, dtype=object)
         elif name.endswith((".xlsx", ".xls")):
-            frame = pd.read_excel(file, dtype=object)
+            frame = upload_limits.read_sheet(file, is_csv=False, dtype=object)
         else:
             raise SheetProblem(_("Upload An Excel (.xlsx) Or CSV File."))
-    except SheetProblem:
-        raise
-    except Exception:
-        raise SheetProblem(_("That File Could Not Be Read As A Sheet."))
+    except upload_limits.UploadRefused as refused:
+        raise SheetProblem(str(refused)) from refused
     if frame.empty:
         raise SheetProblem(_("The Sheet Has No Rows."))
     if len(frame) > MAX_ROWS:

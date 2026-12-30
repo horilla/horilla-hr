@@ -12,6 +12,8 @@ import environ
 from django.contrib.messages import constants as messages
 from django.core.files.storage import FileSystemStorage
 
+from horilla.upload_limits import DEFAULTS as UPLOAD_LIMITS
+
 # ========================================
 # BASE PATH & ENVIRONMENT CONFIGURATION
 # ========================================
@@ -153,6 +155,9 @@ REST_FRAMEWORK = {
         # Export and import walk whole tables and build files; a handful a
         # minute is well past what a person does.
         "bulk": env("THROTTLE_BULK", default="6/min"),
+        # Photos for face recognition. A registration sends one request, a
+        # punch one or two; each decodes up to three photos.
+        "face": env("THROTTLE_FACE", default="20/min"),
     },
 }
 
@@ -573,6 +578,23 @@ COMPANY_SCOPED_PERMISSIONS = env.bool("COMPANY_SCOPED_PERMISSIONS", default=True
 HORILLA_ALLOW_PYTHON_TAX_FORMULAS = env.bool(
     "HORILLA_ALLOW_PYTHON_TAX_FORMULAS", default=False
 )
+# What one tax formula may use before it is stopped.
+HORILLA_TAX_FORMULA_SECONDS = env.float("HORILLA_TAX_FORMULA_SECONDS", default=2.0)
+HORILLA_TAX_FORMULA_MEMORY_MB = env.int("HORILLA_TAX_FORMULA_MEMORY_MB", default=256)
+
+# ========================================
+# LIMITS FOR FILES, SHEETS AND PERIODS
+# ========================================
+# The names, the numbers and what each one is for: horilla/upload_limits.py.
+# Every one can be set as an environment variable of the same name.
+for _name, _default in UPLOAD_LIMITS.items():
+    globals()[_name] = env.int(_name, default=_default)
+# How many resumes one person may have read for the application form in a minute.
+HORILLA_RESUME_READS_PER_MINUTE = env.int("HORILLA_RESUME_READS_PER_MINUTE", default=20)
+# A data import that was not finished: after this many hours the uploaded sheet
+# and the corrections made to it are deleted.
+HORILLA_IMPORT_KEEP_HOURS = env.int("HORILLA_IMPORT_KEEP_HOURS", default=24)
+
 # Installation intelligence (docs/installation-intelligence.md).
 # Usage reports: sent only after a superuser accepts the terms and privacy screen at first
 # login. HORILLA_TELEMETRY=False forbids them and hides that screen.

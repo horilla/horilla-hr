@@ -38,6 +38,7 @@ from horilla.http import HorillaRedirect
 from horilla.http.response import with_bulk_result
 from horilla.http.values import request_values
 from horilla.methods import handle_no_permission
+from horilla.upload_limits import UploadRefused, read_sheet
 from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 from project.methods import (
@@ -425,9 +426,9 @@ def project_import(request):
     try:
         extension = file.name.split(".")[-1].lower()
         if extension == "csv":
-            data_frame = pd.read_csv(file)
+            data_frame = read_sheet(file, is_csv=True)
         elif extension in ["xls", "xlsx"]:
-            data_frame = pd.read_excel(file)
+            data_frame = read_sheet(file, is_csv=False)
         else:
             return render(
                 request,
@@ -453,6 +454,8 @@ def project_import(request):
             allowed_ids=allowed_ids,
             user=request.user,
         )
+    except UploadRefused as refused:
+        return render(request, template, {"error_message": str(refused)})
     except Exception as exception:
         logger.error(f"Project import error: {exception}")
         return render(

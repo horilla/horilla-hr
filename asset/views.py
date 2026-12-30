@@ -88,6 +88,7 @@ from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
 from horilla.import_permissions import may_import, refused_record_message
 from horilla.methods import handle_no_permission, horilla_users_with_perms
+from horilla.upload_limits import read_sheet
 from horilla.write_rules import own_write_rule
 from horilla_views.generic.cbv.views import HorillaFormView
 from notifications.signals import notify
@@ -1509,9 +1510,9 @@ def _asset_import_file(request, file, error_response):
     """Run the import for an uploaded file; returns the HTMX response."""
     name = file.name.lower()
     if name.endswith(".csv"):
-        dataframe = pd.read_csv(file)
+        dataframe = read_sheet(file, is_csv=True)
     elif name.endswith((".xlsx", ".xls")):
-        dataframe = pd.read_excel(file)
+        dataframe = read_sheet(file, is_csv=False)
     else:
         return error_response(
             _("Unsupported file type. Please upload a .csv or .xlsx file.")

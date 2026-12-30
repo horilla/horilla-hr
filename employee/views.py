@@ -160,6 +160,7 @@ from horilla.methods import dynamic_attr, get_horilla_model_class, handle_no_per
 from horilla.own_request import decide, may_decide, without_own
 from horilla.posted_ids import parse_posted_id_list
 from horilla.privilege import can_modify_employee_account
+from horilla.upload_limits import UploadRefused, read_sheet
 from horilla.week import week_start
 from horilla.write_rules import own_write_rule
 from horilla_audit.models import AccountBlockUnblock, HistoryTrackingFields
@@ -3266,7 +3267,10 @@ def employee_import(request):
     if request.method == "POST":
         file = request.FILES["file"]
         # Read the Excel file into a Pandas DataFrame
-        data_frame = pd.read_excel(file)
+        try:
+            data_frame = read_sheet(file, is_csv=False)
+        except UploadRefused as refused:
+            return HorillaRedirect(request, message=str(refused))
         # Convert the DataFrame to a list of dictionaries
         employee_dicts = data_frame.to_dict("records")
         # Create or update Employee objects from the list of dictionaries
@@ -3488,9 +3492,9 @@ def work_info_import(request):
 
         try:
             if file_extension == "csv":
-                data_frame = pd.read_csv(file)
+                data_frame = read_sheet(file, is_csv=True)
             elif file_extension in ["xls", "xlsx"]:
-                data_frame = pd.read_excel(file)
+                data_frame = read_sheet(file, is_csv=False)
             else:
 
                 error_message = _(

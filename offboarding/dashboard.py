@@ -12,6 +12,7 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.translation import gettext as _
 
+from horilla.date_range import chart_period
 from horilla.decorators import login_required, permission_required
 
 
@@ -28,7 +29,7 @@ def _parse_period(request):
         to_date = date.fromisoformat(to_str) if to_str else today
     except (ValueError, TypeError):
         to_date = today
-    return from_date, to_date
+    return chart_period(from_date, to_date)
 
 
 @login_required
