@@ -172,14 +172,13 @@
         </div>
         <script src="{% static 'base/esc_html.js' %}"></script>
         <script src="{% static '/build/js/web.frontend.min.js' %}"></script>
-        <script src="https://code.jquery.com/jquery-3.6.4.min.js"></script>
+        <script src="{% static 'jquery/jquery.min.js' %}"></script>
         <script src="{% static 'htmx/htmx.min.js' %}"></script>
         <script src="{% static 'build/js/htmxSelect2.js' %}"></script>
         <script src="{% static '/index/index.js' %}"></script>
         <script src="{% static '/index/country.js' %}"></script>
-        <script type="module" src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.esm.js"></script>
-        <script nomodule src="https://unpkg.com/ionicons@5.5.2/dist/ionicons/ionicons.js"></script>
-        <script src="https://cdn.jsdelivr.net/npm/sweetalert2@10"></script>
+        <script type="module" src="{% static 'images/ionicons/ui_icons/ionicons/ionicons.esm.js' %}"></script>
+        <script src="{% static 'build/js/sweetAlert.js' %}"></script>
         <script>
             $(document).on("htmx:beforeRequest", function (event, data) {
                 var response = event.detail.xhr.response;
