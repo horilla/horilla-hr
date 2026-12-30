@@ -23,6 +23,7 @@ from horilla.field_paths import (
     SECRET_PART,
     is_valid_field_path,
 )
+from horilla_views.history_access import CONFIDENTIAL_MODELS, HIDDEN_FROM_OWNER_MODELS
 
 BANK_DETAILS = "employee.employeebankdetails"
 CREDENTIAL_MODELS = DENIED_MODELS - {BANK_DETAILS}
@@ -114,6 +115,18 @@ def author_may_send(model, path, user):
     return is_record(path) or user.has_perms(permissions_to_read(model, path))
 
 
+def author_may_use(model, user):
+    """
+    Whether ``user`` may save an automation for this model at all. A mail template
+    prints any field of the record, so notes that HR keeps from an employee take the
+    right to view them.
+    """
+    meta = model._meta
+    return meta.label_lower not in HIDDEN_FROM_OWNER_MODELS or user.has_perm(
+        f"{meta.app_label}.view_{meta.model_name}"
+    )
+
+
 def is_record(path):
     """Whether ``path`` stands for a record that fills a template, not for a value."""
     return str(path).rpartition("__")[2] in ("pk", "id")
@@ -123,8 +136,9 @@ def permissions_to_read(model, path):
     """
     The permissions that open the value at ``path``; empty for an ordinary field.
 
-    Every field of a payroll model takes the right to view that model, whatever
-    its name, so a new field needs no entry anywhere.
+    Every field of a payroll model, or of a record that is confidential in the
+    history as well, takes the right to view that model, whatever its name, so a
+    new field needs no entry anywhere.
     """
     permissions = set()
     for owner, name in _steps(model, path) or []:
@@ -133,6 +147,9 @@ def permissions_to_read(model, path):
             permissions.add(PAY_PERMISSIONS[name])
         if meta.label_lower == BANK_DETAILS:
             permissions.add("employee.view_employeebankdetails")
-        if meta.app_label in PROTECTED_APPS:
+        if (
+            meta.app_label in PROTECTED_APPS
+            or meta.label_lower in CONFIDENTIAL_MODELS | HIDDEN_FROM_OWNER_MODELS
+        ):
             permissions.add(f"{meta.app_label}.view_{meta.model_name}")
     return sorted(permissions)

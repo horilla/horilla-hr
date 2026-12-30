@@ -11,6 +11,7 @@ from horilla.models import HorillaModel
 from horilla_automations.methods.field_rules import (
     author_may_compare,
     author_may_send,
+    author_may_use,
     may_send_to,
 )
 from horilla_automations.methods.methods import (
@@ -129,6 +130,10 @@ class MailAutomation(HorillaModel):
             model = get_model_class(self.model)
         except LookupError:
             return
+        if not author_may_use(model, user):
+            raise ValidationError(
+                {"model": _("You may not view these records, so not mail them either.")}
+            )
         refused = {
             "condition": [
                 path
