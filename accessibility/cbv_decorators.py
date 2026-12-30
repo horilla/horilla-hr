@@ -30,11 +30,10 @@ def enter_if_accessible(function, feature, perm=None, method=None):
         employee = getattr(request.user, "employee_get")
         if employee:
             accessible = check_is_accessible(feature, cache_key, employee)
-        has_perm = True
-        if perm:
-            has_perm = request.user.has_perm(perm)
+        # Without a named permission only the feature or the method can open the view.
+        has_perm = bool(perm) and request.user.has_perm(perm)
 
-        if accessible or has_perm or method(request):
+        if accessible or has_perm or (method and method(request)):
             return function(self, *args, **kwargs)
 
         messages.info(request, _("You don't have access to the feature"))

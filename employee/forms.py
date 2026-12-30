@@ -561,6 +561,10 @@ class EmployeeWorkInformationUpdateForm(ModelForm):
                 "hx-get": "/employee/get-job-roles-hx",
             }
         )
+        # As in the form above: pay is kept on the contract.
+        for name in ("basic_salary", "salary_hour"):
+            if name in self.fields:
+                self.fields[name].disabled = True
 
     def as_p(self, *args, **kwargs):
         context = {"form": self}

@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.methods import filtersubordinates
+from horilla.error_text import error_text
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.project.serializers import (
     ProjectSerializer,
@@ -133,7 +134,7 @@ class ProjectGetUpdateDeleteAPIView(APIView):
             project.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Project Stage Views
@@ -206,7 +207,7 @@ class ProjectStageGetUpdateDeleteAPIView(APIView):
             stage.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Task Views
@@ -298,7 +299,7 @@ class TaskGetUpdateDeleteAPIView(APIView):
             task.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # TimeSheet Views
@@ -394,4 +395,4 @@ class TimeSheetGetUpdateDeleteAPIView(APIView):
             timesheet.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)

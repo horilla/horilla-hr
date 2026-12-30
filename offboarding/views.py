@@ -31,6 +31,7 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset as group_by
 from horilla.http.response import HorillaRedirect
 from horilla.http.values import request_values
@@ -356,7 +357,9 @@ def update_stage_order(request, pk):
             return JsonResponse({"status": "success"})
         except Exception as e:
             messages.error(request, _("Error Updating Sequence.."))
-            return JsonResponse({"status": "error", "message": str(e)}, status=400)
+            return JsonResponse(
+                {"status": "error", "message": error_text(e)}, status=400
+            )
 
     stages = offboarding.offboardingstage_set.order_by("sequence")
 

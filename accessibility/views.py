@@ -9,7 +9,7 @@ from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils.translation import gettext_lazy as _
 
-from accessibility.accessibility import ACCESSBILITY_FEATURE
+from accessibility.accessibility import accessibility_features
 from accessibility.filters import AccessibilityFilter
 from accessibility.models import DefaultAccessibility
 from employee.models import Employee
@@ -45,7 +45,7 @@ def user_accessibility(request):
         request,
         "accessibility/accessibility.html",
         {
-            "accessibility": ACCESSBILITY_FEATURE,
+            "accessibility": accessibility_features(),
             "accessibility_filter": accessibility_filter,
         },
     )
@@ -76,7 +76,7 @@ def load_accessibility_form(request):
         "accessibility/accessibility_form.html",
         {
             "filter": filterset,
-            "display": dict(ACCESSBILITY_FEATURE).get(feature),
+            "display": dict(accessibility_features()).get(feature),
             "feature": feature,
             "exclude_all": exclude_all,
         },

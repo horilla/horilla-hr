@@ -9,9 +9,15 @@ Two things shape the models:
 * **Anonymity that still tells HR who has answered.** Each recipient gets a
   SurveyInvitation with a token; the response is tied to the invitation only
   while it is a draft, so the person can come back to it. Submitting an
-  anonymous survey cuts that link inside the same transaction and marks the
-  invitation submitted. From then on the invitation says "answered" and the
+  anonymous survey cuts that link inside the same transaction, with the account
+  that was signed in and the time of day, and marks the invitation submitted.
+  From then on the invitation says "answered" and the
   response says nothing about whom it came from.
+
+* **Groups.** The answers of an anonymous survey reach the results and the export in
+  groups (`is_released`): HR sees who has answered, so one answer that joined alone
+  would be known to be theirs. For the same reason an anonymous survey takes no more
+  questions once somebody has started to answer.
 
 * **Drafts.** Answers are saved as they are typed; a half-finished response is
   a SurveyResponse with is_draft=True, reopened by the same link.
@@ -23,8 +29,9 @@ are then changed like any others.
 
 import secrets
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import models
+from django.db import models, transaction
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
@@ -38,6 +45,12 @@ from horilla.models import HorillaModel
 from horilla_views.cbv_methods import render_template
 
 TOKEN_BYTES = 32  # 43 url-safe characters
+
+QUESTIONS_ARE_FIXED = _(
+    "The questions can no longer be changed: people have started to answer this "
+    "anonymous survey, and a new or changed question would be answered only by those "
+    "who come later."
+)
 
 
 def _pill(text, colour):
@@ -164,6 +177,78 @@ class Survey(HorillaModel):
         if self.closes_at and now > self.closes_at:
             return False
         return True
+
+    def was_opened(self):
+        """Whether people were already told what kind of survey this is."""
+        return (
+            self.status != self.STATUS_DRAFT
+            or SurveyInvitation._base_manager.filter(survey=self).exists()
+        )
+
+    def questions_are_fixed(self):
+        """
+        An anonymous survey keeps its questions as they are once somebody has started
+        to answer: only the people who come later would answer a new or changed one.
+        The order may still change, and a question without answers may go.
+        """
+        return (
+            self.is_anonymous
+            and SurveyResponse._base_manager.filter(survey=self).exists()
+        )
+
+    def check_questions_may_change(self):
+        """
+        Raise ValidationError when the questions are fixed. Call it in the
+        transaction that stores the question: the survey stays locked until its end,
+        so nobody starts to answer in between. ``SurveyQuestion.save()`` does it for
+        every new or changed question; only ``bulk_create()`` and ``update()`` do not
+        pass there.
+        """
+        locked = Survey._base_manager.select_for_update().get(pk=self.pk)
+        if locked.questions_are_fixed():
+            raise ValidationError(QUESTIONS_ARE_FIXED)
+
+    # --- released answers --------------------------------------------------
+
+    def submitted_responses(self):
+        return SurveyResponse._base_manager.filter(survey=self, is_draft=False)
+
+    def shown_responses(self):
+        """The submitted answers that the results and the export are made of."""
+        rows = self.submitted_responses()
+        return rows.filter(is_released=True) if self.is_anonymous else rows
+
+    def waiting_count(self):
+        """Answers of an anonymous survey that wait for the rest of their group."""
+        if not self.is_anonymous:
+            return 0
+        return self.submitted_responses().filter(is_released=False).count()
+
+    def waiting_message(self):
+        """How many answers wait and why, or "" when none does."""
+        count = self.waiting_count()
+        if not count:
+            return ""
+        waiting = ngettext(
+            "%(count)s answer is waiting.", "%(count)s answers are waiting.", count
+        ) % {"count": count}
+        why = _(
+            "This survey is anonymous, so its answers are shown in groups of at "
+            "least %(minimum)s: nobody can tell whose answer came last."
+        ) % {"minimum": settings.HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS}
+        return f"{waiting} {why}"
+
+    def release_waiting_answers(self):
+        """
+        Show the waiting answers once there are enough of them. Call it with the
+        survey locked, in the transaction of the submission.
+        """
+        if self.waiting_count() >= max(
+            settings.HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS, 1
+        ):
+            self.submitted_responses().filter(is_released=False).update(
+                is_released=True
+            )
 
     # --- audience ----------------------------------------------------------
 
@@ -335,6 +420,11 @@ class SurveyQuestion(HorillaModel):
     def __str__(self):
         return self.question[:80]
 
+    def save(self, *args, **kwargs):
+        with transaction.atomic():
+            self.survey.check_questions_may_change()
+            super().save(*args, **kwargs)
+
     def clean(self):
         super().clean()
         if self.type in self.CHOICE_TYPES:
@@ -442,6 +532,11 @@ class Questionnaire(HorillaModel):
 
     def copy_questions_to(self, survey):
         """Give `survey` this questionnaire's questions, after any it has."""
+        with transaction.atomic():
+            survey.check_questions_may_change()
+            return self._copy_questions_to(survey)
+
+    def _copy_questions_to(self, survey):
         last = (
             survey.questions.order_by("-sequence")
             .values_list("sequence", flat=True)
@@ -596,6 +691,10 @@ class SurveyResponse(HorillaModel):
         related_name="response",
     )
     is_draft = models.BooleanField(default=True, verbose_name=_("Draft"))
+    # Used for anonymous surveys only, see Survey.release_waiting_answers
+    is_released = models.BooleanField(
+        default=False, editable=False, verbose_name=_("Shown in the results")
+    )
     started_at = models.DateTimeField(auto_now_add=True)
     submitted_at = models.DateTimeField(
         null=True, blank=True, verbose_name=_("Submitted at")
@@ -627,7 +726,10 @@ class SurveyAnswer(models.Model):
     objects = CompanyRowsManager("response__survey__company_id")
 
     class Meta:
+        verbose_name = _("Survey answer")
+        verbose_name_plural = _("Survey answers")
         unique_together = [("response", "question")]
 
     def __str__(self):
-        return f"{self.question_id}: {self.value!r}"
+        # Without the value: lists such as the delete dialog print this.
+        return f"{self._meta.verbose_name} #{self.pk}"

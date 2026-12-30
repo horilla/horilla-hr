@@ -12,7 +12,6 @@ provide the main entry points for interacting with the application's functionali
 """
 
 import logging
-import uuid
 
 from base.import_template_data import import_template_frame, write_import_xlsx
 from horilla.company_scope import (
@@ -21,9 +20,11 @@ from horilla.company_scope import (
     may_write_record,
     rows_or_own,
 )
+from horilla.error_sheets import one_time_sheet
+from horilla.error_text import error_text
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
-from horilla.methods import handle_no_permission, remove_dynamic_url
+from horilla.methods import handle_no_permission
 from horilla.posted_ids import posted_ids
 
 logger = logging.getLogger(__name__)
@@ -1042,7 +1043,9 @@ def attendance_activity_bulk_delete(request):
         logger.exception("Error during bulk delete of attendance activities")
         messages.error(
             request,
-            _("Failed to delete attendance activities: {error}").format(error=str(e)),
+            _("Failed to delete attendance activities: {error}").format(
+                error=error_text(e)
+            ),
         )
 
     return HttpResponse("<script>$('.filterButton')[0].click()</script>")
@@ -1132,20 +1135,9 @@ def handle_activity_import_error(error_data):
     response["Content-Disposition"] = 'attachment; filename="ImportError.xlsx"'
     write_import_xlsx(data_frame, response)
 
-    def get_activity_error_sheet(request):
-        remove_dynamic_url(path_info)
-        return response
+    from attendance.urls import urlpatterns
 
-    from attendance.urls import path, urlpatterns
-
-    # Create a unique path for the error file download
-    path_info = f"activity-error-sheet-{uuid.uuid4()}"
-    urlpatterns.append(path(path_info, get_activity_error_sheet, name=path_info))
-    settings.DYNAMIC_URL_PATTERNS.append(path_info)
-
-    # Return the path information
-    path_info = f"attendance/{path_info}"
-    return path_info
+    return f"attendance/{one_time_sheet(response, urlpatterns)}"
 
 
 @login_required

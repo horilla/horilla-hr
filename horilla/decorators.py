@@ -18,6 +18,7 @@ from horilla.company_scope import (
     may_write_company,
     work_in_company_of,
 )
+from horilla.error_text import error_text
 from horilla.http import HorillaRedirect
 from horilla.methods import handle_no_permission
 from horilla.settings import BASE_DIR, TEMPLATES
@@ -403,7 +404,7 @@ def login_required(view_func):
                 "notifications_notification" in str(e)
                 and request.headers.get("X-Requested-With") != "XMLHttpRequest"
             ):
-                messages.warning(request, str(e))
+                messages.warning(request, error_text(e))
                 referer = request.META.get("HTTP_REFERER", "/")
                 # Prevent open redirect + XSS
                 if not url_has_allowed_host_and_scheme(
@@ -416,7 +417,7 @@ def login_required(view_func):
                 return redirect(referer)
 
             if not settings.DEBUG:
-                messages.error(request, str(e))
+                messages.error(request, error_text(e))
                 return render(request, "went_wrong.html", status=404)
             raise e
         return func

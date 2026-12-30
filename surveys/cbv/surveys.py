@@ -4,6 +4,8 @@ the create/edit forms, and the library (nav, cards, list, detail, forms)."""
 from typing import Any
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.http import HttpResponse, HttpResponseForbidden
 from django.shortcuts import get_object_or_404
 from django.urls import reverse, reverse_lazy
@@ -34,7 +36,13 @@ from surveys.forms import (
     SurveyForm,
     SurveyQuestionForm,
 )
-from surveys.models import Questionnaire, Survey, SurveyInvitation, SurveyQuestion
+from surveys.models import (
+    QUESTIONS_ARE_FIXED,
+    Questionnaire,
+    Survey,
+    SurveyInvitation,
+    SurveyQuestion,
+)
 
 CLOSE_MODAL = (
     "<script>$('.oh-modal--show').removeClass('oh-modal--show');"
@@ -339,8 +347,15 @@ class SurveyFormView(HorillaFormView):
             survey = form.save(commit=False)
             if new:
                 survey.company_id = self.request.user.employee_get.get_company()
-            survey.save()
-            form.save_m2m()
+            with transaction.atomic():
+                if not new:
+                    # Somebody may have opened the survey while the form was filled in.
+                    now = Survey._base_manager.select_for_update().get(pk=survey.pk)
+                    survey.status = now.status
+                    if now.was_opened():
+                        survey.is_anonymous = now.is_anonymous
+                survey.save()
+                form.save_m2m()
             if questionnaire:
                 questionnaire.copy_questions_to(survey)
             if new:
@@ -384,6 +399,9 @@ class SurveyQuestionFormView(HorillaFormView):
             return HttpResponse(
                 "<script>$('.oh-modal--show').removeClass('oh-modal--show');$('#reloadMessagesButton').click();</script>"
             )
+        if self.survey.questions_are_fixed():
+            messages.error(request, QUESTIONS_ARE_FIXED)
+            return HttpResponse(CLOSE_MODAL)
         return super().dispatch(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
@@ -395,15 +413,24 @@ class SurveyQuestionFormView(HorillaFormView):
     def form_valid(self, form: SurveyQuestionForm) -> HttpResponse:
         if form.is_valid():
             question = form.save(commit=False)
-            if not question.pk:
-                question.survey = self.survey
-                last = (
-                    self.survey.questions.order_by("-sequence")
-                    .values_list("sequence", flat=True)
-                    .first()
-                )
-                question.sequence = (last or 0) + 1
-            question.save()
+            try:
+                with transaction.atomic():
+                    # save() asks again; here it comes before the number is taken.
+                    self.survey.check_questions_may_change()
+                    if not question.pk:
+                        question.survey = self.survey
+                        last = (
+                            self.survey.questions.order_by("-sequence")
+                            .values_list("sequence", flat=True)
+                            .first()
+                        )
+                        question.sequence = (last or 0) + 1
+                    question.save()
+            except ValidationError as refusal:
+                if refusal.message != QUESTIONS_ARE_FIXED:
+                    raise
+                messages.error(self.request, QUESTIONS_ARE_FIXED)
+                return HttpResponse(CLOSE_MODAL)
             messages.success(self.request, _("Question saved."))
             return self.HttpResponse(targets_to_reload=["#reloadQuestions"])
         return super().form_valid(form)

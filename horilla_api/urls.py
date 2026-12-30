@@ -3,8 +3,21 @@ from django.urls import include, path
 from drf_yasg import openapi
 from drf_yasg.views import get_schema_view
 from rest_framework import permissions
+from rest_framework.authentication import SessionAuthentication
+from rest_framework.settings import api_settings
 
 from horilla_api.schema import OrderedTagSchemaGenerator
+
+
+class DocumentationPermission(permissions.BasePermission):
+    """Staff accounts and superusers, who need not be staff here."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        return bool(
+            user and user.is_authenticated and (user.is_superuser or user.is_staff)
+        )
+
 
 # Create schema view for Swagger and ReDoc
 schema_view = get_schema_view(
@@ -16,9 +29,16 @@ schema_view = get_schema_view(
         contact=openapi.Contact(email="support@horilla.com"),
         license=openapi.License(name="BSD License"),
     ),
-    public=settings.DEBUG,
+    public=settings.HORILLA_API_DOCS_PUBLIC,
     permission_classes=(
-        (permissions.AllowAny,) if settings.DEBUG else (permissions.IsAdminUser,)
+        (permissions.AllowAny,)
+        if settings.HORILLA_API_DOCS_PUBLIC
+        else (DocumentationPermission,)
+    ),
+    # A signed-in administrator opens the pages in the browser, without a token.
+    authentication_classes=(
+        SessionAuthentication,
+        *api_settings.DEFAULT_AUTHENTICATION_CLASSES,
     ),
     generator_class=OrderedTagSchemaGenerator,
 )

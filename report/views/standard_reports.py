@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods
 from employee.models import Employee
 from horilla.company_scope import scope_kept
 from horilla.decorators import hx_request_required, login_required
+from horilla.error_text import error_text
 from horilla.methods import handle_no_permission
 from report.access import (
     company_id_from_request,
@@ -462,7 +463,7 @@ def standard_report_data(request, slug):
     try:
         payload = run_report(slug, filters)
     except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=500)
+        return JsonResponse({"error": error_text(exc)}, status=500)
 
     if payload.get("explorer_url_name"):
         try:
@@ -561,7 +562,7 @@ def standard_report_export(request, slug):
                 response["Content-Disposition"] = f'inline; filename="{safe_name}.pdf"'
             return response
         except Exception as exc:
-            return JsonResponse({"error": str(exc)}, status=500)
+            return JsonResponse({"error": error_text(exc)}, status=500)
     return export_xlsx(payload, filename=f"{safe_name}.xlsx", meta=meta)
 
 
@@ -588,7 +589,7 @@ def standard_report_drilldown(request, slug):
     try:
         payload = run_drilldown(slug, filters, params, request)
     except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=500)
+        return JsonResponse({"error": error_text(exc)}, status=500)
     return JsonResponse(payload)
 
 
@@ -605,7 +606,7 @@ def standard_report_kpis(request, slug):
     try:
         payload = run_report_kpis(slug, filters)
     except Exception as exc:
-        return JsonResponse({"error": str(exc)}, status=500)
+        return JsonResponse({"error": error_text(exc)}, status=500)
     try:
         payload["report_url"] = reverse("standard-report-detail", args=[slug])
     except Exception:

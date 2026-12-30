@@ -4,7 +4,6 @@ asset.py
 This module is used to"""
 
 import json
-import uuid
 from datetime import date
 from urllib.parse import parse_qs
 
@@ -83,6 +82,8 @@ from horilla.decorators import (
     owner_can_enter,
     permission_required,
 )
+from horilla.error_sheets import one_time_sheet
+from horilla.error_text import error_text
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.http.response import HorillaRedirect
@@ -825,7 +826,7 @@ def asset_request_approve(request, req_id):
                 messages.error(request, refused.message)
                 return HorillaRedirect(request)
             except Exception as e:
-                messages.error(request, _("An error occurred: ") + str(e))
+                messages.error(request, _("An error occurred: ") + error_text(e))
                 return HttpResponse(error_response)
     else:
         form = AssetAllocationForm()
@@ -1451,22 +1452,14 @@ def _import_asset_row(row, user):
 
 def handle_asset_import_errors(error_rows):
     """Build a downloadable error sheet and return its dynamic URL path."""
-    from asset.urls import path, urlpatterns
+    from asset.urls import urlpatterns
 
     data_frame = pd.DataFrame(error_rows)
     response = HttpResponse(content_type="application/ms-excel")
     response["Content-Disposition"] = 'attachment; filename="ImportError.xlsx"'
     write_import_xlsx(data_frame, response)
 
-    path_info = f"error-sheet-{uuid.uuid4()}"
-
-    def get_error_sheet(request):
-        # one-time download: drop the temporary route once it is served
-        urlpatterns[:] = [p for p in urlpatterns if p.name != path_info]
-        return response
-
-    urlpatterns.append(path(path_info, get_error_sheet, name=path_info))
-    return f"asset/{path_info}"
+    return f"asset/{one_time_sheet(response, urlpatterns)}"
 
 
 @login_required

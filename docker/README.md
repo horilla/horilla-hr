@@ -471,6 +471,10 @@ GS_BUCKET_NAME=your-bucket
 DEFAULT_FILE_STORAGE=horilla.horilla_backends_gcp.PrivateMediaStorage
 ```
 
+The Google settings are read only when `AWS_ACCESS_KEY_ID` is set as well; with these lines alone the files stay on the server, and the start-up check says so.
+
+The bucket must refuse public access. Files in a bucket are opened through `/media/` like local ones: the application checks who may read the file and sends it.
+
 ---
 
 ## 9. Scaling & Performance

@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from base.methods import filtersubordinates
+from horilla.error_text import error_text
 from horilla.own_request import OWN_REQUEST
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.recruitment.serializers import (
@@ -161,7 +162,7 @@ class RecruitmentGetUpdateDeleteAPIView(APIView):
             recruitment.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Stage Views
@@ -253,7 +254,7 @@ class StageGetUpdateDeleteAPIView(APIView):
             stage.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Candidate Views
@@ -351,7 +352,7 @@ class CandidateGetUpdateDeleteAPIView(APIView):
             candidate.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Interview Schedule Views
@@ -450,7 +451,7 @@ class InterviewScheduleGetUpdateDeleteAPIView(APIView):
             interview.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Skill Views
@@ -522,7 +523,7 @@ class SkillGetUpdateDeleteAPIView(APIView):
             skill.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Survey Template Views
@@ -601,7 +602,7 @@ class SurveyTemplateGetUpdateDeleteAPIView(APIView):
             template.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Skill Zone Views
@@ -680,7 +681,7 @@ class SkillZoneGetUpdateDeleteAPIView(APIView):
             skill_zone.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Skill Zone Candidate Views
@@ -789,7 +790,7 @@ class SkillZoneCandidateGetUpdateDeleteAPIView(APIView):
             skill_zone_candidate.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Candidate Rating Views
@@ -876,7 +877,7 @@ class CandidateRatingGetUpdateDeleteAPIView(APIView):
             rating.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Reject Reason Views
@@ -955,7 +956,7 @@ class RejectReasonGetUpdateDeleteAPIView(APIView):
             reason.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Rejected Candidate Views
@@ -1043,7 +1044,7 @@ class RejectedCandidateGetUpdateDeleteAPIView(APIView):
             rejected.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Candidate Document Request Views
@@ -1139,7 +1140,7 @@ class CandidateDocumentRequestGetUpdateDeleteAPIView(APIView):
             doc_request.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Candidate Document Views
@@ -1281,7 +1282,7 @@ class CandidateDocumentGetUpdateDeleteAPIView(APIView):
             document.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # LinkedIn Account Views
@@ -1363,4 +1364,4 @@ class LinkedInAccountGetUpdateDeleteAPIView(APIView):
             account.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)

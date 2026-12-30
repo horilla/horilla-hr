@@ -336,21 +336,16 @@ CONTENT_SECURITY_POLICY_REPORT_ONLY = {
         "'self'",
         "'unsafe-inline'",
         "'unsafe-eval'",
-        "https://cdn.jsdelivr.net",
-        "https://cdnjs.cloudflare.com",
-        "https://code.jquery.com",
         "https://unpkg.com",
     ],
     "style-src": [
         "'self'",
         "'unsafe-inline'",
-        "https://cdnjs.cloudflare.com",
         "https://fonts.googleapis.com",
     ],
     "font-src": [
         "'self'",
         "data:",
-        "https://cdnjs.cloudflare.com",
         "https://fonts.gstatic.com",
     ],
     "img-src": ["'self'", "data:", "blob:", "https://ui-avatars.com"],
@@ -611,6 +606,16 @@ BIOMETRIC_UNVERIFIED_TLS_HOSTS = env.list("BIOMETRIC_UNVERIFIED_TLS_HOSTS", defa
 # many days old. Any other punch is written to the log and not saved.
 BIOMETRIC_PUNCH_FUTURE_MINUTES = env.int("BIOMETRIC_PUNCH_FUTURE_MINUTES", default=10)
 BIOMETRIC_PUNCH_MAX_DAYS = env.int("BIOMETRIC_PUNCH_MAX_DAYS", default=366)
+
+# The answers of an anonymous survey are shown in groups of at least this many, in the
+# results and in the export. 1 shows each answer at once.
+HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS = env.int(
+    "HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS", default=3
+)
+
+# The API documentation (/api/swagger/, /api/redoc/) is for signed-in administrators.
+# True opens it to everybody, for a development server.
+HORILLA_API_DOCS_PUBLIC = env.bool("HORILLA_API_DOCS_PUBLIC", default=False)
 
 # Installation intelligence (docs/installation-intelligence.md).
 # Usage reports: sent only after a superuser accepts the terms and privacy screen at first

@@ -47,6 +47,7 @@ from base.views import (
 )
 from employee.models import Actiontype, Employee
 from horilla.company_scope import company_records
+from horilla.error_text import error_text
 from horilla_api.api_methods.base.announcements import (
     serialize_announcement,
     visible_announcements,
@@ -98,7 +99,7 @@ def object_delete(cls, pk):
         cls.objects.get(id=pk).delete()
         return "", 200
     except Exception as e:
-        return {"error": str(e)}, 400
+        return {"error": error_text(e)}, 400
 
 
 def individual_permssion_check(request, perm):
@@ -1217,7 +1218,9 @@ class ShiftRequestDeleteView(APIView):
                 for shift_request in ShiftRequest.objects.filter(id__in=ids):
                     shift_request.delete()
             except Exception as e:
-                return Response({"status": "failed", "error": str(e)}, status=400)
+                return Response(
+                    {"status": "failed", "error": error_text(e)}, status=400
+                )
             return Response({"status": "success"}, status=200)
         shift_request = ShiftRequest.objects.filter(id=pk).first()
         if shift_request is None:

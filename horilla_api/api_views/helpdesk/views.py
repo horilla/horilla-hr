@@ -39,6 +39,7 @@ from helpdesk.models import (
     TicketType,
 )
 from horilla.company_scope import holds_permission_on
+from horilla.error_text import error_text
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.helpdesk.serializers import (
     AttachmentSerializer,
@@ -134,7 +135,7 @@ class TicketTypeGetUpdateDeleteAPIView(APIView):
             ticket_type.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # FAQ Category Views
@@ -207,7 +208,7 @@ class FAQCategoryGetUpdateDeleteAPIView(APIView):
             faq_category.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # FAQ Views
@@ -283,7 +284,7 @@ class FAQGetUpdateDeleteAPIView(APIView):
             faq.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 class TicketOptionsAPIView(APIView):
@@ -436,7 +437,7 @@ class TicketGetUpdateDeleteAPIView(APIView):
             ticket.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 class TicketChangeStatusAPIView(APIView):
@@ -577,7 +578,7 @@ class CommentGetUpdateDeleteAPIView(APIView):
             comment.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Attachment Views
@@ -674,7 +675,7 @@ class AttachmentGetDeleteAPIView(APIView):
             attachment.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Claim Request Views
@@ -823,4 +824,4 @@ class DepartmentManagerGetUpdateDeleteAPIView(APIView):
             department_manager.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)

@@ -14,7 +14,6 @@ import logging
 import mimetypes
 import os
 import threading
-import uuid
 from datetime import datetime, timedelta
 from email.mime.image import MIMEImage
 from os import path
@@ -33,6 +32,7 @@ from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetVie
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.core.management import call_command
 from django.core.validators import validate_ipv46_address
@@ -57,7 +57,6 @@ from rest_framework_simplejwt.exceptions import AuthenticationFailed, TokenError
 from rest_framework_simplejwt.tokens import UntypedToken
 
 import horilla.client_ip as client_address
-from accessibility.accessibility import ACCESSBILITY_FEATURE
 from accessibility.models import DefaultAccessibility
 from base import request_decisions
 from base.backends import ConfiguredEmailBackend
@@ -219,19 +218,18 @@ from horilla.decorators import (
     shared_setting,
     superuser_required,
 )
+from horilla.error_sheets import one_time_sheet
 from horilla.export_safety import safe_frame
 from horilla.group_by import group_by_queryset
 from horilla.horilla_middlewares import _thread_locals, set_selected_company
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.import_permissions import may_import
 from horilla.menu import get_settings_menu
-from horilla.methods import (
-    get_horilla_model_class,
-    handle_no_permission,
-    remove_dynamic_url,
-)
+from horilla.methods import get_horilla_model_class, handle_no_permission
 from horilla.rate_limit import within_limit
+from horilla.security_log import log_refused
 from horilla.startup_secrets import setup_password_problem
+from horilla.stored_files import bucket_name, files_are_local
 from horilla.write_rules import own_write_rule
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
@@ -1646,6 +1644,7 @@ def two_factor_auth(request):
             # atomically: a counter in the session lets parallel requests all
             # read the same value, and a fresh session or a resend reset it.
             attempts = _otp_miss(request.user)
+            log_refused(request, "wrong one-time code")
             if attempts >= 5:
                 request.session["otp_code"] = None
                 request.session["otp_code_timestamp"] = None
@@ -7107,22 +7106,16 @@ def enable_profile_edit_feature(request):
         else:
             ProfileEditFeature.objects.create(is_enabled=enabled)
 
-        if enabled and not feature:
-            DefaultAccessibility.objects.create(
-                feature="profile_edit", filter={"feature": ["profile_edit"]}
-            )
-        else:
-            if feature is not None:
-                feature.delete()
-                messages.info(
-                    request, _("Profile edit accessibility feature has been removed.")
-                )
-
         if enabled:
-            if not any(item[0] == "profile_edit" for item in ACCESSBILITY_FEATURE):
-                ACCESSBILITY_FEATURE.append(("profile_edit", _("Profile Edit Access")))
-        else:
-            ACCESSBILITY_FEATURE.pop()
+            if feature is None:
+                DefaultAccessibility.objects.create(
+                    feature="profile_edit", filter={"feature": ["profile_edit"]}
+                )
+        elif feature is not None:
+            feature.delete()
+            messages.info(
+                request, _("Profile edit accessibility feature has been removed.")
+            )
 
         messages.success(
             request,
@@ -8636,16 +8629,9 @@ def generate_error_report(error_list, error_data, file_name):
     # Same plain .xlsx layout as the "Download Template" files
     write_import_xlsx(data_frame, response)
 
-    def get_error_sheet(request):
-        remove_dynamic_url(path_info)
-        return response
+    from base.urls import urlpatterns
 
-    from base.urls import path, urlpatterns
-
-    # Create a unique path for the error file download
-    path_info = f"error-sheet-{uuid.uuid4()}"
-    urlpatterns.append(path(path_info, get_error_sheet, name=path_info))
-    settings.DYNAMIC_URL_PATTERNS.append(path_info)
+    path_info = one_time_sheet(response, urlpatterns)
     for key in error_data:
         error_data[key] = []
     return path_info
@@ -9520,19 +9506,21 @@ def protected_media(request, path):
         "recruitment/candidate/profile/",
     )
 
-    # Prevent path traversal
-    try:
-        media_path = safe_join(settings.MEDIA_ROOT, path)
-    except Exception:
-        # safe_join raises ValueError if traversal detected
-        raise Http404("Invalid file path")
-
-    if not os.path.exists(media_path) or not os.path.isfile(media_path):
-        raise Http404("File not found")
-
     # Decide on the file that will be opened, not on another spelling of its path.
-    media_root = safe_join(settings.MEDIA_ROOT, ".")
-    path = os.path.relpath(media_path, media_root).replace(os.sep, "/")
+    media_path = None
+    if files_are_local():
+        # Prevent path traversal
+        try:
+            media_path = safe_join(settings.MEDIA_ROOT, path)
+        except Exception:
+            # safe_join raises ValueError if traversal detected
+            raise Http404("Invalid file path")
+        media_root = safe_join(settings.MEDIA_ROOT, ".")
+        path = os.path.relpath(media_path, media_root).replace(os.sep, "/")
+    else:
+        path = bucket_name(path)
+        if path is None:
+            raise Http404("Invalid file path")
 
     # Uploads never produce dot-files or dot-directories, but the Docker
     # entrypoint may keep the generated SECRET_KEY at media/.generated_secret_key
@@ -9552,6 +9540,11 @@ def protected_media(request, path):
             )
             return redirect("login")
 
+    # Only now: before the login check, the answer would tell anybody which files exist.
+    if not (os.path.isfile(media_path) if media_path else default_storage.exists(path)):
+        raise Http404("File not found")
+
+    if not is_public_asset:
         # Signed in is not enough: the file must belong to something the
         # requester may see (their own record, their report's, a record they
         # take part in, or a view permission). 404 rather than 403 so a denied
@@ -9572,7 +9565,7 @@ def protected_media(request, path):
     # as active markup (HTML/SVG/XML/etc.) must never render in this origin --
     # doing so would turn any file upload into stored XSS (CWE-79). Such files
     # are forced to download instead. See GHSA-p68r-g665-5cm9.
-    content_type, _encoding = mimetypes.guess_type(media_path)
+    content_type, _encoding = mimetypes.guess_type(path)
     # Allowlist, not denylist: only types that cannot run script in this
     # origin render inline; every other type downloads.
     inline_types = {
@@ -9584,7 +9577,13 @@ def protected_media(request, path):
     }
     force_download = content_type not in inline_types
 
-    response = FileResponse(open(media_path, "rb"))
+    if media_path:
+        response = FileResponse(open(media_path, "rb"))
+    else:
+        try:
+            response = FileResponse(default_storage.open(path, "rb"))
+        except (FileNotFoundError, IsADirectoryError):
+            raise Http404("File not found")
     # Always send a content type so the browser does not sniff one of its own.
     response["Content-Type"] = content_type or "application/octet-stream"
     # Block MIME sniffing -- a browser must honour the declared type and not
@@ -9596,6 +9595,6 @@ def protected_media(request, path):
     if content_type != "application/pdf":
         response["Content-Security-Policy"] = "sandbox; default-src 'none'"
     if force_download:
-        filename = os.path.basename(media_path)
+        filename = os.path.basename(path)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response

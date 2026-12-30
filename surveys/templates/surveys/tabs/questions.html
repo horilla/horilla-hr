@@ -10,7 +10,9 @@ replace the modal's body instead of filling it.
       hx-target="#surveyQuestions" hx-swap="outerHTML"></span>
 <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
     <p class="text-xs text-[#666] mb-0">{% trans "Drag the handle to reorder. Employees see the questions in this order." %}</p>
-    {% if can_manage %}
+    {% if can_manage and fixed %}
+    <p class="text-xs text-[#666] mb-0">{{ fixed_reason }}</p>
+    {% elif can_manage %}
     <a hx-get="{% url 'survey-question-add' %}?survey={{ survey.pk }}" hx-target="#genericModalBody" data-target="#genericModal" data-toggle="oh-modal-toggle"
        class="oh-btn oh-btn--secondary">
         <ion-icon name="add-outline"></ion-icon>{% trans "Add question" %}
@@ -38,8 +40,10 @@ replace the modal's body instead of filling it.
         </div>
         {% if can_manage %}
         <div class="flex items-center gap-1">
+            {% if not fixed %}
             <a hx-get="{% url 'survey-question-edit' q.pk %}" hx-target="#genericModalBody" data-target="#genericModal" data-toggle="oh-modal-toggle"
                class="oh-btn oh-btn--light-bkg oh-btn--sq-sm" title="{% trans 'Edit' %}"><ion-icon name="create-outline"></ion-icon></a>
+            {% endif %}
             {% trans 'Delete this question?' as delete_confirmation %}
             <form method="post" action="{% url 'survey-question-delete' q.pk %}" onsubmit="return confirm('{{ delete_confirmation|escapejs }}')">{% csrf_token %}
                 <button class="oh-btn oh-btn--danger oh-btn--sq-sm" title="{% trans 'Delete' %}"><ion-icon name="trash-outline"></ion-icon></button>

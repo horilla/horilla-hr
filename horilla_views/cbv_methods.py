@@ -53,6 +53,7 @@ from horilla.company_scope import (
     work_where_held,
 )
 from horilla.config import logger
+from horilla.error_text import error_text
 from horilla.export_safety import safe_cell
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import handle_no_permission
@@ -211,7 +212,7 @@ def login_required(view_func):
         except Exception as e:
             logger.exception(e)
             if not settings.DEBUG:
-                messages.error(request, str(e))
+                messages.error(request, error_text(e))
                 return render(request, "went_wrong.html", status=404)
             raise e
         return func

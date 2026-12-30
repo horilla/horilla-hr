@@ -15,9 +15,9 @@ from django.urls import reverse
 
 from base.models import CompanyGroupAssignment, DynamicEmailConfiguration
 from horilla.horilla_middlewares import _thread_locals, set_selected_company
-from horilla.tests.security.base import SecurityProofCase
 from horilla.testkit import make_company, make_employee
 from horilla.testkit.factories import make_payslip
+from horilla.tests.security.base import SecurityProofCase
 from report.delivery import deliver_subscription
 from report.models import ReportAccess, ReportSubscription
 
@@ -260,9 +260,13 @@ class AccessMatrixGroupTests(BackgroundCase):
         super().setUp()
         self.matrix_group = Group.objects.create(name="WP8 Report Readers")
         self.plain_group = Group.objects.create(name="WP8 Plain")
-        # The group of the matrix row is held in company A only.
+        # The permissions of the report are held in both companies, the group of the
+        # matrix row in company A only. The report is closed to everybody else.
+        self.assign(self.company_a)
+        self.assign(self.company_b)
         self.assign(self.company_a, group=self.matrix_group)
         self.assign(self.company_b, group=self.plain_group)
+        ReportAccess.objects.create(report_slug="payslip-register", can_view=False)
         ReportAccess.objects.create(
             report_slug="payslip-register",
             group=self.matrix_group,

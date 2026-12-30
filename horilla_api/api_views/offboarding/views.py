@@ -17,6 +17,7 @@ from rest_framework.views import APIView
 
 from base.methods import filtersubordinates
 from horilla.company_scope import holds_permission_on
+from horilla.error_text import error_text
 from horilla_api.api_methods.base.pagination import HorillaPageNumberPagination
 from horilla_api.api_serializers.offboarding.serializers import (
     EmployeeTaskSerializer,
@@ -146,7 +147,7 @@ class OffboardingGetUpdateDeleteAPIView(APIView):
             offboarding.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Offboarding Stage Views
@@ -243,7 +244,7 @@ class OffboardingStageGetUpdateDeleteAPIView(APIView):
             stage.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Offboarding Employee Views
@@ -349,7 +350,7 @@ class OffboardingEmployeeGetUpdateDeleteAPIView(APIView):
             employee.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Resignation Letter Views
@@ -494,7 +495,7 @@ class ResignationLetterGetUpdateDeleteAPIView(APIView):
             letter.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Offboarding Task Views
@@ -576,7 +577,7 @@ class OffboardingTaskGetUpdateDeleteAPIView(APIView):
             task.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Employee Task Views
@@ -665,7 +666,7 @@ class EmployeeTaskGetUpdateDeleteAPIView(APIView):
             employee_task.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)
 
 
 # Offboarding Note Views
@@ -755,4 +756,4 @@ class OffboardingNoteGetUpdateDeleteAPIView(APIView):
             note.delete()
             return Response(status=status.HTTP_204_NO_CONTENT)
         except Exception as e:
-            return Response({"error": str(e)}, status=400)
+            return Response({"error": error_text(e)}, status=400)

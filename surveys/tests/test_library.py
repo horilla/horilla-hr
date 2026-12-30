@@ -405,7 +405,10 @@ class NpsScaleTests(TestCase):
                 status=SurveyInvitation.STATUS_SUBMITTED,
             )
             response = SurveyResponse.objects.create(
-                survey=self.survey, invitation=invitation, is_draft=False
+                survey=self.survey,
+                invitation=invitation,
+                is_draft=False,
+                is_released=True,
             )
             SurveyAnswer.objects.create(
                 response=response, question=self.question, value=score

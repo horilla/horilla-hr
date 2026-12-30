@@ -408,9 +408,8 @@ class ReportAccess(HorillaModel):
     """
     Optional access matrix for standard reports.
 
-    When no rows match a report for the user, Django definition.permission
-    (+ has_export_access for exports) remains the fallback.
-    When rows match, can_view / can_export / can_subscribe gate the action.
+    The permissions of the report (+ has_export_access for exports) always apply.
+    When rows match, can_view / can_export / can_subscribe narrow the action further.
     """
 
     report_slug = models.CharField(

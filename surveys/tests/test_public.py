@@ -141,7 +141,8 @@ class PublicAnswerTests(TestCase):
         self.assertEqual(answer.answers_by_question()[self.mood.pk], "4")
         self.invitation.refresh_from_db()
         self.assertEqual(self.invitation.status, SurveyInvitation.STATUS_SUBMITTED)
-        self.assertIsNotNone(self.invitation.submitted_at)
+        # Who has answered is kept, when is not.
+        self.assertIsNone(self.invitation.submitted_at)
         # The same link now only says thank you, and takes nothing more
         self.assertContains(self.client.get(self.url()), "already answered")
         self.post({n["note"]: "again"})

@@ -27,30 +27,21 @@
     </button>
   </div>
   {% endif %}
-<iframe id="myIframe"  height="500" width="600" src="about:blank" marginwidth="50" ></iframe>
-
-
+{% comment %}
+The mail is shown in a frame of its own origin that runs no scripts.
+{% endcomment %}
+<iframe id="myIframe" height="500" width="600" marginwidth="50" sandbox="allow-popups"></iframe>
 
 <script>
-    // Get the iframe element
     var iframe = document.getElementById('myIframe');
-
-    // Access the iframe's document
-    var iframeDoc = iframe.contentDocument || iframe.contentWindow.document;
-
     var logSubject = "{{ log.subject|escapejs }}";
     var logBody = "{{ log.body|escapejs }}";
-    var trimmedBody = logBody.trim();
-    var hasContent = trimmedBody.length > 0;
+    var content;
 
-    if (hasContent) {
+    if (logBody.trim().length > 0) {
       content = '<div class="oh-modal__dialog-body">' + logBody + '</div>';
     } else {
-      content = '<div class="oh-modal__dialog-title" style="padding:25px;">' + logSubject + '</div>';
+      content = '<div class="oh-modal__dialog-title" style="padding:25px;">' + escHtml(logSubject) + '</div>';
     }
-
-    // Write the content into the iframe
-    iframeDoc.open();
-    iframeDoc.write(content);
-    iframeDoc.close();
-  </script>
+    iframe.srcdoc = content;
+</script>

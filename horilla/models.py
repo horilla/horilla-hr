@@ -23,6 +23,7 @@ from django.utils.translation import gettext_lazy as _
 
 from horilla.horilla_middlewares import _thread_locals
 from horilla.inherit.model_inherit import EXTENSION_REGISTRY, HorillaModelBase
+from horilla.stored_files import file_link
 from horilla_auth.models import HorillaUser
 from horilla_views.cbv_methods import render_template
 
@@ -36,7 +37,7 @@ def url(self: FieldFile):
         self._require_file()
     except Exception as e:
         return reverse("404")
-    return self.storage.url(self.name)
+    return file_link(self)
 
 
 setattr(FieldFile, "url", url)

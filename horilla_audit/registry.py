@@ -67,6 +67,12 @@ DEFAULT_TRACKED_MODELS = [
     ("attendance", "AttendanceDailyHours"),
 ]
 
+# Never tracked, whatever is configured: an entry of the log names the account and the
+# minute of a change, and the answers of an anonymous survey must not lead to a person.
+NEVER_TRACKED_MODELS = frozenset(
+    {("surveys", "surveyresponse"), ("surveys", "surveyanswer")}
+)
+
 # Models registered by this module so we can safely unregister them later
 # without touching registrations made elsewhere.
 _managed_registrations: set = set()
@@ -123,6 +129,8 @@ def _load_targets():
 
     if configs:
         for cfg in configs:
+            if (cfg.app_label.lower(), cfg.model_name.lower()) in NEVER_TRACKED_MODELS:
+                continue
             model = _resolve_model(cfg.app_label, cfg.model_name)
             if model:
                 targets.append((model, cfg.tracked_fields or []))

@@ -12,6 +12,7 @@ from django.template.loader import render_to_string
 from django.utils.safestring import SafeText
 from django.utils.translation import gettext_lazy as _
 
+from horilla.error_text import error_text
 from horilla.horilla_middlewares import _thread_locals
 from horilla.write_rules import WriteRuleFormMixin
 from horilla_views import models
@@ -236,7 +237,7 @@ class DynamicBulkUpdateForm(forms.Form):
             # Handle errors or validation issues
             if not "no_errors" in str(e):
                 valid = False
-                self.add_error(None, f"Form not valid: {str(e)}")
+                self.add_error(None, _("Form not valid: %s") % error_text(e))
         return valid
 
     def save(self, *args, **kwargs):

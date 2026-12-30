@@ -55,6 +55,7 @@ from horilla import settings
 from horilla.base_address import mail_base_address
 from horilla.company_scope import holds_permission_on, rows_or_own, work_where_held
 from horilla.decorators import hx_request_required, login_required, permission_required
+from horilla.error_text import error_text
 from horilla.group_by import group_by_queryset as general_group_by
 from horilla.http.response import HorillaRedirect
 from horilla.methods import handle_no_permission
@@ -256,7 +257,9 @@ def update_stage_order(request, pk):
             return JsonResponse({"status": "success"})
         except Exception as e:
             messages.error(request, _("Error Updating Sequence.."))
-            return JsonResponse({"status": "error", "message": str(e)}, status=400)
+            return JsonResponse(
+                {"status": "error", "message": error_text(e)}, status=400
+            )
 
     stages = recruitment.onboarding_stage.order_by("sequence")
 

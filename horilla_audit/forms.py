@@ -95,10 +95,13 @@ def _eligible_models():
     from django.apps import apps as django_apps
 
     from horilla.models import HorillaModel
+    from horilla_audit.registry import NEVER_TRACKED_MODELS
 
     eligible = []
     for model in django_apps.get_models():
         if not issubclass(model, HorillaModel) or model._meta.abstract:
+            continue
+        if (model._meta.app_label, model._meta.model_name) in NEVER_TRACKED_MODELS:
             continue
         eligible.append(model)
     eligible.sort(key=lambda m: (m._meta.app_label, m._meta.model_name))

@@ -101,9 +101,10 @@ def readiness_check(request):
             if cache.get("horilla_ready_probe") != "1":
                 raise RuntimeError("cache readback failed")
             checks["cache"] = "ok"
-        except Exception as exc:
+        except Exception:
+            logger.exception("readiness probe: cache unavailable")
             return JsonResponse(
-                {"status": "unavailable", "cache": str(exc), **checks},
+                {"status": "unavailable", "cache": "error", **checks},
                 status=503,
             )
 
