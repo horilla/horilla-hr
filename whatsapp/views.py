@@ -263,7 +263,11 @@ def whatsapp(request):
                                 send_template_message(from_number, "welcome_message")
                             elif text == "image":
                                 try:
-                                    image_relative_url = sender.employee_profile.url
+                                    image_relative_url = (
+                                        sender.employee_profile.storage.url(
+                                            sender.employee_profile.name
+                                        )
+                                    )
                                     image_link = request.build_absolute_uri(
                                         image_relative_url
                                     )
@@ -273,7 +277,11 @@ def whatsapp(request):
                                 send_image_message(from_number, image_link)
                             elif text == "document":
                                 try:
-                                    document_relative_url = sender.employee_profile.url
+                                    document_relative_url = (
+                                        sender.employee_profile.storage.url(
+                                            sender.employee_profile.name
+                                        )
+                                    )
                                     document_link = request.build_absolute_uri(
                                         document_relative_url
                                     )
@@ -492,7 +500,8 @@ def send_announcement_task(instance, request):
             continue
         send_text_message(number, final_text, header)
         for attachment in instance.attachments.all():
-            link = attachment.file.url
+            # WhatsApp fetches the file itself, without a sign-in: the link of the storage.
+            link = attachment.file.storage.url(attachment.file.name)
             document_link = request.build_absolute_uri(link)
             send_document_message(number, document_link)
 

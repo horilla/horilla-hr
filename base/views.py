@@ -33,6 +33,7 @@ from django.contrib.auth.views import PasswordResetConfirmView, PasswordResetVie
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.mail import EmailMessage, EmailMultiAlternatives
 from django.core.management import call_command
 from django.core.validators import validate_ipv46_address
@@ -231,6 +232,7 @@ from horilla.methods import (
 )
 from horilla.rate_limit import within_limit
 from horilla.startup_secrets import setup_password_problem
+from horilla.stored_files import bucket_name, files_are_local
 from horilla.write_rules import own_write_rule
 from horilla_api.authentication import resolve_company_id
 from horilla_api.sessions import session_ended
@@ -9513,19 +9515,21 @@ def protected_media(request, path):
         "recruitment/candidate/profile/",
     )
 
-    # Prevent path traversal
-    try:
-        media_path = safe_join(settings.MEDIA_ROOT, path)
-    except Exception:
-        # safe_join raises ValueError if traversal detected
-        raise Http404("Invalid file path")
-
-    if not os.path.exists(media_path) or not os.path.isfile(media_path):
-        raise Http404("File not found")
-
     # Decide on the file that will be opened, not on another spelling of its path.
-    media_root = safe_join(settings.MEDIA_ROOT, ".")
-    path = os.path.relpath(media_path, media_root).replace(os.sep, "/")
+    media_path = None
+    if files_are_local():
+        # Prevent path traversal
+        try:
+            media_path = safe_join(settings.MEDIA_ROOT, path)
+        except Exception:
+            # safe_join raises ValueError if traversal detected
+            raise Http404("Invalid file path")
+        media_root = safe_join(settings.MEDIA_ROOT, ".")
+        path = os.path.relpath(media_path, media_root).replace(os.sep, "/")
+    else:
+        path = bucket_name(path)
+        if path is None:
+            raise Http404("Invalid file path")
 
     # Uploads never produce dot-files or dot-directories, but the Docker
     # entrypoint may keep the generated SECRET_KEY at media/.generated_secret_key
@@ -9545,6 +9549,11 @@ def protected_media(request, path):
             )
             return redirect("login")
 
+    # Only now: before the login check, the answer would tell anybody which files exist.
+    if not (os.path.isfile(media_path) if media_path else default_storage.exists(path)):
+        raise Http404("File not found")
+
+    if not is_public_asset:
         # Signed in is not enough: the file must belong to something the
         # requester may see (their own record, their report's, a record they
         # take part in, or a view permission). 404 rather than 403 so a denied
@@ -9565,7 +9574,7 @@ def protected_media(request, path):
     # as active markup (HTML/SVG/XML/etc.) must never render in this origin --
     # doing so would turn any file upload into stored XSS (CWE-79). Such files
     # are forced to download instead. See GHSA-p68r-g665-5cm9.
-    content_type, _encoding = mimetypes.guess_type(media_path)
+    content_type, _encoding = mimetypes.guess_type(path)
     # Allowlist, not denylist: only types that cannot run script in this
     # origin render inline; every other type downloads.
     inline_types = {
@@ -9577,7 +9586,13 @@ def protected_media(request, path):
     }
     force_download = content_type not in inline_types
 
-    response = FileResponse(open(media_path, "rb"))
+    if media_path:
+        response = FileResponse(open(media_path, "rb"))
+    else:
+        try:
+            response = FileResponse(default_storage.open(path, "rb"))
+        except (FileNotFoundError, IsADirectoryError):
+            raise Http404("File not found")
     # Always send a content type so the browser does not sniff one of its own.
     response["Content-Type"] = content_type or "application/octet-stream"
     # Block MIME sniffing -- a browser must honour the declared type and not
@@ -9589,6 +9604,6 @@ def protected_media(request, path):
     if content_type != "application/pdf":
         response["Content-Security-Policy"] = "sandbox; default-src 'none'"
     if force_download:
-        filename = os.path.basename(media_path)
+        filename = os.path.basename(path)
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response

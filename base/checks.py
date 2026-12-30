@@ -13,6 +13,8 @@ reviewed once rather than rediscovered.
 
 from __future__ import annotations
 
+import os
+
 from django.core.checks import Warning as CheckWarning
 from django.core.checks import register
 
@@ -103,3 +105,25 @@ def check_company_scoped_managers(app_configs, **kwargs):
         )
 
     return problems
+
+
+@register("horilla.storage")
+def check_google_storage(app_configs, **kwargs):
+    """
+    The Google Cloud settings are read only together with AWS_ACCESS_KEY_ID. With
+    GS_BUCKET_NAME alone the uploaded files stay on this computer; say so.
+    """
+    from horilla.stored_files import files_are_local
+
+    if not os.environ.get("GS_BUCKET_NAME") or not files_are_local():
+        return []
+    return [
+        CheckWarning(
+            "GS_BUCKET_NAME is set, but uploaded files are kept on this computer.",
+            hint=(
+                "Copy the existing files to the bucket and set STORAGES['default'] "
+                "in local_settings.py, or remove GS_BUCKET_NAME."
+            ),
+            id="horilla.storage.W001",
+        )
+    ]
