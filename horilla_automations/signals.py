@@ -326,27 +326,27 @@ REPORTED_FIELDS = set()
 
 def report_guarded_field(automation, model, path):
     """
-    An automation saved earlier may compare a pay or bank field although its author
-    may not read it. It keeps working; the log names it once per process.
+    An automation saved earlier may use a pay, bank or payroll field although its
+    author may not read it. It keeps working; the log names it once per process.
     """
     from horilla_auth.models import HorillaUser
-    from horilla_automations.methods.field_rules import permission_to_compare
+    from horilla_automations.methods.field_rules import permissions_to_read
 
-    permission = permission_to_compare(model, path)
-    if permission is None or (automation.pk, path) in REPORTED_FIELDS:
+    permissions = permissions_to_read(model, path)
+    if not permissions or (automation.pk, path) in REPORTED_FIELDS:
         return
     author_id = automation.modified_by_id or automation.created_by_id
     author = HorillaUser.objects.filter(pk=author_id).first() if author_id else None
-    if author is not None and author.has_perm(permission):
+    if author is not None and author.has_perms(permissions):
         return
     REPORTED_FIELDS.add((automation.pk, path))
     logger.warning(
-        "Automation '%s' compares the field '%s', and the person who saved it is "
+        "Automation '%s' uses the field '%s', and the person who saved it is "
         "unknown or may not read that field (%s). It keeps running; check whether "
         "it is still wanted.",
         automation.title,
         path,
-        permission,
+        ", ".join(permissions),
     )
 
 
@@ -447,7 +447,11 @@ def send_mail(request, automation, instance):
     from base.backends import ConfiguredEmailBackend
     from base.methods import eval_validate, mail_document
     from employee.models import Employee
-    from horilla_automations.methods.field_rules import may_send_field, may_send_to
+    from horilla_automations.methods.field_rules import (
+        is_record,
+        may_send_field,
+        may_send_to,
+    )
     from horilla_automations.methods.methods import (
         get_model_class,
         get_related_field_model,
@@ -488,6 +492,8 @@ def send_mail(request, automation, instance):
             automation.mail_details,
         )
         return
+    if not is_record(automation.mail_details):
+        report_guarded_field(automation, type(instance), automation.mail_details)
 
     pk_or_text = getattribute(instance, automation.mail_details)
     model_class = get_model_class(automation.model)

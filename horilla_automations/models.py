@@ -10,7 +10,7 @@ from horilla.horilla_middlewares import _thread_locals
 from horilla.models import HorillaModel
 from horilla_automations.methods.field_rules import (
     author_may_compare,
-    may_send_field,
+    author_may_send,
     may_send_to,
 )
 from horilla_automations.methods.methods import (
@@ -138,7 +138,7 @@ class MailAutomation(HorillaModel):
             "mail_details": [
                 path
                 for path in [self.mail_details]
-                if path and not may_send_field(model, path)
+                if path and not author_may_send(model, path, user)
             ],
             "mail_to": [
                 path for path in self.recipient_paths() if not may_send_to(model, path)

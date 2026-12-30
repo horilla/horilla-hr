@@ -7,8 +7,8 @@ password, a token, a key) are never offered, and neither are the records that
 store credentials: whether a mail goes out already tells something about the
 value that was compared.
 
-A condition on a pay or bank field depends on the author. It is checked when the
-automation is saved (``author_may_compare``). The rules without a user are asked
+Pay, bank and payroll fields depend on the author. They are checked when the
+automation is saved (``author_may_compare``, ``author_may_send``). The rules without a user are asked
 again when an automation runs, because one that was saved earlier, or loaded from
 a file, can still name such a field.
 """
@@ -19,6 +19,7 @@ from horilla.field_paths import (
     ANONYMOUS_PARTS,
     DENIED_MODELS,
     PAY_PERMISSIONS,
+    PROTECTED_APPS,
     SECRET_PART,
     is_valid_field_path,
 )
@@ -102,14 +103,36 @@ def author_may_compare(model, path, user):
         bool(steps)
         and not _belongs_to(steps, DENIED_MODELS)
         and is_valid_field_path(model, path, user=user)
+        and user.has_perms(permissions_to_read(model, path))
     )
 
 
-def permission_to_compare(model, path):
-    """The permission that opens the pay or bank field at ``path``, if it is one."""
+def author_may_send(model, path, user):
+    """Whether ``user`` may save an automation that mails the value at ``path``."""
+    if not may_send_field(model, path):
+        return False
+    return is_record(path) or user.has_perms(permissions_to_read(model, path))
+
+
+def is_record(path):
+    """Whether ``path`` stands for a record that fills a template, not for a value."""
+    return str(path).rpartition("__")[2] in ("pk", "id")
+
+
+def permissions_to_read(model, path):
+    """
+    The permissions that open the value at ``path``; empty for an ordinary field.
+
+    Every field of a payroll model takes the right to view that model, whatever
+    its name, so a new field needs no entry anywhere.
+    """
+    permissions = set()
     for owner, name in _steps(model, path) or []:
+        meta = owner._meta
         if name in PAY_PERMISSIONS:
-            return PAY_PERMISSIONS[name]
-        if owner._meta.label_lower == BANK_DETAILS:
-            return "employee.view_employeebankdetails"
-    return None
+            permissions.add(PAY_PERMISSIONS[name])
+        if meta.label_lower == BANK_DETAILS:
+            permissions.add("employee.view_employeebankdetails")
+        if meta.app_label in PROTECTED_APPS:
+            permissions.add(f"{meta.app_label}.view_{meta.model_name}")
+    return sorted(permissions)

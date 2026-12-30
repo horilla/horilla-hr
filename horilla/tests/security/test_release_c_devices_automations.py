@@ -12,11 +12,19 @@ from django.utils import timezone
 
 from base.models import HorillaMailTemplate
 from employee.models import EmployeeBankDetails, EmployeeWorkInformation
+from horilla.horilla_middlewares import _thread_locals
+from horilla.testkit.factories import make_payslip
 from horilla.tests.security.base import SecurityProofCase
+from horilla_auth.models import HorillaUser
 from horilla_automations import signals
-from horilla_automations.methods.methods import generate_choices, split_query_string
+from horilla_automations.methods.methods import (
+    generate_choices,
+    split_condition,
+    split_query_string,
+)
 from horilla_automations.models import MODEL_CHOICES, MailAutomation
 from horilla_meet.models import GoogleCredential
+from payroll.models.models import Payslip
 
 SECRET_NAMES = ("password", "token", "secret", "api_key", "hash", "session")
 
@@ -166,6 +174,9 @@ class AutomationFieldTests(AutomationCase):
 
 BANK = "employee.models.EmployeeBankDetails"
 WORK = "employee.models.EmployeeWorkInformation"
+PAYSLIP = "payroll.models.models.Payslip"
+LOAN = "payroll.models.models.LoanAccount"
+CLAIM = "payroll.models.models.Reimbursement"
 
 
 def comparison(field, value):
@@ -178,7 +189,7 @@ def comparison(field, value):
     return f"{name}&condition=%3D%3D&{value}"
 
 
-class AutomationAuthorTests(AutomationCase):
+class AuthorCase(AutomationCase):
     """The author learns whether a compared value matched, so the rights count."""
 
     @classmethod
@@ -226,6 +237,22 @@ class AutomationAuthorTests(AutomationCase):
             reverse("create-automation"), data, **self.HTMX
         )
 
+    def run_saved(self, model, field, value, record, author=None):
+        condition = comparison(field, value)
+        automation = self.automation(model, "employee_id__pk", condition)
+        MailAutomation.objects.filter(pk=automation.pk).update(modified_by=author)
+        automation.refresh_from_db()
+        # The posted condition is text; a record holds numbers.
+        parts = [part.copy() for part in split_condition(condition)]
+        parts[0].setlist("condition", [field, "==", value])
+        return self.sent(
+            lambda: signals.send_automated_mail(
+                self.request, True, automation, parts, record, None
+            )
+        )
+
+
+class AutomationAuthorTests(AuthorCase):
     def test_a_pay_or_bank_condition_is_not_saved_without_the_permission(self):
         for model, field in (
             (BANK, "account_number"),
@@ -267,8 +294,6 @@ class AutomationAuthorTests(AutomationCase):
         self.assertNotIn("basic_salary", saved.condition_querystring)
 
     def test_every_other_way_to_save_is_checked(self):
-        from horilla.horilla_middlewares import _thread_locals
-
         request = RequestFactory().post("/")
         request.user = self.colleague_user
         row = {
@@ -311,19 +336,6 @@ class AutomationAuthorTests(AutomationCase):
         self.assertIn("basic_salary", names("superuser", WORK))
         self.assertNotIn("account_number", names("superuser", BANK))
 
-    def run_saved(self, model, field, value, record, author=None):
-        condition = comparison(field, value)
-        automation = self.automation(model, "employee_id__pk", condition)
-        MailAutomation.objects.filter(pk=automation.pk).update(modified_by=author)
-        automation.refresh_from_db()
-        from horilla_automations.methods.methods import split_condition
-
-        return self.sent(
-            lambda: signals.send_automated_mail(
-                self.request, True, automation, split_condition(condition), record, None
-            )
-        )
-
     def test_a_saved_pay_condition_keeps_running_and_is_reported_once(self):
         signals.REPORTED_FIELDS.clear()
         logger = "horilla_automations.signals"
@@ -354,3 +366,118 @@ class AutomationAuthorTests(AutomationCase):
                 lambda: signals.send_mail(self.request, automation, self.work)
             )
         self.assertEqual(mails[0]["to"], [self.report.get_email()])
+
+
+class AutomationPayrollTests(AuthorCase):
+    """A field of a payroll model takes the right to view that model."""
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.payslip = make_payslip(
+            employee=cls.report,
+            start_date=datetime.date(2026, 3, 1),
+            end_date=datetime.date(2026, 3, 31),
+        )
+        Payslip._base_manager.filter(pk=cls.payslip.pk).update(net_pay=4711)
+        cls.payslip = Payslip._base_manager.get(pk=cls.payslip.pk)
+
+    def as_author(self, **row):
+        """Save a row in a request of the author, past the form."""
+        _thread_locals.request = RequestFactory().post("/")
+        _thread_locals.request.user = HorillaUser.objects.get(pk=self.colleague_user.pk)
+        try:
+            MailAutomation(
+                **{
+                    "title": "Direct",
+                    "mail_to": "['employee_id__get_email']",
+                    "mail_details": "employee_id__pk",
+                    "trigger": "on_create",
+                    **row,
+                }
+            ).save()
+        finally:
+            _thread_locals.request = None
+
+    def test_the_payroll_models_are_offered(self):
+        offered = {path for path, _name in MODEL_CHOICES}
+        for path in (PAYSLIP, LOAN, CLAIM, "payroll.models.models.Contract"):
+            self.assertIn(path, offered)
+
+    def test_no_payroll_field_is_compared_without_the_right(self):
+        for model, field in (
+            (PAYSLIP, "net_pay"),
+            (PAYSLIP, "status"),
+            (LOAN, "loan_amount"),
+            (LOAN, "installment_amount"),
+            ("payroll.models.models.Contract", "hourly_wage"),
+            (CLAIM, "amount"),
+        ):
+            condition = comparison(field, "4711")
+            with self.subTest(model=model, field=field):
+                page = self.post("colleague", self.data(model, condition))
+                self.assertEqual(MailAutomation.objects.count(), 0)
+                self.assertContains(page, "not available to you in automations")
+                with self.assertRaises(ValidationError):
+                    self.as_author(model=model, condition_querystring=condition)
+
+    def test_the_right_opens_its_own_model_only(self):
+        self.colleague_user.user_permissions.add(*self.permissions("view_payslip"))
+        self.post("colleague", self.data(LOAN, comparison("loan_amount", "1")))
+        self.assertEqual(MailAutomation.objects.count(), 0)
+        self.post("colleague", self.data(PAYSLIP, comparison("net_pay", "4711")))
+        self.assertEqual(MailAutomation.objects.count(), 1)
+        self.colleague_user.user_permissions.add(*self.permissions("view_loanaccount"))
+        self.as_author(model=LOAN, condition_querystring=comparison("loan_amount", "1"))
+        self.assertEqual(MailAutomation.objects.count(), 2)
+
+    def test_a_payroll_text_is_sent_with_the_right_only(self):
+        condition = comparison("status", "approved")
+        self.colleague_user.user_permissions.add(*self.permissions("view_payslip"))
+        with self.assertRaises(ValidationError) as refused:
+            self.as_author(
+                model=CLAIM,
+                mail_details="description",
+                condition_querystring="",
+            )
+        self.assertEqual(list(refused.exception.message_dict), ["mail_details"])
+        self.as_author(model=CLAIM, condition_querystring="")
+        MailAutomation.objects.all().delete()
+        self.colleague_user.user_permissions.add(
+            *self.permissions("view_reimbursement")
+        )
+        self.as_author(
+            model=CLAIM, mail_details="description", condition_querystring=condition
+        )
+        self.assertEqual(MailAutomation.objects.count(), 1)
+
+    def test_the_page_offers_payroll_fields_with_the_right_only(self):
+        def offered(persona, model):
+            data = (
+                self.client_as(persona)
+                .get(reverse("get-to-mail-field"), {"model": model}, **self.HTMX)
+                .json()
+            )
+            fields = [field["name"] for field in data["serialized_form"]]
+            return fields, [value for value, _name in data["mail_details_choice"]]
+
+        fields, _texts = offered("colleague", PAYSLIP)
+        self.assertEqual(fields, [])
+        _fields, texts = offered("colleague", CLAIM)
+        self.assertNotIn("description", texts)
+        self.assertIn("employee_id__pk", texts)
+        self.assertIn("description", offered("superuser", CLAIM)[1])
+        self.colleague_user.user_permissions.add(*self.permissions("view_payslip"))
+        fields, _texts = offered("colleague", PAYSLIP)
+        self.assertIn("automation_multiple_net_pay", fields)
+
+    def test_a_saved_payroll_condition_keeps_running_and_is_reported_once(self):
+        signals.REPORTED_FIELDS.clear()
+        logger = "horilla_automations.signals"
+        with self.assertLogs(logger, "WARNING") as log:
+            mails = self.run_saved(PAYSLIP, "net_pay", 4711.0, self.payslip)
+        self.assertEqual((len(mails), len(log.output)), (1, 1))
+        self.assertIn("payroll.view_payslip", log.output[0])
+        saved = MailAutomation.objects.get()
+        with self.assertNoLogs(logger, "WARNING"):
+            signals.report_guarded_field(saved, Payslip, "net_pay")
