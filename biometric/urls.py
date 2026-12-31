@@ -65,6 +65,11 @@ urlpatterns = [
         name="biometric-device-unschedule",
     ),
     path(
+        "biometric-devices-live/",
+        views.biometric_devices_live,
+        name="biometric-devices-live",
+    ),
+    path(
         "biometric-devices-health/",
         views.biometric_devices_health,
         name="biometric-devices-health",

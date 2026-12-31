@@ -127,6 +127,25 @@
         .bio-health[data-state="offline"] { color: #b42318; background: #fef3f2; }
         @keyframes bioBlink { 50% { opacity: 0.25; } }
 
+        /* Live capture worker health: a popover on the status badge */
+        .bio-card__status[data-live] { cursor: help; }
+        .bio-card__status[data-worker="running"]::before { background: #12b76a; }
+        .bio-card__status[data-worker="starting"]::before, .bio-card__status[data-worker="reconnecting"]::before { background: #f79009; animation: bioBlink 1s ease-in-out infinite; }
+        .bio-card__status[data-worker="stalled"]::before { background: #f04438; }
+        #bioLivePop {
+            position: fixed; z-index: 100000; display: none; min-width: 230px; max-width: 300px; padding: 0.7rem 0.85rem;
+            background: #fff; border: 1px solid #eaecf0; border-radius: 10px; box-shadow: 0 10px 28px rgba(16, 24, 40, 0.18);
+            font-size: 0.75rem; color: #344054; pointer-events: none;
+        }
+        #bioLivePop h6 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.45rem; font-size: 0.8rem; font-weight: 700; color: #101828; }
+        #bioLivePop h6 i { width: 9px; height: 9px; border-radius: 50%; background: #98a2b3; }
+        #bioLivePop[data-worker="running"] h6 i { background: #12b76a; }
+        #bioLivePop[data-worker="starting"] h6 i, #bioLivePop[data-worker="reconnecting"] h6 i { background: #f79009; }
+        #bioLivePop[data-worker="stalled"] h6 i { background: #f04438; }
+        #bioLivePop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.9rem; margin: 0; }
+        #bioLivePop dt { color: #98a2b3; font-weight: 600; }
+        #bioLivePop dd { margin: 0; text-align: right; font-weight: 600; color: #101828; word-break: break-word; }
+
         /* Connecting loader */
         #BiometricDeviceTestModal.oh-modal--show { display: flex; align-items: center; justify-content: center; }
         #BiometricDeviceTestFormTarget { background: #fff; border-radius: 14px; overflow: hidden; margin: 0 auto; width: 100%; }
@@ -338,9 +357,42 @@
                 });
             }
 
+            // Health of the live capture workers: read now and then, and shown in a popover on the badge.
+            var live = {};
+            var livePop = $('<div id="bioLivePop"></div>').appendTo("body");
+            function esc(text) { return $("<div>").text(text).html(); }
+            function paintLive() {
+                $("[data-live]").each(function () {
+                    var info = live[$(this).data("live")];
+                    $(this).attr("data-worker", info ? info.state : "");
+                });
+                var open = livePop.data("for");
+                if (open && live[open]) showLive(open);
+            }
+            function showLive(id, anchor) {
+                var info = live[id];
+                if (!info) return;
+                var rows = info.rows.map(function (r) { return "<dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
+                livePop.attr("data-worker", info.state).data("for", id)
+                    .html("<h6><i></i>{% trans 'Live Capture Worker' %}</h6><dl>" + rows + "</dl>").css("display", "block");
+                if (anchor) {
+                    var box = anchor.getBoundingClientRect();
+                    livePop.css({left: Math.min(box.left, window.innerWidth - livePop.outerWidth() - 12), top: box.bottom + 8});
+                }
+            }
+            $(document).on("mouseenter", "[data-live]", function () { showLive($(this).data("live"), this); });
+            $(document).on("mouseleave", "[data-live]", function () { livePop.data("for", null).css("display", "none"); });
+            function pollLive() {
+                if (!$("[data-live]").length) return;
+                $.getJSON("{% url 'biometric-devices-live' %}", function (data) { live = data.devices; paintLive(); });
+            }
+            setInterval(pollLive, 10000);
+            document.body.addEventListener("htmx:afterSettle", function () { paintLive(); pollLive(); });
+
             // One check per page load; re-drawn cards reuse the answer.
             $(function () {
                 loaderHtml = $("#BiometricDeviceTestFormTarget").html();
+                pollLive();
                 $.getJSON("{% url 'biometric-devices-health' %}", function (data) {
                     health = data.devices;
                     paintHealth();

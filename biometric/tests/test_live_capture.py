@@ -134,3 +134,71 @@ class DeviceRecordIdTests(FetchBase):
 
         self.write(datetime(2026, 12, 21, 9, 0), "")
         self.assertEqual(len(self.write(datetime(2026, 12, 21, 9, 0), "")), 0)
+
+
+class LiveWorkerTests(FetchBase):
+    """The worker is started once, by itself, and its health is read from the device row."""
+
+    def live(self, **fields):
+        BiometricDevices.objects.filter(pk=self.entry.pk).update(is_live=True, **fields)
+        return BiometricDevices.objects.get(pk=self.entry.pk)
+
+    def test_switching_live_on_starts_one_worker_even_when_asked_twice(self):
+        from biometric import live_worker
+
+        self.live()
+        with mock.patch.object(live_worker, "_spawn") as spawn:
+            self.assertTrue(live_worker.ensure_worker(self.entry.pk))
+            self.assertFalse(live_worker.ensure_worker(self.entry.pk))
+        spawn.assert_called_once()
+
+    def test_a_worker_that_stopped_beating_is_started_again(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from biometric import live_worker
+
+        self.live(live_pid=123, live_heartbeat=timezone.now() - timedelta(seconds=60))
+        with mock.patch.object(live_worker, "_spawn") as spawn:
+            self.assertTrue(live_worker.ensure_worker(self.entry.pk))
+        spawn.assert_called_once()
+
+    def test_a_device_that_is_not_live_gets_no_worker(self):
+        from biometric import live_worker
+
+        with mock.patch.object(live_worker, "_spawn") as spawn:
+            self.assertFalse(live_worker.ensure_worker(self.entry.pk))
+        spawn.assert_not_called()
+
+    def test_a_second_worker_cannot_take_a_device_a_live_one_holds(self):
+        from django.utils import timezone
+
+        from biometric import live_worker
+
+        self.live(live_pid=999999, live_heartbeat=timezone.now())
+        self.assertFalse(live_worker._claim(self.entry.pk))
+
+    def test_the_health_shows_running_stalled_and_off(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from biometric.live_worker import worker_info
+
+        self.assertEqual(
+            worker_info(BiometricDevices.objects.get(pk=self.entry.pk))["state"], "off"
+        )
+        running = self.live(
+            live_pid=1,
+            live_heartbeat=timezone.now(),
+            live_state="listening",
+            live_started_at=timezone.now(),
+        )
+        self.assertEqual(worker_info(running)["state"], "running")
+        stalled = self.live(
+            live_pid=1,
+            live_heartbeat=timezone.now() - timedelta(minutes=2),
+            live_state="listening",
+        )
+        self.assertEqual(worker_info(stalled)["state"], "stalled")

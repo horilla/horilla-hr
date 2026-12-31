@@ -64,6 +64,7 @@ from .forms import (
     EmployeeBiometricAddForm,
     MapBioUsers,
 )
+from .live_worker import ensure_worker, ensure_workers, worker_info
 from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArguments
 
 logger = logging.getLogger(__name__)
@@ -198,65 +199,8 @@ def biometric_set_time(conn):
     conn.set_time(new_time)
 
 
-class ZKBioAttendance(Thread):
-    """
-    Represents a thread for capturing live attendance data from a ZKTeco biometric device.
-
-    Attributes:
-    - machine_ip: The IP address of the ZKTeco biometric device.
-    - port_no: The port number for communication with the ZKTeco biometric device.
-    - conn: The connection object to the ZKTeco biometric device.
-    - _stop_event: Event flag to signal thread termination.
-
-    Methods:
-    - run(): Overrides the run method of the Thread class to capture live attendance data.
-    - stop(): Sets the _stop_event to signal the thread to stop gracefully.
-    """
-
-    def __init__(self, machine_ip, port_no, password):
-        super().__init__()
-        self.machine_ip = machine_ip
-        self.port_no = port_no
-        self.password = int(password)
-        self._stop_event = Event()  # Initialize stop event
-        self.conn = None
-
-    def run(self):
-        try:
-            zk_device = ZK(
-                self.machine_ip,
-                port=self.port_no,
-                timeout=60,
-                password=self.password,
-                force_udp=False,
-                ommit_ping=False,
-            )
-            conn = zk_device.connect()
-            self.conn = conn
-            if conn:
-                device = BiometricDevices.objects.filter(
-                    machine_ip=self.machine_ip, port=self.port_no
-                ).first()
-                if device and device.is_live:
-                    self.catch_up(device)
-                    employees, loaded = self.employee_map(device), time.monotonic()
-                    while not self._stop_event.is_set():
-                        for attendance in conn.live_capture():
-                            if not attendance:
-                                continue
-                            if (
-                                attendance.user_id not in employees
-                                and time.monotonic() - loaded > 60
-                            ):
-                                employees, loaded = (
-                                    self.employee_map(device),
-                                    time.monotonic(),
-                                )  # someone enrolled since
-                            self.keep(
-                                device, employees.get(attendance.user_id), attendance
-                            )
-        except ConnectionResetError:
-            ZKBioAttendance(self.machine_ip, self.port_no, self.password).start()
+class ZKBioAttendance:
+    """The pieces of live capture for a ZKTeco device; the listening itself runs in the worker of ``biometric.live_worker``."""
 
     @staticmethod
     def employee_map(device):
@@ -294,6 +238,7 @@ class ZKBioAttendance(Thread):
                 if punch in {0, 3, 4}
                 else PunchLog.OUT if punch in {1, 2, 5} else None
             )
+            written = []
             if employee_id is not None and code is not None:
                 place = {"location": device.location or device.name or ""}
                 written = PunchLog.record_batch(
@@ -319,12 +264,10 @@ class ZKBioAttendance(Thread):
                     last_fetch_date=device.last_fetch_date,
                     last_fetch_time=device.last_fetch_time,
                 )
+            return bool(written)
         except Exception:
             logger.error("Live capture could not keep a punch", exc_info=True)
-
-    def stop(self):
-        """To stop the ZK live capture mode"""
-        self.conn.end_live_capture = True
+            return False
 
 
 class COSECBioAttendanceThread(Thread):
@@ -2401,6 +2344,22 @@ def delete_etimeoffice_user(request, obj_id=None):
 
 @login_required
 @install_required
+@permission_required("biometric.view_biometricdevices")
+def biometric_devices_live(request):
+    """The health of the live capture workers, for the popover on the device cards; a worker found gone is started again."""
+    ensure_workers()
+    return JsonResponse(
+        {
+            "devices": {
+                str(d.pk): worker_info(d)
+                for d in BiometricDevices.objects.filter(is_active=True, is_live=True)
+            }
+        }
+    )
+
+
+@login_required
+@install_required
 @hx_request_required
 @permission_required("biometric.change_biometricdevices")
 def biometric_device_live(request):
@@ -2431,13 +2390,14 @@ def biometric_device_live(request):
                     ommit_ping=False,
                 )
                 conn = zk_device.connect()
-                instance = ZKBioAttendance(machine_ip, port_no, password)
                 conn.test_voice(index=14)
                 if conn:
                     device.is_live = True
                     device.is_scheduler = False
                     device.save()
-                    instance.start()
+                    ensure_worker(
+                        device.pk
+                    )  # a worker process of its own, started with no setup
             elif device.machine_type == "cosec":
                 cosec = COSECBiometric(
                     device.machine_ip,
@@ -2451,9 +2411,7 @@ def biometric_device_live(request):
                     device.is_live = True
                     device.is_scheduler = False
                     device.save()
-                    thread = COSECBioAttendanceThread(device.id)
-                    thread.start()
-                    settings.BIO_DEVICE_THREADS[device.id] = thread
+                    ensure_worker(device.pk)
                 else:
                     raise TimeoutError
             else:

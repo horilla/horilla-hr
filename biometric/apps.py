@@ -29,6 +29,16 @@ class BiometricConfig(AppConfig):
             path("biometric/", include("biometric.urls")),
         )
 
+        # a worker that is missing (the machine restarted, it died) is started by the first request after that
+        import sys
+
+        from django.core.signals import request_started
+
         from biometric import sidebar
+
+        if "test" not in sys.argv[1:2] and "live_capture" not in sys.argv:
+            from biometric.live_worker import revive_on_first_request
+
+            request_started.connect(revive_on_first_request, weak=False)
 
         super().ready()
