@@ -14,32 +14,7 @@
                 <ion-icon name="checkmark-done-outline"></ion-icon>
                 {% trans 'Validate' %}
             </button>
-        {% else %}
-            <button
-                type="button"
-                class="oh-btn oh-btn--success px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
-                title="{% trans 'Validate' %}"
-                hx-get="{% url 'attendance-regularize' instance.id %}"
-                        hx-target="#genericModalBody"
-                        hx-swap="innerHTML"
-                        data-toggle="oh-modal-toggle"
-                        data-target="#genericModal"
-                        onclick="event.stopPropagation()"
-            >
-                <ion-icon name="checkmark-done-outline"></ion-icon>
-                {% trans 'Validate' %}
-            </button>
         {% endif %}
-    {% else %}
-        <button
-            type="button"
-            class="oh-btn oh-btn--light-bkg px-4 py-2 rounded-md text-xs flex items-center justify-center gap-2 transition duration-300"
-            title="{% trans 'Validate' %}"
-            disabled
-        >
-            <ion-icon name="checkmark-done-outline"></ion-icon>
-            {% trans 'Validate' %}
-        </button>
     {% endif %}
 
     {% if can_change or can_manage %}

@@ -1,65 +1,64 @@
 {% load i18n %}
-<div style="width: 100%; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px 14px; background: #f9fafb;">
-    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
-        <span style="display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: #111827;">
-            <span style="width: 8px; height: 8px; border-radius: 9999px; background: {% if kind == 'check_in' %}#10b981{% else %}#f59e0b{% endif %}; display: inline-block;"></span>
+{% comment %}One punch location as a card: a coloured badge and the time, the address, the coordinates, and links to the map.{% endcomment %}
+<style>
+    .loc-card { width: 100%; box-sizing: border-box; border: 1px solid #eaecf0; border-radius: 14px; background: #fff; overflow: hidden; }
+    .loc-head { display: flex; align-items: center; gap: .6rem; padding: .65rem .85rem; background: #f9fafb; border-bottom: 1px solid #eaecf0; }
+    .loc-badge { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex-shrink: 0; font-size: 1.05rem; }
+    .loc-card.in .loc-badge { background: #d1fadf; color: #027a48; }
+    .loc-card.out .loc-badge { background: #fef0c7; color: #b54708; }
+    .loc-title { flex: 1; min-width: 0; font-size: .8rem; font-weight: 700; color: #101828; }
+    .loc-time { padding: .1rem .55rem; border-radius: 999px; background: #fff; border: 1px solid #eaecf0; font-size: .68rem; font-weight: 600; color: #475467; white-space: nowrap; }
+    .loc-body { padding: .8rem .85rem; display: flex; flex-direction: column; gap: .65rem; }
+    .loc-addr { display: flex; gap: .5rem; align-items: flex-start; font-size: .8rem; line-height: 1.45; color: #101828; }
+    .loc-addr ion-icon { margin-top: .15rem; font-size: 1rem; color: #98a2b3; flex-shrink: 0; }
+    .loc-coords { display: block; margin-top: .1rem; font-size: .68rem; font-weight: 500; color: #667085; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .loc-actions { display: flex; flex-wrap: wrap; gap: .45rem; }
+    .loc-btn { display: inline-flex; align-items: center; gap: .35rem; height: 32px; padding: 0 .85rem; box-sizing: border-box; border-radius: 8px; border: 1px solid #d0d5dd; background: #fff; color: #344054; font-size: .72rem; font-weight: 600; text-decoration: none; cursor: pointer; }
+    .loc-btn:hover { background: #f9fafb; }
+    .loc-btn ion-icon, .loc-addr ion-icon { font-size: 1rem; margin: 0; flex-shrink: 0; }
+    .loc-btn.main { background: #e54f38; border-color: #e54f38; color: #fff; }
+    .loc-btn.main:hover { background: #d24630; }
+    .loc-map { margin: 0 .85rem .85rem; border-radius: 10px; overflow: hidden; border: 1px solid #eaecf0; }
+    .loc-map iframe { display: block; width: 100%; height: 170px; border: 0; }
+    .loc-empty { display: flex; flex-direction: column; align-items: center; gap: .35rem; padding: 1.3rem .85rem 1.5rem; color: #98a2b3; font-size: .76rem; font-weight: 500; text-align: center; }
+    .loc-empty ion-icon { font-size: 1.7rem; color: #d0d5dd; }
+</style>
+<div class="loc-card {% if kind == 'check_in' %}in{% else %}out{% endif %}">
+    <div class="loc-head">
+        <span class="loc-badge"><ion-icon name="{% if kind == 'check_in' %}log-in-outline{% else %}log-out-outline{% endif %}"></ion-icon></span>
+        <span class="loc-title">
             {{ title }}
+            {% if latitude is not None and longitude is not None %}<small class="loc-coords">{{ latitude|floatformat:6 }}, {{ longitude|floatformat:6 }}</small>{% endif %}
         </span>
-        {% if timestamp %}
-            <span style="font-size: 11px; color: #6b7280;">{{ timestamp|date:"Y-m-d H:i:s" }}</span>
-        {% endif %}
+        {% if timestamp %}<span class="loc-time">{{ timestamp|date:"d M Y, H:i" }}</span>{% endif %}
     </div>
 
     {% if latitude is not None and longitude is not None %}
-        <div style="font-size: 12px; line-height: 1.5; color: #374151;">
-            <div style="display: flex; gap: 6px; margin-bottom: 4px;">
-                <span style="color: #6b7280; min-width: 78px;">{% trans "Coordinates" %}</span>
-                <span class="font-mono" style="color: #111827; font-weight: 500;">{{ latitude|floatformat:6 }}, {{ longitude|floatformat:6 }}</span>
-            </div>
-            <div style="display: flex; gap: 6px; margin-bottom: 8px;">
-                <span style="color: #6b7280; min-width: 78px;">{% trans "Address" %}</span>
-                <span style="color: #111827;">{{ address|default:"—" }}</span>
-            </div>
-        </div>
-
-        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center;">
-            <a
-                href="{{ maps_url }}"
-                target="_blank"
-                rel="noopener noreferrer"
-                style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; background: #fff; border: 1px solid #e54f38; color: #e54f38; font-size: 12px; font-weight: 500; text-decoration: none;"
-            >
+        <div class="loc-body">
+            <div class="loc-addr">
                 <ion-icon name="location-outline"></ion-icon>
-                {% trans "View on Google Maps" %}
-            </a>
-            <button
-                type="button"
-                style="display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 6px; background: #fff; border: 1px solid #d1d5db; color: #374151; font-size: 12px; font-weight: 500; cursor: pointer;"
-                onclick="var f = this.parentElement.nextElementSibling; f.hidden = !f.hidden; if (!f.hidden && !f.dataset.loaded) { var lat = parseFloat(f.dataset.lat), lon = parseFloat(f.dataset.lon), d = 0.005; f.querySelector('iframe').src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + (lon - d) + ',' + (lat - d) + ',' + (lon + d) + ',' + (lat + d) + '&layer=mapnik&marker=' + lat + ',' + lon; f.dataset.loaded = '1'; }"
-            >
-                <ion-icon name="map-outline"></ion-icon>
-                {% trans "Map Preview" %}
-            </button>
+                <span>{{ address|default:_("Address Not Available") }}</span>
+            </div>
+            <div class="loc-actions">
+                <a class="loc-btn main" href="{{ maps_url }}" target="_blank" rel="noopener noreferrer">
+                    <ion-icon name="open-outline"></ion-icon>{% trans "Open In Google Maps" %}
+                </a>
+                <button
+                    type="button"
+                    class="loc-btn"
+                    onclick="var f = this.closest('.loc-card').querySelector('.loc-map'); f.hidden = !f.hidden; if (!f.hidden && !f.dataset.loaded) { var lat = parseFloat(f.dataset.lat), lon = parseFloat(f.dataset.lon), d = 0.005; f.querySelector('iframe').src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + (lon - d) + ',' + (lat - d) + ',' + (lon + d) + ',' + (lat + d) + '&layer=mapnik&marker=' + lat + ',' + lon; f.dataset.loaded = '1'; }"
+                >
+                    <ion-icon name="map-outline"></ion-icon>{% trans "Map Preview" %}
+                </button>
+            </div>
         </div>
-
-        <div
-            hidden
-            data-lat="{{ latitude }}"
-            data-lon="{{ longitude }}"
-            style="margin-top: 10px;"
-        >
-            <iframe
-                width="100%"
-                height="160"
-                style="border: 1px solid #e5e7eb; border-radius: 6px;"
-                loading="lazy"
-                referrerpolicy="no-referrer-when-downgrade"
-                title="{{ title }}"
-            ></iframe>
+        <div class="loc-map" hidden data-lat="{{ latitude }}" data-lon="{{ longitude }}">
+            <iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="{{ title }}"></iframe>
         </div>
     {% else %}
-        <div style="font-size: 12px; color: #9ca3af; padding: 4px 0;">
-            {% trans "Location data unavailable" %}
+        <div class="loc-empty">
+            <ion-icon name="location-outline"></ion-icon>
+            {% trans "No Location Recorded" %}
         </div>
     {% endif %}
 </div>

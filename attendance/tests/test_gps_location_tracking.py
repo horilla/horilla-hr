@@ -240,7 +240,7 @@ class GPSLocationTrackingTests(TestCase):
             reverse("attendance-activity-single-view", kwargs={"pk": activity.pk}), **HX
         )
         self.assertEqual(admin_res.status_code, 200)
-        self.assertContains(admin_res, "Location data unavailable")
+        self.assertContains(admin_res, "No Location Recorded")
 
         # Update with GPS coordinates and verify employee detail view
         legacy.check_in_latitude = 12.9716

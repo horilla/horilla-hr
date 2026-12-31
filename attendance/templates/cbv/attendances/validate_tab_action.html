@@ -34,22 +34,6 @@
                         {% trans 'Validate' %}
                     </button>
                 </a>
-            {% else %}
-                <a
-                    hx-get="{% url 'attendance-regularize' instance.id %}"
-                    hx-target="#genericModalBody"
-                    hx-swap="innerHTML"
-                    data-toggle="oh-modal-toggle"
-                    data-target="#genericModal"
-                    onclick="event.stopPropagation()"
-                    class="oh-btn oh-btn--success"
-                    style="width: 50%"
-                >
-                    <button style="background: none; color: inherit; border: none; padding: 0; font: inherit; cursor: pointer; outline: inherit">
-                        <ion-icon name="checkmark-done-outline"></ion-icon>
-                        {% trans 'Validate' %}
-                    </button>
-                </a>
             {% endif %}
         {% endif %}
 

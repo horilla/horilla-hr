@@ -45,10 +45,15 @@
     .atd-hbar i:hover { background: #98a2b3; }
     .atd-edit { display: flex; align-items: center; gap: .8rem; margin-top: .9rem; padding: .75rem .95rem; border: 1px dashed #f4b9b0; border-radius: 12px; background: #fff8f6; }
     .atd-edit ion-icon { font-size: 1.3rem; color: #e54f38; }
+    .atd-edit .oh-btn ion-icon { font-size: 1rem; color: inherit; }
     .atd-edit div { flex: 1; }
     .atd-edit b { display: block; color: #101828; font-size: .84rem; }
     .atd-edit small { color: #667085; font-size: .74rem; }
     .atd-foot { margin-top: .9rem; display: flex; gap: .4rem; flex-wrap: wrap; }
+    .atd-foot .oh-btn { height: 38px; padding: 0 1rem !important; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; border-radius: 10px; font-size: .8rem; font-weight: 600; line-height: 1; }
+    .atd-foot .oh-btn ion-icon { font-size: 1.05rem; margin: 0; }
+    .atd-foot .oh-btn--light-bkg { background: #fff; border: 1px solid #d0d5dd; color: #344054; }
+    .atd-foot .oh-btn--light-bkg:hover { background: #f9fafb; }
     @media (max-width: 700px) { .atd-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .atd-grid { grid-template-columns: 1fr; } }
 </style>
 {% with company=request.user.employee_get.employee_work_info.company_id %}
@@ -168,6 +173,15 @@
         {% for col in body %}
             {% if col.2 %}{{ object|getattribute:col.1|render_cell }}{% endif %}
         {% endfor %}
+        {% if canvas %}
+            <script>
+            // the day timeline belongs to the Activities tab: it moves in above the activity strip once the tabs are there
+            (function () {
+                var cv = document.getElementById("atd-cv"), pane = document.querySelector('#detailViewContainer .atd-tabs-pane[data-tab="activity"]');
+                if (cv && pane) { cv.style.marginTop = "0"; pane.insertBefore(cv, pane.firstChild); }
+            })();
+            </script>
+        {% endif %}
         {% if actions or action_method %}
             <div class="atd-foot">
                 {% if actions and not action_method %}
