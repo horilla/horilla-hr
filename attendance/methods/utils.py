@@ -37,6 +37,14 @@ MONTH_MAPPING = {
 }
 
 
+def current_year():
+    """
+    The year of today as text, asked for each time a record is made. A fixed value
+    would stay at the year the server was started in.
+    """
+    return datetime.now().strftime("%Y")
+
+
 def format_time(seconds):
     """
     this method is used to formate seconds to H:M and return it

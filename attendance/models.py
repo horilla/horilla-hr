@@ -24,6 +24,7 @@ from django.utils.translation import gettext_lazy as _
 from attendance.methods.utils import (
     MONTH_MAPPING,
     attendance_date_validate,
+    current_year,
     format_time,
     get_diff_dict,
     month_date_range,
@@ -1620,7 +1621,7 @@ class AttendanceOverTime(HorillaModel):
     )
     month_sequence = models.PositiveSmallIntegerField(default=0)
     year = models.CharField(
-        default=datetime.now().strftime("%Y"),
+        default=current_year,
         null=True,
         max_length=10,
         verbose_name=_("Year"),
