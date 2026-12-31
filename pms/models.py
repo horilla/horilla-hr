@@ -1063,6 +1063,32 @@ class QuestionOptions(HorillaModel):
     objects = HorillaCompanyManager("question_id__template_id__company_id")
 
 
+def cyclic_period_error(period, count, start_date, end_date):
+    """
+    Checks that the next cycle dates of a feedback can be calculated.
+
+    Parameters:
+    period (str): "days", "months", "years" or empty.
+    count (int): Number of periods between two cycles.
+    start_date (date): Start date of the feedback.
+    end_date (date): End date of the feedback.
+
+    Returns:
+    str: The error message, or None when the values are usable.
+    """
+    if period not in dict(Feedback.PERIOD):
+        return None
+    if count is None:
+        return _("Enter the cycle period.")
+    try:
+        for date in (start_date, end_date):
+            if date:
+                date + relativedelta(**{period: count})
+    except (OverflowError, ValueError):
+        return _("The cycle period is out of range.")
+    return None
+
+
 class Feedback(HorillaModel):
     """feedback model for creating feedback"""
 
