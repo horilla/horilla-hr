@@ -150,6 +150,41 @@ def dry_run(run):
     return value, report
 
 
+def _fix(punch):
+    """The GPS fix a punch carries as (latitude, longitude, address, time), or None."""
+    if punch is None or punch.latitude is None or punch.longitude is None:
+        return None
+    return (punch.latitude, punch.longitude, punch.address, punch.punch_time)
+
+
+def _put(target, kind, fix):
+    """Write a GPS fix (or none) to the ``check_in_*`` or ``check_out_*`` fields of an activity or an attendance."""
+    for name, value in zip(
+        ("latitude", "longitude", "address", "location_timestamp"),
+        fix or (None, None, None, None),
+    ):
+        setattr(target, f"{kind}_{name}", value)
+
+
+def _gps_fields(target):
+    return tuple(
+        getattr(target, f"{kind}_{name}")
+        for kind in ("check_in", "check_out")
+        for name in ("latitude", "longitude", "address")
+    )
+
+
+def gps_tracking(employee, memo):
+    """Whether the employee's company tracks GPS (looked up once per company in ``memo``)."""
+    from attendance.methods.location import get_gps_settings
+
+    company = employee.get_company()
+    key = company.pk if company is not None else None
+    if key not in memo:
+        memo[key] = get_gps_settings(company)[0]
+    return memo[key]
+
+
 def _run(employees, since=None, attendance=False, cutoff=None, override=False):
     """
     Rebuild the activity of these employees, or, with ``since``, only from the group before that moment.
@@ -175,6 +210,8 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                 employee_id__in=ids, punch_locked=True
             ).values_list("employee_id", "attendance_date")
         )
+    memo = {}  # company id -> whether it tracks GPS
+    by_pk = {employee.pk: employee for employee in employees}
     touched = {}  # employee id -> {attendance date: units}
     fresh = (
         {}
@@ -204,6 +241,9 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                 "pair_status",
                 "activity",
                 "assigned_day",
+                "latitude",
+                "longitude",
+                "address",
             )
         )
         per_employee = defaultdict(list)
@@ -310,6 +350,22 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                             activity.clock_out,
                             activity.out_datetime,
                         ) = (end.date(), end.time(), end)
+                    in_fix = _fix(
+                        first_punch if first_punch.punch_code == PunchLog.IN else None
+                    )
+                    out_fix = _fix(
+                        second
+                        or (
+                            first_punch
+                            if first_punch.punch_code == PunchLog.OUT
+                            else None
+                        )
+                    )
+                    if (in_fix or out_fix) and gps_tracking(
+                        by_pk[pid], memo
+                    ):  # where the person was, for a company that tracks it
+                        _put(activity, "check_in", in_fix)
+                        _put(activity, "check_out", out_fix)
                     new_activities.append(activity)
                 else:
                     keep.add(activity.pk)
@@ -352,6 +408,7 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                         create=day >= fresh[employee.pk],
                         shift_days=shift_days,
                         override=override,
+                        memo=memo,
                     )
                 except (
                     Exception
@@ -451,7 +508,14 @@ def drop_orphan_attendance(employee_ids):
 
 
 def sync_attendance(
-    employee, day, units, roster, create=True, shift_days=None, override=False
+    employee,
+    day,
+    units,
+    roster,
+    create=True,
+    shift_days=None,
+    override=False,
+    memo=None,
 ):
     """
     Bring the Attendance of one day in line with its paired activity.
@@ -542,6 +606,7 @@ def sync_attendance(
         record.attendance_clock_out,
         record.attendance_worked_hour,
         record.attendance_validated,
+        _gps_fields(record),
     )
     record.attendance_clock_in_date, record.attendance_clock_in = (
         first_in.date(),
@@ -550,6 +615,16 @@ def sync_attendance(
     record.attendance_clock_out_date = last_out.date() if last_out else None
     record.attendance_clock_out = last_out.time() if last_out else None
     record.attendance_worked_hour = format_time(worked)
+    first_punch = min(ins, key=lambda unit: unit[3])[0]
+    last_punch = max(closed, key=lambda unit: unit[4])[1] if last_out else None
+    if (
+        _fix(first_punch) or _fix(last_punch) or _gps_fields(record) != (None,) * 6
+    ) and gps_tracking(employee, memo if memo is not None else {}):
+        if _fix(
+            first_punch
+        ):  # the first check in's place stays, a later one never replaces it
+            _put(record, "check_in", _fix(first_punch))
+        _put(record, "check_out", _fix(last_punch))
     if last_out:
         record.attendance_overtime = overtime_calculation(record)
     # a day with a conflict is never validated on its own: someone has to look at it first
@@ -564,6 +639,7 @@ def sync_attendance(
         record.attendance_clock_out,
         record.attendance_worked_hour,
         record.attendance_validated,
+        _gps_fields(record),
     )
     filled = not created and stored != (
         record.shift_id_id,

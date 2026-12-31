@@ -118,6 +118,8 @@ class AttendanceActivityListView(HorillaListView):
         (_("Out Date"), "clock_out_date"),
         (_("Duration (HH:MM:SS)"), "duration_format"),
         (_("Pairing"), "pairing"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
 
     header_attrs = {

@@ -21,6 +21,12 @@ from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from attendance.methods.location import (
+    extract_location_from_data,
+    gps_denial_message,
+    schedule_punch_geocode,
+    schedule_reverse_geocode,
+)
 from attendance.methods.punch_restrictions import punch_place
 from attendance.methods.utils import (
     activity_datetime,
@@ -167,12 +173,36 @@ def pairing_enabled():
     return getattr(settings, "PAIR_PUNCHES", False)
 
 
-def log_punch(employee, punch_time, punch_code, source, place=None, device=None):
+def log_punch(
+    employee,
+    punch_time,
+    punch_code,
+    source,
+    place=None,
+    device=None,
+    location_data=None,
+):
     """
-    Write a PunchLog row and return it; a failure is logged and never stops the punch itself.
+    Write a PunchLog row and return it; a failure is logged and never stops the punch itself. The GPS fix of a
+    company that tracks GPS (``location_data``) is kept on the punch, its address looked up in the background.
     """
     try:
-        return PunchLog.record(employee, punch_time, punch_code, source, place, device)
+        if location_data:
+            place = {
+                **(place or {}),
+                "latitude": location_data["latitude"],
+                "longitude": location_data["longitude"],
+                "address": location_data.get("address"),
+            }
+        punch = PunchLog.record(employee, punch_time, punch_code, source, place, device)
+        if location_data and not location_data.get("address"):
+            schedule_punch_geocode(
+                punch_id=punch.pk,
+                employee_id=employee.pk,
+                latitude=location_data["latitude"],
+                longitude=location_data["longitude"],
+            )
+        return punch
     except Exception:
         logger.exception(
             "Could not write the punch log for employee_id=%s", employee.pk
@@ -204,6 +234,7 @@ def clock_in_attendance_and_activity(
     in_datetime,
     source="web",
     place=None,
+    location_data=None,
 ):
     """
     This method is used to create attendance activity or attendance when an employee clocks-in
@@ -431,6 +462,7 @@ def clock_in(request):
                 PunchLog.IN,
                 getattr(request, "punch_source", "web"),
                 request_place(request, employee),
+                location_data=location_data,
             )
             pair_after(request, employee, punch)
             employee.refresh_from_db()
@@ -468,6 +500,7 @@ def clock_in(request):
                 in_datetime=datetime_now,
                 source=getattr(request, "punch_source", "web"),
                 place=request_place(request, employee),
+                location_data=location_data,
             )
             # Refresh employee from DB so template re-evaluates is_clocked_in correctly
             employee.refresh_from_db()
@@ -492,7 +525,13 @@ def clock_in(request):
 
 
 def clock_out_attendance_and_activity(
-    employee, date_today, now, out_datetime=None, source="web", place=None
+    employee,
+    date_today,
+    now,
+    out_datetime=None,
+    source="web",
+    place=None,
+    location_data=None,
 ):
     """
     Clock out the attendance and activity
@@ -721,6 +760,7 @@ def clock_out(request):
                     PunchLog.OUT,
                     getattr(request, "punch_source", "web"),
                     request_place(request, employee),
+                    location_data=location_data,
                 )
                 pair_after(request, employee, punch)
             employee.refresh_from_db()
@@ -755,6 +795,7 @@ def clock_out(request):
             out_datetime=datetime_now,
             source=getattr(request, "punch_source", "web"),
             place=request_place(request, employee),
+            location_data=location_data,
         )
         if attendance:
             early_out_instance = attendance.late_come_early_out.filter(type="early_out")

@@ -129,6 +129,43 @@ def schedule_reverse_geocode(
         threading.Thread(target=_run, daemon=True).start()
 
 
+def schedule_punch_geocode(*, punch_id, employee_id, latitude, longitude):
+    """
+    Name the place of a punch kept in the Punch Log: the punch, and the activity and attendance paired from it,
+    get the address once it is known, without the punch waiting for the lookup (run inline under ``manage.py test``).
+    """
+    if latitude is None or longitude is None:
+        return
+
+    def _run():
+        address = reverse_geocode_coordinates(latitude, longitude)
+        if not address:
+            return
+        from attendance.models import Attendance, AttendanceActivity, PunchLog
+
+        PunchLog.objects.filter(pk=punch_id, address__isnull=True).update(
+            address=address
+        )
+        for kind in ("check_in", "check_out"):
+            where = {
+                "employee_id": employee_id,
+                f"{kind}_latitude": latitude,
+                f"{kind}_longitude": longitude,
+                f"{kind}_address__isnull": True,
+            }
+            AttendanceActivity._base_manager.filter(**where).update(
+                **{f"{kind}_address": address}
+            )
+            Attendance._base_manager.filter(**where).update(
+                **{f"{kind}_address": address}
+            )
+
+    if "test" in sys.argv:
+        _run()
+    else:
+        threading.Thread(target=_run, daemon=True).start()
+
+
 def get_gps_settings(company):
     """
     Return (enable_gps_tracking, require_gps_location) for ``company``,

@@ -19,7 +19,7 @@ from django.db import models, transaction
 from django.db.models import F, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import format_html
+from django.utils.html import escape, format_html
 from django.utils.translation import gettext_lazy as _
 
 from attendance.methods.utils import (
@@ -306,8 +306,17 @@ class AttendanceActivity(HorillaModel):
             return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
         return "—"
 
+    def gps_tracking_enabled(self):
+        """Whether the employee's company tracks GPS, which is when the location is shown."""
+        from attendance.methods.location import get_gps_settings
+
+        employee = self.employee_id
+        return bool(employee and get_gps_settings(employee.get_company())[0])
+
     def locations_col(self):
-        """Render both check-in and check-out GPS locations side-by-side in one row."""
+        """Render both check-in and check-out GPS locations side-by-side in one row; nothing when GPS tracking is off."""
+        if not self.gps_tracking_enabled():
+            return ""
         return render_template(
             path="cbv/attendances/locations_pair_col.html",
             context={
@@ -415,6 +424,12 @@ class PunchLog(HorillaModel):
     )
     latitude = models.FloatField(null=True, blank=True, verbose_name=_("Latitude"))
     longitude = models.FloatField(null=True, blank=True, verbose_name=_("Longitude"))
+    address = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Address"),
+        help_text=_("The address of the GPS fix, when GPS tracking is on."),
+    )
     activity = models.ForeignKey(
         AttendanceActivity,
         on_delete=models.SET_NULL,
@@ -605,6 +620,7 @@ class PunchLog(HorillaModel):
             location=(place.get("location") or "")[:255],
             latitude=place.get("latitude"),
             longitude=place.get("longitude"),
+            address=place.get("address") or None,
             device=device,
         )
 
@@ -1505,6 +1521,30 @@ class Attendance(HorillaModel):
             context={"instance": self},
         )
 
+    def detail_tabs_col(self):
+        """The detail view's lower part in tabs: the activities, and the location when the company tracks GPS."""
+        tabs = [
+            {
+                "key": "activity",
+                "icon": "git-compare-outline",
+                "label": _("Activities"),
+                "html": self.attendance_detail_activity_col(),
+            }
+        ]
+        if self.gps_tracking_enabled():
+            tabs.append(
+                {
+                    "key": "location",
+                    "icon": "location-outline",
+                    "label": _("Location"),
+                    "html": self.locations_col(),
+                }
+            )
+        return render_template(
+            path="cbv/attendances/detail_tabs.html",
+            context={"tabs": tabs, "uid": self.pk},
+        )
+
     def attendance_detail_activity_col(self):
         """
         this method is used to return attendance detail view activity custom col
@@ -1543,8 +1583,17 @@ class Attendance(HorillaModel):
             return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
         return "—"
 
+    def gps_tracking_enabled(self):
+        """Whether the employee's company tracks GPS, which is when the location is shown."""
+        from attendance.methods.location import get_gps_settings
+
+        employee = self.employee_id
+        return bool(employee and get_gps_settings(employee.get_company())[0])
+
     def locations_col(self):
-        """Render both check-in and check-out GPS locations side-by-side in one row."""
+        """Render both check-in and check-out GPS locations side-by-side in one row; nothing when GPS tracking is off."""
+        if not self.gps_tracking_enabled():
+            return ""
         return render_template(
             path="cbv/attendances/locations_pair_col.html",
             context={

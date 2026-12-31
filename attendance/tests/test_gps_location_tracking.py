@@ -132,7 +132,9 @@ class GPSLocationTrackingTests(TestCase):
         self.assertEqual(res_out.status_code, 200)
 
         att.refresh_from_db()
-        act.refresh_from_db()
+        act = AttendanceActivity.objects.get(
+            employee_id=self.emp
+        )  # pairing rebuilds the activity when the check out comes
         # Check-in location must NOT be overwritten
         self.assertAlmostEqual(att.check_in_latitude, 12.9716)
         self.assertAlmostEqual(att.check_in_longitude, 77.5946)
@@ -385,11 +387,14 @@ class GPSLocationTrackingTests(TestCase):
             self.assertEqual(err_res.status_code, 400)
 
     @patch(
+        "attendance.models.PunchLog.repeated", return_value=False
+    )  # the punches here come milliseconds apart
+    @patch(
         "attendance.methods.location.reverse_geocode_coordinates",
         return_value="First Checkout Address",
     )
     def test_stale_checkout_location_cleared_on_checkin_and_overwritten_on_checkout(
-        self, _mock_geo
+        self, _mock_geo, _mock_repeated
     ):
         api = APIClient()
         api.force_authenticate(user=self.emp_user)

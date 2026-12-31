@@ -104,6 +104,8 @@ class AttendancesListView(HorillaListView):
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
         (_("Punch Pairing"), "punch_pairing"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
     default_columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
@@ -113,6 +115,8 @@ class AttendancesListView(HorillaListView):
         (_("Shift"), "shift_id"),
         (_("At Work"), "attendance_worked_hour"),
         (_("Punch Pairing"), "punch_pairing"),
+        (_("Check-In Address"), "check_in_address_col"),
+        (_("Check-Out Address"), "check_out_address_col"),
     ]
     sortby_mapping = [
         (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
@@ -769,10 +773,9 @@ class GenericAttendancesDetailView(AttendanceDetailStyle, HorillaDetailedView):
         (_("Min Hour"), "minimum_hour"),
         (_("At Work"), "attendance_worked_hour"),
         (_("Overtime"), "attendance_overtime"),
-        (_("Locations"), "locations_col", True),
-        (_("Activities"), "attendance_detail_activity_col", True),
+        (_("Activities"), "detail_tabs_col", True),
     ]
-    cols = {"locations_col": 12}
+    cols = {"detail_tabs_col": 12}
 
 
 @method_decorator(login_required, name="dispatch")
