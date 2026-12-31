@@ -200,6 +200,7 @@ class AttendanceActivity(HorillaModel):
             context={
                 "instance": self,
                 "resolve_punch": punch,
+                "can_resolve": can("attendance.change_punchlog"),
                 "can_delete": can("attendance.delete_attendanceactivity"),
             },
         )

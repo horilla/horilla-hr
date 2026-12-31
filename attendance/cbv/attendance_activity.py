@@ -54,6 +54,9 @@ class AttendanceActivityListView(HorillaListView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("attendance-activity-search")
+        self.filter_instance = (
+            AttendanceActivityFilter()
+        )  # a new filter each time, so its dates open on today
         self.action_method = None
         self.view_id = "deleteview"
         if self.request.user.has_perm(
@@ -69,7 +72,21 @@ class AttendanceActivityListView(HorillaListView):
         queryset = filtersubordinates(
             self.request, queryset, "attendance.view_attendanceactivity"
         )
-        return queryset | self_attendance_activities
+        found = queryset | self_attendance_activities
+        params = self.request.GET
+        opened = "default_filter" in params or (
+            "attendance_date_from" not in params
+            and "attendance_date_till" not in params
+        )
+        if (
+            opened
+            and not params.get("attendance_date_from")
+            and not params.get("attendance_date_till")
+        ):
+            # the tab has just opened: today's activity. Clearing the dates afterwards sends them empty without
+            # the first-load marker, which shows every day.
+            found = found.filter(attendance_date=timezone.localdate())
+        return found
 
     def get_context_data(self, **kwargs):
         """Add how many punches still lack a pair, so the list can point at them."""
@@ -157,6 +174,9 @@ class AttendanceActivityNavView(HorillaNavView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("attendance-activity-search")
+        self.filter_instance = (
+            AttendanceActivityFilter()
+        )  # a new filter each time, so its dates open on today
 
         actions = []
         if self.request.user.has_perm(
@@ -342,6 +362,10 @@ class AttendanceLogTabs(HorillaTabView):
         ) | AttendanceActivity.objects.filter(
             employee_id__employee_user_id=self.request.user
         )
+        # the tabs open on today, so that is what the badges count; the list updates its badge when it is filtered
+        today = timezone.localdate()
+        punches = punches.filter(punch_time__date=today)
+        activities = activities.filter(attendance_date=today)
         self.tabs = [
             {
                 "title": _("Attendance Activity"),
@@ -478,6 +502,9 @@ class PunchLogNavView(HorillaNavView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("punch-log-search")
+        self.filter_instance = (
+            PunchLogFilter()
+        )  # a new filter each time, so its dates open on today
         self.actions = []
         if self.request.user.has_perm("attendance.add_attendanceactivity"):
             self.actions.append(

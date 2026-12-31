@@ -655,6 +655,11 @@ class AttendanceActivityFilter(HorillaFilterSet):
         self.form.fields["name_or_badge"].widget.attrs["placeholder"] = _(
             "e.g. John, PEP01, PEP02"
         )
+        if not self.data:
+            # opened with nothing chosen, the list shows today's activity; clearing the dates shows it all
+            today = datetime.date.today()
+            self.form.fields["attendance_date_from"].initial = today
+            self.form.fields["attendance_date_till"].initial = today
 
 
 ATTENDANCE_STATUS_CHOICES = [

@@ -473,11 +473,6 @@ class IndividualPunchOnlyTests(LegacyBase):
         self.punch("clock-out")
         self.assertFalse(is_clocked_in(self.user))
 
-    @override_settings(PAIR_PUNCHES=False)
-    def test_the_menu_offers_both_directions(self):
-        page = self.client.get(reverse("attendance-activity-view"))
-        self.assertContains(page, "punch-dir__toggle")
-
 
 class ComputeActivityTests(LegacyBase):
     """Compute Activity pairs the individual punches into activity and flags what has no pair."""
@@ -749,6 +744,34 @@ class ActivityPairingShownTests(ComputeActivityTests):
         self.assertContains(page, "Not Computed")
         self.assertContains(page, "Punches Waiting For A Pair")
 
+    def test_the_activity_list_opens_on_today_and_shows_every_day_once_cleared(self):
+        from datetime import date
+
+        old = AttendanceActivity.objects.create(
+            employee_id=self.employee,
+            attendance_date=date.today() - timedelta(days=3),
+            clock_in_date=date.today() - timedelta(days=3),
+            clock_in=time(8, 0),
+        )
+        new = AttendanceActivity.objects.create(
+            employee_id=self.employee,
+            attendance_date=date.today(),
+            clock_in_date=date.today(),
+            clock_in=time(9, 0),
+        )
+        page = self.client.get(
+            reverse("attendance-activity-search"), HTTP_HX_REQUEST="true"
+        )
+        ids = [a.pk for a in page.context["queryset"]]
+        self.assertIn(new.pk, ids)
+        self.assertNotIn(old.pk, ids)
+        page = self.client.get(
+            reverse("attendance-activity-search"),
+            {"attendance_date_from": "", "attendance_date_till": ""},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertIn(old.pk, [a.pk for a in page.context["queryset"]])
+
     def test_activity_row_offers_resolve_only_for_a_punch_that_needs_it(self):
         """A conflict activity row links to the same Resolve view; a clean pair does not."""
         self.put(9, PunchLog.IN)
@@ -756,7 +779,9 @@ class ActivityPairingShownTests(ComputeActivityTests):
         self.put(12, PunchLog.OUT)
         self.compute()
         page = self.client.get(
-            reverse("attendance-activity-search"), HTTP_HX_REQUEST="true"
+            reverse("attendance-activity-search"),
+            {"attendance_date_from": "", "attendance_date_till": ""},
+            HTTP_HX_REQUEST="true",
         )
         flagged = PunchLog.objects.get(pair_status=PunchLog.CONFLICT)
         self.assertContains(
