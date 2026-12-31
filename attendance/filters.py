@@ -1125,6 +1125,19 @@ class AttendanceFilters(HorillaFilterSet):
         return queryset
 
 
+class AttendanceTabFilters(AttendanceFilters):
+    """The filter of the Attendances tabs, whose dates open on the last 7 days."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.data:
+            today = datetime.date.today()
+            self.form.fields["attendance_date__gte"].initial = (
+                today - datetime.timedelta(days=6)
+            )
+            self.form.fields["attendance_date__lte"].initial = today
+
+
 class LateComeEarlyOutReGroup:
     """
     Class to keep the field name for group by option

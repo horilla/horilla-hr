@@ -7,19 +7,25 @@ from typing import Any
 
 import django_filters
 from django.contrib import messages
-from django.db.models import Q
+from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Value, When
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import resolve, reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from attendance.cbv.attendance_activity import AttendanceActivityListView
 from attendance.cbv.attendance_tab import AttendanceTabView
 from attendance.cbv.detail_style import AttendanceDetailStyle
-from attendance.filters import AttendanceFilters
+from attendance.filters import AttendanceFilters, AttendanceTabFilters
 from attendance.forms import AttendanceExportForm, AttendanceForm, AttendanceUpdateForm
-from attendance.models import Attendance, AttendanceValidationCondition, strtime_seconds
+from attendance.models import (
+    Attendance,
+    AttendanceValidationCondition,
+    PunchLog,
+    strtime_seconds,
+)
 from base.decorators import manager_can_enter
 from base.filters import PenaltyFilter
 from base.methods import (
@@ -208,7 +214,7 @@ class AttendancesTabView(HorillaTabView):
         self.view_id = "attendances-tab"
         self.tabs = [
             {
-                "title": _("Attendance To Validate"),
+                "title": _("Resolve Conflict"),
                 "url": f"{reverse('validate-attendance-tab-shell')}",
             },
             {
@@ -322,6 +328,7 @@ class _AttendanceTabNavBase(HorillaNavView):
     filter_body_template = "cbv/attendances/attendances_filter_page.html"
     filter_instance = AttendanceFilters()
     filter_form_context_name = "form"
+
     # Opts Attendance into the same modern slide-over filter panel built
     # for Employee (horilla_nav.html's .oh-filter-modern styles) --
     # AttendanceFilters.ajax_fields carries the AJAX-loaded comboboxes
@@ -376,6 +383,9 @@ class _AttendanceTabNavBase(HorillaNavView):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self.filter_instance = (
+            AttendanceTabFilters()
+        )  # a new filter each time, so its dates open on the last 7 days
         self.search_in = [
             ("attendance_day", _("Day")),
             ("shift_id", _("Shift")),
@@ -399,7 +409,7 @@ class _AttendanceTabNavBase(HorillaNavView):
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
 class ValidateAttendanceNav(_AttendanceTabNavBase):
     """
-    Independent Nav for the Attendance To Validate tab.
+    Independent Nav for the Resolve Conflict tab.
     """
 
     def __init__(self, **kwargs: Any) -> None:
@@ -486,9 +496,41 @@ class AttendancesExportNav(TemplateView):
         return context
 
 
+DATE_PARAMS = (
+    "attendance_date",
+    "attendance_date__gte",
+    "attendance_date__lte",
+    "date_attendance",
+    "year",
+    "month",
+    "week",
+)
+
+
+class LastWeekDefault:
+    """A tab opens on the last 7 days; choosing or clearing the dates afterwards shows what was asked for."""
+
+    last_week_default = True
+
+    def last_week(self, queryset):
+        params = self.request.GET
+        opened = "default_filter" in params or not any(
+            key in params for key in DATE_PARAMS
+        )
+        if (
+            self.last_week_default
+            and opened
+            and not any(params.get(key) for key in DATE_PARAMS)
+        ):
+            return queryset.filter(
+                attendance_date__gte=timezone.localdate() - timedelta(days=6)
+            )
+        return queryset
+
+
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class ValidateAttendancesList(AttendancesListView):
+class ValidateAttendancesList(LastWeekDefault, AttendancesListView):
     """
     validate tab
     """
@@ -508,6 +550,23 @@ class ValidateAttendancesList(AttendancesListView):
             )
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
+            )
+            self.queryset = self.last_week(self.queryset)
+            # conflicts first, then the ones still open, then the rest; each group newest day first
+            conflict = PunchLog.objects.filter(
+                employee_id=OuterRef("employee_id"),
+                activity__attendance_date=OuterRef("attendance_date"),
+                pair_status__in=(PunchLog.CONFLICT, PunchLog.UNPAIRED),
+            )
+            self.queryset = self.queryset.annotate(
+                attention=Case(
+                    When(Exists(conflict), then=Value(0)),
+                    When(attendance_clock_out__isnull=True, then=Value(1)),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                )
+            ).order_by(
+                "attention", "-attendance_date", "employee_id__employee_first_name"
             )
         return self.queryset
 
@@ -529,7 +588,7 @@ class ValidateAttendancesList(AttendancesListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class OTAttendancesList(AttendancesListView):
+class OTAttendancesList(LastWeekDefault, AttendancesListView):
     """
     OT tab
     """
@@ -572,6 +631,7 @@ class OTAttendancesList(AttendancesListView):
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
             )
+            self.queryset = self.last_week(self.queryset)
         return self.queryset
 
     row_attrs = """
@@ -589,7 +649,7 @@ class OTAttendancesList(AttendancesListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class ValidatedAttendancesList(AttendancesListView):
+class ValidatedAttendancesList(LastWeekDefault, AttendancesListView):
     """
     validated tab
     """
@@ -623,6 +683,7 @@ class ValidatedAttendancesList(AttendancesListView):
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
             )
+            self.queryset = self.last_week(self.queryset)
         return self.queryset
 
     row_attrs = """

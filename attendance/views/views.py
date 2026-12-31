@@ -101,6 +101,7 @@ from attendance.models import (
     AttendanceValidationCondition,
     BatchAttendance,
     GraceTime,
+    PunchChange,
     PunchLog,
     WorkRecords,
 )
@@ -143,17 +144,15 @@ from notifications.signals import notify
 
 def attendance_validate(attendance):
     """
-    Return True when the at work lies within the auto validate range of the attendance shift's condition.
+    Return True when the attendance may be validated on its own: no auto validate rule applies to its shift, or the
+    at work lies within the range of the rule. Whether the day is clean is for the caller to decide.
     """
 
     condition = AttendanceValidationCondition.for_shift(attendance.shift_id)
-    minimum_at_work = 0
-    maximum_at_work = strtime_seconds("09:00")
-    if condition is not None:
-        minimum_at_work = strtime_seconds(
-            condition.minimum_at_work_to_validate or "00:00"
-        )
-        maximum_at_work = strtime_seconds(condition.validation_at_work)
+    if condition is None:
+        return True
+    minimum_at_work = strtime_seconds(condition.minimum_at_work_to_validate or "00:00")
+    maximum_at_work = strtime_seconds(condition.validation_at_work)
     at_work = strtime_seconds(attendance.attendance_worked_hour)
     return at_work <= maximum_at_work and (
         minimum_at_work == 0 or at_work >= minimum_at_work
@@ -1256,6 +1255,110 @@ def _join_candidates(employee, punches, day):
     return found
 
 
+def _person(user):
+    """The employee's name behind a user, else the user name."""
+    if user is None:
+        return ""
+    try:
+        return str(user.employee_get)
+    except Exception:
+        return str(user)
+
+
+def _manual_override(employee, day, punches):
+    """
+    What was done by hand to a day before, newest last: the logged edits (added, changed, removed, with who and when and
+    through what), then punches marked by hand before the log existed, and the fix requests approved for the day.
+    """
+    from attendance.models import PunchFixRequest
+
+    day_start = django_timezone.make_aware(datetime.combine(day, datetime.min.time()))
+    span = (day_start, day_start + timedelta(days=1))
+    logged = list(
+        PunchChange.objects.filter(employee_id=employee)
+        .filter(
+            Q(time__gte=span[0], time__lt=span[1])
+            | Q(old_time__gte=span[0], old_time__lt=span[1])
+        )
+        .select_related("created_by", "request")
+    )
+    seen = {c.punch_id for c in logged if c.punch_id}
+    fmt = lambda moment: django_timezone.localtime(moment).strftime(
+        "%H:%M:%S"
+    )  # noqa: E731
+    items = []
+    for c in logged:
+        items.append(
+            {
+                "kind": c.kind,
+                "code": c.get_code_display(),
+                "time": fmt(c.time),
+                "was": (
+                    f"{c.get_old_code_display()} · {fmt(c.old_time)}"
+                    if c.old_time
+                    else ""
+                ),
+                "now": f"{c.get_code_display()} · {fmt(c.time)}",
+                "by": _person(c.created_by),
+                "at": (
+                    django_timezone.localtime(c.created_at).strftime("%d %b %Y %H:%M")
+                    if c.created_at
+                    else ""
+                ),
+                "via": (
+                    f"{_('Approved Request')} #{c.request_id}"
+                    if c.request_id
+                    else (_("Approved Request") if c.via == "request" else "")
+                ),
+            }
+        )
+    # punches added by hand before changes were logged (source Import): who is known, when is not
+    legacy = [p for p in punches if p.pk not in seen and p.source == "import"]
+    for p in legacy:
+        items.append(
+            {
+                "kind": "added",
+                "code": p.get_punch_code_display(),
+                "time": fmt(p.punch_time),
+                "was": "",
+                "by": _person(p.created_by),
+                "at": "",
+                "via": "",
+            }
+        )
+    approved = list(
+        PunchFixRequest.objects.filter(
+            employee_id=employee, day=day, status=PunchFixRequest.APPROVED
+        )
+        .select_related("reviewed_by")
+        .order_by("-reviewed_at")
+    )
+    count = lambda kind: sum(1 for i in items if i["kind"] == kind)  # noqa: E731
+    return {
+        "any": bool(items or approved),
+        "added": count("added"),
+        "changed": count("changed"),
+        "removed": count("removed"),
+        "manual_ids": [p.pk for p in punches if p.pk in seen or p in legacy],
+        "items": items,
+        "requests": [
+            {
+                "id": r.pk,
+                "by": str(r.reviewed_by) if r.reviewed_by_id else "-",
+                "at": (
+                    django_timezone.localtime(r.reviewed_at).strftime("%d %b %Y %H:%M")
+                    if r.reviewed_at
+                    else ""
+                ),
+                "reason": r.reason,
+                "summary": r.change_summary(),
+            }
+            for r in approved
+        ],
+        "last_by": items[-1]["by"] if items else "",
+    }
+
+
 def _punch_timeline(
     request,
     employee,
@@ -1360,7 +1463,10 @@ def _punch_timeline(
             day,
             link=request_day_link if request_mode else None,
         )
+    override = _manual_override(employee, day, punches)
+    manual_ids = set(override.pop("manual_ids"))
     data = {
+        "override": override,
         "url": (
             (
                 reverse("punch-fix-review", args=[fix.pk])
@@ -1438,6 +1544,7 @@ def _punch_timeline(
                 "source": p.get_source_display(),
                 "device": p.device.name if p.device_id else "",
                 "added": p.source == "import",
+                "manual": p.pk in manual_ids,
                 "can_remove": can_delete
                 or p.source == "import"
                 or request_mode
@@ -1463,7 +1570,7 @@ def _punch_timeline(
     return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
 
 
-def _apply_punch_batch(request, employee, ops, trusted=False, approved=False):
+def _apply_punch_batch(request, employee, ops, trusted=False, approved=False, fix=None):
     """
     Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied.
     ``trusted`` lets whoever may change the attendance add a punch to regularize it; ``approved`` marks edits a
@@ -1471,6 +1578,7 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False):
     """
     from django.db import transaction
 
+    via = "request" if approved else "editor"
     ids = [int(o["id"]) for o in ops if o.get("id")]
     existing = {
         p.pk: p for p in PunchLog.objects.filter(pk__in=ids, employee_id=employee)
@@ -1491,6 +1599,9 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False):
                     raise PermissionError
                 row = punch.activity
                 punch.archive(request.user)
+                PunchChange.note(
+                    employee, PunchChange.REMOVED, punch, via=via, request=fix
+                )
                 if row is not None and not row.punch_logs.exists():
                     row.delete()
                 applied += 1
@@ -1524,11 +1635,15 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False):
             if kind == "add":
                 if not (trusted or request.user.has_perm("attendance.add_punchlog")):
                     raise PermissionError
-                PunchLog.record(employee, when, code, source="import")
+                made = PunchLog.record(employee, when, code, source="import")
+                PunchChange.note(
+                    employee, PunchChange.ADDED, made, via=via, request=fix
+                )
             else:
                 punch = existing.get(int(op.get("id") or 0))
                 if punch is None:
                     continue
+                was = (punch.punch_code, punch.punch_time)
                 if (when, code) != (
                     punch.punch_time,
                     punch.punch_code,
@@ -1542,6 +1657,15 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False):
                     )
                 punch.punch_code, punch.punch_time = code, when
                 punch.save()
+                if (code, when) != was:
+                    PunchChange.note(
+                        employee,
+                        PunchChange.CHANGED,
+                        punch,
+                        was=was,
+                        via=via,
+                        request=fix,
+                    )
             applied += 1
     return applied
 
@@ -1614,6 +1738,7 @@ def punch_log_resolve(request, pk):
             punch.activity
         )  # the stray punch's own activity row would be left behind otherwise
         punch.archive(request.user)
+        PunchChange.note(employee, PunchChange.REMOVED, punch)
         if row is not None and not row.punch_logs.exists():
             row.delete()
         text = _("Punch Removed.")
@@ -1630,15 +1755,18 @@ def punch_log_resolve(request, pk):
             return _punch_timeline(request, employee, day, focus, changed=True)
         if code not in (PunchLog.IN, PunchLog.OUT):
             return HttpResponseBadRequest()
-        PunchLog.record(
+        made = PunchLog.record(
             employee, django_timezone.make_aware(when), code, source="import"
         )
+        PunchChange.note(employee, PunchChange.ADDED, made)
         text = _("Punch Added.")
     elif action == "flip":
+        was = (punch.punch_code, punch.punch_time)
         punch.punch_code = (
             PunchLog.OUT if punch.punch_code == PunchLog.IN else PunchLog.IN
         )
         punch.save()
+        PunchChange.note(employee, PunchChange.CHANGED, punch, was=was)
         text = _("Punch Changed To {name}.").format(name=punch.get_punch_code_display())
     elif action != "save":
         return HttpResponseBadRequest()
@@ -1653,9 +1781,12 @@ def punch_log_resolve(request, pk):
             return _punch_timeline(request, employee, day, focus, changed=True)
         if code not in (PunchLog.IN, PunchLog.OUT):
             return HttpResponseBadRequest()
+        was = (punch.punch_code, punch.punch_time)
         punch.punch_code = code
         punch.punch_time = django_timezone.make_aware(when)
         punch.save()
+        if (punch.punch_code, punch.punch_time) != was:
+            PunchChange.note(employee, PunchChange.CHANGED, punch, was=was)
         text = _("Punch Updated.")
     counts = pair_employee(employee)
     if counts["conflict"] or counts["unpaired"]:

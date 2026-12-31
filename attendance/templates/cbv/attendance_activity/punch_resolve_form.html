@@ -240,6 +240,52 @@
     .prx-req b { display: block; font-size: .78rem; color: #93370d; }
     .prx-req span { display: block; font-size: .86rem; color: #344054; white-space: pre-wrap; }
     .prx-req small { display: block; margin-top: .2rem; font-size: .72rem; color: #b54708; }
+    .prx-pill.manual { background: #f4f3ff; color: #5925dc; border-color: #d9d6fe; }
+    .prx-ovr { margin: .6rem 1.1rem 0; border: 1px solid #e4e1fb; border-left: 4px solid #7a5af8; background: linear-gradient(90deg, #f7f5ff, #fff 55%); border-radius: 12px; flex-shrink: 0; position: relative; z-index: 5; }
+    .prx-ovr-head { display: flex; align-items: center; gap: .75rem; padding: .6rem .85rem; }
+    .prx-ovr-ico { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #ebe9fe; color: #5925dc; font-size: 1.1rem; flex-shrink: 0; }
+    .prx-ovr-title { flex: 1; min-width: 0; }
+    .prx-ovr-title b { display: block; font-size: .84rem; color: #3e1c96; }
+    .prx-ovr-title small { display: block; font-size: .72rem; color: #667085; }
+    .prx-ovr-chips { position: relative; }
+    .prx-ovr-btn { display: inline-flex; align-items: center; gap: .3rem; background: #fff; border: 1px solid #d9d6fe; border-radius: 999px; padding: .2rem .3rem .2rem .25rem; cursor: pointer; box-shadow: 0 1px 2px rgba(16,24,40,.06); transition: background .15s, border-color .15s, box-shadow .15s; }
+    .prx-ovr-btn:hover { background: #f9f8ff; border-color: #b8b0fa; }
+    .prx-ovr-btn:focus-visible, .prx-ovr-btn[aria-expanded="true"] { outline: 0; border-color: #7a5af8; box-shadow: 0 0 0 3px rgba(122,90,248,.18); }
+    .prx-ovr-btn .car { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #f4f3ff; font-size: .85rem; color: #5925dc; transition: transform .15s; }
+    .prx-ovr-btn[aria-expanded="true"] .car { transform: rotate(180deg); }
+    .prx-ovr-pop { display: none; position: absolute; right: 0; top: calc(100% + .45rem); z-index: 30; width: 25rem; max-height: 20rem; overflow: auto; background: #fff; border: 1px solid #e4e1fb; border-radius: 12px; box-shadow: 0 12px 28px rgba(16,24,40,.18); padding: .6rem .7rem; }
+    .prx-ovr-pop.open { display: block; }
+    .prx-ovr-pop h6 { display: flex; align-items: center; gap: .35rem; margin: 0 0 .5rem; font-size: .78rem; color: #3e1c96; }
+    .prx-ovr-pop ol { list-style: none; margin: 0; padding: 0 0 0 .3rem; position: relative; }
+    .prx-ovr-pop ol::before { content: ""; position: absolute; left: .62rem; top: .4rem; bottom: .4rem; width: 2px; background: #eceaf9; }
+    .prx-ovr-pop li { position: relative; display: flex; gap: .65rem; padding: .3rem 0; }
+    .prx-ovr-pop li .dot { flex: 0 0 .75rem; height: .75rem; margin-top: .25rem; border-radius: 50%; background: #98a2b3; border: 2px solid #fff; box-shadow: 0 0 0 1px #d0d5dd; z-index: 1; }
+    .prx-ovr-pop li.added .dot { background: #12b76a; box-shadow: 0 0 0 1px #abefc6; }
+    .prx-ovr-pop li.changed .dot { background: #2e90fa; box-shadow: 0 0 0 1px #b2ddff; }
+    .prx-ovr-pop li.removed .dot { background: #f04438; box-shadow: 0 0 0 1px #fecdca; }
+    .prx-ovr-pop li > div { flex: 1; min-width: 0; }
+    .prx-ovr-pop li .top { display: flex; align-items: baseline; gap: .5rem; }
+    .prx-ovr-pop li .k { font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #667085; }
+    .prx-ovr-pop li b { font-size: .82rem; color: #101828; }
+    .prx-ovr-pop li b.gone { text-decoration: line-through; color: #b42318; }
+    .prx-ovr-pop li .flow { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin-top: .1rem; font-size: .8rem; }
+    .prx-ovr-pop li .flow s { color: #98a2b3; }
+    .prx-ovr-pop li .flow ion-icon { color: #2e90fa; font-size: .95rem; }
+    .prx-ovr-pop li .was { display: block; font-size: .72rem; color: #667085; text-decoration: line-through; text-decoration-color: #d0d5dd; }
+    .prx-ovr-pop li small { display: block; font-size: .7rem; color: #667085; }
+    .prx-ovr-pop li small em { font-style: normal; font-weight: 600; color: #5925dc; }
+    .prx-ovr-chips-old { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+    .prx-ovr-chips span { display: inline-flex; align-items: center; gap: .25rem; font-size: .72rem; font-weight: 600; border-radius: 999px; padding: .15rem .55rem; border: 0; }
+    .prx-ovr-chips .add { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+    .prx-ovr-chips .chg { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
+    .prx-ovr-chips .del { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+    .prx-ovr-list { list-style: none; margin: 0; padding: 0 .85rem .6rem; display: grid; gap: .35rem; }
+    .prx-ovr-list li { display: flex; align-items: flex-start; gap: .55rem; background: #fff; border: 1px solid #eceaf9; border-radius: 10px; padding: .4rem .65rem; }
+    .prx-ovr-list li > ion-icon { color: #12b76a; font-size: 1.15rem; margin-top: 1px; flex-shrink: 0; }
+    .prx-ovr-list li div { flex: 1; min-width: 0; font-size: .78rem; color: #344054; }
+    .prx-ovr-list li em { font-style: normal; color: #98a2b3; margin-left: .5rem; font-size: .72rem; }
+    .prx-ovr-list li q { display: block; color: #667085; font-size: .74rem; }
+    .prx-ovr-list li i { font-style: normal; font-size: .7rem; font-weight: 600; color: #5925dc; background: #f4f3ff; border-radius: 6px; padding: .1rem .45rem; white-space: nowrap; }
     .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) { width: 28rem; max-width: 94vw; padding: 1.5rem 1.6rem 1.3rem; border-radius: 14px; text-align: left; font-family: inherit; }
     .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-title { font-size: 1.1rem; font-weight: 600; color: #101828; padding: 0; text-align: left; }
     .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-html-container { font-size: .86rem; color: #667085; margin: .35rem 0 0; text-align: left; }
@@ -264,6 +310,36 @@
     </div>
     <div class="prx-ribbon" id="prx-ribbon"></div>
     {% if data.locked %}<div class="prx-req"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Approved" %}</b><small>{% trans "This Attendance Is Approved, Corrections Go Through A Fix Request" %}</small></div></div>{% endif %}
+    {% if data.override.any %}<div class="prx-ovr">
+        <div class="prx-ovr-head">
+            <span class="prx-ovr-ico"><ion-icon name="hand-left-outline"></ion-icon></span>
+            <div class="prx-ovr-title"><b>{% trans "Manually Corrected Before" %}</b><small>{% if data.override.last_by %}{% trans "Last Edited By" %} {{ data.override.last_by }}{% else %}{% trans "This Day Was Not Left As The Devices Gave It" %}{% endif %}</small></div>
+            <div class="prx-ovr-chips">
+                <button type="button" class="prx-ovr-btn" id="prx-ovr-btn" aria-expanded="false" title="{% trans 'Show The Change History' %}">
+                    {% if data.override.added %}<span class="add"><ion-icon name="add-circle-outline"></ion-icon>{{ data.override.added }} {% trans "Added" %}</span>{% endif %}
+                    {% if data.override.changed %}<span class="chg"><ion-icon name="swap-horizontal-outline"></ion-icon>{{ data.override.changed }} {% trans "Changed" %}</span>{% endif %}
+                    {% if data.override.removed %}<span class="del"><ion-icon name="trash-outline"></ion-icon>{{ data.override.removed }} {% trans "Removed" %}</span>{% endif %}
+                    <ion-icon name="chevron-down-outline" class="car"></ion-icon>
+                </button>
+                {% if data.override.items %}<div class="prx-ovr-pop" id="prx-ovr-pop" role="dialog">
+                    <h6><ion-icon name="time-outline"></ion-icon>{% trans "Change History" %}</h6>
+                    <ol>{% for i in data.override.items %}<li class="{{ i.kind }}">
+                        <i class="dot"></i>
+                        <div>
+                            <span class="top"><span class="k">{% if i.kind == "added" %}{% trans "Added" %}{% elif i.kind == "changed" %}{% trans "Changed" %}{% else %}{% trans "Removed" %}{% endif %}</span>{% if i.kind != "changed" %}<b{% if i.kind == "removed" %} class="gone"{% endif %}>{{ i.code }} &middot; {{ i.time }}</b>{% endif %}</span>
+                            {% if i.kind == "changed" and i.was %}<span class="flow"><s>{{ i.was }}</s><ion-icon name="arrow-forward-outline"></ion-icon><b>{{ i.now }}</b></span>{% elif i.kind == "changed" %}<b>{{ i.code }} &middot; {{ i.time }}</b>{% endif %}
+                            <small>{% if i.by %}{% trans "By" %} {{ i.by }}{% endif %}{% if i.at %} &middot; {{ i.at }}{% else %}{% if i.by %} &middot; {% endif %}{% trans "Time Not Recorded" %}{% endif %}{% if i.via %} &middot; <em>{{ i.via }}</em>{% endif %}</small>
+                        </div>
+                    </li>{% endfor %}</ol>
+                </div>{% endif %}
+            </div>
+        </div>
+        {% if data.override.requests %}<ul class="prx-ovr-list">{% for r in data.override.requests %}<li>
+            <ion-icon name="checkmark-circle"></ion-icon>
+            <div><span><b>{% trans "Request" %} #{{ r.id }}</b> {% trans "Approved By" %} {{ r.by }}<em>{{ r.at }}</em></span>{% if r.reason %}<q>{{ r.reason }}</q>{% endif %}</div>
+            <i>{{ r.summary }}</i>
+        </li>{% endfor %}</ul>{% endif %}
+    </div>{% endif %}
     {% if data.multi %}<div class="prx-multi"><ion-icon name="calendar-outline"></ion-icon><b>{% trans "Request For Multiple Dates" %}</b><span class="pill">{{ data.multi.days|length }} {% trans "Days" %}</span><span class="pill"><span id="prx-multi-done">0</span> {% trans "Edited" %}</span><small>{% trans "Edit Each Date, Or Tick Apply To All Selected Dates To Copy Your Added Punches To The Days You Leave Alone" %}</small></div>{% endif %}
     {% if data.fix %}<div class="prx-req"><ion-icon name="chatbubble-ellipses-outline"></ion-icon><div><b>{% if review_mode %}{{ data.fix.who }} &middot; {% endif %}{% trans "Reason" %}</b><span>{{ data.fix.reason }}</span><small>{% if review_mode %}{% trans "The Requested Changes Are Drawn On The Timeline, Adjust Them If Needed And Approve" %}{% else %}{% trans "You Can Change This Request Until A Manager Answers It" %}{% endif %}</small></div></div>{% endif %}
     <div class="prx-scroll">
@@ -315,6 +391,19 @@
 {{ data|json_script:"pr-data" }}
 <script>
 (function () {
+    var btn = document.getElementById("prx-ovr-btn"), pop = document.getElementById("prx-ovr-pop");
+    if (!btn || !pop) return;
+    btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var open = pop.classList.toggle("open");
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    pop.addEventListener("click", function (e) { e.stopPropagation(); });
+    document.addEventListener("click", function () { pop.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); });
+})();
+</script>
+<script>
+(function () {
     var D = JSON.parse(document.getElementById("pr-data").textContent);
     var T = {
         checkIn: "{% trans 'Check In' %}", checkOut: "{% trans 'Check Out' %}", paired: "{% trans 'Paired' %}",
@@ -322,7 +411,7 @@
         remove: "{% trans 'Remove' %}", undo: "{% trans 'Undo' %}", discard: "{% trans 'Discard' %}", revert: "{% trans 'Revert' %}",
         removed: "{% trans 'Removed' %}", duration: "{% trans 'Duration' %}", status: "{% trans 'Status' %}", none: "{% trans 'No Changes' %}", changes: "{% trans 'Unsaved Changes' %}",
         select: "{% trans 'Select A Punch On The Track Or In The List' %}", added: "{% trans 'Added' %}",
-        addOut: "{% trans 'Add Check Out' %}", addIn: "{% trans 'Add Check In' %}", newPunch: "{% trans 'New Punch' %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch' %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch' %}",
+        addOut: "{% trans 'Add Check Out' %}", addIn: "{% trans 'Add Check In' %}", newPunch: "{% trans 'New Punch' %}", manual: "{% trans 'Edited By Hand' %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch' %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch' %}",
         whyConflict: "{% trans 'Another Punch Follows With No Check Out' %}", whyNoIn: "{% trans 'No Check In Before This Check Out' %}",
         blockedSend: "{% trans 'Resolve The Conflicting Punches Before Sending The Request' %}", blockedApprove: "{% trans 'Resolve The Conflicting Punches Before Approving' %}", blockedConflict: "{% trans 'Resolve The Conflicting Punches Before Validating' %}", blockedOpen: "{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}", blockedNone: "{% trans 'No Pairs To Validate' %}",
         shiftDone: "{% trans 'Minimum Hours Met' %}", reasonTitle: "{% trans 'Request Attendance Fix' %}", reasonLabel: "{% trans 'Why Do These Punches Need A Fix?' %}", reasonNeeded: "{% trans 'Give A Reason For The Request' %}", send: "{% trans 'Send Request' %}", approveTitle: "{% trans 'Approve This Request?' %}", approveText: "{% trans 'The Punches Are Saved As They Are On The Timeline.' %}", noteOpt: "{% trans 'Note For The Employee (Optional)' %}", approve: "{% trans 'Approve' %}", rejectTitle: "{% trans 'Reject This Request' %}", rejectLabel: "{% trans 'Tell The Employee Why It Is Rejected' %}", reject: "{% trans 'Reject' %}", noteNeeded: "{% trans 'A Note Is Required' %}", updateTitle: "{% trans 'Update Your Request' %}", update: "{% trans 'Update Request' %}", cancelTitle: "{% trans 'Cancel This Request?' %}", cancelText: "{% trans 'A Manager Will No Longer See It.' %}", cancelReq: "{% trans 'Cancel Request' %}", keep: "{% trans 'Keep It' %}",
@@ -375,7 +464,7 @@
     var items = D.punches.map(function (p) {
         var t = parse(p.time);
         return {key: "p" + p.id, id: p.id, code: p.code, t: t, o: {code: p.code, t: t}, del: false, isNew: false,
-                source: p.source, device: p.device, added: p.added, canRemove: p.can_remove, day: p.day || "", move: "", joinAt: p.group_at ? parse(p.group_at) : 0};
+                source: p.source, device: p.device, added: p.added, manual: !!p.manual, canRemove: p.can_remove, day: p.day || "", move: "", joinAt: p.group_at ? parse(p.group_at) : 0};
     });
     // a request opened for the reviewer or its owner: what it asks for is drawn as unsaved edits on the day's punches
     (D.staged || []).forEach(function (c) {
@@ -853,7 +942,7 @@
             h += '<div class="prx-ig"><span class="prx-seg"><button data-act="code" data-code="0" class="' + (p.code === 0 ? "on" : "") + '">' + T.checkIn + '</button><button data-act="code" data-code="1" class="' + (p.code === 1 ? "on" : "") + '">' + T.checkOut + "</button></span>";
             h += '<input type="datetime-local" step="1" id="prx-time" value="' + iso(p.t) + '">';
             h += '<span class="prx-note" data-st="' + st + '">' + esc(why(st, p)) + "</span>";
-            h += '<span class="prx-pill' + (p.added ? " added" : "") + '">' + esc(p.isNew ? T.newPunch : (p.added ? T.added : p.source) + (p.device ? " · " + p.device : "")) + "</span></div>";
+            h += '<span class="prx-pill' + (p.added ? " added" : "") + '">' + esc(p.isNew ? T.newPunch : (p.added ? T.added : p.source) + (p.device ? " · " + p.device : "")) + "</span>" + (p.manual && !p.isNew ? '<span class="prx-pill manual" title="' + esc(T.manual) + '">' + esc(T.manual) + "</span>" : "") + "</div>";
             h += '<div class="prx-ig">';
             if (D.can_add && (st === "conflict" || st === "unpaired" || st === "open")) {
                 h += p.code === 0
@@ -942,7 +1031,11 @@
             Object.keys(A.st).forEach(function (k) { if (A.st[k] === "conflict" || A.st[k] === "unpaired") bad++; else if (A.st[k] === "open") open++; });
             var why = bad ? T.blockedConflict : (open || (D.open && !n)) ? T.blockedOpen : (n && !A.pairs.length) ? T.blockedNone : "";
             vb.disabled = !!why; vb.title = why;
-            document.getElementById("prx-validate-text").textContent = n ? T.saveValidate : T.validate;
+            document.getElementById("prx-validate-text").textContent = T.validate;
+        }
+        if (vb) {  // with edits waiting only Save Changes is offered: saving validates the day on its own when the rules allow
+            vb.style.display = n ? "none" : "";
+            if (D.validate && sv) sv.className = "oh-btn " + (n ? "oh-btn--secondary oh-btn--shadow" : "oh-btn--light");
         }
         document.getElementById("prx-reset").style.display = n ? "" : "none";
     }
@@ -1175,7 +1268,7 @@
             var p = get(q[1]); if (!p) return "";
             var st = A.st[p.key] || "paired", src = p.isNew ? T.newPunch : (p.added ? T.added : p.source) + (p.device ? " \u00b7 " + p.device : "");
             h = '<h6 style="--pc:' + STCOL[st] + '"><i></i>' + esc((p.code === 0 ? T.checkIn : T.checkOut) + " \u00b7 " + fdt(p.t)) + "</h6><dl>";
-            h += kv(T.status, esc({paired: T.paired, open: T.open, conflict: T.conflict, unpaired: T.unpaired}[st])) + kv(T.sourceWord, esc(src));
+            h += kv(T.status, esc({paired: T.paired, open: T.open, conflict: T.conflict, unpaired: T.unpaired}[st])) + kv(T.sourceWord, esc(src)) + (p.manual && !p.isNew ? kv(T.manual, esc(T.manual)) : "");
             if (shiftOf(p)) h += kv(T.shiftWord, shiftOf(p));
             if (!p.isNew && p.t !== p.o.t) h += kv(T.originalWord, esc(fdt(p.o.t)));
             h += "</dl>";

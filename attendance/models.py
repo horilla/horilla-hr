@@ -548,6 +548,19 @@ class PunchLog(HorillaModel):
             assigned_day=None,
         )
 
+    @staticmethod
+    def fixed_codes(device_ids):
+        """The code a device with a fixed direction always gives (In is 0, Out is 1), read fresh from the database."""
+        from biometric.models import BiometricDevices
+
+        found = BiometricDevices.objects.entire().filter(
+            pk__in=set(device_ids), device_direction__in=["in", "out"]
+        )
+        way_code = {"in": 0, "out": 1}
+        return {
+            pk: way_code[way] for pk, way in found.values_list("pk", "device_direction")
+        }
+
     @classmethod
     def record(
         cls, employee, punch_time, punch_code, source="web", place=None, device=None
@@ -569,6 +582,8 @@ class PunchLog(HorillaModel):
         if timezone.is_naive(punch_time):
             punch_time = timezone.make_aware(punch_time)
         place = place or {}
+        if device is not None:  # a device with a fixed direction is taken as it is
+            punch_code = cls.fixed_codes([device.pk]).get(device.pk, punch_code)
         if source == "biometric":
             # a device is read again on every fetch: the same punch is kept once
             same = cls.with_archived.filter(  # one archived by hand is not added again
@@ -616,6 +631,19 @@ class PunchLog(HorillaModel):
 
         if not entries:
             return []
+        fixed = cls.fixed_codes({e[3].pk for e in entries if e[3] is not None})
+        if (
+            fixed
+        ):  # a device with a fixed direction is taken as it is, whatever code the caller worked out
+            entries = [
+                (
+                    e[0],
+                    e[1],
+                    fixed.get(e[3].pk, e[2]) if e[3] is not None else e[2],
+                    *e[3:],
+                )
+                for e in entries
+            ]
         entries = sorted(entries, key=lambda e: (e[0], e[1]))
         # a device that numbers its records gives each one an id: a record already kept under that id is never kept again
         ids = {
@@ -915,6 +943,98 @@ class PunchFixRequest(HorillaModel):
                 '<span style="color:#f04438;font-weight:600">{}</span>', _("Conflict")
             )
         return _("Open") if f["open"] else (_("Complete") if f["pairs"] else "-")
+
+
+class PunchChange(HorillaModel):
+    """
+    One edit made by hand to a punch: added in the editor, retimed or flipped, or removed. The editor lists them for
+    the day, with who did it (``created_by``) and when (``created_at``), and a fix request that was approved links here.
+    """
+
+    ADDED, CHANGED, REMOVED = "added", "changed", "removed"
+    KINDS = [(ADDED, _("Added")), (CHANGED, _("Changed")), (REMOVED, _("Removed"))]
+    VIAS = [("editor", _("Editor")), ("request", _("Approved Request"))]
+
+    employee_id = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name="punch_changes",
+        verbose_name=_("Employee"),
+    )
+    punch = models.ForeignKey(
+        PunchLog,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="changes",
+        verbose_name=_("Punch"),
+    )
+    kind = models.CharField(
+        max_length=10, choices=KINDS, db_index=True, verbose_name=_("Change")
+    )
+    code = models.PositiveSmallIntegerField(
+        choices=PunchLog.PUNCH_CODES, verbose_name=_("Punch Code")
+    )
+    time = models.DateTimeField(db_index=True, verbose_name=_("Punch Time"))
+    old_code = models.PositiveSmallIntegerField(
+        null=True, blank=True, choices=PunchLog.PUNCH_CODES, verbose_name=_("Was Code")
+    )
+    old_time = models.DateTimeField(null=True, blank=True, verbose_name=_("Was Time"))
+    via = models.CharField(
+        max_length=10, choices=VIAS, default="editor", verbose_name=_("Made Through")
+    )
+    request = models.ForeignKey(
+        "attendance.PunchFixRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="punch_changes",
+        verbose_name=_("Request"),
+    )
+
+    objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = _("Punch Change")
+        verbose_name_plural = _("Punch Changes")
+
+    def __str__(self):
+        return f"{self.employee_id} {self.kind} {self.time}"
+
+    @classmethod
+    def note(
+        cls,
+        employee,
+        kind,
+        punch=None,
+        code=None,
+        time=None,
+        was=None,
+        via="editor",
+        request=None,
+    ):
+        """Write the entry for one edit; ``was`` is the (code, time) a changed punch had. Never stops the edit itself."""
+        try:
+            return cls.objects.create(
+                employee_id=employee,
+                punch=punch,
+                kind=kind,
+                code=punch.punch_code if code is None else code,
+                time=punch.punch_time if time is None else time,
+                old_code=was[0] if was else None,
+                old_time=was[1] if was else None,
+                via=via,
+                request=request,
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Could not write the punch change for employee_id=%s",
+                getattr(employee, "pk", employee),
+            )
+            return None
 
 
 class BatchAttendance(HorillaModel):

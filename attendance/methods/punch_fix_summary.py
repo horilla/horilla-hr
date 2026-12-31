@@ -48,17 +48,20 @@ def punches_with(employee, day, ops=None):
 
 def totals(found, day):
     """Pairs the punches in order; a check in followed by a check in, or a lone check out, is a conflict."""
-    pairs, bad, waiting = [], 0, None
+    pairs, bad, waiting, stray = [], 0, None, []
     midnight = datetime.combine(day, time.min)
     for row in found:
         if row[0] == PunchLog.IN:
-            bad += waiting is not None
+            if waiting is not None:
+                bad += 1
+                stray.append(waiting[1])
             waiting = row
         elif waiting is not None:
             pairs.append((max(waiting[1], midnight), row[1]))
             waiting = None
         else:
             bad += 1
+            stray.append(row[1])
     worked = sum((b - a for a, b in pairs), timedelta())
     away = sum(
         (
@@ -79,6 +82,7 @@ def totals(found, day):
         "spans": pairs,
         "opens": [max(waiting[1], midnight)] if waiting is not None else [],
         "conflicts": bad,
+        "stray": stray,
         "open": waiting is not None,
     }
 
@@ -144,6 +148,7 @@ def summarize(employee, day, ops=None):
         end=end,
         minimum=minimum,
         pending=max(timedelta(), need - out["worked"]) if need else None,
+        overtime=max(timedelta(), out["worked"] - need) if need else None,
     )
     return out
 

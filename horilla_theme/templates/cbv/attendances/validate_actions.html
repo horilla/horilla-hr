@@ -15,10 +15,11 @@
                         <ion-icon name="checkmark-outline"></ion-icon>
                     </button>
                 {% else %}
+                    {% with problems=instance.punch_problems %}
                     <button
                         type="button"
-                        class="oh-btn oh-btn--success oh-btn--sq-sm"
-                        title="{% trans 'Validate' %}"
+                        class="oh-btn {% if not problems %}oh-btn--success {% endif %}oh-btn--sq-sm"
+                        {% if problems %}style="background:#f79009;border:1px solid #f79009;color:#fff" title="{% trans 'Resolve The Conflict' %}"{% else %}title="{% trans 'Validate' %}"{% endif %}
                         hx-get="{% url 'attendance-regularize' instance.id %}"
                         hx-target="#genericModalBody"
                         hx-swap="innerHTML"
@@ -26,8 +27,9 @@
                         data-target="#genericModal"
                         onclick="event.stopPropagation()"
                     >
-                        <ion-icon name="checkmark-outline"></ion-icon>
+                        <ion-icon name="{% if problems %}warning-outline{% else %}checkmark-outline{% endif %}"></ion-icon>
                     </button>
+                    {% endwith %}
                 {% endif %}
             {% endif %}
             {% if can_change or can_manage %}

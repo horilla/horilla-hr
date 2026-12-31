@@ -275,20 +275,12 @@ def multi_range(request):
     return [first + timedelta(days=i) for i in range((last - first).days + 1)]
 
 
-def _submit_many(request, employee, reason, override=False):
+def submit_many(request, employee, reason, edits, override=False):
     """
-    One request for each day of a multi-date request. ``days`` holds what was edited on each day and whether it was
-    meant for every day: a day edited for itself keeps its own edits, a day left alone takes the added punches of
-    the day last edited for all.
+    One request for each day of a multi-date request. ``edits`` maps each day to what was edited on it and whether
+    it was meant for every day: a day edited for itself keeps its own edits, a day left alone takes the added
+    punches of the day last edited for all. Returns the days done and the days skipped for a conflict.
     """
-    try:
-        sent = json.loads(request.POST.get("days", "{}"))
-        edits = {datetime.strptime(k, "%Y-%m-%d").date(): v for k, v in sent.items()}
-        if not edits or len(edits) > 31:
-            raise ValueError
-    except (ValueError, TypeError, AttributeError):
-        messages.error(request, _("The Changes Could Not Be Read, Try Again."))
-        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     sources = sorted(
         (
             v
@@ -354,6 +346,21 @@ def _submit_many(request, employee, reason, override=False):
             },
             reverse("attendance-activity-view") + "?tab=fix",
         )
+    return done, skipped
+
+
+def _submit_many(request, employee, reason, override=False):
+    """The multi-date request of the editor: reads the form, sends the requests and answers with the message."""
+    try:
+        sent = json.loads(request.POST.get("days", "{}"))
+        edits = {datetime.strptime(k, "%Y-%m-%d").date(): v for k, v in sent.items()}
+        if not edits or len(edits) > 31:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        messages.error(request, _("The Changes Could Not Be Read, Try Again."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    done, skipped = submit_many(request, employee, reason, edits, override)
+    if done:
         messages.success(
             request,
             _("%(count)s Requests Were Sent For Approval.") % {"count": len(done)},
@@ -447,7 +454,7 @@ def _approve(request, fix, sent=None, note=""):
     )  # as they were before they are applied
     with transaction.atomic():
         applied = _apply_punch_batch(
-            request, employee, ops, trusted=True, approved=True
+            request, employee, ops, trusted=True, approved=True, fix=fix
         )
         given = [
             datetime.strptime(o["day"], "%Y-%m-%d").date()
