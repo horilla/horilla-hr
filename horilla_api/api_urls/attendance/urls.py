@@ -4,7 +4,7 @@ horilla_api/urls/attendance/urls.py
 
 from django.urls import path
 
-from horilla_api.api_views.attendance import punch_fix
+from horilla_api.api_views.attendance import my_summary, punch_fix
 from horilla_api.api_views.attendance.permission_views import AttendancePermissionCheck
 from horilla_api.api_views.attendance.views import *
 
@@ -60,6 +60,11 @@ urlpatterns = [
     path("attendance-type-check/", AttendanceTypeAccessCheck.as_view()),
     path("my-attendance-detailed/<int:id>/", UserAttendanceDetailedView.as_view()),
     # the fix requests of the timeline editor, for the newer app; the endpoints above are what an older app keeps using
+    path(
+        "my-monthly-summary/",
+        my_summary.MyMonthlySummaryView.as_view(),
+        name="api-my-monthly-summary",
+    ),
     path(
         "punch-fix/day/", punch_fix.PunchFixDayView.as_view(), name="api-punch-fix-day"
     ),
