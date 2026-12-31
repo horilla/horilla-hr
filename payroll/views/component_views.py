@@ -949,11 +949,18 @@ def create_payslip(request, new_post_data=None):
 
     if request.method == "POST":
         employee_id = request.POST.get("employee_id")
-        start_date = (
-            datetime.strptime(request.POST.get("start_date"), "%Y-%m-%d").date()
-            if isinstance(request.POST.get("start_date"), str)
-            else request.POST.get("start_date")
-        )
+        posted_start_date = request.POST.get("start_date")
+        start_date = posted_start_date
+        if isinstance(posted_start_date, str):
+            try:
+                start_date = datetime.strptime(posted_start_date, "%Y-%m-%d").date()
+            except ValueError:
+                messages.error(request, _("Invalid value for parameter: start_date."))
+                return render(
+                    request,
+                    "payroll/payslip/create_payslip.html",
+                    {"individual_form": form},
+                )
 
         if employee_id and start_date:
             contract = Contract.objects.filter(
