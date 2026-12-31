@@ -25,6 +25,7 @@ from pms.models import (
     Question,
     QuestionOptions,
     QuestionTemplate,
+    cyclic_period_error,
 )
 
 
@@ -451,6 +452,31 @@ class FeedbackSerializer(ScopedModelSerializer):
             "others_id": {"read_only": True},
             "employee_key_results_id": {"read_only": True},
         }
+
+    def validate(self, attrs):
+        """
+        Rejects a cycle period that would crash the save of a feedback.
+
+        Parameters:
+        attrs (dict): The deserialized values of the request.
+
+        Returns:
+        dict: The validated values.
+        """
+        attrs = super().validate(attrs)
+        values = [
+            attrs.get(name, getattr(self.instance, name, None))
+            for name in (
+                "cyclic_feedback_period",
+                "cyclic_feedback_days_count",
+                "start_date",
+                "end_date",
+            )
+        ]
+        message = cyclic_period_error(*values)
+        if message:
+            raise serializers.ValidationError({"cyclic_feedback_days_count": message})
+        return attrs
 
     def get_manager_id(self, obj):
         if obj.manager_id:
