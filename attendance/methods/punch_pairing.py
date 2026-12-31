@@ -211,6 +211,11 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                 employee_id__in=ids, punch_locked=True
             ).values_list("employee_id", "attendance_date")
         )
+    from attendance.methods.legacy_punches import adopt_legacy_activities
+
+    adopt_legacy_activities(
+        ids
+    )  # activity from before punches were kept is paired with the new punches
     memo = {}  # company id -> whether it tracks GPS
     by_pk = {employee.pk: employee for employee in employees}
     touched = {}  # employee id -> {attendance date: units}

@@ -741,6 +741,17 @@ class PunchLog(HorillaModel):
         Once the window is over (the middle of the gap to the next shift) the check in was left open, and the next
         punch is a check in again.
         """
+        from attendance.methods.legacy_punches import adopt_legacy_activities
+
+        try:  # a check in made before punches were kept is brought across, so it can be checked out
+            adopt_legacy_activities([employee])
+        except Exception:  # the button must still draw
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Could not bring the earlier activity of employee_id=%s across",
+                getattr(employee, "pk", None),
+            )
         last = (
             cls.objects.filter(employee_id=employee).order_by("punch_time", "id").last()
         )

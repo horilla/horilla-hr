@@ -187,6 +187,11 @@ def log_punch(
     company that tracks GPS (``location_data``) is kept on the punch, its address looked up in the background.
     """
     try:
+        from attendance.methods.legacy_punches import adopt_legacy_activities
+
+        adopt_legacy_activities(
+            [employee]
+        )  # a check in from before punches were kept is paired with this one
         if location_data:
             place = {
                 **(place or {}),

@@ -20,6 +20,11 @@ def day_punches(employee, day):
     (its shift window), else the ones of the calendar day, with the other half of any pair that crosses midnight.
     A check in left open on an earlier day is not part of it: that day has its own conflict.
     """
+    from attendance.methods.legacy_punches import adopt_legacy_activities
+
+    adopt_legacy_activities(
+        [employee]
+    )  # a day recorded before punches were kept shows its punches
     start = timezone.make_aware(datetime.combine(day, time.min))
     of_day = PunchLog.objects.filter(
         employee_id=employee,
