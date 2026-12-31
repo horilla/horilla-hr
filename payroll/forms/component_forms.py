@@ -1379,7 +1379,9 @@ class PayslipForm(ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        active_contracts = Contract.objects.filter(contract_status="active")
+        active_contracts = Contract.objects.filter(
+            contract_status="active"
+        ).select_related("employee_id")
         self.fields["employee_id"].choices = [
             (contract.employee_id.id, contract.employee_id)
             for contract in active_contracts
