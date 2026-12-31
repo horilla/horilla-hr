@@ -20,11 +20,7 @@ from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
-from attendance.methods.location import (
-    extract_location_from_data,
-    gps_denial_message,
-    schedule_reverse_geocode,
-)
+from attendance.methods.punch_restrictions import punch_place
 from attendance.methods.utils import (
     activity_datetime,
     clock_in_day,
@@ -141,12 +137,30 @@ def late_come(attendance, start_time, end_time, shift):
     return True
 
 
-def log_punch(employee, punch_time, punch_code, source):
+def request_place(request, employee):
+    """
+    Where a punch was made: what the caller already worked out (a device's location, or the mobile app's
+    coordinates), else the coordinates a browser sent with a web punch.
+    """
+    place = getattr(request, "punch_place", None)
+    if place is None and hasattr(request, "POST"):
+        try:
+            place = punch_place(
+                employee, request.POST.get("latitude"), request.POST.get("longitude")
+            )
+        except Exception:
+            logger.exception(
+                "Could not read the place of a punch for employee_id=%s", employee.pk
+            )
+    return place
+
+
+def log_punch(employee, punch_time, punch_code, source, place=None, device=None):
     """
     Write a PunchLog row; a failure is logged and never stops the punch itself.
     """
     try:
-        PunchLog.record(employee, punch_time, punch_code, source)
+        PunchLog.record(employee, punch_time, punch_code, source, place, device)
     except Exception:
         logger.exception(
             "Could not write the punch log for employee_id=%s", employee.pk
@@ -165,6 +179,7 @@ def clock_in_attendance_and_activity(
     end_time,
     in_datetime,
     source="web",
+    place=None,
 ):
     """
     This method is used to create attendance activity or attendance when an employee clocks-in
@@ -208,7 +223,7 @@ def clock_in_attendance_and_activity(
             location_data["timestamp"] if location_data else None
         ),
     )
-    log_punch(employee, in_datetime, PunchLog.IN, source)
+    log_punch(employee, in_datetime, PunchLog.IN, source, place)
     # create attendance if not exist
     attendance = Attendance.objects.filter(
         employee_id=employee, attendance_date=attendance_date
@@ -409,6 +424,7 @@ def clock_in(request):
                 end_time=punch_day["end_time_sec"],
                 in_datetime=datetime_now,
                 source=getattr(request, "punch_source", "web"),
+                place=request_place(request, employee),
             )
             # Refresh employee from DB so template re-evaluates is_clocked_in correctly
             employee.refresh_from_db()
@@ -433,7 +449,7 @@ def clock_in(request):
 
 
 def clock_out_attendance_and_activity(
-    employee, date_today, now, out_datetime=None, source="web"
+    employee, date_today, now, out_datetime=None, source="web", place=None
 ):
     """
     Clock out the attendance and activity
@@ -467,7 +483,7 @@ def clock_out_attendance_and_activity(
             location_data["timestamp"] if location_data else None
         )
         attendance_activity.save()
-        log_punch(employee, out_datetime or timezone.now(), PunchLog.OUT, source)
+        log_punch(employee, out_datetime or timezone.now(), PunchLog.OUT, source, place)
 
         attendance_activities = attendance_activities.filter(
             attendance_date=attendance_activity.attendance_date
@@ -677,6 +693,7 @@ def clock_out(request):
             now=now,
             out_datetime=datetime_now,
             source=getattr(request, "punch_source", "web"),
+            place=request_place(request, employee),
         )
         if attendance:
             early_out_instance = attendance.late_come_early_out.filter(type="early_out")

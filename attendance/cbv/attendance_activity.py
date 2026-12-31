@@ -5,6 +5,7 @@ this page is handling the cbv methods of  attendance activity page
 from typing import Any
 
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
@@ -361,9 +362,25 @@ class PunchLogListView(HorillaListView):
     history_tracking = False
     action_method = None
 
+    group_by_fields = [
+        ("employee_id", _("Employee")),
+        ("punch_code", _("Punch")),
+        ("source", _("Source")),
+        ("location", _("Location")),
+        ("device", _("Device")),
+        ("employee_id__employee_work_info__department_id", _("Department")),
+        ("employee_id__employee_work_info__shift_id", _("Shift")),
+        ("employee_id__employee_work_info__work_type_id", _("Work Type")),
+        ("employee_id__employee_work_info__job_position_id", _("Job Position")),
+        ("employee_id__employee_work_info__company_id", _("Company")),
+    ]
+    nested_group_by_fields = group_by_fields
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("punch-log-search")
+        # a new filter each time, so its date fields open on today (see PunchLogFilter)
+        self.filter_instance = PunchLogFilter()
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -371,18 +388,45 @@ class PunchLogListView(HorillaListView):
         team = filtersubordinates(
             self.request, queryset, "attendance.view_attendanceactivity"
         )
-        return (team | own).distinct()
+        found = (team | own).distinct()
+        params = self.request.GET
+        opened = "default_filter" in params or (
+            "date_from" not in params and "date_till" not in params
+        )
+        if opened and not params.get("date_from") and not params.get("date_till"):
+            # the tab has just opened: today's punches. Clearing the dates afterwards sends them empty without
+            # the first-load marker, which shows every day.
+            found = found.filter(punch_time__date=timezone.localdate())
+        return found
 
     columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
         (_("Punch"), "get_punch_code_display"),
         (_("Timestamp"), "punch_time"),
         (_("Source"), "get_source_display"),
+        (_("Location"), "location"),
+        (_("Device"), "device__name"),
+        (_("Geotag"), "geotag"),
+    ]
+    # the same fields in the nav's Group By, and here for the "Grouped by" bar the list draws
+    nested_group_by_fields = [
+        ("employee_id", _("Employee")),
+        ("punch_code", _("Punch")),
+        ("source", _("Source")),
+        ("location", _("Location")),
+        ("device", _("Device")),
+        ("employee_id__employee_work_info__department_id", _("Department")),
+        ("employee_id__employee_work_info__shift_id", _("Shift")),
+        ("employee_id__employee_work_info__work_type_id", _("Work Type")),
+        ("employee_id__employee_work_info__job_position_id", _("Job Position")),
+        ("employee_id__employee_work_info__company_id", _("Company")),
     ]
     sortby_mapping = [
         (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
         (_("Timestamp"), "punch_time"),
         (_("Source"), "source"),
+        (_("Location"), "location"),
+        (_("Device"), "device__name"),
     ]
 
 
@@ -401,3 +445,13 @@ class PunchLogNavView(HorillaNavView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("punch-log-search")
+        if self.request.user.has_perm("attendance.delete_punchlog"):
+            self.actions = [
+                {
+                    "action": _("Delete"),
+                    "attrs": """
+                    onclick="deletePunchLogNav();"
+                    style="cursor: pointer; color:red !important"
+                """,
+                }
+            ]

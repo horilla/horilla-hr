@@ -19,6 +19,18 @@
                 {{ form.source }}
             </div>
         </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.location.id_for_label }}">{% trans "Location" %}</label>
+                {{ form.location }}
+            </div>
+        </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.device.id_for_label }}">{% trans "Device" %}</label>
+                {{ form.device }}
+            </div>
+        </div>
         <div class="col-sm-12 col-md-6">
             <div class="oh-input-group">
                 <label class="oh-label" for="{{ form.date_from.id_for_label }}">{% trans "From" %}</label>

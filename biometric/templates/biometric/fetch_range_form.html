@@ -1,0 +1,67 @@
+{% load i18n %}
+<style>
+    .bio-fetch__header { display: flex; align-items: center; gap: 0.9rem; padding: 1.4rem 1.6rem 1rem; border-bottom: 1px solid #eaecf0; }
+    .bio-fetch__icon { width: 42px; height: 42px; flex-shrink: 0; border-radius: 10px; display: grid; place-items: center; font-size: 22px; color: var(--primary-600, #e54f38); background: color-mix(in srgb, var(--primary-600, #e54f38) 12%, #fff); }
+    .bio-fetch__title { margin: 0; font-size: 1.1rem; font-weight: 600; color: #101828; line-height: 1.25; }
+    .bio-fetch__device { margin: 0; font-size: 0.82rem; color: #667085; }
+    .bio-fetch__header .bio-fetch__close { position: static; margin-left: auto; align-self: flex-start; }
+    #biometricFetchRangeForm { padding: 1.2rem 1.6rem 1.4rem; }
+    #biometricFetchRangeForm .bio-fetch__note { display: flex; gap: 0.6rem; margin: 0 0 1.2rem; padding: 0.7rem 0.85rem; border-radius: 8px; background: #f9fafb; border: 1px solid #eaecf0; font-size: 0.82rem; line-height: 1.45; color: #475467; }
+    #biometricFetchRangeForm .bio-fetch__note ion-icon { flex-shrink: 0; margin-top: 2px; font-size: 16px; color: #667085; }
+    #biometricFetchRangeForm .bio-fetch__field { margin-bottom: 1rem; }
+    #biometricFetchRangeForm .oh-label { display: block; margin: 0 0 0.35rem; font-size: 0.82rem; font-weight: 600; color: #344054; }
+    #biometricFetchRangeForm .bio-fetch__optional { font-weight: 400; color: #98a2b3; }
+    #biometricFetchRangeForm .bio-fetch__hint { display: block; margin-top: 0.3rem; font-size: 0.76rem; color: #667085; }
+    #biometricFetchRangeForm .oh-input { width: 100%; }
+    #biometricFetchRangeForm textarea.oh-input { min-height: 64px; resize: vertical; }
+    #biometricFetchRangeForm .errorlist { margin: 0.25rem 0 0; padding: 0; list-style: none; font-size: 0.76rem; color: #b42318; }
+    .bio-fetch__footer { display: flex; justify-content: flex-end; gap: 0.6rem; margin-top: 1.3rem; padding-top: 1.1rem; border-top: 1px solid #eaecf0; }
+</style>
+<div class="bio-fetch__header">
+    <span class="bio-fetch__icon"><ion-icon name="cloud-download-outline"></ion-icon></span>
+    <div>
+        <h2 class="bio-fetch__title">{% trans "Fetch Logs" %}</h2>
+        <p class="bio-fetch__device">{% if devices|length == 1 %}{% with device=devices.0 %}{{ device.name }} &middot; {{ device.machine_ip }}:{{ device.port }}{% endwith %}{% else %}{{ devices|length }} {% trans "Devices Selected" %}: {% for d in devices %}{{ d.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+    </div>
+    <button class="oh-modal__close bio-fetch__close" type="button" aria-label="{% trans 'Close' %}">
+        <ion-icon name="close-outline"></ion-icon>
+    </button>
+</div>
+<form
+    id="biometricFetchRangeForm"
+    hx-post="{{ post_url }}"
+    hx-target="#BiometricDeviceFormTarget"
+>
+    {% csrf_token %}
+    {% for d in devices %}<input type="hidden" name="selected_device_ids" value="{{ d.id }}">{% endfor %}
+    <div class="bio-fetch__note">
+        <ion-icon name="information-circle-outline"></ion-icon>
+        <span>{% trans "Every Punch On The Device From The Start Date Is Imported, And Only The Missing Ones Are Added." %}</span>
+    </div>
+    <div class="bio-fetch__field">
+        <label class="oh-label" for="{{ form.start_date.id_for_label }}">{{ form.start_date.label }}</label>
+        {{ form.start_date }}
+        {{ form.start_date.errors }}
+    </div>
+    <div class="bio-fetch__field">
+        <label class="oh-label" for="{{ form.badge_ids.id_for_label }}">{{ form.badge_ids.label }} <span class="bio-fetch__optional">({% trans "Optional" %})</span></label>
+        {{ form.badge_ids }}
+        <span class="bio-fetch__hint">{% trans "Separate Badge IDs With Commas Or New Lines." %}</span>
+        {{ form.badge_ids.errors }}
+    </div>
+    <div class="bio-fetch__field">
+        <label class="oh-label">{{ form.employees.label }} <span class="bio-fetch__optional">({% trans "Optional" %})</span></label>
+        {{ form.employees }}
+        {{ form.employees.errors }}
+    </div>
+    <div class="bio-fetch__footer">
+        <button type="button" class="oh-btn oh-btn--light" onclick="$('#BiometricDeviceModal').removeClass('oh-modal--show')">{% trans "Cancel" %}</button>
+        <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow">{% trans "Fetch" %}</button>
+    </div>
+</form>
+<script>
+    $("#biometricFetchRangeForm").on("submit", function () {
+        $("#BiometricDeviceTestModal").addClass("oh-modal--show");
+        $("#BiometricDeviceModal").removeClass("oh-modal--show");
+    });
+</script>

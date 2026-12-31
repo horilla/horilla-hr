@@ -1,5 +1,6 @@
 """Every punch is written to PunchLog with the employee, the timestamp and the code (0 in, 1 out)."""
 
+import json
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
@@ -205,3 +206,223 @@ class PunchLogPageTests(LegacyBase):
         page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
         self.assertContains(page, "Biometric")
         self.assertNotContains(page, "Mobile API")
+
+
+class PunchPlaceTests(LegacyBase):
+    """Where each punch was made: the geofence title, a biometric device's location, and the mobile geotag."""
+
+    def logs(self):
+        return list(PunchLog.objects.order_by("punch_time", "id"))
+
+    def test_a_web_punch_inside_a_fence_keeps_the_fence_title_and_the_geotag(self):
+        from geofencing.tests.legacy_fixtures import INSIDE, fence
+
+        fence(self.acme, start=True)
+        self.punch(where=INSIDE)
+        log = PunchLog.objects.get()
+        self.assertEqual(log.location, "Default Location")
+        self.assertEqual(
+            (log.latitude, log.longitude), (float(INSIDE[0]), float(INSIDE[1]))
+        )
+        self.assertTrue(log.geotag)
+
+    def test_a_named_site_gives_its_own_title(self):
+        from geofencing.models import GeoLocation
+
+        GeoLocation.objects.create(
+            company_id=self.acme,
+            name="Head Office",
+            latitude=28.6,
+            longitude=77.2,
+            radius_in_meters=80,
+        )
+        self.punch(where=(28.6, 77.2))
+        self.assertEqual(PunchLog.objects.get().location, "Head Office")
+
+    def test_without_geofencing_only_the_geotag_is_kept(self):
+        self.punch(where=(10.0, 20.0))
+        log = PunchLog.objects.get()
+        self.assertEqual(log.location, "")
+        self.assertEqual((log.latitude, log.longitude), (10.0, 20.0))
+
+    def test_a_punch_without_coordinates_has_no_place(self):
+        self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
+        log = PunchLog.objects.get()
+        self.assertEqual((log.location, log.latitude, log.longitude), ("", None, None))
+
+    def test_the_mobile_app_geotag_is_kept(self):
+        api = APIClient()
+        api.force_authenticate(self.user)
+        api.post(
+            "/api/v1/attendance/clock-in/",
+            {"latitude": 12.9716, "longitude": 77.5946},
+            format="json",
+        )
+        api.post(
+            "/api/v1/attendance/clock-out/",
+            {"latitude": 12.9717, "longitude": 77.5947},
+            format="json",
+        )
+        first, second = self.logs()
+        self.assertEqual((first.latitude, first.longitude), (12.9716, 77.5946))
+        self.assertEqual((second.latitude, second.longitude), (12.9717, 77.5947))
+        self.assertEqual(first.geotag, "12.971600, 77.594600")
+
+    def test_a_biometric_punch_keeps_the_device_location_or_its_name(self):
+        from types import SimpleNamespace
+
+        for device, expected in (
+            (SimpleNamespace(location="Main Gate", name="Gate Device"), "Main Gate"),
+            (SimpleNamespace(location="", name="Gate Device"), "Gate Device"),
+        ):
+            with self.subTest(device=device):
+                PunchLog.objects.all().delete()
+                AttendanceActivity.objects.all().delete()
+                clock_in(
+                    Request(
+                        user=self.user,
+                        date=TODAY,
+                        time=stamp(9).time(),
+                        datetime=stamp(9),
+                        device=device,
+                    )
+                )
+                self.assertEqual(PunchLog.objects.get().location, expected)
+
+    def test_the_biometric_device_has_an_optional_location(self):
+        from biometric.models import BiometricDevices
+
+        field = BiometricDevices._meta.get_field("location")
+        self.assertTrue(field.blank)
+        self.assertEqual(field.default, "")
+
+    def test_the_table_lists_location_and_geotag(self):
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        PunchLog.record(
+            self.employee,
+            stamp(9),
+            PunchLog.IN,
+            "api",
+            {"location": "Branch Two", "latitude": 1.5, "longitude": 2.5},
+        )
+        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
+        self.assertContains(page, "Branch Two")
+        self.assertContains(page, "1.500000, 2.500000")
+        only = self.client.get(
+            reverse("punch-log-search"), {"location": "nowhere"}, HTTP_HX_REQUEST="true"
+        )
+        self.assertNotContains(only, "Branch Two")
+
+
+class PunchLogGroupAndDefaultTests(LegacyBase):
+    """The Punch Logs tab opens on today's punches and can be grouped by several fields."""
+
+    def nav(self):
+        return self.client.get(reverse("punch-log-nav-view"), HTTP_HX_REQUEST="true")
+
+    def test_the_filter_opens_on_todays_date(self):
+        page = self.nav().content.decode()
+        self.assertEqual(page.count(f'value="{TODAY.isoformat()}"'), 2)  # from and till
+
+    def test_the_list_shows_only_today_until_dates_are_chosen(self):
+        PunchLog.record(
+            self.employee, stamp(9) - timedelta(days=3), PunchLog.IN, "import"
+        )
+        PunchLog.record(self.employee, stamp(10), PunchLog.OUT, "web")
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
+        self.assertContains(page, "Web")
+        self.assertNotContains(page, "Import")
+
+    def test_the_first_load_with_empty_dates_still_shows_only_today(self):
+        PunchLog.record(
+            self.employee, stamp(9) - timedelta(days=3), PunchLog.IN, "import"
+        )
+        PunchLog.record(self.employee, stamp(10), PunchLog.OUT, "web")
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        first = {
+            "default_filter": "on",
+            "filter_applied": "on",
+            "date_from": "",
+            "date_till": "",
+        }
+        page = self.client.get(
+            reverse("punch-log-search"), first, HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(page, "Web")
+        self.assertNotContains(page, "Import")
+
+    def test_the_dates_can_be_cleared_to_see_every_day(self):
+        PunchLog.record(self.employee, stamp(9) - timedelta(days=3), PunchLog.IN, "web")
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        url = reverse("punch-log-search")
+        today_only = self.client.get(
+            url, {"date_from": TODAY, "date_till": TODAY}, HTTP_HX_REQUEST="true"
+        )
+        self.assertNotContains(today_only, "Check In")
+        everything = self.client.get(
+            url, {"date_from": "", "date_till": ""}, HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(everything, "Check In")
+
+    def test_the_nav_offers_nested_group_by(self):
+        page = self.nav()
+        for label in ("Employee", "Source", "Location", "Department"):
+            self.assertContains(page, label)
+        self.assertContains(page, "nestedGroupByLevels")
+
+    def test_the_log_can_be_grouped(self):
+        PunchLog.record(self.employee, stamp(9), PunchLog.IN, "web")
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        page = self.client.get(
+            reverse("punch-log-search"),
+            {"field": "source", "nested_fields": "source"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(page.status_code, 200)
+
+
+class PunchLogBulkDeleteTests(LegacyBase):
+    """The Punch Logs tab deletes the ticked punches, for people who may delete them."""
+
+    def setUp(self):
+        super().setUp()
+        self.logs = [
+            PunchLog.record(self.employee, stamp(9 + i), PunchLog.IN, source="api")
+            for i in range(3)
+        ]
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+
+    def delete(self, ids):
+        return self.client.post(
+            reverse("punch-log-bulk-delete"), {"ids": json.dumps(ids)}
+        )
+
+    def test_selected_punches_are_deleted_and_others_kept(self):
+        self.delete([self.logs[0].pk, self.logs[1].pk])
+        self.assertEqual(
+            list(PunchLog.objects.values_list("pk", flat=True)), [self.logs[2].pk]
+        )
+
+    def test_the_nav_offers_delete_only_with_the_permission(self):
+        nav = self.client.get(reverse("punch-log-nav-view"), HTTP_HX_REQUEST="true")
+        self.assertContains(nav, "deletePunchLogNav")
+
+    def test_without_the_permission_nothing_is_deleted(self):
+        user = make_user("log-nodelete")
+        make_employee(company=self.acme, email="nd@test.horilla", user=user)
+        self.client.force_login(type(user).objects.get(pk=user.pk))
+        self.delete([self.logs[0].pk])
+        self.assertEqual(PunchLog.objects.count(), 3)

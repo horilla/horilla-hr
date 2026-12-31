@@ -90,6 +90,43 @@ function deleteAttendanceNav() {
 }
 
 
+// Delete the individual punches ticked on the Punch Logs tab, then reload that list.
+function deletePunchLogNav() {
+    var ids = JSON.parse($("#selectedInstances").attr("data-ids") || "[]");
+    if (ids.length === 0) {
+        Swal.fire({
+            text: i18nMessages.noRowsSelected,
+            icon: "warning",
+            confirmButtonText: i18nMessages.close,
+        });
+        return;
+    }
+    Swal.fire({
+        text: i18nMessages.confirmBulkDelete,
+        icon: "error",
+        showCancelButton: true,
+        confirmButtonColor: "#d33",
+        cancelButtonColor: "#6c757d",
+        confirmButtonText: i18nMessages.confirm,
+        cancelButtonText: i18nMessages.cancel,
+    }).then(function (result) {
+        if (!result.isConfirmed) return;
+        $.ajax({
+            type: "POST",
+            url: "/attendance/punch-log-bulk-delete/",
+            data: {
+                csrfmiddlewaretoken: getCookie("csrftoken"),
+                ids: JSON.stringify(ids),
+            },
+            success: function (script) {
+                $("#selectedInstances").attr("data-ids", "[]");
+                $("#punchLogListContainer .reload-record").first().click();
+            },
+        });
+    });
+}
+
+
 function importAttendanceNav() {
     Swal.fire({
         text: i18nMessages.downloadTemplate,

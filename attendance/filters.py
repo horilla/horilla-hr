@@ -28,6 +28,7 @@ from attendance.models import (
 )
 from base.filters import FilterSet
 from base.models import Company, Department, EmployeeShift, JobPosition, WorkType
+from biometric.models import BiometricDevices
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla.filters import HorillaFilterSet, filter_by_name, filter_name_or_badge_terms
@@ -1532,6 +1533,10 @@ class PunchLogFilter(HorillaFilterSet):
     name_or_badge = django_filters.CharFilter(
         method="filter_name_or_badge", label=_("Name or Badge ID")
     )
+    location = django_filters.CharFilter(lookup_expr="icontains", label=_("Location"))
+    device = django_filters.ModelChoiceFilter(
+        queryset=BiometricDevices.objects.all(), label=_("Device")
+    )
     date_from = django_filters.DateFilter(
         field_name="punch_time__date",
         lookup_expr="gte",
@@ -1545,11 +1550,19 @@ class PunchLogFilter(HorillaFilterSet):
         widget=forms.DateInput(attrs={"type": "date"}),
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.data:
+            # opened with nothing chosen, the log shows today's punches; clearing the dates shows them all
+            today = datetime.date.today()
+            self.form.fields["date_from"].initial = today
+            self.form.fields["date_till"].initial = today
+
     class Meta:
         """Meta class to add additional options"""
 
         model = PunchLog
-        fields = ["employee_id", "punch_code", "source"]
+        fields = ["employee_id", "punch_code", "source", "location", "device"]
 
     def filter_name_or_badge(self, queryset, name, value):
         """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""

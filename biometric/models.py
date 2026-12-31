@@ -11,7 +11,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.urls import reverse, reverse_lazy
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import HorillaCompanyManager
@@ -67,6 +67,15 @@ class BiometricDevices(HorillaModel):
     name = models.CharField(max_length=100, verbose_name=_("Name"))
     machine_type = models.CharField(
         max_length=18, choices=BIO_DEVICE_TYPE, null=True, verbose_name=_("Device Type")
+    )
+    location = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        verbose_name=_("Location"),
+        help_text=_(
+            "Where the device is, kept with every punch it records. The device name is used when empty."
+        ),
     )
     machine_ip = models.CharField(
         max_length=150, null=True, blank=True, default="", verbose_name=_("Machine IP")
@@ -124,18 +133,41 @@ class BiometricDevices(HorillaModel):
     def __str__(self):
         return f"{self.name} - {self.machine_type}"
 
+    @property
+    def card_state(self):
+        """The (key, label) shown on the device card, matching the colour legend."""
+        if self.is_live:
+            return "live", _("Live Capture")
+        if self.is_scheduler:
+            return "scheduled", _("Scheduled")
+        return "off", _("Not-Connected")
+
     def get_card_details(self):
         """
         return card details based on machine type
         """
 
         if self.machine_type in ["zk", "cosec"]:
+            rows = [
+                (_("Machine IP"), self.machine_ip),
+                (_("Port No"), self.port),
+            ]
+            if self.location:
+                rows.append((_("Location"), self.location))
             return format_html(
-                "{} : {}<br>{} : {}",
-                _("Machine IP"),
-                self.machine_ip,
-                _("Port No"),
-                self.port,
+                '<span class="bio-card__top">'
+                '<span class="bio-card__status bio-card__status--{}">{}</span>'
+                '<span class="bio-health" data-device="{}" data-state="checking">{}</span>'
+                '</span><span class="bio-card__rows">{}</span>',
+                self.card_state[0],
+                self.card_state[1],
+                self.pk,
+                _("Checking"),
+                format_html_join(
+                    "",
+                    '<span class="bio-card__row"><span>{}</span><b>{}</b></span>',
+                    rows,
+                ),
             )
         elif self.machine_type == "anviz":
             return format_html("{} : {}", _("API Url"), self.api_url)
@@ -198,6 +230,12 @@ class BiometricDevices(HorillaModel):
         """
         url = reverse_lazy("biometric-device-archive", kwargs={"device_id": self.pk})
         return url
+
+    def get_fetch_range_url(self):
+        """URL of the "fetch from a start date" form"""
+        return reverse_lazy(
+            "biometric-device-fetch-range", kwargs={"device_id": self.pk}
+        )
 
     def get_fetch_url(self):
         """

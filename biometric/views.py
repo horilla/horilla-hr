@@ -21,6 +21,7 @@ from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
+from django.urls import reverse
 from django.utils import timezone as django_timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext as __
@@ -29,8 +30,8 @@ from zk import ZK
 from zk import exception as zk_exception
 
 from attendance.methods.utils import Request
-from attendance.models import AttendanceActivity
-from attendance.views.clock_in_out import clock_in, clock_out
+from attendance.models import AttendanceActivity, PunchLog
+from attendance.views.clock_in_out import log_punch
 from base.methods import get_key_instances, get_pagination
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.decorators import (
@@ -61,6 +62,32 @@ from .forms import (
 from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArguments
 
 logger = logging.getLogger(__name__)
+
+
+def _log_device_punch(request, punch_code):
+    """Keep every punch read from a device as its own Punch Log row, whether or not it pairs."""
+    try:
+        employee = request.user.employee_get
+        log_punch(
+            employee,
+            request.datetime,
+            punch_code,
+            request.punch_source,
+            request.punch_place,
+            getattr(request, "device", None),
+        )
+    except Exception:
+        logger.exception("Could not log the device punch")
+
+
+def clock_in(request, *args, **kwargs):
+    """Keep a device punch as an individual Punch Log; pairing into attendance is handled separately."""
+    _log_device_punch(request, PunchLog.IN)
+
+
+def clock_out(request, *args, **kwargs):
+    """Keep a device punch as an individual Punch Log; pairing into attendance is handled separately."""
+    _log_device_punch(request, PunchLog.OUT)
 
 
 def str_time_seconds(time):
@@ -189,6 +216,7 @@ class ZKBioAttendance(Thread):
                                                     date=date,
                                                     time=time,
                                                     datetime=date_time,
+                                                    device=device,
                                                 )
                                             )
                                         except Exception as error:
@@ -205,6 +233,7 @@ class ZKBioAttendance(Thread):
                                                     date=date,
                                                     time=time,
                                                     datetime=date_time,
+                                                    device=device,
                                                 )
                                             )
                                         except Exception as error:
@@ -298,6 +327,7 @@ class COSECBioAttendanceThread(Thread):
                         date=attendance_date,
                         time=attendance_time,
                         datetime=django_timezone.make_aware(attendance_datetime),
+                        device=device,
                     )
                     try:
                         if punch_code in ["1", "3", "5", "7", "9", "0"]:
@@ -385,6 +415,112 @@ def biometric_devices_view(request):
 
 @login_required
 @install_required
+@hx_request_required
+@permission_required("biometric.view_biometricdevices")
+def biometric_device_fetch_range(request, device_id=None):
+    """Import every punch of one device, or of the selected devices, from a start date on, optionally for chosen employees only."""
+    from attendance.models import PunchLog
+    from biometric.forms import BiometricFetchRangeForm
+
+    if device_id:
+        devices = list(BiometricDevices.objects.filter(id=device_id))
+    else:
+        ids = request.POST.getlist("selected_device_ids") or request.GET.getlist(
+            "selected_device_ids"
+        )
+        devices = list(BiometricDevices.objects.filter(id__in=ids))
+    if not devices:
+        return HttpResponse(
+            render_connection_response(
+                _("No Devices Selected"),
+                _("Select At Least One Device To Fetch From."),
+                "warning",
+            )
+        )
+    form = BiometricFetchRangeForm(
+        request.POST or None, initial={"start_date": datetime.now().date()}
+    )
+    if request.method == "POST" and form.is_valid():
+        zk_devices = [d for d in devices if d.machine_type == "zk"]
+        if not zk_devices:
+            return HttpResponse(
+                render_connection_response(
+                    _("Biometric Device Not Supported"),
+                    _(
+                        "Importing From A Start Date Is Available Only For ZKTeco / eSSL Devices."
+                    ),
+                    "warning",
+                )
+            )
+        before = PunchLog.objects.filter(source="biometric").count()
+        read, error = zk_biometric_attendance_logs(
+            zk_devices,
+            start_date=form.cleaned_data["start_date"],
+            employee_ids=form.cleaned_data["employee_ids"],
+        )
+        if error:
+            return HttpResponse(
+                render_connection_response(
+                    _("Connection Unsuccessful"), error, "warning"
+                )
+            )
+        added = PunchLog.objects.filter(source="biometric").count() - before
+        return HttpResponse(
+            render_connection_response(
+                _("Punches Imported"),
+                _("%(added)s New Punches Imported, %(read)s Read From The Device.")
+                % {"added": added, "read": read},
+                "success",
+            )
+        )
+    response = render(
+        request,
+        "biometric/fetch_range_form.html",
+        {
+            "form": form,
+            "devices": devices,
+            "post_url": (
+                reverse("biometric-device-fetch-range", args=[device_id])
+                if device_id
+                else reverse("biometric-device-fetch-range-bulk")
+            ),
+        },
+    )
+    if request.method == "POST":  # the form came back with errors: show it again
+        return HttpResponse(
+            response.content.decode("utf-8")
+            + "<script>$('#BiometricDeviceTestModal').removeClass('oh-modal--show');"
+            "$('#BiometricDeviceModal').addClass('oh-modal--show');</script>"
+        )
+    return response
+
+
+def _scheduled_response():
+    """Tell the page the device is scheduled; the cards refresh without a reload."""
+    return HttpResponse(
+        render_connection_response(
+            _("Device Scheduled"),
+            _("Attendance Will Be Fetched Automatically."),
+            "success",
+        )
+    )
+
+
+@login_required
+@install_required
+@permission_required("biometric.view_biometricdevices")
+def biometric_devices_health(request):
+    """Online health of the active devices, checked once and remembered for a minute."""
+    from biometric.health import devices_health
+
+    devices = BiometricDevices.objects.filter(is_active=True)
+    return JsonResponse(
+        {"devices": devices_health(devices, refresh=request.GET.get("refresh") == "1")}
+    )
+
+
+@login_required
+@install_required
 @permission_required("biometric.change_biometricdevices")
 def biometric_device_schedule(request, device_id):
     """
@@ -436,7 +572,13 @@ def biometric_device_schedule(request, device_id):
                         seconds=str_time_seconds(device.scheduler_duration),
                     )
                     scheduler.start()
-                    return HorillaRedirect(request)
+                    return HttpResponse(
+                        render_connection_response(
+                            _("Device Scheduled"),
+                            _("Attendance Will Be Fetched Automatically."),
+                            "success",
+                        )
+                    )
                 except Exception as error:
                     logger.error("An error comes in biometric_device_schedule ", error)
                     script = """
@@ -448,9 +590,8 @@ def biometric_device_schedule(request, device_id):
                           showConfirmButton: false,
                           timer: 3500,
                           timerProgressBar: true,
-                          didClose: () => {
-                            location.reload();
-                            },
+                          didOpen: () => { window.closeBiometricModals && closeBiometricModals(); },
+                          didClose: () => { window.refreshBiometricDevices ? refreshBiometricDevices() : location.reload(); },
                         });
                     </script>
                     """
@@ -466,7 +607,7 @@ def biometric_device_schedule(request, device_id):
                     seconds=str_time_seconds(device.scheduler_duration),
                 )
                 scheduler.start()
-                return HorillaRedirect(request)
+                return _scheduled_response()
             elif device.machine_type == "dahua":
                 device.is_scheduler = True
                 device.is_live = False
@@ -479,7 +620,7 @@ def biometric_device_schedule(request, device_id):
                     seconds=str_time_seconds(device.scheduler_duration),
                 )
                 scheduler.start()
-                return HorillaRedirect(request)
+                return _scheduled_response()
             elif device.machine_type == "cosec":
                 device.is_scheduler = True
                 device.is_live = False
@@ -496,7 +637,7 @@ def biometric_device_schedule(request, device_id):
                     seconds=str_time_seconds(device.scheduler_duration),
                 )
                 scheduler.start()
-                return HorillaRedirect(request)
+                return _scheduled_response()
             elif device.machine_type == "etimeoffice":
                 device.is_scheduler = True
                 device.is_live = False
@@ -509,9 +650,9 @@ def biometric_device_schedule(request, device_id):
                     seconds=str_time_seconds(device.scheduler_duration),
                 )
                 scheduler.start()
-                return HorillaRedirect(request)
+                return _scheduled_response()
             else:
-                return HorillaRedirect(request)
+                return _scheduled_response()
 
         context["scheduler_form"] = scheduler_form
         response = render(request, "biometric/scheduler_device_form.html", context)
@@ -542,8 +683,13 @@ def biometric_device_unschedule(request, device_id):
     device = BiometricDevices.objects.get(id=device_id)
     device.is_scheduler = False
     device.save()
-    messages.success(request, _("Biometric device unscheduled successfully"))
-    return redirect(f"/biometric/view-biometric-devices/?{previous_data}")
+    return HttpResponse(
+        render_connection_response(
+            _("Device Unscheduled"),
+            _("Attendance Fetching Has Been Stopped."),
+            "success",
+        )
+    )
 
 
 @login_required
@@ -2150,9 +2296,8 @@ def biometric_device_live(request):
                       showConfirmButton: false,
                       timer: 1500,
                       timerProgressBar: true, // Show a progress bar as the timer counts down
-                      didClose: () => {
-                        location.reload();
-                        },
+                      didOpen: () => { window.closeBiometricModals && closeBiometricModals(); },
+                          didClose: () => { window.refreshBiometricDevices ? refreshBiometricDevices() : location.reload(); },
                     });
                     </script>
                 """
@@ -2169,9 +2314,8 @@ def biometric_device_live(request):
                   showConfirmButton: false,
                   timer: 3000,
                   timerProgressBar: true,
-                  didClose: () => {
-                    location.reload();
-                    },
+                  didOpen: () => { window.closeBiometricModals && closeBiometricModals(); },
+                          didClose: () => { window.refreshBiometricDevices ? refreshBiometricDevices() : location.reload(); },
                 });
             </script>
             """
@@ -2195,22 +2339,24 @@ def biometric_device_live(request):
                   showConfirmButton: false,
                   timer: 3000,
                   timerProgressBar: true,
-                  didClose: () => {
-                    location.reload();
-                    },
+                  didOpen: () => { window.closeBiometricModals && closeBiometricModals(); },
+                          didClose: () => { window.refreshBiometricDevices ? refreshBiometricDevices() : location.reload(); },
                 });
             </script>
             """
     return HttpResponse(script)
 
 
-def zk_biometric_attendance_logs(device_or_devices):
+def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_ids=None):
     """
     Retrieve and process attendance logs from one or more ZKTeco biometric devices.
 
     Handles scenarios where the same user_id may exist across multiple devices for the same employee.
 
     :param device_or_devices: A single BiometricDevice instance or a queryset/list of them.
+    :param start_date: when given, every punch from this date on is read, whatever was fetched before,
+        and the "last fetched" markers are left alone.
+    :param employee_ids: when given, only the punches of these employees are kept.
     :return: Tuple (number_of_attendance_processed, error_message or None)
     """
     if hasattr(device_or_devices, "__iter__") and not isinstance(
@@ -2251,7 +2397,11 @@ def zk_biometric_attendance_logs(device_or_devices):
 
             last_attendance_datetime = attendances[-1].timestamp
 
-            if device.last_fetch_date and device.last_fetch_time:
+            if start_date:
+                filtered = [
+                    att for att in attendances if att.timestamp.date() >= start_date
+                ]
+            elif device.last_fetch_date and device.last_fetch_time:
                 filtered = [
                     att
                     for att in attendances
@@ -2265,9 +2415,10 @@ def zk_biometric_attendance_logs(device_or_devices):
                 filtered = attendances
 
             # Update last fetch markers
-            device.last_fetch_date = last_attendance_datetime.date()
-            device.last_fetch_time = last_attendance_datetime.time()
-            device.save()
+            if not start_date:
+                device.last_fetch_date = last_attendance_datetime.date()
+                device.last_fetch_time = last_attendance_datetime.time()
+                device.save()
             for attendance in filtered:
                 attendance.device = device  # Attach device info
                 attendance.punch = (
@@ -2297,12 +2448,19 @@ def zk_biometric_attendance_logs(device_or_devices):
         time = date_time.time()
         device_id = attendance.device.id
         bio_id = bio_id_map.get((device_id, user_id))
+        if (
+            bio_id
+            and employee_ids is not None
+            and bio_id.employee_id_id not in employee_ids
+        ):
+            continue
         if bio_id:
             request_data = Request(
                 user=bio_id.employee_id.employee_user_id,
                 date=date,
                 time=time,
                 datetime=date_time,
+                device=attendance.device,
             )
             try:
                 if punch_code in {0, 3, 4}:
@@ -2378,6 +2536,7 @@ def anviz_biometric_attendance_logs(device):
             date=date_time_obj.date(),
             time=date_time_obj.time(),
             datetime=date_time_obj,
+            device=device,
         )
 
         try:
@@ -2483,6 +2642,7 @@ def cosec_biometric_attendance_logs(device):
             date=attendance_date,
             time=attendance_time,
             datetime=django_timezone.make_aware(attendance_datetime),
+            device=device,
         )
 
         try:
@@ -2578,6 +2738,7 @@ def dahua_biometric_attendance_logs(device):
                 date=attendance_datetime.date(),
                 time=attendance_datetime.time(),
                 datetime=attendance_datetime,
+                device=device,
             )
 
             if last_none_activity:
@@ -2648,6 +2809,7 @@ def etimeoffice_biometric_attendance_logs(device):
             date=attendance_datetime.date(),
             time=attendance_datetime.time(),
             datetime=attendance_datetime,
+            device=device,
         )
 
         last_none_activity = (

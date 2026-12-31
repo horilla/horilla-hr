@@ -65,6 +65,22 @@ from ...api_serializers.attendance.serializers import (
 logger = logging.getLogger(__name__)
 
 
+def api_place(request, employee):
+    """Where a mobile punch was made: the geotag the app sent, and the geofence it is inside, if any."""
+    from attendance.methods.punch_restrictions import punch_place
+
+    try:
+        return punch_place(
+            employee, request.data.get("latitude"), request.data.get("longitude")
+        )
+    except Exception:
+        logger.exception(
+            "Could not read the place of a mobile punch for employee %s",
+            getattr(employee, "pk", None),
+        )
+        return None
+
+
 def geofence_denial(request, clock_out=False):
     """
     Return a denial ``Response`` when the caller's company restricts where punches may come from and the
@@ -277,6 +293,7 @@ class ClockInAPIView(APIView):
                     end_time=punch_day["end_time_sec"],
                     in_datetime=datetime_now,
                     source="api",
+                    place=api_place(request, employee),
                 )
                 return Response({"message": "Clocked-In"}, status=200)
             return Response(
@@ -331,6 +348,7 @@ class ClockOutAPIView(APIView):
                         time=current_time,
                         datetime=current_datetime,
                         source="api",
+                        place=api_place(request, request.user.employee_get),
                     )
                 )
                 req.location_data = location_data

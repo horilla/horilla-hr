@@ -1,0 +1,11 @@
+{% load i18n %}
+<div class="bio-loader">
+    <div class="bio-loader__radar">
+        <span class="bio-loader__ring"></span>
+        <span class="bio-loader__ring bio-loader__ring--late"></span>
+        <span class="bio-loader__core"><ion-icon name="finger-print-outline"></ion-icon></span>
+    </div>
+    <h3 class="bio-loader__title">{% trans "Connecting To Device" %}<span class="bio-loader__dots"><i></i><i></i><i></i></span></h3>
+    <p class="bio-loader__hint">{% trans "This May Take A Few Seconds" %}</p>
+    <div class="bio-loader__bar"><span></span></div>
+</div>

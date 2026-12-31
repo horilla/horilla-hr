@@ -65,9 +65,24 @@ urlpatterns = [
         name="biometric-device-unschedule",
     ),
     path(
+        "biometric-devices-health/",
+        views.biometric_devices_health,
+        name="biometric-devices-health",
+    ),
+    path(
         "biometric-device-test/<uuid:device_id>/",
         views.biometric_device_test,
         name="biometric-device-test",
+    ),
+    path(
+        "biometric-device-fetch-range/",
+        views.biometric_device_fetch_range,
+        name="biometric-device-fetch-range-bulk",
+    ),
+    path(
+        "biometric-device-fetch-range/<uuid:device_id>/",
+        views.biometric_device_fetch_range,
+        name="biometric-device-fetch-range",
     ),
     path(
         "biometric-device-fetch-logs/<uuid:device_id>/",

@@ -101,6 +101,7 @@ from attendance.models import (
     AttendanceValidationCondition,
     BatchAttendance,
     GraceTime,
+    PunchLog,
     WorkRecords,
 )
 from attendance.views.handle_attendance_errors import handle_attendance_errors
@@ -1034,6 +1035,26 @@ def attendance_activity_bulk_delete(request):
         )
 
     return HttpResponse("<script>$('.filterButton')[0].click()</script>")
+
+
+@login_required
+@permission_required("attendance.delete_punchlog")
+@require_http_methods(["POST"])
+def punch_log_bulk_delete(request):
+    """Delete the selected individual punches; attendance already built from them is left alone."""
+    try:
+        ids = [int(i) for i in json.loads(request.POST.get("ids", "[]"))]
+    except (ValueError, TypeError):
+        messages.error(request, _("Invalid list of IDs provided."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
+    if not ids:
+        messages.warning(request, _("No Punch Logs Selected For Deletion."))
+    else:
+        count = PunchLog.objects.filter(id__in=ids).delete()[0]
+        messages.success(
+            request, _("{count} Punch Logs Deleted Successfully.").format(count=count)
+        )
+    return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
 def process_activity_dicts(activity_dicts):

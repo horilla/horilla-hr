@@ -843,6 +843,8 @@ class Request:
     - path: The path associated with the request (default: "/").
     - session: The session data associated with the request (default: Session with title=None).
     - punch_source: what made the punch, a PunchLog source (default "biometric").
+    - punch_place: where it was made (see ``punch_restrictions.punch_place``). A biometric ``device`` gives its
+      location, or its name when it has none.
     """
 
     def __init__(
@@ -852,9 +854,19 @@ class Request:
         time,
         datetime,
         source="biometric",
+        device=None,
+        place=None,
     ) -> None:
         self.user = user
         self.punch_source = source
+        if place is None and device is not None:
+            place = {
+                "location": getattr(device, "location", "")
+                or getattr(device, "name", "")
+                or ""
+            }
+        self.punch_place = place
+        self.device = device
         self.path = "/"
         self.session = Session({"title": None})
         self.date = date

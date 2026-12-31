@@ -330,6 +330,26 @@ class PunchLog(HorillaModel):
     source = models.CharField(
         max_length=20, choices=SOURCES, default="web", verbose_name=_("Source")
     )
+    location = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name=_("Location"),
+        help_text=_(
+            "The geofence, or the biometric device's location or name, the punch came from."
+        ),
+    )
+    latitude = models.FloatField(null=True, blank=True, verbose_name=_("Latitude"))
+    longitude = models.FloatField(null=True, blank=True, verbose_name=_("Longitude"))
+    device = models.ForeignKey(
+        "biometric.BiometricDevices",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="punch_logs",
+        verbose_name=_("Device"),
+        help_text=_("The biometric device the punch was read from."),
+    )
     objects = HorillaCompanyManager(
         related_company_field="employee_id__employee_work_info__company_id"
     )
@@ -346,7 +366,9 @@ class PunchLog(HorillaModel):
         return f"{self.employee_id} {self.get_punch_code_display()} {self.punch_time:%Y-%m-%d %H:%M:%S}"
 
     @classmethod
-    def record(cls, employee, punch_time, punch_code, source="web"):
+    def record(
+        cls, employee, punch_time, punch_code, source="web", place=None, device=None
+    ):
         """
         Write one punch. A naive time is read in the current time zone.
 
@@ -355,18 +377,45 @@ class PunchLog(HorillaModel):
             punch_time: when the punch happened.
             punch_code: PunchLog.IN (0) or PunchLog.OUT (1).
             source: one of the SOURCES keys.
+            place: where it came from, a dict with any of "location", "latitude" and "longitude".
+            device: the BiometricDevices a biometric punch was read from.
 
         Returns:
             the new PunchLog.
         """
         if timezone.is_naive(punch_time):
             punch_time = timezone.make_aware(punch_time)
+        place = place or {}
+        if source == "biometric":
+            # a device is read again on every fetch: the same punch is kept once
+            same = cls.objects.filter(
+                employee_id=employee,
+                punch_time=punch_time,
+                punch_code=punch_code,
+                source=source,
+            ).first()
+            if same:
+                if device and not same.device_id:
+                    same.device = device
+                    same.save(update_fields=["device"])
+                return same
         return cls.objects.create(
             employee_id=employee,
             punch_time=punch_time,
             punch_code=punch_code,
             source=source,
+            location=(place.get("location") or "")[:255],
+            latitude=place.get("latitude"),
+            longitude=place.get("longitude"),
+            device=device,
         )
+
+    @property
+    def geotag(self):
+        """The coordinates the punch was made from, "12.971600, 77.594600", or empty when none were sent."""
+        if self.latitude is None or self.longitude is None:
+            return ""
+        return f"{self.latitude:.6f}, {self.longitude:.6f}"
 
 
 class BatchAttendance(HorillaModel):
