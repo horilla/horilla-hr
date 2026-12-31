@@ -1057,6 +1057,122 @@ def punch_log_bulk_delete(request):
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
+RIBBON_DAYS = 14
+RIBBON_REACH = 365
+
+
+def _day_ribbon(employee, end, current):
+    """
+    The strip of days the editor shows to jump between dates: the ``RIBBON_DAYS`` days up to ``end``, each with
+    what the day holds (validated, waiting to be validated, open, conflict, punches without attendance, nothing),
+    and the address that opens it.
+    """
+    start = end - timedelta(days=RIBBON_DAYS - 1)
+    records = {
+        a.attendance_date: a
+        for a in Attendance.objects.filter(
+            employee_id=employee, attendance_date__range=(start, end)
+        )
+    }
+    stats = {}
+    for day, status in PunchLog.objects.filter(
+        employee_id=employee, activity__attendance_date__range=(start, end)
+    ).values_list("activity__attendance_date", "pair_status"):
+        row = stats.setdefault(day, {"punches": 0, "problems": 0})
+        row["punches"] += 1
+        row["problems"] += status in (PunchLog.CONFLICT, PunchLog.UNPAIRED)
+    loose = {}
+    low = django_timezone.make_aware(datetime.combine(start, datetime.min.time()))
+    high = django_timezone.make_aware(
+        datetime.combine(end + timedelta(days=1), datetime.min.time())
+    )
+    for pk, moment in (
+        PunchLog.objects.filter(
+            employee_id=employee,
+            activity__isnull=True,
+            punch_time__gte=low,
+            punch_time__lt=high,
+        )
+        .order_by("punch_time")
+        .values_list("pk", "punch_time")
+    ):
+        row = loose.setdefault(
+            django_timezone.localtime(moment).date(), {"pk": pk, "punches": 0}
+        )
+        row["punches"] += 1
+    days = []
+    for offset in range(RIBBON_DAYS):
+        day = start + timedelta(days=offset)
+        record, stat, free = records.get(day), stats.get(day), loose.get(day)
+        punches = (stat["punches"] if stat else 0) + (free["punches"] if free else 0)
+        url, state = "", "empty"
+        if record is not None:
+            url = reverse("attendance-regularize", args=[record.pk])
+            if stat and stat["problems"]:
+                state = "conflict"
+            elif record.attendance_clock_out is None:
+                state = "open"
+            else:
+                state = "validated" if record.attendance_validated else "clean"
+        elif punches:
+            state = "punches"
+            first = (
+                free["pk"]
+                if free
+                else PunchLog.objects.filter(
+                    employee_id=employee, activity__attendance_date=day
+                )
+                .order_by("punch_time")
+                .values_list("pk", flat=True)
+                .first()
+            )
+            url = reverse("punch-log-resolve", args=[first]) if first else ""
+        days.append(
+            {
+                "date": day.isoformat(),
+                "state": state,
+                "punches": punches,
+                "worked": record.attendance_worked_hour if record is not None else "",
+                "url": url,
+                "current": day == current,
+            }
+        )
+    # the strip scrolls back through the calendar, days with nothing included, up to a year (joining dates are unreliable)
+    floor = django_timezone.localdate() - timedelta(days=RIBBON_REACH)
+    return {
+        "start": start.isoformat(),
+        "end": end.isoformat(),
+        "days": days,
+        "older": start > floor,
+        "newer": end < django_timezone.localdate(),
+    }
+
+
+@login_required
+@manager_can_enter("attendance.change_attendance")
+@require_http_methods(["GET"])
+def attendance_regularize_days(request, employee_pk):
+    """The day ribbon of one employee ending at ``end``: the editor pages through older and newer dates with it."""
+    employee = get_object_or_404(Employee, pk=employee_pk)
+    if not request.user.is_superuser:
+        if employee.pk == request.user.employee_get.pk:
+            return HttpResponse(status=403)
+        if not request.user.has_perm("attendance.change_attendance"):
+            work_info = getattr(employee, "employee_work_info", None)
+            if (
+                getattr(work_info, "reporting_manager_id_id", None)
+                != request.user.employee_get.pk
+            ):
+                return HttpResponse(status=403)
+    try:
+        end = datetime.strptime(request.GET.get("end", ""), "%Y-%m-%d").date()
+        current = datetime.strptime(request.GET.get("current", ""), "%Y-%m-%d").date()
+    except ValueError:
+        return HttpResponseBadRequest()
+    end = min(end, django_timezone.localdate())
+    return JsonResponse(_day_ribbon(employee, end, current))
+
+
 JOIN_REACH = timedelta(
     hours=16
 )  # a check in and a check out further apart than this are not one session
@@ -1155,7 +1271,7 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         .select_related("device")
         .order_by("punch_time", "id")
     )
-    from attendance.methods.shift_window import window_anchors, window_cuts
+    from attendance.methods.shift_window import window_anchors, window_layout
 
     can_delete = request.user.has_perm("attendance.delete_punchlog")
     shown = [p.punch_time for p in punches] + [
@@ -1165,9 +1281,10 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         ),
     ]
     try:
-        cuts = [c.strftime("%Y-%m-%dT%H:%M:%S") for c in window_cuts(employee, shown)]
+        found, groups = window_layout(employee, shown)
+        cuts = [c.strftime("%Y-%m-%dT%H:%M:%S") for c in found]
     except Exception:  # the preview then pairs the day as one run
-        cuts = []
+        cuts, groups = [], []
     anchor = next(
         (p for p in punches if django_timezone.localtime(p.punch_time).date() == day),
         None,
@@ -1211,6 +1328,13 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         "open": bool(attendance and attendance.attendance_clock_out is None),
         "problems": attendance.punch_problems() if attendance is not None else 0,
         "cuts": cuts,
+        "groups": groups,
+        "ribbon": _day_ribbon(
+            employee,
+            max(day, min(day + timedelta(days=3), django_timezone.localdate())),
+            day,
+        ),
+        "ribbon_url": reverse("attendance-regularize-days", args=[employee.pk]),
         "after": bool(punches)
         and PunchLog.objects.filter(
             employee_id=employee, punch_time__gt=punches[-1].punch_time

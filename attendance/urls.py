@@ -333,6 +333,11 @@ urlpatterns = [
         name="attendance-activity-delete",
     ),
     path(
+        "attendance-regularize-days/<int:employee_pk>/",
+        views.attendance_regularize_days,
+        name="attendance-regularize-days",
+    ),
+    path(
         "punch-log-compute-activity/",
         views.punch_log_compute_activity,
         name="punch-log-compute-activity",

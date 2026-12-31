@@ -174,6 +174,54 @@ def window_cuts(employee, moments):
     )
 
 
+def window_layout(employee, moments):
+    """
+    The group boundaries around these punch times, and what each stretch between them is: the attendance day it
+    belongs to and the shift in force on that day. The editor draws the stretches as shift bands and list headers.
+
+    Returns:
+        (cuts, groups): ``groups`` has one dict per stretch (one more than ``cuts``) with day, shift, start, end,
+        night, kind ("working", "week_off", "holiday"...) and whether it is a shift window.
+    """
+    from base.methods import resolve_days
+
+    moments = [local_naive(moment) for moment in moments]
+    roster = resolve_days([employee], *span_of(moments))
+    index = DayIndex(roster, employee.pk, moments)
+    cuts = index.cuts(
+        min(moments) - timedelta(days=1), max(moments) + timedelta(days=1)
+    )
+    probes = [cuts[0] - timedelta(seconds=1) if cuts else min(moments)] + [
+        cut + timedelta(seconds=1) for cut in cuts
+    ]
+    groups = []
+    for probe in probes:
+        key, day = index.locate(probe)
+        resolved = roster.day(employee.pk, day)
+        working = resolved.kind == "working"
+        groups.append(
+            {
+                "day": day.isoformat(),
+                "shift": (
+                    getattr(resolved.shift, "employee_shift", "") if working else ""
+                ),
+                "start": (
+                    resolved.start.strftime("%H:%M")
+                    if working and resolved.start
+                    else ""
+                ),
+                "end": (
+                    resolved.end.strftime("%H:%M") if working and resolved.end else ""
+                ),
+                "night": bool(resolved.is_night),
+                "kind": resolved.kind,
+                "holiday": resolved.holiday_name or "",
+                "window": key[0] == "shift",
+            }
+        )
+    return cuts, groups
+
+
 def window_anchors(employee, picks):
     """For (punch time, assigned day) pairs: a moment inside the window of that day, so the editor groups the punch there."""
     from base.methods import resolve_days
@@ -228,6 +276,7 @@ __all__ = [
     "span_of",
     "group_end",
     "window_cuts",
+    "window_layout",
     "window_anchors",
     "windows_from_spans",
     "shift_spans",

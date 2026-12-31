@@ -1220,3 +1220,89 @@ class ComputePreviewTests(RegularizeTests):
         data = self.post(preview=1).json()
         self.assertFalse(data["changed"])
         self.assertEqual(data["title"], "Nothing To Change")
+
+
+class ShiftGroupsAndRibbonTests(CombineAcrossTheWindowTests):
+    """The editor says which shift each stretch of punches belongs to, and offers the days around the one shown."""
+
+    def data(self):
+        return self.client.get(self.url(), HTTP_HX_REQUEST="true").context["data"]
+
+    def test_each_stretch_between_the_cuts_is_named_with_its_shift_and_day(self):
+        data = self.data()
+        self.assertEqual(len(data["groups"]), len(data["cuts"]) + 1)
+        sunday = [g for g in data["groups"] if g["day"] == self.sunday.isoformat()][0]
+        self.assertEqual(
+            (sunday["shift"], sunday["start"], sunday["end"], sunday["night"]),
+            ("Night Combine", "22:00", "06:00", True),
+        )
+        self.assertIn(self.saturday.isoformat(), {g["day"] for g in data["groups"]})
+
+    def test_the_ribbon_lists_the_days_with_what_each_holds(self):
+        ribbon = self.data()["ribbon"]
+        days = {d["date"]: d for d in ribbon["days"]}
+        self.assertEqual(len(ribbon["days"]), 14)
+        self.assertTrue(days[self.sunday.isoformat()]["current"])
+        self.assertEqual(days[self.sunday.isoformat()]["state"], "conflict")
+        self.assertTrue(
+            days[self.sunday.isoformat()]["url"].startswith(
+                "/attendance/attendance-regularize/"
+            )
+        )
+        self.assertEqual(
+            days[(self.sunday - timedelta(days=8)).isoformat()]["state"], "empty"
+        )
+
+    def test_a_clean_day_is_ready_to_validate_and_a_day_of_loose_punches_opens_the_resolver(
+        self,
+    ):
+        self.post(
+            [{"op": "assign", "id": self.checkout.pk, "day": self.saturday.isoformat()}]
+        )
+        days = {d["date"]: d for d in self.data()["ribbon"]["days"]}
+        self.assertIn(days[self.saturday.isoformat()]["state"], ("clean", "validated"))
+        PunchLog.record(
+            self.worker,
+            timezone.make_aware(
+                datetime.combine(self.sunday - timedelta(days=4), time(10, 0))
+            ),
+            PunchLog.IN,
+            source="web",
+        )
+        days = {d["date"]: d for d in self.data()["ribbon"]["days"]}
+        loose = days[(self.sunday - timedelta(days=4)).isoformat()]
+        self.assertEqual(loose["state"], "punches")
+        self.assertTrue(loose["url"].startswith("/attendance/punch-log-resolve/"))
+
+    def test_paging_gives_the_days_before_and_after(self):
+        earlier = self.client.get(
+            reverse("attendance-regularize-days", args=[self.worker.pk]),
+            {
+                "end": (self.sunday - timedelta(days=7)).isoformat(),
+                "current": self.sunday.isoformat(),
+            },
+        ).json()
+        self.assertEqual(earlier["end"], (self.sunday - timedelta(days=7)).isoformat())
+        self.assertFalse(any(d["current"] for d in earlier["days"]))
+        self.assertTrue(earlier["newer"])
+        self.assertTrue(
+            earlier["older"]
+        )  # an empty calendar stretch is still scrolled through
+
+    def test_the_strip_stops_a_year_back(self):
+        url = reverse("attendance-regularize-days", args=[self.worker.pk])
+        far = self.client.get(
+            url,
+            {
+                "end": (timezone.localdate() - timedelta(days=360)).isoformat(),
+                "current": self.sunday.isoformat(),
+            },
+        ).json()
+        self.assertFalse(far["older"])
+        self.assertEqual(
+            self.client.get(
+                reverse("attendance-regularize-days", args=[self.worker.pk]),
+                {"end": "nope", "current": "x"},
+            ).status_code,
+            400,
+        )

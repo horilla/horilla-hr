@@ -29,6 +29,8 @@ from django.utils.translation import gettext_lazy as _
 from zk import ZK
 from zk import exception as zk_exception
 
+from attendance.methods.punch_pairing import drop_orphan_attendance, dry_run, pair_batch
+from attendance.methods.punch_report import render_summary
 from attendance.methods.utils import Request
 from attendance.models import AttendanceActivity, PunchLog
 from attendance.views.clock_in_out import log_punch
