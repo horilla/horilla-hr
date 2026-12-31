@@ -571,6 +571,39 @@ class BannerAndPageTests(WebBase):
         self.assertContains(page, "Saved, not yet sent")
         self.sender.assert_called_once()
 
+    def test_where_registration_is_off_the_page_has_no_form_and_stores_nothing(self):
+        self.client.force_login(self.admin)
+        url = reverse("registration-page")
+        with override_settings(HORILLA_REGISTRATION=False):
+            page = self.client.get(url)
+            self.assertContains(page, "Registration is not active here")
+            self.assertNotContains(page, 'name="full_name"')
+            self.assertNotContains(page, 'class="rg-actions"')
+            response = self.client.post(url, DETAILS)
+            self.assertRedirects(response, url)
+        row = InstallRegistration.load()
+        self.assertFalse(row.is_complete)
+        self.assertEqual((row.full_name, row.email), ("", ""))
+        self.sender.assert_not_called()
+
+    def test_switching_registration_off_keeps_an_earlier_registration_unchanged(self):
+        InstallRegistration.load().record(DETAILS, self.admin)
+        InstallRegistration.objects.update(status="sent")
+        self.client.force_login(self.admin)
+        url = reverse("registration-page")
+        with override_settings(HORILLA_REGISTRATION=False):
+            self.client.post(url, {**DETAILS, "full_name": "Somebody Else"})
+            page = self.client.get(url)
+            self.assertContains(page, "email support@horilla.com")
+            self.assertNotContains(page, "update the details below")
+            self.assertNotContains(page, "Delete My Registration")
+        with override_settings(
+            HORILLA_REGISTRATION=False, HORILLA_REGISTRATION_ALLOW_DELETE=True
+        ):
+            self.assertContains(self.client.get(url), "Delete My Registration")
+        row = InstallRegistration.load()
+        self.assertEqual((row.full_name, row.status), (DETAILS["full_name"], "sent"))
+
     def test_mistakes_are_shown_next_to_the_field_and_marked_for_assistive_technology(
         self,
     ):

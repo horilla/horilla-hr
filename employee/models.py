@@ -1025,8 +1025,11 @@ class EmployeeWorkInformation(XssValidatedModelMixin, models.Model):
             "salary_hour",
         ]
 
+        # attname is the stored id of a relation, so nothing is loaded to count it.
         completed_field_count = sum(
-            1 for field_name in fields_to_focus if getattr(self, field_name) is not None
+            1
+            for field_name in fields_to_focus
+            if getattr(self, self._meta.get_field(field_name).attname) is not None
         )
         total_fields = len(fields_to_focus)
         percent = (

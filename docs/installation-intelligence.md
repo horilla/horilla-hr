@@ -119,7 +119,7 @@ A new installation created through the setup wizard asks its administrator to re
 
 | Setting (environment) | Default | Effect |
 | --- | --- | --- |
-| `HORILLA_REGISTRATION` | `True` | `False` or `0` switches the whole feature off: the wizard has four steps, nothing is required, there is no reminder and no Support page. |
+| `HORILLA_REGISTRATION` | `True` | `False` or `0` switches the whole feature off: the wizard has four steps, nothing is required, there is no reminder and no Support page. The registration page, opened by its address, only says that registration is not active; it has no form and saves nothing. |
 | `HORILLA_REGISTRATION_ALLOW_DELETE` | `False` | `True` shows administrators a "Delete my registration" button. Off, the button is hidden and the request is refused; ask the Horilla team through Support (profile menu) to delete the registration. |
 
 Registration never applies in test runs, CI, or any edition other than community. `DEBUG=True` does not switch it off, because most self-hosted installations keep the `DEBUG=True` of the example settings; a developer who does not want the step sets `HORILLA_REGISTRATION=False`.
