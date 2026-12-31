@@ -64,6 +64,22 @@ class AttendanceActivityListView(HorillaListView):
         )
         return queryset | self_attendance_activities
 
+    def get_context_data(self, **kwargs):
+        """Add how many punches still lack a pair, so the list can point at them."""
+        context = super().get_context_data(**kwargs)
+        punches = PunchLog.objects.all()
+        own = punches.filter(employee_id__employee_user_id=self.request.user)
+        team = filtersubordinates(
+            self.request, punches, "attendance.view_attendanceactivity"
+        )
+        visible = (team | own).distinct()
+        context["pairing_summary"] = {
+            "conflict": visible.filter(pair_status=PunchLog.CONFLICT).count(),
+            "unpaired": visible.filter(pair_status=PunchLog.UNPAIRED).count(),
+            "not_computed": visible.filter(pair_status="").count(),
+        }
+        return context
+
     filter_class = AttendanceActivityFilter
     model = AttendanceActivity
     template_name = "cbv/attendance_activity/delete_inherit.html"
@@ -73,12 +89,11 @@ class AttendanceActivityListView(HorillaListView):
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
         (_("Attendance Date"), "attendance_date"),
         (_("In Date"), "clock_in_date"),
-        (_("Check In"), "clock_in"),
+        (_("Check In"), "check_in_shown"),
         (_("Check Out"), "clock_out"),
         (_("Out Date"), "clock_out_date"),
         (_("Duration (HH:MM:SS)"), "duration_format"),
-        (_("Check-In Address"), "check_in_address_col"),
-        (_("Check-Out Address"), "check_out_address_col"),
+        (_("Pairing"), "pairing"),
     ]
 
     header_attrs = {
@@ -406,6 +421,7 @@ class PunchLogListView(HorillaListView):
         (_("Source"), "get_source_display"),
         (_("Location"), "location"),
         (_("Device"), "device__name"),
+        (_("Pairing"), "pairing"),
         (_("Geotag"), "geotag"),
     ]
     # the same fields in the nav's Group By, and here for the "Grouped by" bar the list draws
@@ -445,8 +461,19 @@ class PunchLogNavView(HorillaNavView):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("punch-log-search")
+        self.actions = []
+        if self.request.user.has_perm("attendance.add_attendanceactivity"):
+            self.actions.append(
+                {
+                    "action": _("Compute Activity"),
+                    "attrs": """
+                    onclick="computePunchActivity();"
+                    style="cursor: pointer;"
+                """,
+                }
+            )
         if self.request.user.has_perm("attendance.delete_punchlog"):
-            self.actions = [
+            self.actions += [
                 {
                     "action": _("Delete"),
                     "attrs": """

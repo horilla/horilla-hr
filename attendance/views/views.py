@@ -1057,6 +1057,34 @@ def punch_log_bulk_delete(request):
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
+@login_required
+@permission_required("attendance.add_attendanceactivity")
+@require_http_methods(["POST"])
+def punch_log_compute_activity(request):
+    """Pair the individual punches into attendance activity: the selected punches' employees, or everyone listed."""
+    from attendance.methods.punch_pairing import compute_activity
+
+    queryset = PunchLog.objects.all()
+    own = queryset.filter(employee_id__employee_user_id=request.user)
+    team = filtersubordinates(request, queryset, "attendance.view_attendanceactivity")
+    visible = (team | own).distinct()
+    try:
+        ids = [int(i) for i in json.loads(request.POST.get("ids", "[]"))]
+    except (ValueError, TypeError):
+        ids = []
+    if ids:
+        visible = visible.filter(id__in=ids)
+    counts = compute_activity(set(visible.values_list("employee_id", flat=True)))
+    text = _(
+        "{paired} Punches Paired, {open} Open, {conflict} In Conflict, {unpaired} Without A Pair."
+    ).format(**counts)
+    if counts["conflict"]:
+        messages.warning(request, text)
+    else:
+        messages.success(request, text)
+    return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
+
+
 def process_activity_dicts(activity_dicts):
     from attendance.views.clock_in_out import clock_in, clock_out
 

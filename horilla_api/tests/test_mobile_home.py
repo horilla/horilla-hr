@@ -10,7 +10,7 @@ stored field behind it.
 from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -32,6 +32,7 @@ class _FrozenDate(date):
         return FIXED_TODAY
 
 
+@override_settings(PAIR_PUNCHES=True)
 class MobileHomeTests(TestCase):
     def setUp(self):
         self.client = APIClient()

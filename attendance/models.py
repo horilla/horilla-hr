@@ -18,7 +18,7 @@ from django.db import models, transaction
 from django.db.models import F, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import escape
+from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
 
 from attendance.methods.utils import (
@@ -129,6 +129,41 @@ class AttendanceActivity(HorillaModel):
         """
 
         ordering = ["-attendance_date", "employee_id__employee_first_name", "clock_in"]
+
+    @property
+    def check_in_shown(self):
+        """The check in, or None for a stray check out whose row only holds the punch time."""
+        stray = self.punch_logs.filter(
+            punch_code=PunchLog.OUT, pair_status__in=["conflict", "unpaired"]
+        ).exists()
+        return None if stray else self.clock_in
+
+    @property
+    def pairing(self):
+        """Paired, Open or Conflict from the punches Compute Activity linked here; Not Computed when there are none."""
+        statuses = set(self.punch_logs.values_list("pair_status", flat=True))
+        if not statuses:
+            key, label = "", _("Not Computed")
+        elif "conflict" in statuses:
+            key, label = "conflict", _("Conflict")
+        elif "unpaired" in statuses:
+            key, label = "unpaired", _("No Pair")
+        elif (
+            "open" in statuses
+        ):  # not clock_out: duration() fills that in on an open row
+            key, label = "open", _("Open")
+        else:
+            key, label = "paired", _("Paired")
+        colours = {
+            "paired": "#067647",
+            "open": "#1d63b8",
+            "conflict": "#b42318",
+            "unpaired": "#b54708",
+            "": "#667085",
+        }
+        return format_html(
+            '<span style="color:{};font-weight:600">{}</span>', colours[key], label
+        )
 
     def get_status(self):
         """
@@ -308,6 +343,13 @@ class PunchLog(HorillaModel):
     """
 
     IN, OUT = 0, 1
+    PAIRED, OPEN, CONFLICT, UNPAIRED = "paired", "open", "conflict", "unpaired"
+    PAIR_STATUSES = [
+        (PAIRED, _("Paired")),
+        (OPEN, _("Open")),
+        (CONFLICT, _("Conflict")),
+        (UNPAIRED, _("No Pair")),
+    ]
     PUNCH_CODES = [(IN, _("Check In")), (OUT, _("Check Out"))]
     SOURCES = [
         ("web", _("Web")),
@@ -341,6 +383,23 @@ class PunchLog(HorillaModel):
     )
     latitude = models.FloatField(null=True, blank=True, verbose_name=_("Latitude"))
     longitude = models.FloatField(null=True, blank=True, verbose_name=_("Longitude"))
+    activity = models.ForeignKey(
+        AttendanceActivity,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="punch_logs",
+        verbose_name=_("Activity"),
+        help_text=_("The attendance activity Compute Activity paired this punch into."),
+    )
+    pair_status = models.CharField(
+        max_length=10,
+        blank=True,
+        default="",
+        choices=PAIR_STATUSES,
+        verbose_name=_("Pairing"),
+        help_text=_("Set by Compute Activity; empty until it has run."),
+    )
     device = models.ForeignKey(
         "biometric.BiometricDevices",
         on_delete=models.SET_NULL,
@@ -408,6 +467,39 @@ class PunchLog(HorillaModel):
             latitude=place.get("latitude"),
             longitude=place.get("longitude"),
             device=device,
+        )
+
+    @classmethod
+    def repeated(cls, employee, punch_code, seconds=5):
+        """Whether the same punch was just made, so a double click is recorded once."""
+        since = timezone.now() - timedelta(seconds=seconds)
+        return cls.objects.filter(
+            employee_id=employee, punch_code=punch_code, punch_time__gte=since
+        ).exists()
+
+    @classmethod
+    def is_open(cls, employee):
+        """Whether the employee's latest punch is a check in, so the next one is a check out."""
+        last = (
+            cls.objects.filter(employee_id=employee).order_by("punch_time", "id").last()
+        )
+        return bool(last) and last.punch_code == cls.IN
+
+    @property
+    def pairing(self):
+        """A coloured label of the pairing result, or "Not Computed" before Compute Activity has run."""
+        colours = {
+            "paired": "#067647",
+            "open": "#1d63b8",
+            "conflict": "#b42318",
+            "unpaired": "#b54708",
+        }
+        label = (
+            self.get_pair_status_display() if self.pair_status else _("Not Computed")
+        )
+        colour = colours.get(self.pair_status, "#667085")
+        return format_html(
+            '<span style="color:{};font-weight:600">{}</span>', colour, label
         )
 
     @property

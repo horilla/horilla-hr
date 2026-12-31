@@ -17,6 +17,8 @@ cheap.
 from datetime import date, datetime, timedelta
 
 from django.apps import apps
+from django.conf import settings
+from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -78,7 +80,32 @@ def _break_seconds(activities):
     return int(total)
 
 
+def _punch_log_block(employee):
+    """The clock state from the individual punches: open when the latest is a check in."""
+    from attendance.models import PunchLog
+
+    today = PunchLog.objects.filter(
+        employee_id=employee, punch_time__date=timezone.localdate()
+    ).order_by("punch_time", "id")
+    first_in = today.filter(punch_code=PunchLog.IN).first()
+    last = today.last()
+    open_now = bool(last) and last.punch_code == PunchLog.IN
+    return {
+        "is_clocked_in": open_now,
+        "clock_in_time": (
+            timezone.localtime(first_in.punch_time).strftime("%H:%M")
+            if first_in
+            else None
+        ),
+        "last_activity_at": (
+            timezone.localtime(last.punch_time).isoformat() if open_now else None
+        ),
+    }
+
+
 def _punch_block(employee, activities):
+    if not getattr(settings, "PAIR_PUNCHES", False):
+        return _punch_log_block(employee)
     open_activity = next((a for a in activities if not a.clock_out), None)
     first = activities[0] if activities else None
     return {

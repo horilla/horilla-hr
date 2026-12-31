@@ -10,7 +10,7 @@ alter them. Rows come from ``legacy_fixtures`` (written without ``save()``, as l
 from types import SimpleNamespace
 
 from django.contrib.messages import get_messages
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
@@ -29,6 +29,7 @@ OUTSIDE_FENCE = "outside the permitted work location"
 NO_LOCATION = "Could not verify your location"
 
 
+@override_settings(PAIR_PUNCHES=True)
 class LegacyBase(TestCase):
     def setUp(self):
         self.acme = make_company("Acme")

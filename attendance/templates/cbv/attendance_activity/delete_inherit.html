@@ -1,3 +1,15 @@
+{% load i18n %}
+{% with s=pairing_summary %}
+    {% if s.conflict or s.unpaired or s.not_computed %}
+        <div class="flex flex-wrap items-center gap-3 mb-3 px-4 py-3 rounded-md border border-[#eaecf0] bg-[#f9fafb] text-sm">
+            <span class="font-semibold text-[#344054]">{% trans "Punches Waiting For A Pair" %}</span>
+            {% if s.conflict %}<span class="px-2 py-0.5 rounded-full text-xs font-semibold" style="background:#fef3f2;color:#b42318">{{ s.conflict }} {% trans "Conflict" %}</span>{% endif %}
+            {% if s.unpaired %}<span class="px-2 py-0.5 rounded-full text-xs font-semibold" style="background:#fffaeb;color:#b54708">{{ s.unpaired }} {% trans "No Pair" %}</span>{% endif %}
+            {% if s.not_computed %}<span class="px-2 py-0.5 rounded-full text-xs font-semibold" style="background:#f2f4f7;color:#667085">{{ s.not_computed }} {% trans "Not Computed" %}</span>{% endif %}
+            <button type="button" class="ml-auto text-primary-600 font-medium" onclick="$('.oh-tabs__tab[data-tab-index=1]').click()">{% trans "View In Punch Logs" %}</button>
+        </div>
+    {% endif %}
+{% endwith %}
 <div id="deleteview">
     {% include 'generic/horilla_list_table.html' %}
 </div>

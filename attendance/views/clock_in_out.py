@@ -14,6 +14,7 @@ from horilla.http.response import HorillaRedirect
 logger = logging.getLogger(__name__)
 from datetime import date, datetime, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
@@ -153,6 +154,11 @@ def request_place(request, employee):
                 "Could not read the place of a punch for employee_id=%s", employee.pk
             )
     return place
+
+
+def pairing_enabled():
+    """Whether punches are paired into attendance activity (settings.PAIR_PUNCHES); off keeps only Punch Logs."""
+    return getattr(settings, "PAIR_PUNCHES", False)
 
 
 def log_punch(employee, punch_time, punch_code, source, place=None, device=None):
@@ -394,6 +400,24 @@ def clock_in(request):
         datetime_now = timezone.localtime()
         if request.__dict__.get("datetime"):
             datetime_now = request.datetime
+        if employee and work_info is not None and not pairing_enabled():
+            if not request.__dict__.get("datetime") and PunchLog.repeated(
+                employee, PunchLog.IN
+            ):
+                return render(
+                    request, "attendance/components/in_out_component.html", {"run": 1}
+                )
+            log_punch(
+                employee,
+                datetime_now,
+                PunchLog.IN,
+                getattr(request, "punch_source", "web"),
+                request_place(request, employee),
+            )
+            employee.refresh_from_db()
+            return render(
+                request, "attendance/components/in_out_component.html", {"run": 1}
+            )
         if employee and work_info is not None:
             if (
                 not request.__dict__.get("datetime")
@@ -666,6 +690,21 @@ def clock_out(request):
         if request.__dict__.get("datetime"):
             datetime_now = request.datetime
         employee, work_info = employee_exists(request)
+        if not pairing_enabled():
+            if request.__dict__.get("datetime") or not PunchLog.repeated(
+                employee, PunchLog.OUT
+            ):
+                log_punch(
+                    employee,
+                    datetime_now,
+                    PunchLog.OUT,
+                    getattr(request, "punch_source", "web"),
+                    request_place(request, employee),
+                )
+            employee.refresh_from_db()
+            return render(
+                request, "attendance/components/in_out_component.html", {"run": 1}
+            )
         date_today = date.today()
         if request.__dict__.get("date"):
             date_today = request.date

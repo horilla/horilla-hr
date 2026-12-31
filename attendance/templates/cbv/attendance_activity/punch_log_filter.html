@@ -27,6 +27,12 @@
         </div>
         <div class="col-sm-12">
             <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.pair_status.id_for_label }}">{% trans "Pairing" %}</label>
+                {{ form.pair_status }}
+            </div>
+        </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
                 <label class="oh-label" for="{{ form.device.id_for_label }}">{% trans "Device" %}</label>
                 {{ form.device }}
             </div>

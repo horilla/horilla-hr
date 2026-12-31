@@ -5,7 +5,7 @@
         {% if request.session.selected_company == "all" or request.user.employee_get.employee_work_info.company_id.id == request.session.selected_company|default:"-1"|add:"0" %}
             <!-- "CHEKING WETHER Check in/check out enabled" -->
             {% if request|is_check_in_enabled %}
-                {% if request.user|is_clocked_in and get_forecasted_at_work.has_attendance %}
+                {% if request.user|is_clocked_in %}
                     {% comment %} <button class="check checkout" hx-post="{% url 'clock-out' %}"  hx-target='#attendance-activity-container' hx-swap='innerHTML'>
                         <span class="date">
                             <i class="fa-solid fa-right-from-bracket pe-2"></i><div class="time-runner"></div>
@@ -115,6 +115,7 @@
                         </script>
                     {% endif %}
                 {% endif %}
+                {% if request|has_punch_choice %}{% punch_direction_menu geo_on %}{% endif %}
             {% endif %}
         {% endif %}
         <style>

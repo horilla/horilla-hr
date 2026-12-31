@@ -90,6 +90,22 @@ function deleteAttendanceNav() {
 }
 
 
+// Pair the individual punches into attendance activity (the ticked ones, or everything listed), then reload.
+function computePunchActivity() {
+    var ids = JSON.parse($("#selectedInstances").attr("data-ids") || "[]");
+    $.ajax({
+        type: "POST",
+        url: "/attendance/punch-log-compute-activity/",
+        data: {
+            csrfmiddlewaretoken: getCookie("csrftoken"),
+            ids: JSON.stringify(ids),
+        },
+        success: function () {
+            $("#punchLogListContainer .reload-record").first().click();
+        },
+    });
+}
+
 // Delete the individual punches ticked on the Punch Logs tab, then reload that list.
 function deletePunchLogNav() {
     var ids = JSON.parse($("#selectedInstances").attr("data-ids") || "[]");

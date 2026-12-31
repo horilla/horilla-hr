@@ -4,12 +4,13 @@ import json
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from attendance.methods.utils import Request
-from attendance.models import AttendanceActivity, PunchLog
+from attendance.models import Attendance, AttendanceActivity, PunchLog
 from attendance.scheduler import auto_punch_out
 from attendance.views.clock_in_out import clock_in, clock_out
 from geofencing.tests.test_legacy_contract import LegacyBase
@@ -426,3 +427,152 @@ class PunchLogBulkDeleteTests(LegacyBase):
         self.client.force_login(type(user).objects.get(pk=user.pk))
         self.delete([self.logs[0].pk])
         self.assertEqual(PunchLog.objects.count(), 3)
+
+
+class IndividualPunchOnlyTests(LegacyBase):
+    """With pairing off (the default) a web punch is only a Punch Log: no activity and no attendance."""
+
+    def setUp(self):
+        super().setUp()
+        self.company = self.acme
+
+    def punch(self, name):
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        return self.client.post(reverse(name), HTTP_HX_REQUEST="true")
+
+    @override_settings(PAIR_PUNCHES=False)
+    def test_web_punches_store_logs_and_nothing_else(self):
+        self.punch("clock-in")
+        self.punch("clock-out")
+        self.assertEqual(
+            list(PunchLog.objects.order_by("id").values_list("punch_code", flat=True)),
+            [PunchLog.IN, PunchLog.OUT],
+        )
+        self.assertEqual(AttendanceActivity.objects.count(), 0)
+        self.assertEqual(Attendance.objects.count(), 0)
+
+    @override_settings(PAIR_PUNCHES=False)
+    def test_the_button_state_follows_the_latest_punch(self):
+        from attendance.templatetags.attendancefilters import is_clocked_in
+
+        self.assertFalse(is_clocked_in(self.user))
+        self.punch("clock-in")
+        self.assertTrue(is_clocked_in(self.user))
+        PunchLog.objects.all().update(punch_time=timezone.now() - timedelta(minutes=5))
+        self.punch("clock-out")
+        self.assertFalse(is_clocked_in(self.user))
+
+    @override_settings(PAIR_PUNCHES=False)
+    def test_the_menu_offers_both_directions(self):
+        page = self.client.get(reverse("attendance-activity-view"))
+        self.assertContains(page, "punch-dir__toggle")
+
+
+class ComputeActivityTests(LegacyBase):
+    """Compute Activity pairs the individual punches into activity and flags what has no pair."""
+
+    def setUp(self):
+        super().setUp()
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+
+    def put(self, hour, code, minute=0):
+        return PunchLog.record(self.employee, stamp(hour, minute), code, source="web")
+
+    def compute(self, ids=None):
+        return self.client.post(
+            reverse("punch-log-compute-activity"), {"ids": json.dumps(ids or [])}
+        )
+
+    def statuses(self):
+        return [p.pair_status for p in PunchLog.objects.order_by("punch_time", "id")]
+
+    def test_in_then_out_is_a_pair_and_the_trailing_in_is_open(self):
+        self.put(9, PunchLog.IN)
+        self.put(13, PunchLog.OUT)
+        self.put(14, PunchLog.IN)
+        self.compute()
+        self.assertEqual(self.statuses(), ["paired", "paired", "open"])
+        self.assertEqual(AttendanceActivity.objects.count(), 2)
+        self.assertIsNone(
+            AttendanceActivity.objects.order_by("in_datetime").last().clock_out
+        )
+        self.assertEqual(Attendance.objects.count(), 0)
+
+    def test_an_in_followed_by_another_in_is_a_conflict(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.put(12, PunchLog.OUT)
+        self.compute()
+        self.assertEqual(self.statuses(), ["conflict", "paired", "paired"])
+        self.assertEqual(AttendanceActivity.objects.count(), 2)
+
+    def test_an_out_with_nothing_open_is_a_conflict_unless_it_is_the_last_punch(self):
+        self.put(8, PunchLog.OUT)
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.OUT)
+        self.put(11, PunchLog.OUT)
+        self.compute()
+        self.assertEqual(self.statuses(), ["conflict", "paired", "paired", "unpaired"])
+        self.assertEqual(
+            AttendanceActivity.objects.count(), 3
+        )  # the pair, and one row each for the two strays
+        shown = sorted(str(a.check_in_shown) for a in AttendanceActivity.objects.all())
+        self.assertEqual(shown.count("None"), 2)  # a stray check out has no check in
+
+    def test_computing_again_gives_the_same_result_without_duplicates(self):
+        self.put(9, PunchLog.IN)
+        self.put(13, PunchLog.OUT)
+        self.compute()
+        self.compute()
+        self.assertEqual(AttendanceActivity.objects.count(), 1)
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+
+    def test_the_list_shows_the_pairing(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.compute()
+        page = self.client.get(
+            reverse("punch-log-search") + "?date_from=&date_till=",
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(page, "Conflict")
+
+
+class ActivityPairingShownTests(ComputeActivityTests):
+    """The Attendance Activity tab shows the pairing of each activity and the punches still waiting."""
+
+    def test_a_duplicate_in_gets_a_conflict_activity_of_its_own(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.put(12, PunchLog.OUT)
+        self.compute()
+        self.assertEqual(AttendanceActivity.objects.count(), 2)
+        flags = sorted(str(a.pairing) for a in AttendanceActivity.objects.all())
+        self.assertTrue(
+            any("Conflict" in f for f in flags) and any("Paired" in f for f in flags)
+        )
+
+    def test_a_clean_pair_is_paired_and_an_activity_made_elsewhere_is_not_computed(
+        self,
+    ):
+        self.put(9, PunchLog.IN)
+        self.put(12, PunchLog.OUT)
+        self.compute()
+        self.assertIn("Paired", str(AttendanceActivity.objects.get().pairing))
+        other = AttendanceActivity.objects.create(
+            employee_id=self.employee, clock_in=time(8, 0)
+        )
+        self.assertIn("Not Computed", str(other.pairing))
+
+    def test_the_list_counts_the_punches_waiting_for_a_pair(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        page = self.client.get(
+            reverse("attendance-activity-search"), HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(page, "Not Computed")
+        self.assertContains(page, "Punches Waiting For A Pair")

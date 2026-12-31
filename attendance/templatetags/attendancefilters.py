@@ -10,8 +10,10 @@ from datetime import date, datetime, timedelta
 from itertools import groupby
 
 from django import template
+from django.conf import settings
 from django.forms.widgets import SelectMultiple, Textarea
 from django.template import TemplateSyntaxError
+from django.utils.translation import gettext as _
 
 from attendance.models import Attendance, AttendanceValidationCondition
 from attendance.views.views import strtime_seconds
@@ -71,6 +73,26 @@ def checkmanager(user, employee):
     )
 
 
+@register.filter(name="has_punch_choice")
+def has_punch_choice(request):
+    """Whether the check in button offers an explicit Check In or Check Out (punches are not paired)."""
+    return not getattr(settings, "PAIR_PUNCHES", False)
+
+
+@register.inclusion_tag("attendance/components/punch_direction_menu.html")
+def punch_direction_menu(geo_on):
+    """The small menu next to the check in button that records a Check In or a Check Out as chosen."""
+    from django.urls import reverse
+
+    return {
+        "geo_on": geo_on,
+        "choices": [
+            (_("Check In"), reverse("clock-in"), "fa-right-to-bracket"),
+            (_("Check Out"), reverse("clock-out"), "fa-right-from-bracket"),
+        ],
+    }
+
+
 @register.filter(name="is_clocked_in")
 def is_clocked_in(user):
     """
@@ -83,6 +105,10 @@ def is_clocked_in(user):
         employee = user.employee_get
     except:
         return False
+    if not getattr(settings, "PAIR_PUNCHES", False):
+        from attendance.models import PunchLog
+
+        return PunchLog.is_open(employee)
     today = date.today()
     yesterday = today - timedelta(days=1)
     last_attendance = (

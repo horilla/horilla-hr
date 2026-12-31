@@ -5,7 +5,7 @@
             <!-- "CHEKING WETHER Check in/check out enabled" -->
             {% if request|is_check_in_enabled %}
                 <!-- "CHEKING WETHER ITS IS THE CURRENT EMPLOYEES COMPANY OR ALL COMPANY, THEN ONLY SHOWS THE CHECK-IN, CHECK-OUT BUTTON" -->
-                {% if request.user|is_clocked_in and get_forecasted_at_work.has_attendance %}
+                {% if request.user|is_clocked_in %}
                     <button
                         class="oh-btn oh-btn--warning mr-2 clock-btn{% if geo_on or gps_on %} geo-clock-btn{% endif %}"
                         {% if request|is_timerunner_enabled and get_forecasted_at_work.has_attendance %}

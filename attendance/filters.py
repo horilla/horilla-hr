@@ -1534,6 +1534,9 @@ class PunchLogFilter(HorillaFilterSet):
         method="filter_name_or_badge", label=_("Name or Badge ID")
     )
     location = django_filters.CharFilter(lookup_expr="icontains", label=_("Location"))
+    pair_status = django_filters.ChoiceFilter(
+        choices=PunchLog.PAIR_STATUSES, label=_("Pairing")
+    )
     device = django_filters.ModelChoiceFilter(
         queryset=BiometricDevices.objects.all(), label=_("Device")
     )
@@ -1562,7 +1565,14 @@ class PunchLogFilter(HorillaFilterSet):
         """Meta class to add additional options"""
 
         model = PunchLog
-        fields = ["employee_id", "punch_code", "source", "location", "device"]
+        fields = [
+            "employee_id",
+            "punch_code",
+            "source",
+            "location",
+            "device",
+            "pair_status",
+        ]
 
     def filter_name_or_badge(self, queryset, name, value):
         """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""
