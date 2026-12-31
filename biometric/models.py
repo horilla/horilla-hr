@@ -467,6 +467,8 @@ class BiometricEmployees(models.Model):
     device_id = models.ForeignKey(
         BiometricDevices, on_delete=models.CASCADE, null=True, blank=True
     )
+    # Only users Horilla created on the device may be deleted from it
+    added_from_horilla = models.BooleanField(default=False, editable=False)
     objects = models.Manager()
 
     def __str__(self):

@@ -12,11 +12,13 @@ import logging
 import threading
 from datetime import datetime, timedelta
 from threading import Event, Thread
+from types import SimpleNamespace
 from urllib.parse import parse_qs, unquote
 
 import pytz
 from django.conf import settings
 from django.contrib import messages
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.db.models import Q
 from django.http import HttpResponse, JsonResponse
@@ -36,7 +38,7 @@ from attendance.methods.utils import Request
 from attendance.models import AttendanceActivity, PunchLog
 from attendance.views.clock_in_out import log_punch
 from base.methods import get_key_instances, get_pagination
-from employee.models import Employee, EmployeeWorkInformation
+from employee.models import Employee
 from horilla.decorators import (
     hx_request_required,
     install_required,
@@ -70,6 +72,8 @@ logger = logging.getLogger(__name__)
 
 
 _collected = threading.local()
+
+ZK_USERS_CACHE_SECONDS = 300
 
 
 def keeps_device_punches(read):
@@ -1275,76 +1279,117 @@ def biometric_device_fetch_logs(request, device_id=None):
     return HttpResponse(script)
 
 
-def zk_employees_fetch(device):
-    """
-    Fetch employee data from the specified ZK biometric device.
+def zk_device_users(device, refresh=False):
+    """The device's users and enrolled fingers, cached so search and paging skip the device."""
+    key = f"biometric:zk-users:{device.pk}"
+    users = None if refresh else cache.get(key)
+    if users is None:
+        conn = ZK(
+            device.machine_ip,
+            port=device.port,
+            timeout=1,
+            password=int(device.zk_password),
+            force_udp=False,
+            ommit_ping=False,
+        ).connect()
+        try:
+            conn.enable_device()
+            device_users = conn.get_users()
+            try:  # 1002
+                templates = conn.get_templates()
+            except Exception:
+                logger.warning("Could not read fingerprints", exc_info=True)
+                templates = []
+        finally:
+            conn.disconnect()
+        fingers = {}
+        for template in templates:
+            fingers.setdefault(template.uid, []).append(template.fid)
+        users = [
+            (user.uid, user.user_id, user.name, fingers.get(user.uid, []))
+            for user in device_users
+        ]
+        cache.set(key, users, ZK_USERS_CACHE_SECONDS)
+    return users
 
-    Parameters:
-    - device: Biometric device object containing machine IP, port, etc.
 
-    Returns:
-    - list: A list of dictionaries, where each dictionary represents an employee
-            with associated data including user ID, employee ID, work email,
-            phone number, job position, badge ID, and fingerprint data.
-    """
-    zk_device = ZK(
-        device.machine_ip,
-        port=device.port,
-        timeout=1,
-        password=int(device.zk_password),
-        force_udp=False,
-        ommit_ping=False,
+def link_matching_badges(device, users):
+    """Connect device users whose user ID is an active employee's badge ID."""
+    mapped = BiometricEmployees.objects.filter(device_id=device)
+    taken_ids = set(mapped.values_list("user_id", flat=True))
+    free = {user[1]: user[0] for user in users if user[1] not in taken_ids}
+    employees = (
+        Employee.objects.filter(is_active=True, badge_id__in=list(free))
+        .exclude(pk__in=mapped.values("employee_id"))
+        .values_list("pk", "badge_id")
     )
-    conn = zk_device.connect()
-    conn.enable_device()
-    users = conn.get_users()
-    try:  # 1002
-        fingers = conn.get_templates()
-    except:
-        fingers = []
+    BiometricEmployees.objects.bulk_create(
+        BiometricEmployees(
+            uid=free[badge_id],
+            user_id=badge_id,
+            employee_id_id=employee_id,
+            device_id=device,
+        )
+        for employee_id, badge_id in employees
+    )
 
-    bio_employees = BiometricEmployees.objects.filter(device_id=device)
-    bio_lookup = {bio.user_id: bio for bio in bio_employees}
 
-    employees = []
-    for user in users:
-        user_id = user.user_id
-        uid = user.uid
-        bio_id = bio_lookup.get(user_id)
+def zk_employees_page(
+    device, page_number, search=None, refresh=False, link=False, status=None
+):
+    """One page of the device's users, unmapped first, with the employee of each."""
+    users = zk_device_users(device, refresh)
+    if link:
+        link_matching_badges(device, users)
+    mapped = BiometricEmployees.objects.filter(device_id=device).select_related(
+        "employee_id__employee_work_info__job_position_id__department_id"
+    )
+    lookup, added = {}, set()
+    for bio in mapped:
+        lookup[bio.user_id] = bio.employee_id
+        if bio.added_from_horilla:
+            added.add(bio.user_id)
+    if search:
+        text = search.strip().lower()
+        users = [
+            user
+            for user in users
+            if text in f"{user[1]} {user[2]}".lower()
+            or (user[1] in lookup and text in lookup[user[1]].get_full_name().lower())
+        ]
+    mapped_count = sum(user[1] in lookup for user in users)
+    counts = {
+        "all": len(users),
+        "mapped": mapped_count,
+        "unmapped": len(users) - mapped_count,
+    }
+    if status in ("mapped", "unmapped"):
+        users = [u for u in users if (u[1] in lookup) == (status == "mapped")]
+    users = sorted(users, key=lambda user: user[1] in lookup)
+    page = paginator_qry(users, page_number)
+    page.status_counts = counts
+    page.status = status if status in ("mapped", "unmapped") else ""
 
-        if bio_id:
-            employee = bio_id.employee_id
-            employee_work_info = EmployeeWorkInformation.objects.filter(
-                employee_id=employee
-            ).first()
-            if employee_work_info:
-                work_email = (
-                    employee_work_info.email if employee_work_info.email else None
-                )
-                phone = employee_work_info.mobile if employee_work_info.mobile else None
-                job_position = (
-                    employee_work_info.job_position_id
-                    if employee_work_info.job_position_id
-                    else None
-                )
-                user.__dict__["work_email"] = work_email
-                user.__dict__["phone"] = phone
-                user.__dict__["job_position"] = job_position
-            else:
-                user.__dict__["work_email"] = None
-                user.__dict__["phone"] = None
-                user.__dict__["job_position"] = None
-            user.__dict__["employee"] = employee
-            user.__dict__["badge_id"] = employee.badge_id
-            finger_print = []
-            for finger in fingers:
-                if finger.uid == uid:
-                    finger_print.append(finger.fid)
-            if not finger_print:
-                finger_print = []
-            user.__dict__["finger"] = finger_print
-            employees.append(user)
-    return employees
+    # Details are built for the shown page only
+    rows = []
+    for uid, user_id, name, finger in page.object_list:
+        employee = lookup.get(user_id)
+        work_info = getattr(employee, "employee_work_info", None)
+        rows.append(
+            SimpleNamespace(
+                uid=uid,
+                user_id=user_id,
+                name=name,
+                finger=finger,
+                employee=employee,
+                can_delete=user_id in added,
+                badge_id=getattr(employee, "badge_id", None),
+                work_email=getattr(work_info, "email", None) or None,
+                job_position=getattr(work_info, "job_position_id", None),
+            )
+        )
+    page.object_list = rows
+    return page
 
 
 def cosec_employee_fetch(device_id):
@@ -1418,43 +1463,9 @@ def find_employees_in_cosec(device_id):
 
 
 def find_employees_in_zk(device_id):
-    """
-    Synchronize active employees with a COSEC biometric device.
-
-    This function retrieves a list of active employees from the database,
-    checks their presence on a specified COSEC biometric device, and updates
-    the database with employees who are registered on the COSEC device.
-
-    Args:
-        device_id (uuid): The ID of the biometric device to synchronize with.
-    """
+    """Connect the employees of a ZK device whose badge ID is their user ID."""
     device = BiometricDevices.objects.get(id=device_id)
-    employees = Employee.objects.filter(is_active=True).values_list("id", "badge_id")
-    existing_user_ids = set(
-        BiometricEmployees.objects.filter(device_id=device_id).values_list(
-            "user_id", flat=True
-        )
-    )
-    zk_device = ZK(
-        device.machine_ip,
-        port=device.port,
-        password=int(device.zk_password),
-        timeout=60,
-    )
-    conn = zk_device.connect()
-    zk_users = {user.user_id: user.uid for user in conn.get_users()}
-    biometric_employees_to_create = [
-        BiometricEmployees(
-            uid=zk_users[badge_id],
-            user_id=badge_id,
-            employee_id_id=employee_id,
-            device_id_id=device_id,
-        )
-        for employee_id, badge_id in employees
-        if badge_id and badge_id in zk_users and badge_id not in existing_user_ids
-    ]
-    BiometricEmployees.objects.bulk_create(biometric_employees_to_create)
-    conn.disconnect()
+    link_matching_badges(device, zk_device_users(device, refresh=True))
 
 
 @login_required
@@ -1482,8 +1493,12 @@ def biometric_device_employees(request, device_id, **kwargs):
         try:
             if device.machine_type == "zk":
                 employee_add_form = EmployeeBiometricAddForm()
-                employees = zk_employees_fetch(device)
-                employees = paginator_qry(employees, request.GET.get("page"))
+                employees = zk_employees_page(
+                    device,
+                    request.GET.get("page"),
+                    refresh=True,
+                    link=request.user.has_perm("biometric.add_biometricemployees"),
+                )
                 context = {
                     "employees": employees,
                     "device_id": device_id,
@@ -1563,17 +1578,12 @@ def search_employee_device(request):
     device = BiometricDevices.objects.get(id=device_id)
     search = request.GET.get("search")
     if device.machine_type == "zk":
-        employees = zk_employees_fetch(device)
-        if search:
-            search_employees = BiometricEmployees.objects.filter(
-                Q(employee_id__employee_first_name__icontains=search)
-                | Q(employee_id__employee_last_name__icontains=search)
-            )
-            search_uids = search_employees.values_list("uid", flat=True)
-            employees = [
-                employee for employee in employees if employee.uid in search_uids
-            ]
-        employees = paginator_qry(employees, request.GET.get("page"))
+        employees = zk_employees_page(
+            device,
+            request.GET.get("page"),
+            search,
+            status=request.GET.get("status"),
+        )
         template = "biometric/list_employees_biometric.html"
         context = {
             "employees": employees,
@@ -1643,6 +1653,13 @@ def delete_biometric_user(request, uid, device_id):
                       biometric device.
     """
     device = BiometricDevices.objects.get(id=device_id)
+    redirect_url = f"/biometric/biometric-device-employees/{device_id}/"
+    employee_bio = BiometricEmployees.objects.filter(
+        uid=uid, device_id=device, added_from_horilla=True
+    ).first()
+    if employee_bio is None:
+        messages.error(request, _("Only users added from Horilla can be deleted"))
+        return redirect(redirect_url)
     zk_device = ZK(
         device.machine_ip,
         port=device.port,
@@ -1653,7 +1670,6 @@ def delete_biometric_user(request, uid, device_id):
     )
     conn = zk_device.connect()
     conn.delete_user(uid=uid)
-    employee_bio = BiometricEmployees.objects.filter(uid=uid).first()
     employee_bio.delete()
     messages.success(
         request,
@@ -1661,7 +1677,6 @@ def delete_biometric_user(request, uid, device_id):
             employee_bio.employee_id
         ),
     )
-    redirect_url = f"/biometric/biometric-device-employees/{device_id}/"
     return redirect(redirect_url)
 
 
@@ -1877,12 +1892,18 @@ def bio_users_bulk_delete(request):
         conn = zk_device.connect()
         for user_id in ids:
             user_id = int(user_id)
-            conn.delete_user(user_id=user_id)
             employee_bio = BiometricEmployees.objects.filter(
-                user_id=user_id, device_id=device
+                user_id=user_id, device_id=device, added_from_horilla=True
             ).first()
             if employee_bio is None:
+                messages.warning(
+                    request,
+                    _("User ID {} was not added from Horilla, so it was kept").format(
+                        user_id
+                    ),
+                )
                 continue
+            conn.delete_user(user_id=user_id)
             employee_bio.delete()
             conn.refresh_data()
             messages.success(
@@ -1938,6 +1959,100 @@ def cosec_users_bulk_delete(request):
     return JsonResponse({"messages": "Success"})
 
 
+def _device_name(name):
+    """A name as compared with a device's, which keeps only 24 characters."""
+    return " ".join(str(name).split())[:24].strip().casefold()
+
+
+def add_zk_users(request, device, form):
+    """Create the chosen employees on a ZK device, or none if one is a duplicate."""
+    employees = form.cleaned_data["employee_ids"]
+    conn = None
+    try:
+        conn = ZK(
+            device.machine_ip,
+            port=device.port,
+            timeout=60,
+            password=int(device.zk_password),
+            force_udp=False,
+            ommit_ping=False,
+        ).connect()
+        conn.enable_device()
+        # Fetch once: get_users() is a round trip to the device.
+        device_users = conn.get_users()
+        mapped = {
+            bio.user_id: bio.employee_id_id
+            for bio in BiometricEmployees.objects.filter(device_id=device)
+        }
+        mapped_employees = {employee: user for user, employee in mapped.items()}
+        unmapped = [user for user in device_users if str(user.user_id) not in mapped]
+        for employee in employees:
+            if employee.pk in mapped_employees:
+                form.add_error(
+                    None,
+                    _("{} is already mapped to device user ID {}").format(
+                        employee.get_full_name(), mapped_employees[employee.pk]
+                    ),
+                )
+                continue
+            same = next(
+                (
+                    user
+                    for user in unmapped
+                    if str(user.user_id) == employee.badge_id
+                    or _device_name(user.name) == _device_name(employee.get_full_name())
+                ),
+                None,
+            )
+            if same:
+                form.add_error(
+                    None,
+                    _(
+                        "{} is already on the device as user ID {}. Use Map instead"
+                    ).format(employee.get_full_name(), same.user_id),
+                )
+        if form.errors:
+            return False
+
+        uids = {user.uid for user in device_users}
+        # The device reports user_id as a string, so compare like with like
+        user_ids = {str(user.user_id) for user in device_users} | set(mapped)
+        uid, user_id = 1, 1000
+        for employee in employees:
+            while uid in uids or str(user_id) in user_ids:
+                uid += 1
+                user_id += 1
+            uids.add(uid)
+            user_ids.add(str(user_id))
+            conn.set_user(
+                uid=uid,
+                name=employee.get_full_name(),
+                password="",
+                group_id="",
+                user_id=str(user_id),
+                card=0,
+            )
+            BiometricEmployees.objects.create(
+                uid=uid,
+                user_id=str(user_id),
+                employee_id=employee,
+                device_id=device,
+                added_from_horilla=True,
+            )
+            messages.success(
+                request,
+                _("{} added to biometric device successfully").format(employee),
+            )
+        return True
+    except Exception:
+        logger.error("Could not add users to %s", device.name, exc_info=True)
+        form.add_error(None, _("Could not add the employees to the device"))
+        return False
+    finally:
+        if conn is not None:
+            conn.disconnect()
+
+
 @login_required
 @install_required
 @hx_request_required
@@ -1965,68 +2080,19 @@ def add_biometric_user(request, device_id):
     )
     if request.method == "POST":
         device = BiometricDevices.objects.get(id=device_id)
+        if device.machine_type == "zk":
+            employee_add_form = EmployeeBiometricAddForm(request.POST)
+            if employee_add_form.is_valid() and add_zk_users(
+                request, device, employee_add_form
+            ):
+                return HorillaRedirect(request)
+            return render(
+                request,
+                "biometric/add_biometric_user.html",
+                context={"form": employee_add_form, "device_id": device_id},
+            )
         try:
-            if device.machine_type == "zk":
-                zk_device = ZK(
-                    device.machine_ip,
-                    port=device.port,
-                    timeout=60,
-                    password=int(device.zk_password),
-                    force_udp=False,
-                    ommit_ping=False,
-                )
-                conn = zk_device.connect()
-                conn.enable_device()
-                # Fetch once: get_users() is a round trip to the device.
-                device_users = conn.get_users()
-                existing_uids = [user.uid for user in device_users]
-                # The device reports user_id as a string. Compare like with like,
-                # otherwise the guard below never detects a taken user_id and can
-                # hand out one that already belongs to an enrolled employee.
-                existing_user_ids = {str(user.user_id) for user in device_users}
-                uid = 1
-                user_id = 1000
-                employee_ids = request.POST.getlist("employee_ids")
-                for obj_id in employee_ids:
-                    employee = Employee.objects.get(id=obj_id)
-                    existing_biometric_employee = BiometricEmployees.objects.filter(
-                        employee_id=employee, device_id=device
-                    ).first()
-                    if existing_biometric_employee is None:
-                        while uid in existing_uids or str(user_id) in existing_user_ids:
-                            uid += 1
-                            user_id += 1
-                        existing_uids.append(uid)
-                        existing_user_ids.add(str(user_id))
-                        employee_name = employee.get_full_name()
-                        conn.set_user(
-                            uid=uid,
-                            name=employee_name,
-                            password="",
-                            group_id="",
-                            user_id=str(user_id),
-                            card=0,
-                        )
-                        # The ZK Biometric user ID must be a character value
-                        # that can be converted to an integer.
-                        BiometricEmployees.objects.create(
-                            uid=uid,
-                            user_id=str(user_id),
-                            employee_id=employee,
-                            device_id=device,
-                        )
-                        messages.success(
-                            request,
-                            _("{} added to biometric device successfully").format(
-                                employee
-                            ),
-                        )
-                    else:
-                        messages.info(
-                            request,
-                            _("{} already added to biometric device").format(employee),
-                        )
-            else:
+            if device.machine_type != "zk":
                 cosec = COSECBiometric(
                     device.machine_ip,
                     device.port,
@@ -2066,15 +2132,42 @@ def add_biometric_user(request, device_id):
                                 employee_id=employee,
                                 device_id=device,
                             )
-        except Exception as error:
-            if device.machine_type == "zk":
-                conn.disable_device()
-                logger.error("An error occurred: ", str(error))
+        except Exception:
+            logger.error("Could not add users to %s", device.name, exc_info=True)
         return HorillaRedirect(request)
     return render(
         request,
         "biometric/add_biometric_user.html",
         context={"form": employee_add_form, "device_id": device_id},
+    )
+
+
+def map_zk_user(request, device):
+    """Map one user of a ZK device to the employee picked in the form."""
+    user_id = request.POST.get("user_id") or request.GET.get("user_id")
+    user = next((u for u in zk_device_users(device) if u[1] == user_id), None)
+    if user is None:
+        messages.error(request, _("User not found in the biometric device"))
+        return HttpResponse("<script>window.location.reload();</script>")
+
+    form = MapBioUsers(request.POST or None, initial={"user_id": user_id})
+    form.fields["employee_id"].widget.attrs["class"] = "oh-select oh-select-2 w-100"
+    if request.method == "POST" and form.is_valid():
+        BiometricEmployees.objects.create(
+            uid=user[0],
+            user_id=user_id,
+            employee_id=form.cleaned_data["employee_id"],
+            device_id=device,
+        )
+        messages.success(
+            request, _("Selected employee successfully mapped to the biometric user")
+        )
+        return HttpResponse("<script>window.location.reload();</script>")
+
+    return render(
+        request,
+        "biometric/map_zk_user.html",
+        {"form": form, "device_id": device.pk, "user_id": user_id, "name": user[2]},
     )
 
 
@@ -2087,6 +2180,8 @@ def map_biometric_users(request, device_id):
     Maps an horilla employee to a biometric user on a specified biometric device.
     """
     device = BiometricDevices.find(device_id)
+    if device and device.machine_type == "zk":
+        return map_zk_user(request, device)
     form = MapBioUsers(request.POST or None)
     template = "biometric_users/dahua/map_dahua_users.html"
 

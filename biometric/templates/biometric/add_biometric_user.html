@@ -12,9 +12,18 @@
         hx-post="{%url 'add-biometric-user' device_id%}"
         hx-target="#objectCreateModalTarget"
         id="biometricEmployeesForm"
+        hx-disabled-elt="find button[type='submit']"
+        hx-on::before-request="$('#BiometricDeviceTestModal').addClass('oh-modal--show')"
+        hx-on::after-request="$('#BiometricDeviceTestModal').removeClass('oh-modal--show')"
         class="oh-profile-section pt-0"
     >
         {% csrf_token %}
+        {% if form.errors %}
+            <div class="mb-3 p-3 rounded-md border border-[#fecdca] bg-[#fef3f2] text-[#b42318] text-sm" role="alert">
+                {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+                {{ form.employee_ids.errors }}
+            </div>
+        {% endif %}
         <div class="col-sm-12 col-md-12 col-lg-12">
             <div class="oh-input-group">
                 <label class="oh-label" for="{{form.employee_ids.id_for_label}}">{% trans "Employees" %}</label>
@@ -29,9 +38,6 @@
     </form>
 </div>
 <script>
-    $(document).ready(function () {
-        $("#biometricEmployeesForm").submit(function (event) {
-            $("#BiometricDeviceTestModal").toggleClass("oh-modal--show");
-        });
-    });
+    // An error replaces the form before its after-request handler can close the loader
+    $("#BiometricDeviceTestModal").removeClass("oh-modal--show");
 </script>

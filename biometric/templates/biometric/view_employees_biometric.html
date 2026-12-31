@@ -3,6 +3,8 @@
 {% load static %}
 {% load i18n %}
 <div class="oh-wrapper">
+    {% include "biometric/connecting_loader_styles.html" %}
+    <style>.bio-loader__slow { display: none !important; }</style>
     {% include 'biometric/nav_employees_biometric.html' %}
     <div id="section">
         {% include 'biometric/list_employees_biometric.html' %}
@@ -14,7 +16,7 @@
     <div class="oh-modal" id="BiometricDeviceTestModal" role="dialog" aria-labelledby="BiometricDeviceTestModal"
         aria-hidden="true">
         <div class="oh-modal__dialog" style="max-width: 550px" id="BiometricDeviceTestFormTarget">
-            {% include "animation.html" %}
+            {% include "biometric/connecting_loader.html" %}
         </div>
     </div>
 </div>

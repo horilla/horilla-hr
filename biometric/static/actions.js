@@ -1,7 +1,7 @@
 function selectAllDahuaUsers(element) {
     var is_checked = $("#allBioEmployee").is(":checked");
     if (is_checked) {
-        $(".all-bio-employee-row").prop("checked", true);
+        $(".all-bio-employee-row:enabled").prop("checked", true);
     } else {
         $(".all-bio-employee-row").prop("checked", false);
     }
@@ -10,7 +10,7 @@ function selectAllDahuaUsers(element) {
 function selectAllETimeOfficeUsers(element) {
     var is_checked = $("#allBioEmployee").is(":checked");
     if (is_checked) {
-        $(".all-bio-employee-row").prop("checked", true);
+        $(".all-bio-employee-row:enabled").prop("checked", true);
     } else {
         $(".all-bio-employee-row").prop("checked", false);
     }

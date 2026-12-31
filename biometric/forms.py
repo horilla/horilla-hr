@@ -125,9 +125,14 @@ class EmployeeBiometricAddForm(Form):
     a 'zk' type biometric device are available for selection.
     """
 
-    employee_ids = forms.ModelMultipleChoiceField(
+    employee_ids = HorillaMultiSelectField(
         queryset=Employee.objects.all(),
-        widget=forms.SelectMultiple(),
+        widget=HorillaMultiSelectWidget(
+            filter_route_name="employee-widget-filter",
+            filter_class=EmployeeFilter,
+            filter_instance_context_name="f",
+            filter_template_path="employee_filters.html",
+        ),
         label=_("Employees"),
     )
 
@@ -139,13 +144,8 @@ class EmployeeBiometricAddForm(Form):
             if self.request.resolver_match
             else None
         )
-        self.device = BiometricDevices.find(self.device_id)
-        zk_employee_ids = BiometricEmployees.objects.filter(
-            device_id=self.device
-        ).values_list("employee_id", flat=True)
-        self.fields["employee_ids"].queryset = Employee.objects.filter(
-            is_active=True
-        ).exclude(id__in=zk_employee_ids)
+        # Mapped employees stay listed, so picking one says why it is refused
+        self.fields["employee_ids"].queryset = Employee.objects.filter(is_active=True)
 
 
 class CosecUserAddForm(Form):

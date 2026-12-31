@@ -1,0 +1,32 @@
+{% load i18n %}
+<div class="oh-modal__dialog-header pb-0">
+    <span class="oh-modal__dialog-title">{% trans "Map Employee" %}</span>
+    <button class="oh-modal__close" aria-label="{% trans 'Close' %}">
+        <ion-icon name="close-outline"></ion-icon>
+    </button>
+</div>
+<div class="oh-modal__dialog-body">
+    <p class="text-sm text-[#666] mb-3">
+        {% trans "Device User" %}: <strong>{{ name|default:user_id }}</strong> ({% trans "User ID" %} {{ user_id }})
+    </p>
+    <form
+        hx-post="{% url 'map-biometric-users' device_id %}"
+        hx-target="#objectCreateModalTarget"
+        class="oh-profile-section pt-0"
+    >
+        {% csrf_token %}
+        <input type="hidden" name="user_id" value="{{ user_id }}">
+        <div class="oh-input-group">
+            <label class="oh-label" for="{{ form.employee_id.id_for_label }}">{% trans "Employee" %}</label>
+            {{ form.employee_id }}
+            {{ form.non_field_errors }}
+            {{ form.employee_id.errors }}
+            {{ form.user_id.errors }}
+        </div>
+        <div class="oh-modal__dialog-footer p-0 pt-3">
+            <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow">
+                {% trans "Map" %}
+            </button>
+        </div>
+    </form>
+</div>
