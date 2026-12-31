@@ -159,10 +159,33 @@ def required_hours(minimum, start, end, day):
     return need
 
 
+def day_cell(out, minimum, day):
+    """The code the day-wise summary draws for a day with these figures: P, HD, SH or A (a day with no punch at all is absent)."""
+    from attendance.methods.utils import strtime_seconds
+    from attendance.models import GraceTime
+    from attendance.views.summary import day_type
+
+    if not (out["pairs"] or out["open"] or out["conflicts"]):
+        return "A"
+    grace = GraceTime.objects.filter(is_default=True, is_active=True).first()
+    required = strtime_seconds(minimum) if minimum else 0
+    closed = (
+        not out["open"] or day == timezone.localdate()
+    )  # today with the check in still open is a day in progress
+    kind = day_type(
+        int(out["worked"].total_seconds()),
+        required,
+        (grace.allowed_time_in_secs or 0) if grace else 0,
+        closed,
+    )
+    return {"full": "P", "half": "HD", "short": "SH", "mo": "A"}[kind]
+
+
 def summarize(employee, day, ops=None):
     """The figures the Fix Requests list and the approval check use."""
     out = totals(punches_with(employee, day, ops), day)
     name, start, end, minimum = shift_of(employee, day)
+    out["cell"] = day_cell(out, minimum, day)
     need = required_hours(minimum, start, end, day)  # pending is what is left of it
     out.update(
         shift=name,

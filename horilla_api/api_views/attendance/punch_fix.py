@@ -6,6 +6,7 @@ request endpoints stay as they are, so an older app keeps working; these are the
 from datetime import datetime, time, timedelta
 
 from django.db import transaction
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -16,7 +17,7 @@ from rest_framework.views import APIView
 from attendance.methods.punch_fix_summary import hms, summarize
 from attendance.models import Attendance, PunchFixRequest, PunchLog
 from attendance.views import punch_fix as core
-from attendance.views.views import day_seal
+from attendance.views.views import _day_ribbon, day_seal
 from employee.models import Employee
 
 DAY_FORMAT = "%Y-%m-%d"
@@ -54,6 +55,7 @@ def _figures(found):
         "pairs": found["pairs"],
         "conflicts": found["conflicts"],
         "open": found["open"],
+        "cell": found["cell"],
         "shift": found["shift"],
         "shift_start": found["start"].strftime("%H:%M") if found["start"] else None,
         "shift_end": found["end"].strftime("%H:%M") if found["end"] else None,
@@ -180,8 +182,31 @@ class PunchFixPreviewView(APIView):
         return Response(_figures(found))
 
 
+class PunchFixRibbonView(APIView):
+    """GET what each day from ``from`` to ``till`` (at most 31) holds, for the colour under the date chips of the app."""
+
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        first, last = _day(request.GET.get("from")), _day(request.GET.get("till"))
+        if first is None or last is None or last < first or (last - first).days >= 31:
+            return _error(_("Choose A Range Of At Most 31 Days."))
+        employee = _employee(request, request.GET.get("employee_id"))
+        found = _day_ribbon(
+            employee, last, first, link=lambda day: "", count=(last - first).days + 1
+        )
+        return Response(
+            {
+                "days": [
+                    {"date": d["date"], "state": d["state"], "punches": d["punches"]}
+                    for d in found["days"]
+                ]
+            }
+        )
+
+
 class PunchFixRequestsView(APIView):
-    """GET the requests the user may see; POST a new one for a day, or for several days."""
+    """GET the requests the user may see (``search`` narrows them by person, badge or reason); POST a new one for a day, or for several days."""
 
     permission_classes = [IsAuthenticated]
 
@@ -192,6 +217,15 @@ class PunchFixRequestsView(APIView):
         status = request.GET.get("status")
         if status:
             queryset = queryset.filter(status=status)
+        for word in (request.GET.get("search") or "").split()[
+            :5
+        ]:  # every word has to match the person, the badge or the reason
+            queryset = queryset.filter(
+                Q(employee_id__employee_first_name__icontains=word)
+                | Q(employee_id__employee_last_name__icontains=word)
+                | Q(employee_id__badge_id__icontains=word)
+                | Q(reason__icontains=word)
+            )
         if request.GET.get("scope") == "mine":
             queryset = queryset.filter(employee_id__employee_user_id=request.user)
         elif request.GET.get("scope") == "team":

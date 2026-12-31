@@ -6,7 +6,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 
 from attendance.models import PunchFixRequest, PunchLog
-from attendance.tests.test_punch_fix import DAY, PunchFixBase, iso
+from attendance.tests.test_punch_fix import DAY, PunchFixBase, at, iso
 
 
 class PunchFixApiTests(PunchFixBase):
@@ -115,6 +115,39 @@ class PunchFixApiTests(PunchFixBase):
         )
         self.assertEqual(done.json()["status"], "rejected")
 
+    def test_the_list_can_be_searched_by_person_badge_or_reason(self):
+        self.ask(
+            self.worker_user,
+            [
+                {
+                    "op": "update",
+                    "id": self.left.pk,
+                    "code": PunchLog.OUT,
+                    "time": iso(18),
+                }
+            ],
+            reason="Forgot the card",
+        )
+        ask = (
+            lambda **q: self.api(self.manager_user)
+            .get(reverse("api-punch-fix-requests"), q)
+            .json()["count"]
+        )  # noqa: E731
+        first = self.worker.employee_first_name
+        self.assertEqual(
+            [
+                ask(),
+                ask(search=first),
+                ask(search=first.upper()),
+                ask(search="card"),
+                ask(search=f"{first} card"),
+            ],
+            [1, 1, 1, 1, 1],
+        )
+        self.assertEqual(
+            [ask(search="nobodyhere"), ask(search=f"{first} nothing")], [0, 0]
+        )
+
     def test_a_stranger_does_not_see_the_request(self):
         pk = self.ask(
             self.worker_user,
@@ -178,6 +211,141 @@ class PunchFixApiTests(PunchFixBase):
         self.assertEqual(page.status_code, 201, page.content)
         self.assertEqual(page.json()["created"], span)
         self.assertEqual(PunchFixRequest.objects.filter(reason="Away").count(), 4)
+
+    def _changed_day(self):
+        """The day's check out moved to 18:00 and meant for all: the day before it has no punches of its own."""
+        ops = [
+            {"op": "update", "id": self.left.pk, "code": PunchLog.OUT, "time": iso(18)}
+        ]
+        final = [
+            {"code": PunchLog.IN, "time": iso(9)},
+            {"code": PunchLog.OUT, "time": iso(18)},
+        ]
+        before = DAY - timedelta(days=1)
+        span = [before.isoformat(), DAY.isoformat()]
+        return (
+            {DAY.isoformat(): {"ops": ops, "final": final, "all": True, "at": 1}},
+            span,
+            before,
+        )
+
+    def test_a_changed_punch_is_copied_to_the_days_without_punches(self):
+        days, span, before = self._changed_day()
+        page = self.api(self.worker_user).post(
+            reverse("api-punch-fix-requests"),
+            {"days": days, "span": span, "reason": "Away"},
+            format="json",
+        )
+        self.assertEqual(page.status_code, 201, page.content)
+        copy = PunchFixRequest.objects.get(reason="Away", day=before)
+        self.assertEqual(
+            [(c["op"], c["time"][-8:]) for c in copy.changes],
+            [("add", "09:00:00"), ("add", "18:00:00")],
+        )
+        self.assertTrue(
+            all(c["time"].startswith(before.isoformat()) for c in copy.changes)
+        )
+
+    def test_a_day_with_punches_is_kept_unless_override_replaces_them(self):
+        days, span, before = self._changed_day()
+        own = PunchLog.record(
+            self.worker, at(11) - timedelta(days=1), PunchLog.IN, source="biometric"
+        )
+        kept = self.api(self.worker_user).post(
+            reverse("api-punch-fix-requests"),
+            {"days": days, "span": span, "reason": "Away"},
+            format="json",
+        )
+        self.assertEqual(kept.json()["kept"], [before.isoformat()])
+        over = self.api(self.worker_user).post(
+            reverse("api-punch-fix-requests"),
+            {"days": days, "span": span, "reason": "Again", "override": True},
+            format="json",
+        )
+        self.assertEqual(over.status_code, 201, over.content)
+        replaced = PunchFixRequest.objects.get(reason="Again", day=before)
+        self.assertEqual([c["op"] for c in replaced.changes], ["delete", "add", "add"])
+        self.assertEqual(replaced.changes[0]["id"], own.pk)
+
+    def test_an_edit_without_the_final_punches_does_not_wipe_the_other_days_on_override(
+        self,
+    ):
+        ops = [
+            {"op": "update", "id": self.left.pk, "code": PunchLog.OUT, "time": iso(18)}
+        ]
+        before = DAY - timedelta(days=1)
+        PunchLog.record(
+            self.worker, at(11) - timedelta(days=1), PunchLog.IN, source="biometric"
+        )
+        page = self.api(self.worker_user).post(
+            reverse("api-punch-fix-requests"),
+            {
+                "days": {DAY.isoformat(): {"ops": ops, "all": True, "at": 1}},
+                "span": [before.isoformat(), DAY.isoformat()],
+                "override": True,
+                "reason": "Away",
+            },
+            format="json",
+        )
+        self.assertEqual(page.json()["created"], [DAY.isoformat()])
+        self.assertFalse(
+            PunchFixRequest.objects.filter(reason="Away", day=before).exists()
+        )
+
+    def test_the_figures_name_the_cell_the_day_wise_summary_draws(self):
+        from datetime import time
+        from unittest import mock
+
+        shift = ("Day", time(9), time(18), "08:00")
+        with mock.patch(
+            "attendance.methods.punch_fix_summary.shift_of", return_value=shift
+        ):
+            cells = {}
+            for name, ops in {
+                "full": [],
+                "short": [
+                    {
+                        "op": "update",
+                        "id": self.left.pk,
+                        "code": PunchLog.OUT,
+                        "time": iso(11),
+                    }
+                ],
+                "half": [
+                    {
+                        "op": "update",
+                        "id": self.left.pk,
+                        "code": PunchLog.OUT,
+                        "time": iso(13),
+                    }
+                ],
+                "none": [
+                    {"op": "delete", "id": self.left.pk},
+                    {"op": "delete", "id": self.came.pk},
+                ],
+            }.items():
+                page = self.api(self.worker_user).post(
+                    reverse("api-punch-fix-preview"),
+                    {"day": DAY.isoformat(), "ops": ops},
+                    format="json",
+                )
+                cells[name] = page.json()["cell"]
+        self.assertEqual(cells, {"full": "P", "short": "SH", "half": "HD", "none": "A"})
+
+    def test_the_ribbon_says_what_each_day_holds(self):
+        page = self.api(self.worker_user).get(
+            reverse("api-punch-fix-days"),
+            {"from": (DAY - timedelta(days=1)).isoformat(), "till": DAY.isoformat()},
+        )
+        self.assertEqual(page.status_code, 200, page.content)
+        states = {d["date"]: d["state"] for d in page.json()["days"]}
+        self.assertEqual(states[(DAY - timedelta(days=1)).isoformat()], "empty")
+        self.assertNotEqual(states[DAY.isoformat()], "empty")
+        far = self.api(self.worker_user).get(
+            reverse("api-punch-fix-days"),
+            {"from": (DAY - timedelta(days=40)).isoformat(), "till": DAY.isoformat()},
+        )
+        self.assertEqual(far.status_code, 400)
 
     def test_a_span_of_more_than_a_month_is_refused(self):
         span = [(DAY - timedelta(days=i)).isoformat() for i in range(40)]

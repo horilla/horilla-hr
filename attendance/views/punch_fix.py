@@ -283,22 +283,34 @@ def read_span(values):
     return days
 
 
+def _copied_punches(edit):
+    """What a day edited for all hands to the other days: the punches it ends with when the app sends them, else the ones it added."""
+    if isinstance(edit.get("final"), list):
+        return [(int(p["code"]), p["time"]) for p in edit["final"]]
+    return [(o["code"], o["time"]) for o in edit.get("ops", []) if o.get("op") == "add"]
+
+
+def _has_copy(edit):
+    """Whether an edit has punches to hand to the other days."""
+    try:
+        return bool(_copied_punches(edit))
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
 def submit_many(request, employee, reason, edits, override=False, span=()):
     """
     One request for each day of a multi-date request. ``edits`` maps each day to what was edited on it and whether
-    it was meant for every day: a day edited for itself keeps its own edits, a day left alone takes the added
-    punches of the day last edited for all. ``span`` lists every day of the range, so a day nobody opened still
-    takes the copy. Returns the days done, the days skipped for a conflict and the days kept for punches of their own.
+    it was meant for every day: a day edited for itself keeps its own edits, a day left alone takes the punches the
+    day last edited for all ends with (``final``; without it, the punches that edit added). ``span`` lists every
+    day of the range, so a day nobody opened still takes the copy. Returns the days done, the days skipped for a
+    conflict and the days kept for punches of their own.
     """
     edits = dict(edits)
     for day in span:
         edits.setdefault(day, {"ops": []})
     sources = sorted(
-        (
-            v
-            for v in edits.values()
-            if v.get("all") and any(o.get("op") == "add" for o in v.get("ops", []))
-        ),
+        (v for v in edits.values() if v.get("all") and _has_copy(v)),
         key=lambda v: v.get("at", 0),
     )
     source_day = None
@@ -320,15 +332,18 @@ def submit_many(request, employee, reason, edits, override=False, span=()):
                     day
                 )  # a day with punches of its own is left alone unless the copy may replace them
                 continue
-            ops = [{"op": "delete", "id": pk} for pk in own] + [
-                {
-                    "op": "add",
-                    "code": o["code"],
-                    "time": (_moment(o["time"]) + shift).strftime(TIME_FORMAT),
-                }
-                for o in edits[source_day]["ops"]
-                if o.get("op") == "add"
-            ]
+            try:
+                ops = [{"op": "delete", "id": pk} for pk in own] + [
+                    {
+                        "op": "add",
+                        "code": code,
+                        "time": (_moment(moment) + shift).strftime(TIME_FORMAT),
+                    }
+                    for code, moment in _copied_punches(edits[source_day])
+                ]
+            except (ValueError, KeyError, TypeError):
+                skipped.append(day)
+                continue
         if not ops:
             continue
         try:

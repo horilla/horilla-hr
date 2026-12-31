@@ -74,6 +74,11 @@ urlpatterns = [
         name="api-punch-fix-preview",
     ),
     path(
+        "punch-fix/days/",
+        punch_fix.PunchFixRibbonView.as_view(),
+        name="api-punch-fix-days",
+    ),
+    path(
         "punch-fix/requests/",
         punch_fix.PunchFixRequestsView.as_view(),
         name="api-punch-fix-requests",
