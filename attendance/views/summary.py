@@ -3081,7 +3081,14 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                 "half": "half_present",
                 "short": "short",
                 "mo": "absent",
-            }[day_type(judged, required, grace_secs, clock_out)]
+            }[
+                day_type(
+                    judged,
+                    required,
+                    grace_secs,
+                    clock_out or d == datetime.date.today(),
+                )
+            ]  # today with the check-in still open is a day in progress, short so far, not a missing punch
 
             detail = ""
             if clock_in:

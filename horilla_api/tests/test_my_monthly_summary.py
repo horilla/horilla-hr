@@ -34,6 +34,29 @@ class MyMonthlySummaryTests(LegacyBase):
         self.assertEqual(body["hours"]["worked_seconds"], 8 * 3600 + 30 * 60)
         self.assertGreaterEqual(body["counts"]["present"], 1)
 
+    def _open_day(self, day):
+        Attendance.objects.create(
+            employee_id=self.employee,
+            attendance_date=day,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+        )
+        body = self.api.get(URL, {"month": day.strftime("%Y-%m")}).json()
+        return next(d for d in body["days"] if d["date"] == day.isoformat())
+
+    def test_today_with_the_check_in_still_open_is_short_so_far(self):
+        row = self._open_day(date.today())
+        self.assertEqual((row["code"], row["status"]), ("SH", "short"))
+
+    def test_a_past_day_with_no_check_out_stays_absent(self):
+        from datetime import timedelta
+
+        past = date.today() - timedelta(days=1)
+        if past.month != date.today().month:
+            self.skipTest("yesterday is in the other month")
+        row = self._open_day(past)
+        self.assertEqual(row["status"], "absent")
+
     def test_the_figures_are_whole_numbers_of_seconds(self):
         body = self.api.get(URL, {"month": "2026-11"}).json()
         for key in (
