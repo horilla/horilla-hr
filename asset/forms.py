@@ -411,7 +411,7 @@ class AssetAllocationForm(ModelForm):
 
         asset = None
         submitted_asset_id = self.data.get("asset_id") if self.data else None
-        if submitted_asset_id:
+        if submitted_asset_id and str(submitted_asset_id).isdecimal():
             asset = Asset.objects.filter(pk=submitted_asset_id).first()
         elif self.instance.pk:
             asset = self.instance.asset_id
