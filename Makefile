@@ -1,4 +1,4 @@
-.PHONY: help dev prod build stop logs logs-web shell clean db-shell status restart makemessages compilemessages test-smoke test-unit test-cov
+.PHONY: help dev prod build stop logs logs-web shell clean db-shell status restart makemessages compilemessages test-smoke test-unit test-cov test-cov-part test-cov-report
 
 COMPOSE ?= docker compose
 COMPOSE_PROD ?= $(COMPOSE) -f docker-compose.yml -f docker-compose.prod.yml
@@ -53,7 +53,7 @@ clean: ## Clean up (removes volumes — data loss!)
 # Unit-test coverage program (feature/unit-test-coverage)
 # Smoke = Phases 0–3 first-party app minimum bar.
 # horilla_firma is left out: it is not in INSTALLED_APPS for 2.5, so its tests cannot load.
-SMOKE_LABELS ?= leave attendance base horilla_auth employee accessibility payroll horilla_api biometric asset recruitment onboarding offboarding pms project helpdesk report whatsapp facedetection geofencing horilla_documents horilla_automations horilla_backup horilla_crumbs horilla_ldap horilla_meet horilla_theme horilla_widgets horilla_views horilla_audit horilla master_import horilla_tour
+SMOKE_LABELS ?= leave attendance base horilla_auth employee accessibility payroll horilla_api biometric asset recruitment onboarding offboarding pms project helpdesk report whatsapp facedetection geofencing horilla_documents horilla_automations horilla_backup horilla_crumbs horilla_ldap horilla_meet horilla_theme horilla_widgets horilla_views horilla_audit horilla master_import horilla_tour additional_info horilla_sso outlook_auth pg_backup surveys
 UNIT_LABELS ?= $(SMOKE_LABELS)
 
 test-smoke: ## Run CI smoke unit tests (min bar across first-party apps)
@@ -73,4 +73,17 @@ COV_SOURCE ?= leave,attendance,base,payroll,recruitment,report,horilla_auth,empl
 test-cov: ## Smoke suite under coverage (low fail-under floor)
 	python -m coverage erase
 	python -m coverage run --source=$(COV_SOURCE) manage.py test $(SMOKE_LABELS) --verbosity=1
+	python -m coverage report --fail-under=$(COV_FAIL_UNDER)
+
+# CI runs the suite in parts side by side, because the whole of it no longer fits
+# in one job. Each part writes its own coverage-data.N file; the report joins
+# them and holds the result against the same floor as test-cov.
+PART ?= 1
+PARTS ?= 1
+
+test-cov-part: ## One part of the smoke suite under coverage (PART=1 PARTS=6)
+	COVERAGE_FILE=coverage-data.$(PART) python -m coverage run --source=$(COV_SOURCE) manage.py test $$(python .github/scripts/test_part.py $(PART) $(PARTS) $(SMOKE_LABELS)) --verbosity=1
+
+test-cov-report: ## Join the coverage of all parts and check the floor
+	python -m coverage combine --keep $(wildcard coverage-data.*)
 	python -m coverage report --fail-under=$(COV_FAIL_UNDER)

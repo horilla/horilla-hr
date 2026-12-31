@@ -10,9 +10,21 @@ on:
     branches: [dev/v2.0, "2.0"]
 
 jobs:
-  smoke:
+  # The whole suite no longer fits in one job, so it runs in parts side by side.
+  # .github/scripts/test_part.py deals the test modules out; a new module is in
+  # one of the parts without being listed anywhere. For more parts, change the
+  # list and PARTS together.
+  tests:
+    name: tests (part ${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      # Every part reports its own failures.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    env:
+      PARTS: 6
 
     # Production runs PostgreSQL (psycopg2-binary is pinned in
     # requirements.txt). A SQLite-only suite never exercises the transaction
@@ -84,6 +96,7 @@ jobs:
       # can `manage.py check`, so without this gate the drift ships silently and
       # only surfaces as a runtime column error on someone else's database.
       - name: Check for missing migrations
+        if: matrix.part == 1
         env:
           DJANGO_SETTINGS_MODULE: horilla.settings
           DEBUG: "True"
@@ -104,7 +117,7 @@ jobs:
           DATABASE_URL: postgres://horilla_ci:horilla_ci@localhost:5432/horilla_ci
         run: python manage.py compilemessages
 
-      - name: Run smoke unit tests with coverage floor
+      - name: Run this part of the unit tests
         env:
           DJANGO_SETTINGS_MODULE: horilla.settings
           DEBUG: "True"
@@ -113,7 +126,48 @@ jobs:
           # Takes the env.db() branch in settings/base.py, which avoids the
           # sqlite-only OPTIONS.timeout that Postgres rejects.
           DATABASE_URL: postgres://horilla_ci:horilla_ci@localhost:5432/horilla_ci
+        run: make test-cov-part PART=${{ matrix.part }} PARTS="$PARTS"
+
+      - name: Keep the coverage of this part
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-data-${{ matrix.part }}
+          path: coverage-data.*
+          if-no-files-found: error
+          retention-days: 1
+
+  # Joins the parts. It always runs and fails when a part did not pass: a skipped
+  # job counts as passed for a required check.
+  smoke:
+    needs: tests
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Every part must have passed
+        if: needs.tests.result != 'success'
+        run: exit 1
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install coverage
+        run: pip install 'coverage>=7.0'
+
+      - name: Collect the coverage of all parts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-data-*
+          merge-multiple: true
+
+      - name: Check the coverage floor
         # No COV_FAIL_UNDER override: the Makefile's value is the gate, and
         # its comment explains why a floor below real coverage is worse than
         # none. Passing 5 here re-created exactly that.
-        run: make test-cov
+        run: make test-cov-report
