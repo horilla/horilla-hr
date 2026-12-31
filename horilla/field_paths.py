@@ -72,6 +72,8 @@ DENIED_MODELS = frozenset(
         "base.horillatelemetrysettings",
         # the ownership token and the contact details of whoever registered this installation
         "base.installregistration",
+        # the token a Bulk Resolve run is opened with
+        "attendance.punchbulkrun",
         "biometric.biometricdevices",
         "horilla_backup.googledrivebackup",
         "horilla_ldap.ldapsettings",
