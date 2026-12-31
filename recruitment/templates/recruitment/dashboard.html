@@ -1449,17 +1449,12 @@
                 const picked = new Set(sourceLegend.selectedNames());
                 const shown = sourceConvData.filter(s => picked.has(s.source));
                 const peak = Math.max(1, ...shown.map(s => s.total));
-                // Names go flat under the columns when each column has room for its longest
-                // word, otherwise they tilt so they never run into each other.
-                const slot = Math.max(200, (el.clientWidth || 800) - 70) / Math.max(shown.length, 1);
-                const longestWord = Math.max(...shown.map(s => Math.max(...s.source.split(' ').map(w => w.length))));
-                const tilt = slot < longestWord * 7 + 10;
                 renderChart('source-conv', el, {
                     series: [
                         { name: '{% trans "Hired"|escapejs %}', data: shown.map(s => s.hired) },
                         { name: '{% trans "Not hired"|escapejs %}', data: shown.map(s => s.total - s.hired) },
                     ],
-                    chart: { type: 'bar', height: tilt ? 340 : 300, toolbar: { show: false }, background: 'transparent', fontFamily: 'inherit', stacked: true,
+                    chart: { type: 'bar', height: 300, toolbar: { show: false }, background: 'transparent', fontFamily: 'inherit', stacked: true,
                         events: { dataPointSelection: (e, ctx, config) => {
                             const s = shown[config.dataPointIndex];
                             // "Not Specified" has no value to filter on.
@@ -1473,9 +1468,7 @@
                         ({ dataPointIndex }) => fade(sourceColor(shown[dataPointIndex].key), 0.28),
                     ],
                     plotOptions: { bar: { borderRadius: 4, borderRadiusApplication: 'end', borderRadiusWhenStacked: 'last', columnWidth: shown.length <= 3 ? '30%' : '45%' } },
-                    xaxis: { categories: shown.map(s => tilt ? s.source : s.source.split(' ')),
-                        labels: { rotate: tilt ? -45 : 0, rotateAlways: tilt, trim: false, hideOverlappingLabels: false, maxHeight: tilt ? 110 : 48, style: { colors: textColor, fontSize: '11px' } },
-                        axisBorder: { show: false }, axisTicks: { show: false } },
+                    xaxis: { categories: shown.map(s => s.source), labels: { show: false }, axisBorder: { show: true, color: gridColor }, axisTicks: { show: false }, tooltip: { enabled: false } },
                     // Whole candidates only: one tick per integer while the counts are small.
                     yaxis: { min: 0, ...(peak <= 5 ? { max: peak, tickAmount: peak } : { forceNiceScale: true }),
                         labels: { style: { colors: textColor }, formatter: v => Math.round(v) } },
@@ -1825,51 +1818,59 @@
 
             // ─── REJECTED CANDIDATES BY REJECTION REASON ───
             // One bar per reason. A candidate rejected for several reasons counts under each.
+            let rejectionRows = [];
+            const rejectionEl = document.querySelector("#chart-rejection-reasons");
+            const rejectionLegend = PieLegend.forChart(rejectionEl, () => chartInstances['rejection-reasons'], '{% trans "reasons"|escapejs %}', { onChange: () => drawRejectionReasons() });
+            function drawRejectionReasons() {
+                const picked = new Set(rejectionLegend.selectedNames());
+                const rows = rejectionRows.filter(r => picked.has(r.label));
+                const peak = Math.max(...rows.map(r => r.count));
+                renderChart('rejection-reasons', rejectionEl, {
+                    series: [{ name: '{% trans "Rejected candidates"|escapejs %}', data: rows.map(r => r.count) }],
+                    chart: { type: 'bar', height: 290, toolbar: { show: false }, background: 'transparent', fontFamily: 'inherit',
+                        events: { dataPointSelection: (e, ctx, config) => {
+                            const r = rows[config.dataPointIndex];
+                            // "No Reason" has no reason id to filter on.
+                            if (!r || r.id == null) return;
+                            window.location.href = "{% url 'candidate-view' %}?canceled=true&rejected_candidate__reject_reason_id=" + encodeURIComponent(r.id);
+                        }}
+                    },
+                    colors: rows.map(r => r.color),
+                    fill: { type: 'gradient', gradient: { type: 'vertical', shadeIntensity: 0.3, opacityFrom: 1, opacityTo: 0.8 } },
+                    plotOptions: { bar: { distributed: true, borderRadius: 6, borderRadiusApplication: 'end', columnWidth: rows.length <= 3 ? '30%' : '50%' } },
+                    xaxis: { categories: rows.map(r => r.label), labels: { show: false }, axisBorder: { show: true, color: gridColor }, axisTicks: { show: false }, tooltip: { enabled: false } },
+                    // Whole candidates only: one tick per integer while the counts are small.
+                    yaxis: { min: 0, ...(peak <= 5 ? { max: peak, tickAmount: peak } : { forceNiceScale: true }),
+                        labels: { style: { colors: textColor, fontSize: '11px' }, formatter: v => Math.round(v) } },
+                    grid: { borderColor: gridColor, strokeDashArray: 4 },
+                    dataLabels: { enabled: true, style: { fontSize: '11px', fontWeight: 700, colors: ['#fff'] }, background: { enabled: false } },
+                    legend: { show: false },
+                    tooltip: { theme: isDark ? 'dark' : 'light', y: { formatter: v => v + ' {% trans "candidate(s)"|escapejs %}' } },
+                });
+            }
             function loadRejectionReasons() {
-                const el = document.querySelector("#chart-rejection-reasons");
                 fetchP("{% url 'recruitment-dashboard-rejection-reasons' %}")
                 .then(r => r.json())
                 .then(data => {
                     const reasons = data.reasons || [];
                     if (!reasons.length) {
                         if (chartInstances['rejection-reasons']) { chartInstances['rejection-reasons'].destroy(); chartInstances['rejection-reasons'] = null; }
-                        el.innerHTML = emptyHtml('{% trans "No rejected candidates yet"|escapejs %}');
+                        PieLegend.clearFor(rejectionEl);
+                        rejectionEl.innerHTML = emptyHtml('{% trans "No rejected candidates yet"|escapejs %}');
                         return;
                     }
                     document.getElementById('rejection-reasons-subtitle').textContent =
                         data.total + ' {% trans "rejected candidates"|escapejs %} · {% trans "click a bar to list them"|escapejs %}';
-                    // Few short reasons sit flat under their bars; many or long ones tilt so
-                    // they never run into each other.
-                    const tilt = reasons.length > 6 || reasons.some(r => r.reason.length > 16);
-                    const clip = (t) => (t.length > 26 ? t.slice(0, 25) + '\u2026' : t);
-                    const peak = Math.max(...reasons.map(r => r.count));
-                    renderChart('rejection-reasons', el, {
-                        series: [{ name: '{% trans "Rejected candidates"|escapejs %}', data: reasons.map(r => r.count) }],
-                        chart: { type: 'bar', height: tilt ? 340 : 290, toolbar: { show: false }, background: 'transparent', fontFamily: 'inherit',
-                            events: { dataPointSelection: (e, ctx, config) => {
-                                const r = reasons[config.dataPointIndex];
-                                // "No Reason" has no reason id to filter on.
-                                if (!r || r.id == null) return;
-                                window.location.href = "{% url 'candidate-view' %}?canceled=true&rejected_candidate__reject_reason_id=" + encodeURIComponent(r.id);
-                            }}
-                        },
-                        colors: ['#ef4444'],
-                        fill: { type: 'gradient', gradient: { type: 'vertical', shadeIntensity: 0.3, opacityFrom: 1, opacityTo: 0.8 } },
-                        plotOptions: { bar: { borderRadius: 6, borderRadiusApplication: 'end', columnWidth: reasons.length <= 3 ? '30%' : '50%' } },
-                        xaxis: { categories: reasons.map(r => r.reason),
-                            labels: { rotate: tilt ? -45 : 0, rotateAlways: tilt, trim: false, hideOverlappingLabels: false, maxHeight: 120,
-                                style: { colors: textColor, fontSize: '11px' }, formatter: v => clip(String(v)) },
-                            axisBorder: { show: false }, axisTicks: { show: false } },
-                        // Whole candidates only: one tick per integer while the counts are small.
-                        yaxis: { min: 0, ...(peak <= 5 ? { max: peak, tickAmount: peak } : { forceNiceScale: true }),
-                            labels: { style: { colors: textColor, fontSize: '11px' }, formatter: v => Math.round(v) } },
-                        grid: { borderColor: gridColor, strokeDashArray: 4 },
-                        dataLabels: { enabled: true, style: { fontSize: '11px', fontWeight: 700, colors: ['#fff'] }, background: { enabled: false } },
-                        legend: { show: false },
-                        tooltip: { theme: isDark ? 'dark' : 'light', y: { formatter: v => v + ' {% trans "candidate(s)"|escapejs %}' } },
+                    // Chip names must be unique: two reasons can share a title.
+                    const seen = {};
+                    rejectionRows = reasons.map((r, i) => {
+                        seen[r.reason] = (seen[r.reason] || 0) + 1;
+                        return { ...r, color: PieLegend.color(i, COLORS), label: seen[r.reason] > 1 ? `${r.reason} (${seen[r.reason]})` : r.reason };
                     });
+                    rejectionLegend.set(rejectionRows.map(r => ({ name: r.label, value: r.count, color: r.color })));
+                    drawRejectionReasons();
                 })
-                .catch(() => { el.innerHTML = emptyHtml('{% trans "Unable to load"|escapejs %}'); });
+                .catch(() => { PieLegend.clearFor(rejectionEl); rejectionEl.innerHTML = emptyHtml('{% trans "Unable to load"|escapejs %}'); });
             }
             loadRejectionReasons();
 
