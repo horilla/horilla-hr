@@ -16,6 +16,8 @@
     .prx-head .oh-modal__close { position: static; }
     .prx-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 0.8rem 1.1rem; background: #fcfcfd; }
     .prx-scroll > .prx-hint, .prx-scroll > .prx-trackbox, .prx-scroll > .prx-insp { flex-shrink: 0; }
+    .prx-btn--icon { padding: 0.35rem 0.5rem; }
+    .prx-btn--icon:disabled { opacity: .35; cursor: default; }
     .prx-hint { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; font-size: 0.72rem; color: #98a2b3; }
     .prx-hint ion-icon { font-size: 14px; }
     .prx-legend { display: flex; gap: 0.8rem; margin-left: auto; white-space: nowrap; }
@@ -70,7 +72,7 @@
     .prx-shiftbar.a { background: #ebe9fe; color: #5925dc; border-color: #d9d6fe; }
     .prx-shiftbar.b { background: #d1e9ff; color: #175cd3; border-color: #b2ddff; }
     .prx-shiftbar.free { background: repeating-linear-gradient(135deg, #f9fafb 0 6px, #f2f4f7 6px 12px); color: #667085; border-color: #e4e7ec; }
-    .prx-shiftbar ion-icon { font-size: 12px; flex-shrink: 0; }
+    .prx-shiftbar .prx-ic { width: 12px; height: 12px; flex-shrink: 0; fill: currentColor; }
     .prx-rule { position: absolute; left: 0; right: 0; top: 142px; height: 22px; pointer-events: none; }
     .prx-hr { position: absolute; top: 0; height: 6px; border-left: 1px solid #d0d5dd; }
     .prx-hr b { position: absolute; top: 8px; left: 0; transform: translateX(-50%); font-size: 0.58rem; font-weight: 600; color: #98a2b3; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -84,6 +86,10 @@
     .prx-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.8rem; margin: 0; }
     .prx-pop dt { color: #98a2b3; font-weight: 600; }
     .prx-pop dd { margin: 0; text-align: right; font-weight: 600; color: #101828; font-variant-numeric: tabular-nums; }
+    .prx-pop .padd { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid #f2f4f7; display: flex; flex-direction: column; gap: 0.1rem; color: #175cd3; font-weight: 700; }
+    .prx-pop .padd:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    .prx-pop .padd b { font-size: 0.8rem; color: #101828; font-variant-numeric: tabular-nums; }
+    .prx-pop .padd small { color: #98a2b3; font-weight: 600; font-size: 0.64rem; }
     .prx-pop p { margin: 0.35rem 0 0; padding-top: 0.35rem; border-top: 1px solid #f2f4f7; color: #b42318; font-weight: 600; }
     .prx-grp { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.45rem; padding: 0.38rem 1rem; background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: 0.7rem; font-weight: 700; color: #475467; }
     .prx-grp ion-icon { font-size: 14px; color: #f79009; }
@@ -221,6 +227,8 @@
     </div>
     <div class="prx-foot">
         <span class="prx-dirty" id="prx-dirty">{% trans "No Changes" %}</span>
+        <button type="button" class="prx-btn prx-btn--icon" id="prx-undo" title="{% trans 'Undo' %} (Ctrl+Z)" disabled><ion-icon name="arrow-undo-outline"></ion-icon></button>
+        <button type="button" class="prx-btn prx-btn--icon" id="prx-redo" title="{% trans 'Redo' %} (Ctrl+Shift+Z)" disabled><ion-icon name="arrow-redo-outline"></ion-icon></button>
         <button type="button" class="prx-btn" id="prx-reset" style="display:none"><ion-icon name="refresh-outline"></ion-icon>{% trans "Reset All" %}</button>
         <span class="sp"></span>
         {% if data.can_add %}<button type="button" class="prx-btn" id="prx-add"><ion-icon name="add-outline"></ion-icon>{% trans "Add Punch" %}</button>{% endif %}
@@ -248,7 +256,7 @@
         sValidated: "{% trans 'Validated' %}", sClean: "{% trans 'Ready To Validate' %}", sOpen: "{% trans 'Open' %}", sConflict: "{% trans 'Conflict' %}", sPunches: "{% trans 'Punches, No Attendance' %}", sEmpty: "{% trans 'No Punches' %}", punchesWord: "{% trans 'Punches' %}", workedWord: "{% trans 'Worked' %}",
         joinPrev: "{% trans 'Combine With Previous Check In' %}", joinNext: "{% trans 'Combine With Next Check Out' %}", unjoin: "{% trans 'Undo Combine' %}", moved: "{% trans 'Moved' %}",
         joinPrevTip: "{% trans 'Hand This Check Out To The Day Of The Check In Left Open At' %}", joinNextTip: "{% trans 'Bring The Check Out Of The Next Day Into This Day, Paired With The Check In Left Open At' %}", joined: "{% trans 'Combined With The Check In Of This Day' %}",
-        noEarlier: "{% trans 'No Earlier Day' %}", sourceWord: "{% trans 'Source' %}", shiftWord: "{% trans 'Shift' %}", originalWord: "{% trans 'Original Time' %}", pairedSession: "{% trans 'Paired Session' %}", gapTitle: "{% trans 'Gap Between Punches' %}", away: "{% trans 'Time Away From Work' %}", crossShift: "{% trans 'Crosses A Shift Window' %}", windowWord: "{% trans 'Shift Window' %}", fromWord: "{% trans 'From' %}", toWord: "{% trans 'To' %}", noShiftTimes: "{% trans 'No Shift Hours' %}", noLater: "{% trans 'No Later Day' %}", whyOpen: "{% trans 'Still Open, No Check Out Yet' %}", whyPaired: "{% trans 'Paired' %}", empty: "{% trans 'No Punches On This Day' %}"
+        noEarlier: "{% trans 'No Earlier Day' %}", addAt: "{% trans 'Add Punch At' %}", dblAdd: "{% trans 'Double-Click To Add' %}", sourceWord: "{% trans 'Source' %}", shiftWord: "{% trans 'Shift' %}", originalWord: "{% trans 'Original Time' %}", pairedSession: "{% trans 'Paired Session' %}", gapTitle: "{% trans 'Gap Between Punches' %}", away: "{% trans 'Time Away From Work' %}", crossShift: "{% trans 'Crosses A Shift Window' %}", windowWord: "{% trans 'Shift Window' %}", fromWord: "{% trans 'From' %}", toWord: "{% trans 'To' %}", noShiftTimes: "{% trans 'No Shift Hours' %}", noLater: "{% trans 'No Later Day' %}", whyOpen: "{% trans 'Still Open, No Check Out Yet' %}", whyPaired: "{% trans 'Paired' %}", empty: "{% trans 'No Punches On This Day' %}"
     };
     var root = document.getElementById("prx"), track = document.getElementById("prx-track");
     var p2 = function (n) { return String(n).padStart(2, "0"); };
@@ -269,6 +277,17 @@
                 source: p.source, device: p.device, added: p.added, canRemove: p.can_remove, day: p.day || "", move: "", joinAt: p.group_at ? parse(p.group_at) : 0};
     });
     var sel = null;
+    // undo and redo: a snapshot of every punch before each change
+    var undoStack = [], redoStack = [];
+    function snap() { return {sel: sel, items: items.map(function (i) { return Object.assign({}, i, {o: Object.assign({}, i.o)}); })}; }
+    function remember() { undoStack.push(snap()); if (undoStack.length > 100) undoStack.shift(); redoStack = []; }
+    function restore(sn) {
+        items = sn.items.map(function (i) { return Object.assign({}, i, {o: Object.assign({}, i.o)}); });
+        sel = items.some(function (i) { return i.key === sn.sel; }) ? sn.sel : null;
+        fit(true, true); render();
+    }
+    function undo() { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); }
+    function redo() { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); }
     var lo = 0, hi = 1;
 
     function live() { return items.filter(function (i) { return !i.del; }); }
@@ -297,13 +316,35 @@
         return {a: a, b: b, lo: from, hi: to};
     }
     var span = {a: 0, b: 0};
-    function fit(force) {
+    function fit(force, smooth) {
+        var was = {knots: knots, total: total, lo: lo, hi: hi};
         var L = live().slice().sort(function (x, y) { return x.t - y.t; }), ts = L.map(function (i) { return i.t; });
         if (!force && knots.length && ts.length && ts[0] > knots[0].t && ts[ts.length - 1] < knots[knots.length - 1].t) return;
         span = spanFor(cuts, D.groups || [], L, gOf, viewDay);
         var k = knotsFor(ts, span.lo, span.hi, track.offsetWidth); knots = k.knots; total = k.total; lo = k.lo; hi = k.hi;
+        if (smooth && was.knots.length) glideAxis(was);
+    }
+    // After an edit the axis settles into its new layout over a moment instead of jumping: every position is a blend of the old and the new one.
+    var axisGlide = null;
+    function glideAxis(from) {
+        var to = {knots: knots, total: total, lo: lo, hi: hi};
+        axisGlide = {a: from, b: to, t0: performance.now(), ms: 420, id: (axisGlide ? axisGlide.id : 0) + 1};
+        var id = axisGlide.id;
+        function go() { var g = axisGlide; if (!g || g.id !== id || g.busy) return; g.busy = true; drawTrack(); if (axisGlide && axisGlide.id === id) { axisGlide.busy = false; later(go); } }
+        later(go);
+    }
+    function later(fn) { var ran = false; function once() { if (ran) return; ran = true; fn(); } requestAnimationFrame(once); setTimeout(once, 34); }  // the timer covers a tab that is not painting
+    function endGlide() { if (axisGlide) { axisGlide = null; drawTrack(); } }
+    function axisNow() {
+        var g = axisGlide, base = {knots: knots, total: total, lo: lo, hi: hi};
+        if (!g) return base;
+        var p = Math.min(1, (performance.now() - g.t0) / g.ms);
+        if (p >= 1) { axisGlide = null; return base; }
+        var e = 1 - Math.pow(1 - p, 3);
+        return {a: g.a, b: g.b, e: e, knots: g.b.knots, total: g.b.total, lo: g.a.lo + (g.b.lo - g.a.lo) * e, hi: g.a.hi + (g.b.hi - g.a.hi) * e};
     }
     function fracK(K, t) {
+        if (K.a) return (1 - K.e) * fracK(K.a, t) + K.e * fracK(K.b, t);
         var kn = K.knots;
         if (t <= kn[0].t) return 0;
         for (var i = 1; i < kn.length; i++) {
@@ -390,8 +431,11 @@
             a = fracK(c.K, from) * 100; b = fracK(c.K, to) * 100;
         }
         var fill = working ? '<div class="prx-shiftfill ' + cls + '" style="left:calc(' + a + "% + 3px);width:calc(" + (b - a) + '% - 6px)"></div>' : "";
-        return fill + '<div class="prx-shiftbar ' + cls + (working ? "" : " free") + '" data-tip="s:' + n + '" style="left:calc(' + a + "% + 3px);width:calc(" + (b - a) + '% - 6px)"><ion-icon name="' + (m.night ? "moon" : "sunny") + '"></ion-icon>' + esc(shiftName(m) + (shiftTimes(m) ? " \u00b7 " + shiftTimes(m) : "")) + "</div>";
+        return fill + '<div class="prx-shiftbar ' + cls + (working ? "" : " free") + '" data-tip="s:' + n + '" style="left:calc(' + a + "% + 3px);width:calc(" + (b - a) + '% - 6px)">' + (m.night ? ICON_MOON : ICON_SUN) + esc(shiftName(m) + (shiftTimes(m) ? " \u00b7 " + shiftTimes(m) : "")) + "</div>";
     }
+    // plain SVG, not an icon element: the track is redrawn on every frame of a drag or a glide, and icon elements are slow to set up
+    var ICON_SUN = '<svg class="prx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4.2 2.8l2.8 2.8-1.4 1.4-2.8-2.8zM17 16.9l2.8 2.8-1.4 1.4-2.8-2.8zM2.8 19.8L5.6 17l1.4 1.4-2.8 2.8zM16.9 7l2.8-2.8 1.4 1.4L18.3 8.4z"/></svg>';
+    var ICON_MOON = '<svg class="prx-ic" viewBox="0 0 24 24"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5z"/></svg>';
     // hour marks of the 24-hour clock along the axis; a label only where there is room for it
     function ruler(c) {
         var W = c.W || 900, out = "", last = -1e9;
@@ -434,10 +478,38 @@
         });
         return html + bars + handles + labels;
     }
+    // Redraws the track in place: when the new markup has the same shape as what is on screen only the values that changed are written,
+    // so a drag or a glide moves existing elements instead of tearing the whole track down on every frame.
+    function sameShape(a, b) {
+        if (a.childNodes.length !== b.childNodes.length) return false;
+        for (var i = 0; i < a.childNodes.length; i++) {
+            var x = a.childNodes[i], y = b.childNodes[i];
+            if (x.nodeType !== y.nodeType || (x.nodeType === 1 && (x.tagName !== y.tagName || !sameShape(x, y)))) return false;
+        }
+        return true;
+    }
+    function patchNode(a, b) {
+        for (var i = 0; i < a.childNodes.length; i++) {
+            var x = a.childNodes[i], y = b.childNodes[i];
+            if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+            if (x.nodeType !== 1) continue;
+            for (var j = x.attributes.length - 1; j >= 0; j--) if (!y.hasAttribute(x.attributes[j].name)) x.removeAttribute(x.attributes[j].name);
+            for (var k = 0; k < y.attributes.length; k++) { var at = y.attributes[k]; if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value); }
+            patchNode(x, y);
+        }
+    }
+    function morph(el, html) {
+        var tpl = document.createElement("template"); tpl.innerHTML = html;
+        if (sameShape(el, tpl.content)) patchNode(el, tpl.content); else el.innerHTML = html;
+    }
+    function drawTrack(A) {
+        morph(track, trackHtml({A: A || analyze(), K: axisNow(), sel: sel, edited: edited, meta: meta, gof: gOf, day: viewDay, span: span, cuts: cuts, W: track.offsetWidth}));
+    }
     function render() {
         var A = analyze();
-        track.innerHTML = trackHtml({A: A, K: {knots: knots, total: total, lo: lo, hi: hi}, sel: sel, edited: edited, meta: meta, gof: gOf, day: viewDay, span: span, cuts: cuts, W: track.offsetWidth});
+        drawTrack(A);
         renderStats(A); renderInspector(A); renderList(A); renderFoot();
+        document.getElementById("prx-undo").disabled = !undoStack.length; document.getElementById("prx-redo").disabled = !redoStack.length;
     }
 
     function renderStats(A) {
@@ -561,33 +633,49 @@
         return Math.round(unfrac(x / r.width).t / 1000) * 1000;  // always to the second
     }
     track.addEventListener("pointerdown", function (e) {
+        endGlide();
         var h = e.target.closest(".prx-h"), bar = e.target.closest(".prx-bar");
         if (h) {
             var p = get(h.dataset.key); sel = p.key;
             if (p.joined) { e.preventDefault(); render(); return; }
-            drag = {mode: "one", p: p, min: room(p.t, [p]).min, max: room(p.t, [p]).max};
+            drag = {mode: "one", p: p, before: snap(), min: room(p.t, [p]).min, max: room(p.t, [p]).max};
         } else if (bar) {
             var a = get(bar.dataset.a), b = get(bar.dataset.b); sel = a.key;
             if (a.joined || b.joined) { e.preventDefault(); render(); return; }
-            drag = {mode: "bar", a: a, b: b, start: timeAt(e.clientX), at: a.t, bt: b.t, min: room(a.t, [a, b]).min, max: room(b.t, [a, b]).max};
+            drag = {mode: "bar", a: a, b: b, before: snap(), start: timeAt(e.clientX), at: a.t, bt: b.t, min: room(a.t, [a, b]).min, max: room(b.t, [a, b]).max};
         } else { panStart(e); return; }
         e.preventDefault(); render();
     });
     window.addEventListener("pointermove", function (e) {
         if (!drag) return;
-        var t = timeAt(e.clientX);
+        var t = timeAt(e.clientX); drag.moved = true;
         if (drag.mode === "one") drag.p.t = Math.min(Math.max(t, drag.min), drag.max);
         else {
             // a pair moves as one piece and stops against its neighbours
             var d = Math.min(Math.max(t - drag.start, drag.min - drag.at), drag.max - drag.bt);
             drag.a.t = drag.at + d; drag.b.t = drag.bt + d;
         }
-        render();
+        // a drag redraws at most once per frame and only what moves: the track, the numbers and the time box; the list follows on release
+        if (!dragDue) { dragDue = true; later(dragFrame); }
     });
-    window.addEventListener("pointerup", function () { if (drag) { drag = null; fit(true); render(); } });
+    var dragDue = false;
+    function dragFrame() {
+        dragDue = false;
+        if (!drag) return;
+        var A = analyze(), p = sel && get(sel);
+        drawTrack(A); renderStats(A); renderFoot();
+        var box = document.getElementById("prx-time"), note = document.querySelector("#prx-insp .prx-note");
+        if (box && p) box.value = iso(p.t);
+        if (note && p && A.st[p.key]) { note.dataset.st = A.st[p.key]; note.textContent = why(A.st[p.key], p); }
+    }
+    window.addEventListener("pointerup", function () {
+        if (!drag) return;
+        if (drag.moved) { undoStack.push(drag.before); redoStack = []; }
+        drag = null; dragDue = false; fit(true, true); render();
+    });
 
     // ---- pan: drag the empty track sideways, like a map, and the next day is already there beside it ------------------
-    var pan = null, gliding = false, panX = 0, panL = document.getElementById("prx-pan-l"), panR = document.getElementById("prx-pan-r");
+    var tapped = null, pan = null, gliding = false, panX = 0, panL = document.getElementById("prx-pan-l"), panR = document.getElementById("prx-pan-r");
     function neighbour(dir) {
         var i = R.days.findIndex(function (d) { return d.current; });
         do { i += dir; } while (i >= 0 && i < R.days.length && !R.days[i].url);
@@ -630,12 +718,12 @@
     track.addEventListener("pointerenter", function () { dayData(neighbour(-1)); dayData(neighbour(1)); });
     function panStart(e) {
         if (gliding || e.button) return;
-        pan = {x: e.clientX, base: panX, dx: panX, moved: false, v: 0, px: e.clientX, pt: performance.now()};
+        pan = {x: e.clientX, y: e.clientY, base: panX, dx: panX, moved: false, v: 0, px: e.clientX, pt: performance.now()};
         if (!panX) { fillPage(panL, -1); fillPage(panR, 1); }  // pages left beside the track keep what they show
         track.style.transition = "none";
     }
     // pressing on the side pages (or the margin of the box) pans as well, and a plain click on a page opens its day
-    track.parentNode.addEventListener("pointerdown", function (e) { if (!e.target.closest("#prx-track")) panStart(e); });
+    track.parentNode.addEventListener("pointerdown", function (e) { if (e.composedPath().indexOf(track) < 0) panStart(e); });  // the path is read as it was: the track may have been redrawn by now
     window.addEventListener("pointermove", function (e) {
         if (!pan) return;
         var dx = e.clientX - pan.x, now = performance.now(), W = track.offsetWidth;
@@ -668,7 +756,13 @@
         if (!s.moved) {
             var hit = panX > 0 ? [panL, -1] : panX < 0 ? [panR, 1] : null, r = hit && hit[0].getBoundingClientRect(), n = hit && neighbour(hit[1]);
             if (hit && n && s.x >= r.left && s.x <= r.right) settle(-hit[1] * W, 1, function () { openDay(n.url, hit[1], function () { settle(0, 0.5); }, true); });
-            else if (!panX) { sel = null; render(); }
+            else if (!panX) {
+                // two taps close together on the punch row add a punch; the first tap redraws the track, so the browser's own dblclick never arrives
+                var now = performance.now(), tr = track.getBoundingClientRect();
+                if (D.can_add && inRow({clientY: s.y}) && s.x >= tr.left && s.x <= tr.right && tapped && now - tapped.t < 450 && Math.abs(s.x - tapped.x) < 8) { tapped = null; addAt(timeAt(s.x)); return; }
+                tapped = D.can_add && inRow({clientY: s.y}) ? {t: now, x: s.x} : null;
+                sel = null; render();
+            }
             return;
         }
         // it carries on with the momentum it had and comes to rest where it lands, so the box can stay on half of one day
@@ -678,10 +772,6 @@
         if (!nb || Math.abs(ahead) < W * 0.06) settle(0, s.v);
         else if (Math.abs(ahead) > W * 0.88) settle(-dir * W, s.v, function () { openDay(nb.url, dir, function () { settle(0, 0.5); }, true); });
         else settle(ahead, s.v);
-    });
-    track.addEventListener("dblclick", function (e) {
-        if (!D.can_add || e.target.closest(".prx-h") || e.target.closest(".prx-bar") || !inRow(e)) return;
-        addAt(timeAt(e.clientX));
     });
     // the row the punches sit in adds a punch (plus cursor); everywhere else on the track pans (hand cursor)
     function inRow(e) { var y = e.clientY - track.getBoundingClientRect().top; return y >= 68 && y <= 134; }
@@ -730,11 +820,18 @@
         return h;
     }
     function hideTip() { pop.style.display = "none"; popSpec = ""; }
+    // what a double-click here would add: the time under the pointer and the direction the editor would give it
+    function addTip(at) {
+        var prev = live().filter(function (i) { return i.t <= at; }).sort(function (a, b) { return b.t - a.t; })[0], code = prev ? 1 - prev.code : 0;
+        return '<div class="padd"><span>+ ' + esc(T.addAt) + "</span><b>" + esc((code === 0 ? T.checkIn : T.checkOut) + " \u00b7 " + fdt(at)) + "</b><small>" + esc(T.dblAdd) + "</small></div>";
+    }
     track.addEventListener("mousemove", function (e) {
         if (!root.isConnected) { pop.remove(); return; }
-        var t = !drag && !(pan && pan.moved) && e.target.closest("[data-tip]");
-        if (!t) { hideTip(); return; }
-        if (t.dataset.tip !== popSpec) { popSpec = t.dataset.tip; pop.innerHTML = tipFor(popSpec); }
+        var idle = !drag && !(pan && pan.moved), t = idle && e.target.closest("[data-tip]");
+        var addable = idle && !!D.can_add && inRow(e) && !e.target.closest(".prx-h, .prx-bar"), at = addable ? timeAt(e.clientX) : 0;
+        if (!t && !addable) { hideTip(); return; }
+        var key = (t ? t.dataset.tip : "") + (addable ? "+" + at : "");
+        if (key !== popSpec) { popSpec = key; pop.innerHTML = (t ? tipFor(t.dataset.tip) : "") + (addable ? addTip(at) : ""); }
         if (!pop.innerHTML) { hideTip(); return; }
         pop.style.display = "block";
         var w = pop.offsetWidth, h = pop.offsetHeight, x = Math.min(Math.max(8, e.clientX - w / 2), window.innerWidth - w - 8), y = e.clientY - h - 16;
@@ -758,10 +855,10 @@
         return t;
     }
     function addAt(t, code, back) {
-        t = free(t, null, back);
+        remember(); t = free(t, null, back);
         var prev = live().filter(function (i) { return i.t <= t; }).sort(function (a, b) { return b.t - a.t; })[0];
         var p = {key: "n" + (++seq), id: null, code: code === undefined ? (prev ? 1 - prev.code : 0) : code, t: t, o: {code: 0, t: 0}, del: false, isNew: true, source: "", device: "", added: true, canRemove: true};
-        items.push(p); sel = p.key; fit(true); render();
+        items.push(p); sel = p.key; fit(true, true); render();
     }
 
     // ---- inspector / list / footer actions -------------------------------------------------
@@ -772,6 +869,7 @@
         if (!b) return;
         var p = sel && get(sel); if (!p) return;
         var act = b.dataset.act;
+        if (act !== "fix") remember();  // "fix" adds a punch, which remembers for itself
         if (act === "code") p.code = +b.dataset.code;
         else if (act === "del") p.del = true;
         else if (act === "drop") { items.splice(items.indexOf(p), 1); sel = null; }
@@ -786,33 +884,43 @@
         else if (act === "unjoin") { items.splice(items.indexOf(p), 1); sel = null; }
         else if (act === "revert") { p.code = p.o.code; p.t = p.o.t; }
         else if (act === "fix") { if (p.code === 0) addAt(p.t + 1000, 1); else addAt(p.t - 1000, 0, true); return; }
-        fit(true); render();
+        fit(true, true); render();
     });
     root.addEventListener("change", function (e) {
         if (e.target.id !== "prx-time") return;
         var p = sel && get(sel); if (!p || !e.target.value) return;
         var v = e.target.value; if (v.length === 16) v += ":00";
-        p.t = free(parse(v), p); fit(true); render();
+        remember(); p.t = free(parse(v), p); fit(true, true); render();
     });
     document.addEventListener("keydown", function nav(e) {
         if (!document.getElementById("prx")) { document.removeEventListener("keydown", nav); return; }
         var p = sel && get(sel);
         if (!p || p.del || p.joined || e.altKey || e.target.tagName === "INPUT") return;
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            var nowMs = Date.now(); if (nowMs - (nav.last || 0) > 700) remember(); nav.last = nowMs;  // a run of nudges is one step back
             var r = room(p.t, [p]), to = p.t + (e.key === "ArrowLeft" ? -1 : 1) * unit() * (e.shiftKey ? 10 : 1);
-            p.t = Math.min(Math.max(to, r.min), r.max); fit(true); render(); e.preventDefault();
+            p.t = Math.min(Math.max(to, r.min), r.max); fit(true, true); render(); e.preventDefault();
         }
-        else if (e.key === "Delete" && p.canRemove) { if (p.isNew) { items.splice(items.indexOf(p), 1); sel = null; } else p.del = true; render(); }
+        else if ((e.key === "Delete" || e.key === "Backspace") && p.canRemove) { remember(); e.preventDefault(); if (p.isNew) { items.splice(items.indexOf(p), 1); sel = null; } else p.del = true; render(); }
     });
     var addBtn = document.getElementById("prx-add");
     if (addBtn) addBtn.addEventListener("click", function () {
         var L = analyze().L, last = L[L.length - 1];
         addAt(last ? last.t + 1000 : parse(viewDay + "T09:00:00"));
     });
+    document.addEventListener("keydown", function hist(e) {
+        if (!document.getElementById("prx")) { document.removeEventListener("keydown", hist); return; }
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+        var k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey) { undo(); e.preventDefault(); }
+        else if ((k === "z" && e.shiftKey) || k === "y") { redo(); e.preventDefault(); }
+    });
+    document.getElementById("prx-undo").addEventListener("click", undo);
+    document.getElementById("prx-redo").addEventListener("click", redo);
     document.getElementById("prx-reset").addEventListener("click", function () {
-        items = items.filter(function (i) { return !i.isNew && !i.joined; });
+        remember(); items = items.filter(function (i) { return !i.isNew && !i.joined; });
         items.forEach(function (i) { i.del = false; i.move = ""; i.code = i.o.code; i.t = i.o.t; });
-        fit(true); render();
+        fit(true, true); render();
     });
     function save(then) {
         var ops = [];
