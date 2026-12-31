@@ -10,7 +10,6 @@ import functools
 import json
 import logging
 import threading
-import time
 from datetime import datetime, timedelta
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote
