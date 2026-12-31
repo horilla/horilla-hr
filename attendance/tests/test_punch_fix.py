@@ -11,7 +11,8 @@ from attendance.models import PunchFixRequest, PunchLog
 from geofencing.tests.test_legacy_contract import LegacyBase
 from horilla.testkit import make_employee, make_user
 
-DAY = date.today() - timedelta(days=1)
+# two days back: the shift of yesterday may still be running when the tests run at night
+DAY = date.today() - timedelta(days=2)
 FORMAT = "%Y-%m-%dT%H:%M:%S"
 
 

@@ -13,6 +13,9 @@ permission is allowed for anyone; and the caller themselves is allowed exactly
 where the form's own dropdown offers them.
 """
 
+import json
+from datetime import date, timedelta
+
 from django.contrib.auth.models import Permission
 from django.test import TestCase
 from django.urls import reverse
@@ -69,13 +72,6 @@ VIEWS = [
         {},
         "attendance.add_attendanceovertime",
         False,
-    ),
-    (
-        "attendance request",
-        "request-new-attendance",
-        {},
-        "attendance.change_attendance",
-        True,
     ),
     ("leave request", "request-creation", {}, "leave.add_leaverequest", True),
     (
@@ -145,6 +141,27 @@ class EmployeeScopeGateTests(TestCase):
                     self.assertTemplateNotUsed(response, DENIED)
                 else:
                     self.assertTemplateUsed(response, DENIED)
+
+    def test_an_attendance_request_is_never_made_for_a_stranger(self):
+        """The request editor answers for the caller when the named employee is not theirs."""
+        from attendance.models import PunchFixRequest
+
+        day = date.today() - timedelta(days=2)
+        ops = [{"op": "add", "code": 0, "time": f"{day}T09:00:00"}]
+        for named in (self.stranger, self.report):
+            self.client.post(
+                reverse("request-new-attendance"),
+                {
+                    "employee": named.pk,
+                    "day": day.isoformat(),
+                    "ops": json.dumps(ops),
+                    "reason": "Forgot",
+                },
+                **HX,
+            )
+        made = PunchFixRequest._base_manager
+        self.assertFalse(made.filter(employee_id=self.stranger).exists())
+        self.assertTrue(made.filter(employee_id=self.report).exists())
 
     def test_a_holder_of_the_permission_may_name_anyone(self):
         for label, url_name, kwargs, perm, _self in VIEWS:

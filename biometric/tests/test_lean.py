@@ -14,7 +14,8 @@ class LeanStartTests(SimpleTestCase):
             (live_worker, "live_capture"),
             (fetch_scheduler, "biometric_scheduler"),
         ):
-            source = inspect.getsource(module)
+            # the arguments may be written on one line or on several
+            source = " ".join(inspect.getsource(module).split())
             self.assertIn(f'"-m", "biometric.lean", "{command}"', source)
 
     def test_the_entry_point_names_the_command_it_runs(self):

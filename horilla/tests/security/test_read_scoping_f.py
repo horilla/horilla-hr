@@ -14,7 +14,12 @@ import datetime
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
-from attendance.models import Attendance, AttendanceLateComeEarlyOut, AttendanceOverTime
+from attendance.models import (
+    Attendance,
+    AttendanceLateComeEarlyOut,
+    AttendanceOverTime,
+    PunchFixRequest,
+)
 from base.models import (
     PenaltyAccounts,
     RotatingShift,
@@ -144,6 +149,10 @@ class AttendanceReadScope(ReadScopeBase):
         )
 
     def test_att05_individual_tabs(self):
+        # the request tab lists the punch fix requests of the employee
+        PunchFixRequest.objects.create(
+            employee_id=self.report, day=TODAY, reason="Forgot", changes=[]
+        )
         for route in (
             "attendance-request-individual-tab",
             "attendance-overtime-individual-tab",
