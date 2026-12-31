@@ -301,6 +301,74 @@ class AttendanceActivity(HorillaModel):
         return f"{self.employee_id} - {self.attendance_date} - {self.clock_in} - {self.clock_out}"
 
 
+class PunchLog(HorillaModel):
+    """
+    One row per punch, whatever recorded it: the browser, the mobile API, a biometric device,
+    an import or the automatic check out. Rows are written once and never changed.
+    """
+
+    IN, OUT = 0, 1
+    PUNCH_CODES = [(IN, _("Check In")), (OUT, _("Check Out"))]
+    SOURCES = [
+        ("web", _("Web")),
+        ("api", _("Mobile API")),
+        ("biometric", _("Biometric")),
+        ("import", _("Import")),
+        ("auto", _("Automatic Check Out")),
+    ]
+
+    employee_id = models.ForeignKey(
+        Employee,
+        on_delete=models.PROTECT,
+        related_name="punch_logs",
+        verbose_name=_("Employee"),
+    )
+    punch_time = models.DateTimeField(db_index=True, verbose_name=_("Timestamp"))
+    punch_code = models.PositiveSmallIntegerField(
+        choices=PUNCH_CODES, verbose_name=_("Punch Code")
+    )
+    source = models.CharField(
+        max_length=20, choices=SOURCES, default="web", verbose_name=_("Source")
+    )
+    objects = HorillaCompanyManager(
+        related_company_field="employee_id__employee_work_info__company_id"
+    )
+
+    class Meta:
+        """
+        Meta class to add some additional options
+        """
+
+        ordering = ["-punch_time", "-id"]
+        indexes = [models.Index(fields=["employee_id", "punch_time"])]
+
+    def __str__(self):
+        return f"{self.employee_id} {self.get_punch_code_display()} {self.punch_time:%Y-%m-%d %H:%M:%S}"
+
+    @classmethod
+    def record(cls, employee, punch_time, punch_code, source="web"):
+        """
+        Write one punch. A naive time is read in the current time zone.
+
+        Parameters:
+            employee: the Employee who punched.
+            punch_time: when the punch happened.
+            punch_code: PunchLog.IN (0) or PunchLog.OUT (1).
+            source: one of the SOURCES keys.
+
+        Returns:
+            the new PunchLog.
+        """
+        if timezone.is_naive(punch_time):
+            punch_time = timezone.make_aware(punch_time)
+        return cls.objects.create(
+            employee_id=employee,
+            punch_time=punch_time,
+            punch_code=punch_code,
+            source=source,
+        )
+
+
 class BatchAttendance(HorillaModel):
     """
     Batch attendance model

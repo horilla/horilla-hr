@@ -41,6 +41,7 @@ from attendance.models import (
     AttendanceGeneralSetting,
     AttendanceLateComeEarlyOut,
     GraceTime,
+    PunchLog,
 )
 from attendance.views.views import attendance_validate
 from base.context_processors import (
@@ -140,6 +141,18 @@ def late_come(attendance, start_time, end_time, shift):
     return True
 
 
+def log_punch(employee, punch_time, punch_code, source):
+    """
+    Write a PunchLog row; a failure is logged and never stops the punch itself.
+    """
+    try:
+        PunchLog.record(employee, punch_time, punch_code, source)
+    except Exception:
+        logger.exception(
+            "Could not write the punch log for employee_id=%s", employee.pk
+        )
+
+
 def clock_in_attendance_and_activity(
     employee,
     date_today,
@@ -151,7 +164,7 @@ def clock_in_attendance_and_activity(
     start_time,
     end_time,
     in_datetime,
-    location_data=None,
+    source="web",
 ):
     """
     This method is used to create attendance activity or attendance when an employee clocks-in
@@ -195,6 +208,7 @@ def clock_in_attendance_and_activity(
             location_data["timestamp"] if location_data else None
         ),
     )
+    log_punch(employee, in_datetime, PunchLog.IN, source)
     # create attendance if not exist
     attendance = Attendance.objects.filter(
         employee_id=employee, attendance_date=attendance_date
@@ -394,7 +408,7 @@ def clock_in(request):
                 start_time=punch_day["start_time_sec"],
                 end_time=punch_day["end_time_sec"],
                 in_datetime=datetime_now,
-                location_data=location_data,
+                source=getattr(request, "punch_source", "web"),
             )
             # Refresh employee from DB so template re-evaluates is_clocked_in correctly
             employee.refresh_from_db()
@@ -419,7 +433,7 @@ def clock_in(request):
 
 
 def clock_out_attendance_and_activity(
-    employee, date_today, now, out_datetime=None, location_data=None
+    employee, date_today, now, out_datetime=None, source="web"
 ):
     """
     Clock out the attendance and activity
@@ -453,6 +467,7 @@ def clock_out_attendance_and_activity(
             location_data["timestamp"] if location_data else None
         )
         attendance_activity.save()
+        log_punch(employee, out_datetime or timezone.now(), PunchLog.OUT, source)
 
         attendance_activities = attendance_activities.filter(
             attendance_date=attendance_activity.attendance_date
@@ -661,7 +676,7 @@ def clock_out(request):
             date_today=date_today,
             now=now,
             out_datetime=datetime_now,
-            location_data=location_data,
+            source=getattr(request, "punch_source", "web"),
         )
         if attendance:
             early_out_instance = attendance.late_come_early_out.filter(type="early_out")

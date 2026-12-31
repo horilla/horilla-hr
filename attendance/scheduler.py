@@ -56,6 +56,7 @@ def auto_punch_out():
                                 date=date,
                                 time=shift_schedule.auto_punch_out_time,
                                 datetime=combined_datetime,
+                                source="auto",
                             )
                         )
                     except Exception as e:

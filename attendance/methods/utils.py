@@ -842,6 +842,7 @@ class Request:
     - time: The time of the request.
     - path: The path associated with the request (default: "/").
     - session: The session data associated with the request (default: Session with title=None).
+    - punch_source: what made the punch, a PunchLog source (default "biometric").
     """
 
     def __init__(
@@ -850,8 +851,10 @@ class Request:
         date,
         time,
         datetime,
+        source="biometric",
     ) -> None:
         self.user = user
+        self.punch_source = source
         self.path = "/"
         self.session = Session({"title": None})
         self.date = date

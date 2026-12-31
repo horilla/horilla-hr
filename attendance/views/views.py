@@ -1085,6 +1085,7 @@ def process_activity_dicts(activity_dicts):
                         datetime=django_timezone.make_aware(
                             datetime.combine(check_in_date, check_in_time)
                         ),
+                        source="import",
                     )
                 )
             except Exception as e:
@@ -1101,6 +1102,7 @@ def process_activity_dicts(activity_dicts):
                         datetime=django_timezone.make_aware(
                             datetime.combine(check_out_date, check_out_time)
                         ),
+                        source="import",
                     )
                 )
             except Exception as e:

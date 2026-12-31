@@ -265,29 +265,19 @@ class ClockInAPIView(APIView):
                 if request.__dict__.get("time"):
                     now = request.time.strftime("%H:%M")
                 punch_day = clock_in_day(employee, work_info, date_today, now)
-                try:
-                    clock_in_attendance_and_activity(
-                        employee=employee,
-                        date_today=date_today,
-                        attendance_date=punch_day["attendance_date"],
-                        day=punch_day["day"],
-                        now=now,
-                        shift=punch_day["shift"],
-                        minimum_hour=punch_day["minimum_hour"],
-                        start_time=punch_day["start_time_sec"],
-                        end_time=punch_day["end_time_sec"],
-                        in_datetime=datetime_now,
-                        location_data=location_data,
-                    )
-                except ValidationError as exc:
-                    detail = (
-                        exc.message_dict
-                        if hasattr(exc, "message_dict")
-                        else exc.messages
-                    )
-                    return Response(
-                        {"error": detail}, status=status.HTTP_400_BAD_REQUEST
-                    )
+                clock_in_attendance_and_activity(
+                    employee=employee,
+                    date_today=date_today,
+                    attendance_date=punch_day["attendance_date"],
+                    day=punch_day["day"],
+                    now=now,
+                    shift=punch_day["shift"],
+                    minimum_hour=punch_day["minimum_hour"],
+                    start_time=punch_day["start_time_sec"],
+                    end_time=punch_day["end_time_sec"],
+                    in_datetime=datetime_now,
+                    source="api",
+                )
                 return Response({"message": "Clocked-In"}, status=200)
             return Response(
                 {
@@ -334,11 +324,14 @@ class ClockOutAPIView(APIView):
             current_datetime = datetime.now()
 
             try:
-                req = Request(
-                    user=request.user,
-                    date=current_date,
-                    time=current_time,
-                    datetime=current_datetime,
+                clock_out(
+                    Request(
+                        user=request.user,
+                        date=current_date,
+                        time=current_time,
+                        datetime=current_datetime,
+                        source="api",
+                    )
                 )
                 req.location_data = location_data
                 clock_out(req)

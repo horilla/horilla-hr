@@ -14,12 +14,14 @@ from .models import (
     AttendanceRequestComment,
     AttendanceValidationCondition,
     GraceTime,
+    PunchLog,
     WorkRecords,
 )
 
 # Register your models here.
 admin.site.register(Attendance)
 admin.site.register(AttendanceActivity)
+admin.site.register(PunchLog)
 admin.site.register(AttendanceOverTime)
 admin.site.register(AttendanceLateComeEarlyOut)
 admin.site.register(AttendanceValidationCondition)
