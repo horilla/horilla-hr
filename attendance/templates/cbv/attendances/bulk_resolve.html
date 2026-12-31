@@ -131,12 +131,12 @@
     .brz-cmp-row--now .brz-cmp-name em { font-style: normal; font-weight: 700; font-size: .74rem; color: #667085; text-transform: uppercase; letter-spacing: .04em; }
     .brz-cmp-pick { border: 1.5px solid #eaecf0; cursor: pointer; background: #fff; }
     .brz-cmp-pick:hover { border-color: #cfd2da; }
-    .brz-cmp-pick:has(input:checked) { border-color: var(--c, var(--primary-600, #e54f38)); background: color-mix(in srgb, var(--c, var(--primary-600, #e54f38)) 6%, #fff); }
+    .brz-cmp-pick:has(input[type="radio"]:checked) { border-color: var(--c, var(--primary-600, #e54f38)); background: color-mix(in srgb, var(--c, var(--primary-600, #e54f38)) 6%, #fff); }
     .brz-cmp-name { display: flex; align-items: center; gap: .6rem; min-width: 0; }
     .brz-cmp-pick { position: relative; }
     .brz-cmp-name input[type="radio"] { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }  /* kept inside its own row: a hidden input far away would scroll the dialog when it is focused */
     .brz-radio { flex: 0 0 auto; width: 16px; height: 16px; border: 2px solid #d0d5dd; border-radius: 50%; background: #fff; }
-    .brz-cmp-pick:has(input:checked) .brz-radio { border-color: var(--c, var(--primary-600, #e54f38)); background: radial-gradient(var(--c, var(--primary-600, #e54f38)) 45%, #fff 50%); }
+    .brz-cmp-pick:has(input[type="radio"]:checked) .brz-radio { border-color: var(--c, var(--primary-600, #e54f38)); background: radial-gradient(var(--c, var(--primary-600, #e54f38)) 45%, #fff 50%); }
     .brz-cmp-name b { display: block; font-size: .82rem; color: #101828; line-height: 1.2; }
     .brz-cmp-name small { display: block; font-size: .7rem; color: #667085; line-height: 1.25; margin-top: .1rem; }
     .brz-cmp-txt { font-size: .72rem; color: #475467; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -180,17 +180,19 @@
     .brz.htmx-request .brz-foot button, .brz.htmx-request .brz-steps button { pointer-events: none; opacity: .55; }
     .brz-loading b { color: #101828; font-size: .95rem; }
     .brz-loading span { color: #667085; font-size: .8rem; max-width: 380px; }
-    .brz-progress { position: relative; width: min(420px, 80%); height: 10px; border-radius: 999px; background: #eceef2; overflow: hidden; }
-    .brz-progress > i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, var(--primary-600, #e54f38), #f79009); transition: width .5s ease; }
+    .brz-progress { position: relative; width: min(420px, 80%); height: 12px; border-radius: 999px; background: #f2f4f7; box-shadow: inset 0 1px 2px rgba(16,24,40,.08); overflow: hidden; }
+    .brz-progress > i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: linear-gradient(90deg, var(--primary-600, #e54f38), color-mix(in srgb, var(--primary-600, #e54f38) 65%, #f79009)); transition: width .5s ease; }
     .brz-progress > i::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-100%); animation: brzshine 1.1s linear infinite; }
     @keyframes brzshine { to { transform: translateX(100%); } }
     .brz-progress--wait > i { width: 38%; animation: brzslide 1.15s ease-in-out infinite; }
     @keyframes brzslide { 0% { left: -40%; } 100% { left: 102%; } }
-    .brz-working { text-align: center; padding: 2.2rem 1rem; }
-    .brz-working h3 { margin: 0 0 .9rem; font-size: 1.1rem; color: #101828; }
-    .brz-working .brz-progress { margin: 0 auto; height: 14px; }
-    .brz-working .brz-big { margin-top: .8rem; font-size: 2rem; font-weight: 700; color: #101828; font-variant-numeric: tabular-nums; }
-    .brz-working p { margin: .2rem 0 0; color: #667085; }
+    .brz-working { max-width: 640px; margin: 1.6rem auto; padding: 1.3rem 1.5rem 1.2rem; border: 1px solid #eaecf0; border-radius: 14px; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.04); }
+    .brz-working-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .8rem; }
+    .brz-working h3 { margin: 0; font-size: .98rem; color: #101828; }
+    .brz-working .brz-progress { width: 100%; }
+    .brz-working .brz-big { font-size: .95rem; font-weight: 700; color: var(--primary-600, #e54f38); background: color-mix(in srgb, var(--primary-600, #e54f38) 10%, #fff); border-radius: 999px; padding: .15rem .7rem; font-variant-numeric: tabular-nums; }
+    .brz-working p { margin: .7rem 0 0; color: #475467; font-size: .82rem; }
+    .brz-working .brz-working-note { margin-top: .9rem; padding-top: .8rem; border-top: 1px dashed #eaecf0; font-size: .76rem; color: #98a2b3; }
 
     /* the check: one row per day, now above after */
     .brz-link { border: 0; background: none; color: var(--primary-600, #e54f38); font-weight: 600; font-size: .78rem; cursor: pointer; padding: 0; }
@@ -821,11 +823,10 @@
         {% elif step == "working" %}
             <div class="brz-body">
                 <div class="brz-working" hx-post="{% url 'bulk-resolve-attendance' %}" hx-trigger="load delay:1s" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-indicator="none" hx-vals='{"step": "progress", "token": "{{ token }}"}'>
-                    <h3>{% trans "Fixing The Days" %}</h3>
+                    <div class="brz-working-row"><h3>{% trans "Fixing The Days" %}</h3><span class="brz-big">{{ percent }}%</span></div>
                     <div class="brz-progress"><i style="width:{{ percent }}%"></i></div>
-                    <div class="brz-big">{{ percent }}%</div>
                     <p>{% blocktrans with a=processed b=total_rows %}{{ a }} Of {{ b }} Days Done{% endblocktrans %}</p>
-                    <p style="font-size:.76rem;color:#98a2b3;margin-top:.8rem">{% trans "You can close this window, the work carries on and the list updates when you open it again." %}</p>
+                    <p class="brz-working-note">{% trans "You Can Close This Window, The Work Carries On And The List Updates When You Open It Again." %}</p>
                 </div>
             </div>
             <div class="brz-foot">

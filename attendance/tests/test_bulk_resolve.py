@@ -311,6 +311,11 @@ class ApplyTests(BulkBase):
         options = engine.Options({"use_touched": "1", "use_duplicate": "1"})
         stale = engine.plan(attendance, options)["fp"]
         PunchLog.record(self.worker, at(17, 30), PunchLog.OUT, source="web")
+        from attendance.methods.punch_pairing import pair_employee
+
+        pair_employee(
+            self.worker, attendance=True
+        )  # a live punch is paired at once, which is what puts it in the day
         _token, done, skipped = engine.run(
             mock.Mock(user=self.admin),
             [attendance],
@@ -470,92 +475,46 @@ class CustomTests(BulkBase):
 
 
 class OpenEarlierDayTests(BulkBase):
-    """A check in left open on an earlier day meets the next day's first check in, so the two days are fixed together."""
+    """A check in left open on an earlier day is that day's own conflict: this day reads as the editor shows it."""
 
     def setUp(self):
         super().setUp()
-        from attendance.methods.punch_pairing import pair_employee
-
         PunchLog.record(
             self.worker, at(10, 0) - timedelta(days=3), PunchLog.IN, source="web"
         )
-        self.later = self.day((0, 9, 30), (0, 16, 0))  # two check ins: a direction case
-        pair_employee(self.worker, attendance=True)
-        self.earlier = Attendance.objects.get(
-            employee_id=self.worker, attendance_date=DAY - timedelta(days=3)
-        )
-        self.times = {
-            "strategy_direction": "custom",
-            "custom_in_direction": "08:30",
-            "custom_out_direction": "17:30",
-            "strategy_missed_out": "shift_end",
-        }
 
-    def options(self):
-        return engine.Options(
-            {
-                "use_touched": "1",
-                **{f"use_{c}": "1" for c in engine.CASES},
-                **self.times,
-            }
-        )
-
-    def test_the_later_day_alone_says_the_earlier_day_has_to_be_fixed_first(self):
-        row = engine.plan(self.later, self.options())
-        self.assertFalse(row["ok"])
-        self.assertIn("Earlier Day", str(row["reason"]))
-
-    def test_planned_together_both_days_can_be_fixed(self):
-        rows = {
-            r["id"]: r
-            for r in engine.plan_all([self.later, self.earlier], self.options())
-        }
-        self.assertTrue(rows[self.earlier.pk]["ok"])
+    def test_the_first_check_out_is_not_paired_with_the_check_in_of_the_earlier_day(
+        self,
+    ):
+        attendance = self.day((1, 12, 37), (1, 16, 36), (0, 16, 38), (1, 16, 56))
+        figures = engine.totals(engine.punches_with(self.worker, DAY), DAY)
         self.assertEqual(
-            (rows[self.later.pk]["ok"], rows[self.later.pk]["after"]),
-            (True, "08:30 In · 17:30 Out"),
+            (figures["pairs"], figures["conflicts"], str(figures["worked"])),
+            (1, 2, "0:18:00"),
         )
-
-    def test_the_earlier_day_not_being_fixed_keeps_the_later_one_blocked(self):
-        options = engine.Options(
-            {"use_touched": "1", "use_direction": "1", **self.times}
-        )
-        rows = {
-            r["id"]: r for r in engine.plan_all([self.later, self.earlier], options)
-        }
-        self.assertFalse(rows[self.earlier.pk]["ok"])
-        self.assertFalse(rows[self.later.pk]["ok"])
-
-    def test_a_run_applies_the_earlier_day_first_and_the_later_day_follows(self):
-        options = self.options()
-        rows = engine.plan_all([self.later, self.earlier], options)
-        prints = {r["id"]: r["fp"] for r in rows}
-        _token, done, skipped = engine.run(
-            mock.Mock(user=self.admin),
-            [self.earlier, self.later],
-            {self.earlier.pk, self.later.pk},
-            prints,
-            options,
-        )
-        self.assertEqual((len(done), skipped), (2, []))
+        before = engine.plan(attendance, engine.Options({"use_touched": "1"}))["bars"][
+            "before"
+        ]
         self.assertEqual(
-            Attendance.objects.get(pk=self.later.pk).attendance_clock_in, time(8, 30)
+            [(s["in"], s["out"]) for s in before["spans"]], [("16:38", "16:56")]
         )
 
-    def test_the_preview_step_lists_both_days_as_ready(self):
-        self.login(self.admin)
-        data = {
-            "step": "preview",
-            "ids": json.dumps([self.later.pk, self.earlier.pk]),
-            "use_touched": "1",
-            "use_direction": "1",
-            "use_missed_out": "1",
-            **self.times,
-        }
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"), data, HTTP_HX_REQUEST="true"
+    def test_the_details_timeline_agrees(self):
+        from attendance.methods.punch_fix_summary import canvas
+
+        self.day((1, 12, 37), (1, 16, 36), (0, 16, 38), (1, 16, 56))
+        shown = canvas(self.worker, DAY)
+        self.assertEqual((len(shown["pairs"]), shown["conflicts"]), (1, 2))
+
+    def test_typed_times_fix_a_day_that_follows_an_open_check_in(self):
+        attendance = self.day((0, 10, 46), (0, 16, 22))
+        row = self.row(
+            attendance,
+            strategy_direction="custom",
+            custom_in_direction="08:30",
+            custom_out_direction="17:30",
         )
-        self.assertEqual(len(page.context["ready"]), 2)
+        self.assertEqual((row["ok"], row["after"]), (True, "08:30 In · 17:30 Out"))
 
 
 class DragTests(BulkBase):

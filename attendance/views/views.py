@@ -1446,24 +1446,11 @@ def _punch_timeline(
             employee_id=employee, attendance_date=day, punch_locked=True
         ).exists()
     )
-    of_day = PunchLog.objects.filter(employee_id=employee, punch_time__date=day)
-    if attendance is not None:
-        linked = PunchLog.objects.filter(
-            employee_id=employee, activity__attendance_date=attendance.attendance_date
-        )
-        if linked.exists():
-            of_day = linked
-    # a pair that crosses midnight has its other half on the neighbouring day: bring it in
-    mates = {a for a in of_day.values_list("activity_id", flat=True) if a}
+    from attendance.methods.punch_fix_summary import day_punches
+
     punches = list(
-        PunchLog.objects.filter(
-            Q(pk__in=of_day.values("pk"))
-            | Q(employee_id=employee, activity_id__in=mates)
-        )
-        .distinct()
-        .select_related("device")
-        .order_by("punch_time", "id")
-    )
+        day_punches(employee, day).select_related("device")
+    )  # the same punches Bulk Resolve, the details and the request figures read
     from attendance.methods.shift_window import window_anchors, window_layout
 
     can_delete = request.user.has_perm("attendance.delete_punchlog")

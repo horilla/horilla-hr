@@ -372,23 +372,35 @@ function bulkResolveTabAttendance() {
     if (!document.getElementById("brzShellStyle")) {
         $("head").append(
             '<style id="brzShellStyle">' +
-                ".brz-shell{padding:3rem 2rem;text-align:center}" +
-                ".brz-shell-title{font-size:1.05rem;font-weight:700;color:#101828;margin-bottom:1rem}" +
-                ".brz-shell-track{position:relative;width:min(440px,80%);height:12px;margin:0 auto;border-radius:999px;background:#eceef2;overflow:hidden}" +
-                ".brz-shell-fill{position:absolute;inset:0 auto 0 0;width:2%;border-radius:999px;background:linear-gradient(90deg,#e54f38,#f79009);transition:width .4s ease}" +
+                "#genericModalBody:has(.brz-shell){max-width:1000px;width:94vw}" +
+                ".brz-shell-head{display:flex;align-items:center;gap:.8rem;padding:.9rem 1.3rem;border-bottom:1px solid #eaecf0}" +
+                ".brz-shell-ico{width:40px;height:40px;border-radius:12px;display:grid;place-items:center;font-size:21px;color:var(--primary-600,#e54f38);background:color-mix(in srgb,var(--primary-600,#e54f38) 12%,#fff)}" +
+                ".brz-shell-h{font-size:1.08rem;font-weight:700;color:#101828;line-height:1.3}" +
+                ".brz-shell-s{font-size:.78rem;color:#667085}" +
+                ".brz-shell-body{max-width:640px;margin:2rem auto 2.4rem;padding:1.3rem 1.5rem 1.2rem;border:1px solid #eaecf0;border-radius:14px;background:#fff;box-shadow:0 1px 2px rgba(16,24,40,.04)}" +
+                ".brz-shell-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.8rem}" +
+                ".brz-shell-title{font-size:.98rem;font-weight:700;color:#101828}" +
+                ".brz-shell-pct{font-size:.95rem;font-weight:700;color:var(--primary-600,#e54f38);background:color-mix(in srgb,var(--primary-600,#e54f38) 10%,#fff);border-radius:999px;padding:.15rem .7rem;font-variant-numeric:tabular-nums}" +
+                ".brz-shell-track{position:relative;height:12px;border-radius:999px;background:#f2f4f7;box-shadow:inset 0 1px 2px rgba(16,24,40,.08);overflow:hidden}" +
+                ".brz-shell-fill{position:absolute;inset:0 auto 0 0;width:2%;border-radius:999px;background:linear-gradient(90deg,var(--primary-600,#e54f38),color-mix(in srgb,var(--primary-600,#e54f38) 65%,#f79009));transition:width .4s ease}" +
                 ".brz-shell-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:brzshell 1.1s linear infinite}" +
                 "@keyframes brzshell{to{transform:translateX(100%)}}" +
-                ".brz-shell-pct{margin-top:.7rem;font-size:1.6rem;font-weight:700;color:#101828;font-variant-numeric:tabular-nums}" +
-                ".brz-shell-note{margin-top:.2rem;color:#667085;font-size:.85rem}" +
+                ".brz-shell-note{margin-top:.7rem;color:#475467;font-size:.82rem}" +
                 "</style>"
         );
     }
     $("#genericModalBody").html(
-        '<div class="brz-shell"><div class="brz-shell-title">' +
+        '<div class="brz-shell"><div class="brz-shell-head"><div class="brz-shell-ico"><ion-icon name="build-outline"></ion-icon></div><div><div class="brz-shell-h">' +
+            gettext("Fix Attendance Problems") +
+            '</div><div class="brz-shell-s">' +
+            ids.length +
+            " " +
+            (ids.length === 1 ? gettext("Day Selected") : gettext("Days Selected")) +
+            '</div></div></div><div class="brz-shell-body"><div class="brz-shell-row"><span class="brz-shell-title">' +
             gettext("Reading The Punches Of The Selected Days") +
-            '</div><div class="brz-shell-track"><div class="brz-shell-fill" id="brzShellFill"></div></div><div class="brz-shell-pct" id="brzShellPct">0%</div><div class="brz-shell-note" id="brzShellNote">' +
-            gettext("A large selection can take a little while.") +
-            "</div></div>"
+            '</span><span class="brz-shell-pct" id="brzShellPct">0%</span></div><div class="brz-shell-track"><div class="brz-shell-fill" id="brzShellFill"></div></div><div class="brz-shell-note" id="brzShellNote">' +
+            gettext("A Large Selection Can Take A Little While.") +
+            "</div></div></div>"
     );
     $("#genericModal").addClass("oh-modal--show");
     // the server cannot report how far the reading is, so the bar eases toward 95% at the pace of about 8 ms a day

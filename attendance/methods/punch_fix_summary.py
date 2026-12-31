@@ -2,6 +2,7 @@
 
 from datetime import datetime, time, timedelta
 
+from django.db.models import Q
 from django.utils import timezone
 
 from attendance.models import PunchLog
@@ -13,16 +14,38 @@ def _local(moment):
     return timezone.localtime(moment).replace(tzinfo=None)
 
 
-def punches_with(employee, day, ops=None, carried=True):
-    """The day's punches as (code, naive local time), with the edits (add, update, delete, assign) applied; ``carried=False`` leaves out a check in left open the day before."""
-    start = datetime.combine(day, time.min)
-    stop = start + timedelta(days=1)
-    lo, hi = (timezone.make_aware(m) for m in (start, stop))
-    rows = {
-        p.pk: [p.punch_code, _local(p.punch_time)]
-        for p in PunchLog.objects.filter(
-            employee_id=employee, punch_time__gte=lo, punch_time__lt=hi
+def day_punches(employee, day):
+    """
+    The punches of one attendance day, as the timeline editor shows them: the ones its activity was paired from
+    (its shift window), else the ones of the calendar day, with the other half of any pair that crosses midnight.
+    A check in left open on an earlier day is not part of it: that day has its own conflict.
+    """
+    start = timezone.make_aware(datetime.combine(day, time.min))
+    of_day = PunchLog.objects.filter(
+        employee_id=employee,
+        punch_time__gte=start,
+        punch_time__lt=start + timedelta(days=1),
+    )
+    linked = PunchLog.objects.filter(
+        employee_id=employee, activity__attendance_date=day
+    )
+    if linked.exists():
+        of_day = linked
+    mates = {a for a in of_day.values_list("activity_id", flat=True) if a}
+    return (
+        PunchLog.objects.filter(
+            Q(pk__in=of_day.values("pk"))
+            | Q(employee_id=employee, activity_id__in=mates)
         )
+        .distinct()
+        .order_by("punch_time", "id")
+    )
+
+
+def punches_with(employee, day, ops=None):
+    """The day's punches as (code, naive local time), with the edits (add, update, delete, assign) applied."""
+    rows = {
+        p.pk: [p.punch_code, _local(p.punch_time)] for p in day_punches(employee, day)
     }
     extra = []
     for op in ops or []:
@@ -33,23 +56,12 @@ def punches_with(employee, day, ops=None, carried=True):
             rows[pk] = [op["code"], datetime.strptime(op["time"], FORMAT)]
         elif kind in ("delete", "assign"):
             rows.pop(pk, None)
-    found = sorted(list(rows.values()) + extra, key=lambda r: r[1])
-    before = (
-        PunchLog.objects.filter(employee_id=employee, punch_time__lt=lo)
-        .order_by("-punch_time")
-        .first()
-    )
-    if (
-        carried and before is not None and before.punch_code == PunchLog.IN
-    ):  # a check in left open from the day before
-        found.insert(0, [PunchLog.IN, _local(before.punch_time), True])
-    return found
+    return sorted(list(rows.values()) + extra, key=lambda r: r[1])
 
 
 def totals(found, day):
     """Pairs the punches in order; a check in followed by a check in, or a lone check out, is a conflict."""
     pairs, bad, waiting, stray = [], 0, None, []
-    midnight = datetime.combine(day, time.min)
     for row in found:
         if row[0] == PunchLog.IN:
             if waiting is not None:
@@ -57,7 +69,7 @@ def totals(found, day):
                 stray.append(waiting[1])
             waiting = row
         elif waiting is not None:
-            pairs.append((max(waiting[1], midnight), row[1]))
+            pairs.append((waiting[1], row[1]))
             waiting = None
         else:
             bad += 1
@@ -80,7 +92,7 @@ def totals(found, day):
         "away": away,
         "pairs": len(pairs),
         "spans": pairs,
-        "opens": [max(waiting[1], midnight)] if waiting is not None else [],
+        "opens": [waiting[1]] if waiting is not None else [],
         "conflicts": bad,
         "stray": stray,
         "open": waiting is not None,

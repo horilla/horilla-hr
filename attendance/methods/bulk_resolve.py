@@ -20,6 +20,7 @@ from django.utils.translation import gettext_lazy as _
 
 from attendance.methods.punch_fix_summary import (
     FORMAT,
+    day_punches,
     hms,
     punches_with,
     required_hours,
@@ -279,13 +280,9 @@ def _flip_one(body, strays):
     return None
 
 
-def fingerprint(punches, carried):
-    """A short hash of the punches a plan was made from, to see at apply time that they have not moved; the day before matters only when its open check in is closed by this day's first check out."""
-    pairs_with_before = carried and bool(punches) and punches[0].code == PunchLog.OUT
-    text = (
-        "|".join(f"{p.pk}:{p.code}:{p.stamp()}" for p in punches)
-        + f"#{int(pairs_with_before)}"
-    )
+def fingerprint(punches):
+    """A short hash of the punches a plan was made from, to see at apply time that they have not moved."""
+    text = "|".join(f"{p.pk}:{p.code}:{p.stamp()}" for p in punches)
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
 
@@ -318,20 +315,10 @@ def _shift(employee, day):
 def _day_state(attendance, options, now):
     """The day's punches sorted into a case, with what the fix would need (shift, repeated taps, the odd punch)."""
     employee, day = attendance.employee_id, attendance.attendance_date
-    low = timezone.make_aware(datetime.combine(day, time.min))
-    high = low + timedelta(days=1)
     punches = [
         _Punch(p.pk, p.punch_code, _local(p.punch_time))
-        for p in PunchLog.objects.filter(
-            employee_id=employee, punch_time__gte=low, punch_time__lt=high
-        ).order_by("punch_time", "pk")
-    ]
-    before = (
-        PunchLog.objects.filter(employee_id=employee, punch_time__lt=low)
-        .order_by("-punch_time")
-        .first()
-    )
-    carried = before is not None and before.punch_code == PunchLog.IN
+        for p in day_punches(employee, day)
+    ]  # the same punches the editor shows
     name, start, end, minimum = _shift(employee, day)
     start_at = datetime.combine(day, start) if start else None
     end_at = None
@@ -343,8 +330,6 @@ def _day_state(attendance, options, now):
         "employee": employee,
         "day": day,
         "punches": punches,
-        "carried": carried,
-        "before_day": _local(before.punch_time).date() if carried else None,
         "shift": name,
         "start_at": start_at,
         "end_at": end_at,
@@ -370,9 +355,7 @@ def _day_state(attendance, options, now):
                 kept.append(p)
         else:
             kept.append(p)
-    body = (
-        kept[1:] if carried and kept and kept[0].code == PunchLog.OUT else kept
-    )  # that check out pairs with the day before
+    body = kept
     state["kept"], state["body"] = kept, body
     _pairs, strays, waiting = _pair(body)
     state["waiting"] = waiting
@@ -414,13 +397,8 @@ def _edges(state, ops, assumed):
     """The edits and assumed times once only the day's first check in and last check out are kept; unchanged when there is no such pair."""
     gone = {op["id"] for op in ops if op["op"] == "delete"}
     moved = {op["id"]: op for op in ops if op["op"] == "update"}
-    carried = (
-        state["carried"]
-        and state["punches"]
-        and state["punches"][0].code == PunchLog.OUT
-    )  # that one closes the day before
     sim = []
-    for p in state["punches"][1 if carried else 0 :]:
+    for p in state["punches"]:
         if p.pk not in gone:
             sim.append((p.pk, moved[p.pk]["code"] if p.pk in moved else p.code, p.time))
     for op in ops:
@@ -454,16 +432,9 @@ def _sim(state, ops):
     """The day's punches as (id, code, time) once the edits are applied, in time order; an added punch has no id."""
     gone = {op["id"] for op in ops if op["op"] == "delete"}
     moved = {op["id"]: op for op in ops if op["op"] == "update"}
-    skip = (
-        1
-        if state["carried"]
-        and state["punches"]
-        and state["punches"][0].code == PunchLog.OUT
-        else 0
-    )  # that one closes the day before
     sim = [
         (p.pk, moved[p.pk]["code"] if p.pk in moved else p.code, p.time)
-        for p in state["punches"][skip:]
+        for p in state["punches"]
         if p.pk not in gone
     ]
     sim += [
@@ -550,14 +521,7 @@ def _custom_ops(state, custom, pause=False):
     if not given_in and not given_out:
         return [], [], NEED_TIMES
     day = state["day"]
-    skip = (
-        1
-        if state["carried"]
-        and state["punches"]
-        and state["punches"][0].code == PunchLog.OUT
-        else 0
-    )  # that check out closes the day before
-    body = state["punches"][skip:]
+    body = state["punches"]
     keep_in = keep_out = None
     if given_in:
         at_in = datetime.combine(day, given_in)
@@ -666,7 +630,7 @@ def _strategy_ops(state, case, strategy):
 
 
 def _times(found):
-    """The day's punches as text, with the ones carried from the day before left out."""
+    """The day's punches as text."""
     return (
         " · ".join(
             f"{row[1]:%H:%M} {'In' if row[0] == PunchLog.IN else 'Out'}"
@@ -809,30 +773,8 @@ def shared_bars(rows):
     return rows
 
 
-def plan_all(attendances, options, now=None, edits=None):
-    """The plan of each attendance, in the order given; a day whose earlier open check in is closed by another planned day of the same person is planned as if that day were already fixed."""
-    settled, rows = set(), {}
-    for attendance in sorted(attendances, key=lambda a: (a.attendance_date, a.pk)):
-        row = plan(
-            attendance,
-            options,
-            now,
-            edit=(edits or {}).get(attendance.pk),
-            settled=settled,
-        )
-        if row["ok"]:
-            settled.add((attendance.employee_id.pk, attendance.attendance_date))
-        rows[attendance.pk] = row
-    return [rows[a.pk] for a in attendances]
-
-
-def everyone_settled(attendances):
-    """Every (person, day) of these attendances, for a sample that assumes the earlier days of the run are fixed."""
-    return {(a.employee_id.pk, a.attendance_date) for a in attendances}
-
-
-def plan(attendance, options, now=None, edit=None, settled=None):
-    """What bulk resolve would do to one attendance: its case, the edits, the day after them and any warnings. ``edit`` moves its check ins and outs; ``settled`` holds the (person, day) pairs already planned to be fixed."""
+def plan(attendance, options, now=None, edit=None):
+    """What bulk resolve would do to one attendance: its case, the edits, the day after them and any warnings. ``edit`` moves its check ins and outs."""
     now = now or timezone.localtime().replace(tzinfo=None)
     state = _day_state(attendance, options, now)
     case = state["case"]
@@ -870,7 +812,7 @@ def plan(attendance, options, now=None, edit=None, settled=None):
         "worked": "",
         "status": "",
         "status_label": "",
-        "fp": fingerprint(state["punches"], state["carried"]),
+        "fp": fingerprint(state["punches"]),
         "ok": False,
         "reason": "",
         "warnings": [],
@@ -905,20 +847,7 @@ def plan(attendance, options, now=None, edit=None, settled=None):
         if why:
             row["reason"] = why
             return row
-    first_is_out = bool(state["punches"]) and state["punches"][0].code == PunchLog.OUT
-    open_before = (
-        state["carried"] and not first_is_out
-    )  # a check in left open the day before, which this day's first check in would meet
-    closed_before = open_before and (
-        attendance.employee_id.pk,
-        state["before_day"],
-    ) in (settled or ())
-    found = punches_with(
-        attendance.employee_id,
-        attendance.attendance_date,
-        ops,
-        carried=not closed_before,
-    )
+    found = punches_with(attendance.employee_id, attendance.attendance_date, ops)
     figures = totals(found, attendance.attendance_date)
     row.update(
         ops=ops, assumed=assumed, after=_times(found), worked=hms(figures["worked"])
@@ -939,23 +868,7 @@ def plan(attendance, options, now=None, edit=None, settled=None):
     row["figs"]["after"] = figures
     row["grip"] = _grip(found, figures, row["bars"], attendance.attendance_date)
     if figures["conflicts"] or figures["open"]:
-        alone = (
-            totals(
-                punches_with(
-                    attendance.employee_id,
-                    attendance.attendance_date,
-                    ops,
-                    carried=False,
-                ),
-                attendance.attendance_date,
-            )
-            if open_before
-            else None
-        )
-        if alone and not alone["conflicts"] and not alone["open"]:
-            row["reason"] = _("An Earlier Day Has An Open Check In, Fix That Day First")
-        else:
-            row["reason"] = _("The Day Would Still Be In Conflict")
+        row["reason"] = _("The Day Would Still Be In Conflict")
         return row
     status, note = judge(
         options,

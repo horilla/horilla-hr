@@ -1123,6 +1123,9 @@ class CombineAcrossTheWindowTests(LegacyBase):
         moved = timezone.make_aware(
             datetime.combine(self.sunday, time(15, 30))
         ).strftime("%Y-%m-%dT%H:%M:%S")
+        opening = datetime.combine(self.sunday, time(14, 30)).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )  # the day's own check in, so it is no longer in conflict
         self.post(
             [
                 {
@@ -1130,7 +1133,8 @@ class CombineAcrossTheWindowTests(LegacyBase):
                     "id": self.checkout.pk,
                     "code": PunchLog.OUT,
                     "time": moved,
-                }
+                },
+                {"op": "add", "code": PunchLog.IN, "time": opening},
             ]
         )
         self.assertIsNone(PunchLog.objects.get(pk=self.checkout.pk).assigned_day)

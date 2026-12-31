@@ -196,7 +196,7 @@ def bulk_resolve(request):
 
     planned = None
     if step == "preview":
-        planned = engine.plan_all(allowed, options)
+        planned = [engine.plan(a, options) for a in allowed]
         missing = {r["case"] for r in planned if r["reason"] == engine.NEED_TIMES}
         if (
             missing
@@ -217,9 +217,6 @@ def bulk_resolve(request):
                 **{f"use_{case}": "1" for case in engine.CASES},
             }
         )
-        assumed_fixed = engine.everyone_settled(
-            allowed
-        )  # a sample shows the day as if the earlier days of the run were already fixed
         groups = [
             {
                 "case": case,
@@ -227,10 +224,7 @@ def bulk_resolve(request):
                 "label": engine.LABELS[case],
                 "help": engine.HELP[case],
                 "count": len(states[case]),
-                "samples": [
-                    engine.plan(a, probe, settled=assumed_fixed)
-                    for a in states[case][:SAMPLES]
-                ],
+                "samples": [engine.plan(a, probe) for a in states[case][:SAMPLES]],
                 "more": max(0, len(states[case]) - SAMPLES),
                 "fix": (
                     dict(engine.STRATEGIES[case]).get(options.strategy[case])
@@ -262,7 +256,6 @@ def bulk_resolve(request):
             "use_touched": "1",
             **{f"use_{case}": "1" for case in engine.CASES},
         }
-        assumed_fixed = engine.everyone_settled(allowed)
 
         def groups():
             for case in engine.CASES:
@@ -289,7 +282,6 @@ def bulk_resolve(request):
                                     f"strategy_{case}": value,
                                 }
                             ),
-                            settled=assumed_fixed,
                         )
                         for value, _label in values
                     ]
