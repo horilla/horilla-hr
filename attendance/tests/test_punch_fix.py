@@ -360,6 +360,7 @@ class ReviewTests(PunchFixBase):
         )
         self.assertContains(page, reverse("punch-fix-attendance", args=[own.pk]))
         self.assertContains(page, "atd-cards")
+        self.assertContains(page, "atd-box")
         self.assertNotContains(
             page, "Check In Date"
         )  # a same-day attendance has no use for them

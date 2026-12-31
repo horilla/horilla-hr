@@ -23,6 +23,26 @@
     .atd-row:nth-last-child(-n+2) { border-bottom: 0; }
     .atd-row span { color: #667085; font-size: .78rem; }
     .atd-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; color: #101828; text-align: right; font-size: .8rem; }
+    .atd-cv { margin-top: .9rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .atd-cvh { display: flex; align-items: center; gap: .6rem; padding: .55rem .8rem 0; font-size: .7rem; color: #98a2b3; }
+    .atd-cvh em { margin-left: auto; font-style: normal; color: #b42318; }
+    .atd-zoom { display: inline-flex; align-items: center; gap: .25rem; margin-left: auto; }
+    .atd-zoom button { height: 22px; min-width: 24px; padding: 0 .4rem; border: 1px solid #d0d5dd; border-radius: 6px; background: #fff; color: #344054; font-size: .72rem; font-weight: 600; cursor: pointer; }
+    .atd-zoom button[disabled] { opacity: .4; cursor: default; }
+    .atd-zoom output { min-width: 38px; text-align: center; font-size: .72rem; font-weight: 600; color: #101828; }
+    .atd-cvbox { position: relative; height: 78px; margin: .3rem .8rem 0; cursor: grab; user-select: none; overflow: hidden; }
+    .atd-cvbox.drag { cursor: grabbing; }
+    .atd-band { position: absolute; top: 6px; height: 44px; border-radius: 8px; background: #f4f3ff; border: 1px dashed #bdb4fe; }
+    .atd-bar { position: absolute; top: 14px; height: 28px; border-radius: 7px; background: #12b76a; color: #fff; font-size: .68rem; font-weight: 600; line-height: 28px; text-align: center; overflow: hidden; white-space: nowrap; }
+    .atd-open { position: absolute; top: 14px; height: 28px; width: 12px; border-radius: 7px 14px 14px 7px; background: #2e90fa; }
+    .atd-dash { position: absolute; top: 28px; border-top: 2px dashed #5aa5f7; }
+    .atd-tick { position: absolute; top: 56px; font-size: .64rem; font-weight: 600; color: #98a2b3; transform: translateX(-50%); white-space: nowrap; }
+    .atd-tick::before { content: ""; position: absolute; left: 50%; bottom: 100%; height: 5px; border-left: 1px solid #d0d5dd; }
+    .atd-tick.s { top: 56px; }
+    .atd-hbar { position: relative; height: 6px; margin: .3rem .8rem .55rem; border-radius: 999px; background: #eef0f4; opacity: 0; }
+    .atd-hbar.on { opacity: 1; }
+    .atd-hbar i { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #c9ced8; cursor: grab; min-width: 24px; }
+    .atd-hbar i:hover { background: #98a2b3; }
     .atd-edit { display: flex; align-items: center; gap: .8rem; margin-top: .9rem; padding: .75rem .95rem; border: 1px dashed #f4b9b0; border-radius: 12px; background: #fff8f6; }
     .atd-edit ion-icon { font-size: 1.3rem; color: #e54f38; }
     .atd-edit div { flex: 1; }
@@ -67,6 +87,84 @@
                 {% endif %}
             {% endfor %}
         </div>
+        {% if canvas %}
+            <div class="atd-cv" id="atd-cv">
+                <div class="atd-cvh">
+                    <span>{% trans "Day Timeline" %}{% if canvas.shift %} &middot; {{ canvas.shift.name }}{% endif %}</span>
+                    {% if canvas.conflicts %}<em>{{ canvas.conflicts }} {% trans "Need Attention" %}</em>{% endif %}
+                    <span class="atd-zoom">
+                        <button type="button" id="atd-zout" title="{% trans 'Zoom Out' %}">&minus;</button>
+                        <output id="atd-zlvl"></output>
+                        <button type="button" id="atd-zin" title="{% trans 'Zoom In' %}">+</button>
+                        <button type="button" id="atd-zfit" title="{% trans 'Show The Whole Day' %}">{% trans "Fit" %}</button>
+                    </span>
+                </div>
+                <div class="atd-cvbox" id="atd-box"></div>
+                <div class="atd-hbar" id="atd-hbar"><i></i></div>
+            </div>
+            {{ canvas|json_script:"atd-data" }}
+            <script>
+            (function () {
+                var C = JSON.parse(document.getElementById("atd-data").textContent), box = document.getElementById("atd-box");
+                var p2 = function (n) { return String(n).padStart(2, "0"); };
+                var parse = function (s) { var m = s.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); };
+                var hm = function (t, sec) { var d = new Date(t); return p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + (sec ? ":" + p2(d.getUTCSeconds()) : ""); };
+                var H = 3600000, pairs = C.pairs.map(function (x) { return [parse(x[0]), parse(x[1])]; }), opens = C.opens.map(parse);
+                var sh = C.shift ? {a: parse(C.shift.start), b: parse(C.shift.end), name: C.shift.name} : null;
+                var marks = [].concat.apply([], pairs).concat(opens).concat(sh ? [sh.a, sh.b] : []);
+                var lo = Math.min.apply(null, marks) - 30 * 60000, hi = Math.max.apply(null, marks) + 30 * 60000;
+                var whole = hi - lo, span = whole, c = lo + whole / 2, minSpan = 10 * 60000;
+                function clamp() { span = Math.max(minSpan, Math.min(span, whole)); c = Math.max(lo + span / 2, Math.min(c, hi - span / 2)); }
+                var dur = function (ms) { var m = Math.round(ms / 60000); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60) + "m"; };
+                function draw() {
+                    clamp();
+                    var vlo = c - span / 2, vhi = c + span / 2, W = box.clientWidth, h = "";
+                    var X = function (t) { return (t - vlo) / span * 100; };
+                    if (sh) { var l = Math.max(0, X(sh.a)), r = Math.min(100, X(sh.b)); if (r > l) h += '<div class="atd-band" style="left:' + l + '%;width:' + (r - l) + '%" title="' + C.shift.name + '"></div>'; }
+                    var step = span <= 2 * H ? 15 * 60000 : span <= 5 * H ? 30 * 60000 : span <= 11 * H ? H : 2 * H;
+                    for (var t = Math.ceil(vlo / step) * step; t <= vhi; t += step) { var x = X(t); if (x > 3 && x < 97) h += '<span class="atd-tick" style="left:' + x + '%">' + hm(t) + "</span>"; }
+                    pairs.forEach(function (x) {
+                        var l2 = Math.max(0, X(x[0])), r2 = Math.min(100, X(x[1])); if (r2 <= l2) return;
+                        var px = (r2 - l2) / 100 * W, text = px > 150 ? hm(x[0]) + " - " + hm(x[1]) + " · " + dur(x[1] - x[0]) : px > 52 ? dur(x[1] - x[0]) : "";
+                        h += '<div class="atd-bar" style="left:' + l2 + '%;width:' + (r2 - l2) + '%" title="' + hm(x[0], true) + " - " + hm(x[1], true) + " (" + dur(x[1] - x[0]) + ')">' + text + "</div>";
+                    });
+                    opens.forEach(function (t) {
+                        if (t < vhi) h += '<div class="atd-dash" style="left:' + Math.max(0, X(t)) + '%;right:0"></div>';
+                        if (t >= vlo && t <= vhi) h += '<div class="atd-open" style="left:' + X(t) + '%" title="' + hm(t, true) + ' (open)"></div>';
+                    });
+                    box.innerHTML = h;
+                    document.getElementById("atd-zlvl").textContent = span >= H ? (Math.round(span / H * 10) / 10) + "h" : Math.round(span / 60000) + "m";
+                    document.getElementById("atd-zout").disabled = span >= whole - 1;
+                    document.getElementById("atd-zfit").disabled = span >= whole - 1;
+                    document.getElementById("atd-zin").disabled = span <= minSpan + 1;
+                    var bar = document.getElementById("atd-hbar"), th = bar.firstElementChild, on = span < whole - 1;
+                    bar.classList.toggle("on", on);
+                    if (on) { th.style.width = span / whole * 100 + "%"; th.style.left = (vlo - lo) / whole * 100 + "%"; }
+                }
+                function zoom(f, at) { var vlo = c - span / 2, rel = (at - vlo) / span; span /= f; clamp(); c = at - rel * span + span / 2; draw(); }
+                document.getElementById("atd-zin").addEventListener("click", function () { zoom(2, c); });
+                document.getElementById("atd-zout").addEventListener("click", function () { zoom(0.5, c); });
+                document.getElementById("atd-zfit").addEventListener("click", function () { span = whole; c = lo + whole / 2; draw(); });
+                box.addEventListener("wheel", function (e) {
+                    var r = box.getBoundingClientRect(), at = c - span / 2 + (e.clientX - r.left) / r.width * span;
+                    if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoom(Math.exp(-e.deltaY * 0.0025), at); }
+                    else if (span < whole - 1 && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) { e.preventDefault(); c += (e.deltaX || e.deltaY) / r.width * span; draw(); }
+                }, {passive: false});
+                var drag = null;
+                box.addEventListener("mousedown", function (e) { if (span < whole - 1) { drag = {x: e.clientX, c: c}; box.classList.add("drag"); e.preventDefault(); } });
+                var bar = document.getElementById("atd-hbar"), th = bar.firstElementChild, tdrag = null;
+                th.addEventListener("mousedown", function (e) { tdrag = {x: e.clientX, c: c}; e.preventDefault(); e.stopPropagation(); });
+                bar.addEventListener("mousedown", function (e) { if (e.target === th) return; var r = bar.getBoundingClientRect(); c = lo + (e.clientX - r.left) / r.width * whole; draw(); });
+                document.addEventListener("mousemove", function mv(e) {
+                    if (!document.getElementById("atd-box")) { document.removeEventListener("mousemove", mv); return; }
+                    if (drag) { c = drag.c - (e.clientX - drag.x) / box.clientWidth * span; draw(); }
+                    else if (tdrag) { c = tdrag.c + (e.clientX - tdrag.x) / bar.clientWidth * whole; draw(); }
+                });
+                document.addEventListener("mouseup", function () { drag = tdrag = null; box.classList.remove("drag"); });
+                draw();
+            })();
+            </script>
+        {% endif %}
         {% for col in body %}
             {% if col.2 %}{{ object|getattribute:col.1|render_cell }}{% endif %}
         {% endfor %}

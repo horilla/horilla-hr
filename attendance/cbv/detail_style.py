@@ -2,6 +2,8 @@
 
 from django.utils.translation import gettext_lazy as _
 
+from attendance.methods.punch_fix_summary import canvas
+
 
 class AttendanceDetailStyle:
     """Mixin for the attendance detail views: renders ``featured`` (label, field) as cards above the other fields."""
@@ -28,4 +30,12 @@ class AttendanceDetailStyle:
         context["cross_day"] = bool(record) and (
             len(days) > 1 or (bool(days) and days != {record.attendance_date})
         )
+        context["canvas"] = None
+        if record is not None:
+            try:
+                context["canvas"] = canvas(record.employee_id, record.attendance_date)
+            except (
+                Exception
+            ):  # the picture is a courtesy: the dialog still opens without it
+                pass
         return context

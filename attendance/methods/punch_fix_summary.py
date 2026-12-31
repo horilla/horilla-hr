@@ -76,8 +76,33 @@ def totals(found, day):
         "worked": worked,
         "away": away,
         "pairs": len(pairs),
+        "spans": pairs,
+        "opens": [max(waiting[1], midnight)] if waiting is not None else [],
         "conflicts": bad,
         "open": waiting is not None,
+    }
+
+
+def canvas(employee, day):
+    """The day for the detail dialog's read-only timeline: pairs, open check ins and the shift, as plain text times."""
+    out = totals(punches_with(employee, day), day)
+    name, start, end, _minimum = shift_of(employee, day)
+    stamp = lambda m: m.strftime(FORMAT)  # noqa: E731
+    shift = None
+    if start and end:
+        a, b = datetime.combine(day, start), datetime.combine(day, end)
+        shift = {
+            "start": stamp(a),
+            "end": stamp(b + timedelta(days=1) if b <= a else b),
+            "name": f"{name} {start:%H:%M}-{end:%H:%M}",
+        }
+    if not out["spans"] and not out["opens"] and not shift:
+        return None
+    return {
+        "pairs": [[stamp(x), stamp(y)] for x, y in out["spans"]],
+        "opens": [stamp(m) for m in out["opens"]],
+        "shift": shift,
+        "conflicts": out["conflicts"],
     }
 
 
