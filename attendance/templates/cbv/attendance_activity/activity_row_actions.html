@@ -1,0 +1,29 @@
+{% load i18n %}
+<div class="oh-btn-group" style="display:flex;gap:6px;align-items:center;justify-content:center" onclick="event.stopPropagation()">
+    {% if resolve_punch %}
+        <button
+            type="button"
+            class="oh-btn oh-btn--secondary oh-btn--sq-sm"
+            title="{% trans 'Resolve' %}"
+            hx-get="{% url 'punch-log-resolve' resolve_punch.id %}"
+            hx-target="#genericModalBody"
+            hx-swap="innerHTML"
+            data-toggle="oh-modal-toggle"
+            data-target="#genericModal"
+        >
+            <ion-icon name="create-outline"></ion-icon>
+        </button>
+    {% endif %}
+    {% if can_delete %}
+        <form
+            hx-confirm="{% trans 'Are you sure want to delete this attendance?' %}"
+            hx-post="{% url 'attendance-activity-delete' instance.id %}?instances_ids={{ request.GET.instance_ids }}"
+            hx-target="#deleteview"
+        >
+            {% csrf_token %}
+            <button type="submit" class="oh-btn oh-btn--danger oh-btn--sq-sm" title="{% trans 'Remove' %}">
+                <ion-icon name="trash-outline"></ion-icon>
+            </button>
+        </form>
+    {% endif %}
+</div>

@@ -88,8 +88,16 @@ def _punch_log_block(employee):
         employee_id=employee, punch_time__date=timezone.localdate()
     ).order_by("punch_time", "id")
     first_in = today.filter(punch_code=PunchLog.IN).first()
-    last = today.last()
-    open_now = bool(last) and last.punch_code == PunchLog.IN
+    open_now = PunchLog.is_open(
+        employee
+    )  # a check in whose shift window is over no longer counts as open
+    last = (
+        PunchLog.objects.filter(employee_id=employee)
+        .order_by("punch_time", "id")
+        .last()
+        if open_now
+        else today.last()
+    )
     return {
         "is_clocked_in": open_now,
         "clock_in_time": (

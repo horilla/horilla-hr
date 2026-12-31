@@ -97,10 +97,23 @@ def late_come(attendance, start_time, end_time, shift):
         end_time : attendance day shift end time
 
     """
+    due = late_come_due(attendance, start_time, end_time, shift)
+    if due is None:
+        return
+    if due:
+        late_come_create(attendance)
+    return True
+
+
+def late_come_due(attendance, start_time, end_time, shift):
+    """
+    Whether the check in of this attendance is late for its shift, grace time allowed; None when late tracking
+    does not apply (no shift, or the tracking is off).
+    """
     if not shift or start_time == end_time:
-        return
+        return None
     if not enable_late_come_early_out_tracking(None).get("tracking"):
-        return
+        return None
     request = getattr(_thread_locals, "request", None)
     now_sec = strtime_seconds(attendance.attendance_clock_in.strftime("%H:%M"))
     mid_day_sec = strtime_seconds("12:00")
@@ -126,16 +139,9 @@ def late_come(attendance, start_time, end_time, shift):
     else:
         pass
     if start_time > end_time and start_time != end_time:
-        # night shift
-        if now_sec < mid_day_sec:
-            # Here  attendance or attendance activity for new day night shift
-            late_come_create(attendance)
-        elif now_sec > start_time:
-            # Here  attendance or attendance activity for previous day night shift
-            late_come_create(attendance)
-    elif start_time < now_sec:
-        late_come_create(attendance)
-    return True
+        # night shift: a check in before noon is for the new day's shift, a later one for the previous day's
+        return now_sec < mid_day_sec or now_sec > start_time
+    return start_time < now_sec
 
 
 def request_place(request, employee):
@@ -163,14 +169,26 @@ def pairing_enabled():
 
 def log_punch(employee, punch_time, punch_code, source, place=None, device=None):
     """
-    Write a PunchLog row; a failure is logged and never stops the punch itself.
+    Write a PunchLog row and return it; a failure is logged and never stops the punch itself.
     """
     try:
-        PunchLog.record(employee, punch_time, punch_code, source, place, device)
+        return PunchLog.record(employee, punch_time, punch_code, source, place, device)
     except Exception:
         logger.exception(
             "Could not write the punch log for employee_id=%s", employee.pk
         )
+
+
+def pair_after(request, employee, punch):
+    """
+    Pair the punches, and update the attendance, as soon as an employee punches: live, from the punch just made.
+    A request made for a biometric device is not a direct punch and is left to Compute Activity.
+    """
+    if punch is None or request.__dict__.get("datetime"):
+        return
+    from attendance.methods.punch_pairing import pair_live
+
+    pair_live(employee, punch.punch_time)
 
 
 def clock_in_attendance_and_activity(
@@ -407,13 +425,14 @@ def clock_in(request):
                 return render(
                     request, "attendance/components/in_out_component.html", {"run": 1}
                 )
-            log_punch(
+            punch = log_punch(
                 employee,
                 datetime_now,
                 PunchLog.IN,
                 getattr(request, "punch_source", "web"),
                 request_place(request, employee),
             )
+            pair_after(request, employee, punch)
             employee.refresh_from_db()
             return render(
                 request, "attendance/components/in_out_component.html", {"run": 1}
@@ -593,10 +612,20 @@ def early_out(attendance, start_time, end_time, shift):
         start_time : attendance day shift start time
         start_end : attendance day shift end time
     """
+    due = early_out_due(attendance, start_time, end_time, shift)
+    if due:
+        early_out_create(attendance)
+
+
+def early_out_due(attendance, start_time, end_time, shift):
+    """
+    Whether the check out of this attendance is before its shift ends, grace time allowed; None when early out
+    tracking does not apply (no shift, or the tracking is off).
+    """
     if not shift:
-        return
+        return None
     if not enable_late_come_early_out_tracking(None).get("tracking"):
-        return
+        return None
 
     clock_out_time = attendance.attendance_clock_out
     if isinstance(clock_out_time, str):
@@ -622,17 +651,9 @@ def early_out(attendance, start_time, end_time, shift):
     else:
         pass
     if start_time > end_time:
-        # Early out condition for night shift
-        if now_sec < mid_day_sec:
-            if now_sec < end_time:
-                # Early out condition for general shift
-                early_out_create(attendance)
-        else:
-            early_out_create(attendance)
-        return
-    if end_time > now_sec:
-        early_out_create(attendance)
-    return
+        # night shift: a check out after noon is for the shift that began that day, an earlier one for the shift before
+        return now_sec >= mid_day_sec or now_sec < end_time
+    return end_time > now_sec
 
 
 @login_required
@@ -694,13 +715,14 @@ def clock_out(request):
             if request.__dict__.get("datetime") or not PunchLog.repeated(
                 employee, PunchLog.OUT
             ):
-                log_punch(
+                punch = log_punch(
                     employee,
                     datetime_now,
                     PunchLog.OUT,
                     getattr(request, "punch_source", "web"),
                     request_place(request, employee),
                 )
+                pair_after(request, employee, punch)
             employee.refresh_from_db()
             return render(
                 request, "attendance/components/in_out_component.html", {"run": 1}

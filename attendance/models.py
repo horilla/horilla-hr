@@ -181,6 +181,28 @@ class AttendanceActivity(HorillaModel):
         ]
         return dict(DAY).get(self.shift_day.day)
 
+    def row_actions(self):
+        """Resolve (when a punch here needs it) and Delete buttons for the activity list row."""
+        from horilla.horilla_middlewares import _thread_locals
+
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        can = user.has_perm if user else (lambda perm: False)
+        punch = None
+        if can("attendance.change_punchlog"):
+            punch = (
+                self.punch_logs.filter(pair_status__in=["conflict", "unpaired"])
+                .order_by("punch_time", "id")
+                .first()
+            )
+        return render_template(
+            path="cbv/attendance_activity/activity_row_actions.html",
+            context={
+                "instance": self,
+                "resolve_punch": punch,
+                "can_delete": can("attendance.delete_attendanceactivity"),
+            },
+        )
+
     def get_delete_attendance(self):
         """
         for delete button
@@ -478,12 +500,30 @@ class PunchLog(HorillaModel):
         ).exists()
 
     @classmethod
-    def is_open(cls, employee):
-        """Whether the employee's latest punch is a check in, so the next one is a check out."""
+    def is_open(cls, employee, now=None):
+        """
+        Whether the next punch is a check out: the latest punch is a check in whose shift window is still running.
+        Once the window is over (the middle of the gap to the next shift) the check in was left open, and the next
+        punch is a check in again.
+        """
         last = (
             cls.objects.filter(employee_id=employee).order_by("punch_time", "id").last()
         )
-        return bool(last) and last.punch_code == cls.IN
+        if last is None or last.punch_code != cls.IN:
+            return False
+        from django.core.cache import cache
+
+        from attendance.methods.shift_window import group_end, local_naive
+
+        key = f"punch-window-end:{employee.pk}:{last.pk}:{int(last.punch_time.timestamp())}"
+        try:
+            end = cache.get(key)
+            if end is None:
+                end = group_end(employee, last.punch_time)
+                cache.set(key, end, 600)
+            return local_naive(now or timezone.now()) < end
+        except Exception:  # the button must still draw: assume the window is running
+            return True
 
     def resolve_action(self):
         """The Resolve button of a punch that has no pair; empty for the others."""
@@ -756,6 +796,50 @@ class Attendance(HorillaModel):
         return render_template(
             path="cbv/attendance_request/status.html",
             context={"instance": self},
+        )
+
+    @property
+    def punch_pairing(self):
+        """How the day's punches paired: Conflict (with how many), No Pair, Open or Paired; a dash when it has none."""
+        from collections import Counter
+
+        counts = Counter(
+            PunchLog.objects.filter(
+                employee_id=self.employee_id_id,
+                activity__attendance_date=self.attendance_date,
+            ).values_list("pair_status", flat=True)
+        )
+        bad = counts["conflict"] + counts["unpaired"]
+        if bad:
+            key, label = (
+                ("conflict", _("Conflict"))
+                if counts["conflict"]
+                else ("unpaired", _("No Pair"))
+            )
+            label = format_html("{} ({})", label, bad)
+        elif counts["open"]:
+            key, label = "open", _("Open")
+        elif counts["paired"]:
+            key, label = "paired", _("Paired")
+        else:
+            return "-"
+        colours = {
+            "paired": "#067647",
+            "open": "#1d63b8",
+            "conflict": "#b42318",
+            "unpaired": "#b54708",
+        }
+        background = {
+            "paired": "#ecfdf3",
+            "open": "#eff8ff",
+            "conflict": "#fef3f2",
+            "unpaired": "#fffaeb",
+        }
+        return format_html(
+            '<span style="color:{};background:{};font-weight:600;font-size:.78rem;padding:2px 9px;border-radius:999px;white-space:nowrap">{}</span>',
+            colours[key],
+            background[key],
+            label,
         )
 
     def attendance_status_col(self):

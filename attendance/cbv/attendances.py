@@ -7,6 +7,7 @@ from typing import Any
 
 import django_filters
 from django.contrib import messages
+from django.db.models import Q
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import resolve, reverse, reverse_lazy
@@ -95,8 +96,7 @@ class AttendancesListView(HorillaListView):
         (_("At Work"), "attendance_worked_hour"),
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
-        (_("Check-In Address"), "check_in_address_col"),
-        (_("Check-Out Address"), "check_out_address_col"),
+        (_("Punch Pairing"), "punch_pairing"),
     ]
     default_columns = [
         (_("Employee"), "employee_id", "employee_id__get_avatar"),
@@ -105,8 +105,7 @@ class AttendancesListView(HorillaListView):
         (_("Check-Out"), "attendance_clock_out"),
         (_("Shift"), "shift_id"),
         (_("At Work"), "attendance_worked_hour"),
-        (_("Check-In Address"), "check_in_address_col"),
-        (_("Check-Out Address"), "check_out_address_col"),
+        (_("Punch Pairing"), "punch_pairing"),
     ]
     sortby_mapping = [
         (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
@@ -501,8 +500,10 @@ class ValidateAttendancesList(AttendancesListView):
     def get_queryset(self):
         if not self.queryset:
             self.queryset = super().get_queryset()
+            # an attendance with no check-out yet is not validated until it is paired
             self.queryset = self.queryset.filter(
-                attendance_validated=False, employee_id__is_active=True
+                Q(attendance_validated=False) | Q(attendance_clock_out__isnull=True),
+                employee_id__is_active=True,
             )
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
@@ -564,6 +565,7 @@ class OTAttendancesList(AttendancesListView):
             self.queryset = self.queryset.filter(
                 overtime_second__gt=0,
                 attendance_validated=True,
+                attendance_clock_out__isnull=False,
                 employee_id__is_active=True,
             )
             self.queryset = filtersubordinates(
@@ -614,7 +616,9 @@ class ValidatedAttendancesList(AttendancesListView):
                     "approved_by",
                 )
             )
-            self.queryset = self.queryset.filter(attendance_validated=True)
+            self.queryset = self.queryset.filter(
+                attendance_validated=True, attendance_clock_out__isnull=False
+            )
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
             )
@@ -915,8 +919,8 @@ class ValidateAttendancesIndividualTabView(AttendancesListView):
         queryset = super().get_queryset()
         pk = self.kwargs.get("pk")
         queryset = self.model.objects.filter(
+            Q(attendance_validated=False) | Q(attendance_clock_out__isnull=True),
             employee_id=pk,
-            attendance_validated=False,
         )
         queryset = (
             filtersubordinates(self.request, queryset, "attendance.view_attendance")

@@ -436,6 +436,11 @@ urlpatterns = [
         name="validate-bulk-attendance",
     ),
     path(
+        "attendance-regularize/<int:pk>/",
+        views.attendance_regularize,
+        name="attendance-regularize",
+    ),
+    path(
         "validate-this-attendance/<int:obj_id>/",
         views.validate_this_attendance,
         name="validate-this-attendance",

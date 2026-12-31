@@ -430,7 +430,7 @@ class PunchLogBulkDeleteTests(LegacyBase):
 
 
 class IndividualPunchOnlyTests(LegacyBase):
-    """With pairing off (the default) a web punch is only a Punch Log: no activity and no attendance."""
+    """With pairing off (the default) a web punch is a Punch Log that is paired, live, into activity and attendance."""
 
     def setUp(self):
         super().setUp()
@@ -443,15 +443,24 @@ class IndividualPunchOnlyTests(LegacyBase):
         return self.client.post(reverse(name), HTTP_HX_REQUEST="true")
 
     @override_settings(PAIR_PUNCHES=False)
-    def test_web_punches_store_logs_and_nothing_else(self):
+    def test_web_punches_are_logged_and_paired_live(self):
         self.punch("clock-in")
+        self.assertEqual(AttendanceActivity.objects.count(), 1)
+        self.assertEqual(PunchLog.objects.get().pair_status, "open")
+        self.assertIsNone(Attendance.objects.get().attendance_clock_out)
+        PunchLog.objects.all().update(punch_time=timezone.now() - timedelta(minutes=5))
         self.punch("clock-out")
         self.assertEqual(
             list(PunchLog.objects.order_by("id").values_list("punch_code", flat=True)),
             [PunchLog.IN, PunchLog.OUT],
         )
-        self.assertEqual(AttendanceActivity.objects.count(), 0)
-        self.assertEqual(Attendance.objects.count(), 0)
+        self.assertEqual(
+            sorted(PunchLog.objects.values_list("pair_status", flat=True)),
+            ["paired", "paired"],
+        )
+        self.assertEqual(AttendanceActivity.objects.count(), 1)
+        self.assertIsNotNone(AttendanceActivity.objects.get().clock_out)
+        self.assertIsNotNone(Attendance.objects.get().attendance_clock_out)
 
     @override_settings(PAIR_PUNCHES=False)
     def test_the_button_state_follows_the_latest_punch(self):
@@ -650,6 +659,24 @@ class ComputeActivityTests(LegacyBase):
         self.assertFalse(PunchLog.objects.filter(pk=added.pk).exists())
 
     def test_a_pair_across_midnight_shows_both_halves(self):
+        from base.tests.test_shift_resolver import make_shift
+
+        info = self.employee.employee_work_info
+        info.shift_id = make_shift(
+            "Night",
+            [
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday",
+            ],
+            time(22, 0),
+            time(6, 0),
+        )
+        info.save()
         PunchLog.record(
             self.employee, stamp(23, 50) - timedelta(days=1), PunchLog.IN, source="web"
         )
@@ -721,3 +748,184 @@ class ActivityPairingShownTests(ComputeActivityTests):
         )
         self.assertContains(page, "Not Computed")
         self.assertContains(page, "Punches Waiting For A Pair")
+
+    def test_activity_row_offers_resolve_only_for_a_punch_that_needs_it(self):
+        """A conflict activity row links to the same Resolve view; a clean pair does not."""
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.put(12, PunchLog.OUT)
+        self.compute()
+        page = self.client.get(
+            reverse("attendance-activity-search"), HTTP_HX_REQUEST="true"
+        )
+        flagged = PunchLog.objects.get(pair_status=PunchLog.CONFLICT)
+        self.assertContains(
+            page, reverse("punch-log-resolve", args=[flagged.pk]), count=1
+        )
+
+    def test_the_resolve_preview_gets_the_window_cuts_and_whether_punches_follow(self):
+        """The editor pairs in shift windows as the server does: it is told where they end and if more punches follow."""
+        first = self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.OUT)
+        PunchLog.record(
+            self.employee, stamp(9) + timedelta(days=2), PunchLog.IN, source="web"
+        )
+        self.compute()
+        page = self.client.get(
+            reverse("punch-log-resolve", args=[first.pk]), HTTP_HX_REQUEST="true"
+        )
+        data = page.context["data"]
+        self.assertTrue(data["after"])
+        self.assertTrue(
+            any(cut.endswith("T00:00:00") for cut in data["cuts"])
+        )  # no shift: calendar days
+
+
+class RegularizeTests(LegacyBase):
+    """Validate on an attendance opens the punch timeline, where it can be validated as it is or regularized first."""
+
+    def setUp(self):
+        super().setUp()
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        self.worker = make_employee(company=self.acme, email="worker@test.horilla")
+        PunchLog.record(self.worker, stamp(9), PunchLog.IN, source="web")
+        self.out = PunchLog.record(self.worker, stamp(17), PunchLog.OUT, source="web")
+        from attendance.methods.punch_pairing import pair_live
+
+        pair_live(self.worker, self.out.punch_time)
+        self.attendance = Attendance.objects.get(employee_id=self.worker)
+
+    def url(self):
+        return reverse("attendance-regularize", args=[self.attendance.pk])
+
+    def test_the_timeline_lists_the_punches_and_offers_validate(self):
+        page = self.client.get(self.url(), HTTP_HX_REQUEST="true")
+        data = page.context["data"]
+        self.assertEqual(len(data["punches"]), 2)
+        self.assertEqual(
+            data["validate"],
+            reverse("validate-this-attendance", args=[self.attendance.pk]),
+        )
+        self.assertContains(page, "prx-validate")
+
+    def test_saving_a_changed_punch_updates_the_attendance(self):
+        ops = [
+            {
+                "op": "update",
+                "id": self.out.pk,
+                "code": PunchLog.OUT,
+                "time": stamp(18).strftime("%Y-%m-%dT%H:%M:%S"),
+            }
+        ]
+        self.client.post(
+            self.url(),
+            {"action": "batch", "ops": json.dumps(ops)},
+            HTTP_HX_REQUEST="true",
+        )
+        self.attendance.refresh_from_db()
+        self.assertEqual(self.attendance.attendance_clock_out, time(18, 0))
+        self.assertEqual(self.attendance.attendance_worked_hour, "09:00")
+
+    def test_a_missing_check_out_can_be_added_by_whoever_may_change_the_attendance(
+        self,
+    ):
+        PunchLog.objects.filter(pk=self.out.pk).delete()
+        ops = [
+            {
+                "op": "add",
+                "code": PunchLog.OUT,
+                "time": stamp(16).strftime("%Y-%m-%dT%H:%M:%S"),
+            }
+        ]
+        self.client.post(
+            self.url(),
+            {"action": "batch", "ops": json.dumps(ops)},
+            HTTP_HX_REQUEST="true",
+        )
+        self.attendance.refresh_from_db()
+        self.assertEqual(self.attendance.attendance_clock_out, time(16, 0))
+
+    def test_your_own_attendance_cannot_be_validated_here(self):
+        user = make_user("plain-regularizer")
+        make_employee(company=self.acme, email="plain@test.horilla", user=user)
+        from django.contrib.auth.models import Permission
+
+        user.user_permissions.add(Permission.objects.get(codename="change_attendance"))
+        own = Attendance.objects.create(
+            employee_id=user.employee_get,
+            attendance_date=TODAY,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+        )
+        self.client.force_login(type(user).objects.get(pk=user.pk))
+        page = self.client.get(
+            reverse("attendance-regularize", args=[own.pk]), HTTP_HX_REQUEST="true"
+        )
+        self.assertNotIn("prx-validate", page.content.decode())
+
+
+class OpenAttendanceNotValidatedTests(LegacyBase):
+    """An attendance with no check-out is not validated until it is paired."""
+
+    def setUp(self):
+        super().setUp()
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        self.worker = make_employee(company=self.acme, email="openworker@test.horilla")
+        self.open = Attendance.objects.create(
+            employee_id=self.worker,
+            attendance_date=TODAY,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+            attendance_validated=True,
+        )
+
+    def ids(self, name):
+        page = self.client.get(reverse(name), HTTP_HX_REQUEST="true")
+        return (
+            [a.pk for a in page.context["queryset"]]
+            if "queryset" in page.context
+            else None
+        )
+
+    def test_validate_is_refused_while_the_check_out_is_missing(self):
+        self.open.attendance_validated = False
+        self.open.save()
+        self.client.get(reverse("validate-this-attendance", args=[self.open.pk]))
+        self.open.refresh_from_db()
+        self.assertFalse(self.open.attendance_validated)
+
+    def test_an_open_attendance_is_listed_to_validate_and_not_as_validated(self):
+        closed_worker = make_employee(
+            company=self.acme, email="closedworker@test.horilla"
+        )
+        Attendance.objects.create(
+            employee_id=closed_worker,
+            attendance_date=TODAY,
+            attendance_clock_in=time(9, 0),
+            attendance_clock_out=time(17, 0),
+            minimum_hour="08:00",
+            attendance_validated=True,
+        )
+        to_validate = self.client.get(
+            reverse("validate-attendance-tab"), HTTP_HX_REQUEST="true"
+        )
+        validated = self.client.get(
+            reverse("validated-attendance-tab"), HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(
+            to_validate, reverse("attendance-regularize", args=[self.open.pk])
+        )
+        self.assertContains(to_validate, 'data-total-count="1"')
+        self.assertContains(validated, 'data-total-count="1"')  # the closed one only
+
+    def test_the_timeline_shows_validate_disabled_for_an_open_attendance(self):
+        page = self.client.get(
+            reverse("attendance-regularize", args=[self.open.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertTrue(page.context["data"]["open"])
+        self.assertContains(page, "Check-Out Is Missing")

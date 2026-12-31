@@ -1057,9 +1057,18 @@ def punch_log_bulk_delete(request):
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
-def _punch_timeline(request, employee, day, focus, changed=False):
-    """Render the day's punches of one employee in the draggable timeline editor."""
+def _punch_timeline(request, employee, day, focus, changed=False, attendance=None):
+    """
+    Render the day's punches of one employee in the draggable timeline editor. For an attendance, the punches its
+    activity was paired from (its whole shift window) are shown and the editor offers to validate it.
+    """
     of_day = PunchLog.objects.filter(employee_id=employee, punch_time__date=day)
+    if attendance is not None:
+        linked = PunchLog.objects.filter(
+            employee_id=employee, activity__attendance_date=attendance.attendance_date
+        )
+        if linked.exists():
+            of_day = linked
     # a pair that crosses midnight has its other half on the neighbouring day: bring it in
     mates = {a for a in of_day.values_list("activity_id", flat=True) if a}
     punches = list(
@@ -1071,15 +1080,48 @@ def _punch_timeline(request, employee, day, focus, changed=False):
         .select_related("device")
         .order_by("punch_time", "id")
     )
+    from attendance.methods.shift_window import window_cuts
+
     can_delete = request.user.has_perm("attendance.delete_punchlog")
+    shown = [p.punch_time for p in punches] + [
+        django_timezone.make_aware(datetime.combine(day, datetime.min.time())),
+        django_timezone.make_aware(
+            datetime.combine(day + timedelta(days=1), datetime.min.time())
+        ),
+    ]
+    try:
+        cuts = [c.strftime("%Y-%m-%dT%H:%M:%S") for c in window_cuts(employee, shown)]
+    except Exception:  # the preview then pairs the day as one run
+        cuts = []
     anchor = next(
         (p for p in punches if django_timezone.localtime(p.punch_time).date() == day),
         None,
     )
     data = {
-        "url": reverse("punch-log-resolve", args=[anchor.pk]) if anchor else "",
+        "url": (
+            reverse("attendance-regularize", args=[attendance.pk])
+            if attendance is not None
+            else (reverse("punch-log-resolve", args=[anchor.pk]) if anchor else "")
+        ),
         "focus": focus,
-        "can_add": request.user.has_perm("attendance.add_punchlog"),
+        "can_add": attendance is not None
+        or request.user.has_perm("attendance.add_punchlog"),
+        "validate": (
+            reverse("validate-this-attendance", args=[attendance.pk])
+            if attendance is not None
+            else ""
+        ),
+        "validated": bool(
+            attendance
+            and attendance.attendance_validated
+            and attendance.attendance_clock_out is not None
+        ),
+        "open": bool(attendance and attendance.attendance_clock_out is None),
+        "cuts": cuts,
+        "after": bool(punches)
+        and PunchLog.objects.filter(
+            employee_id=employee, punch_time__gt=punches[-1].punch_time
+        ).exists(),
         "punches": [
             {
                 "id": p.pk,
@@ -1096,12 +1138,21 @@ def _punch_timeline(request, employee, day, focus, changed=False):
             for p in punches
         ],
     }
-    context = {"employee": employee, "day": day, "data": data, "changed": changed}
+    context = {
+        "employee": employee,
+        "day": day,
+        "data": data,
+        "changed": changed,
+        "attendance": attendance,
+    }
     return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
 
 
-def _apply_punch_batch(request, employee, ops):
-    """Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied."""
+def _apply_punch_batch(request, employee, ops, trusted=False):
+    """
+    Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied.
+    ``trusted`` lets whoever may change the attendance add a punch to regularize it.
+    """
     from django.db import transaction
 
     ids = [int(o["id"]) for o in ops if o.get("id")]
@@ -1134,7 +1185,7 @@ def _apply_punch_batch(request, employee, ops):
             if code not in (PunchLog.IN, PunchLog.OUT):
                 raise ValueError
             if kind == "add":
-                if not request.user.has_perm("attendance.add_punchlog"):
+                if not (trusted or request.user.has_perm("attendance.add_punchlog")):
                     raise PermissionError
                 PunchLog.record(employee, when, code, source="import")
             else:
@@ -1261,6 +1312,72 @@ def punch_log_resolve(request, pk):
     else:
         messages.success(request, _("{text} The Punches Are Paired.").format(text=text))
     return _punch_timeline(request, employee, day, focus, changed=True)
+
+
+@login_required
+@manager_can_enter("attendance.change_attendance")
+@require_http_methods(["GET", "POST"])
+def attendance_regularize(request, pk):
+    """
+    Open an attendance in the punch timeline to validate it as it is, or to regularize it first: move, add or remove
+    punches and save, which pairs them again and brings the attendance in line. The rules of Validate apply: not
+    your own attendance, and a manager only for their own team.
+    """
+    from attendance.methods.punch_pairing import pair_employee
+
+    attendance = get_object_or_404(Attendance, pk=pk)
+    employee = attendance.employee_id
+    refused = None
+    if not request.user.is_superuser:
+        if employee.pk == request.user.employee_get.pk:
+            refused = _("You cannot validate your own attendance.")
+        elif not request.user.has_perm("attendance.change_attendance"):
+            work_info = getattr(employee, "employee_work_info", None)
+            if (
+                getattr(work_info, "reporting_manager_id_id", None)
+                != request.user.employee_get.pk
+            ):
+                refused = _("You don't have permission to validate this attendance.")
+    if refused:
+        messages.error(request, refused)
+        return HttpResponse(
+            "<script>$('#genericModal').removeClass('oh-modal--show'); $('#reloadMessagesButton').click();</script>"
+        )
+    day = attendance.attendance_date
+    if request.method == "GET":
+        return _punch_timeline(request, employee, day, 0, attendance=attendance)
+    if request.POST.get("action") != "batch":
+        return HttpResponseBadRequest()
+    try:
+        focus = int(request.POST.get("focus") or 0)
+        applied = _apply_punch_batch(
+            request, employee, json.loads(request.POST.get("ops", "[]")), trusted=True
+        )
+    except PermissionError:
+        return HttpResponse(status=403)
+    except (ValueError, KeyError, TypeError):
+        messages.error(request, _("Enter A Valid Punch And Time."))
+        return _punch_timeline(
+            request, employee, day, 0, changed=True, attendance=attendance
+        )
+    start = django_timezone.make_aware(datetime.combine(day, datetime.min.time()))
+    counts = pair_employee(employee, since=start, attendance=True)
+    attendance.refresh_from_db()
+    text = _("{n} Changes Saved.").format(n=applied)
+    if counts["conflict"] or counts["unpaired"]:
+        messages.warning(
+            request,
+            _("{text} {n} Punches Still Need Attention.").format(
+                text=text, n=counts["conflict"] + counts["unpaired"]
+            ),
+        )
+    else:
+        messages.success(
+            request, _("{text} The Attendance Is Updated.").format(text=text)
+        )
+    return _punch_timeline(
+        request, employee, day, focus, changed=True, attendance=attendance
+    )
 
 
 @login_required
@@ -1706,6 +1823,15 @@ def validate_bulk_attendance(request):
                     ).format(attendance.employee_id, attendance.attendance_date)
                 )
                 continue
+            if (
+                attendance.attendance_clock_out is None
+            ):  # still open: nothing to validate until it is paired
+                error_messages.append(
+                    _("{}'s attendance on {} has no check-out yet.").format(
+                        attendance.employee_id, attendance.attendance_date
+                    )
+                )
+                continue
 
             attendance.attendance_validated = True
             # Recalculate worked hours from attendance activities before validation
@@ -1784,6 +1910,14 @@ def validate_this_attendance(request, obj_id):
                         _("You don't have permission to validate this attendance."),
                     )
                     return attendance_view_redirect(request)
+        if (
+            attendance.attendance_clock_out is None
+        ):  # still open: validate it once it is paired
+            messages.error(
+                request,
+                _("Check-Out Is Missing, Validate The Attendance After It Is Paired."),
+            )
+            return attendance_view_redirect(request)
         attendance.attendance_validated = True
         # Recalculate worked hours from attendance activities before validation
         # to ensure Hours Account reflects actual worked time.

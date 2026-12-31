@@ -51,8 +51,10 @@ class AttendanceActivityListView(HorillaListView):
         self.search_url = reverse("attendance-activity-search")
         self.action_method = None
         self.view_id = "deleteview"
-        if self.request.user.has_perm("attendance.delete_attendanceactivity"):
-            self.action_method = "get_delete_attendance"
+        if self.request.user.has_perm(
+            "attendance.delete_attendanceactivity"
+        ) or self.request.user.has_perm("attendance.change_punchlog"):
+            self.action_method = "row_actions"
 
     def get_queryset(self):
         queryset = super().get_queryset()
