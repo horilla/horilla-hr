@@ -345,6 +345,44 @@ class ReviewTests(PunchFixBase):
         )
         self.assertIn("T10:00", made[last].changes[0]["time"])
 
+    def test_days_nobody_opened_still_get_a_request_from_the_span(self):
+        self.login(self.worker_user)
+        first = DAY - timedelta(days=8)
+        stamp = lambda d, h: datetime.combine(d, time(h, 0)).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )  # noqa: E731
+        ops = [
+            {"op": "add", "code": PunchLog.IN, "time": stamp(first, 9)},
+            {"op": "add", "code": PunchLog.OUT, "time": stamp(first, 17)},
+        ]
+        span = [(first + timedelta(days=i)).isoformat() for i in range(4)]
+        sent = {
+            "days": json.dumps({first.isoformat(): {"ops": ops, "all": True, "at": 1}}),
+            "span": json.dumps(span),
+            "reason": "Away",
+        }
+        self.client.post(reverse("punch-fix-request"), sent, HTTP_HX_REQUEST="true")
+        self.assertEqual(
+            sorted(
+                f.day.isoformat() for f in PunchFixRequest.objects.filter(reason="Away")
+            ),
+            span,
+        )
+
+    def test_the_create_form_offers_other_people_only_to_those_who_can_answer_for_them(
+        self,
+    ):
+        self.login(self.worker_user)
+        form = self.client.get(reverse("punch-fix-multiple"), HTTP_HX_REQUEST="true")
+        self.assertFalse(form.context["can_choose"])
+        self.assertNotIn("<select", form.content.decode())
+        self.login(self.manager_user)
+        form = self.client.get(
+            reverse("punch-fix-multiple"), {"mode": "multiple"}, HTTP_HX_REQUEST="true"
+        )
+        self.assertTrue(form.context["can_choose"])
+        self.assertEqual(form.context["mode"], "multiple")
+
     def test_a_day_with_punches_is_left_alone_unless_the_copy_may_override(self):
         self.login(self.worker_user)
         source = DAY - timedelta(days=2)

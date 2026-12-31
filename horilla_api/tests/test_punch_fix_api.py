@@ -155,6 +155,39 @@ class PunchFixApiTests(PunchFixBase):
         self.assertEqual(len(page.json()["created"]), 2)
         self.assertEqual(PunchFixRequest.objects.filter(reason="Away").count(), 2)
 
+    def test_days_nobody_opened_still_get_a_request_from_the_span(self):
+        first = DAY - timedelta(days=6)
+        ops = [
+            {"op": "add", "code": PunchLog.IN, "time": f"{first.isoformat()}T09:00:00"},
+            {
+                "op": "add",
+                "code": PunchLog.OUT,
+                "time": f"{first.isoformat()}T17:00:00",
+            },
+        ]
+        span = [(first + timedelta(days=i)).isoformat() for i in range(4)]
+        page = self.api(self.worker_user).post(
+            reverse("api-punch-fix-requests"),
+            {
+                "days": {first.isoformat(): {"ops": ops, "all": True, "at": 1}},
+                "span": span,
+                "reason": "Away",
+            },
+            format="json",
+        )
+        self.assertEqual(page.status_code, 201, page.content)
+        self.assertEqual(page.json()["created"], span)
+        self.assertEqual(PunchFixRequest.objects.filter(reason="Away").count(), 4)
+
+    def test_a_span_of_more_than_a_month_is_refused(self):
+        span = [(DAY - timedelta(days=i)).isoformat() for i in range(40)]
+        page = self.api(self.worker_user).post(
+            reverse("api-punch-fix-requests"),
+            {"span": span, "reason": "Away"},
+            format="json",
+        )
+        self.assertEqual(page.status_code, 400)
+
     def test_a_manager_asks_for_a_team_member(self):
         page = self.api(self.manager_user).post(
             reverse("api-punch-fix-requests"),

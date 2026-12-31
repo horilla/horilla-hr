@@ -210,17 +210,24 @@ class PunchFixRequestsView(APIView):
         if not reason:
             return _error(_("Give A Reason For The Request."))
         days = request.data.get("days")
-        if days:
+        if days or request.data.get("span"):
             try:
                 edits = {
-                    datetime.strptime(k, DAY_FORMAT).date(): v for k, v in days.items()
+                    datetime.strptime(k, DAY_FORMAT).date(): v
+                    for k, v in (days or {}).items()
                 }
-                if not edits or len(edits) > 31:
+                span = core.read_span(request.data.get("span") or [])
+                if not (edits or span) or len(edits) > 31:
                     raise ValueError
             except (ValueError, TypeError, AttributeError):
                 return _error(_("The Changes Could Not Be Read."))
-            done, skipped = core.submit_many(
-                request, employee, reason, edits, bool(request.data.get("override"))
+            done, skipped, kept = core.submit_many(
+                request,
+                employee,
+                reason,
+                edits,
+                bool(request.data.get("override")),
+                span,
             )
             if not done:
                 return _error(
@@ -230,6 +237,7 @@ class PunchFixRequestsView(APIView):
                 {
                     "created": [d.isoformat() for d in done],
                     "skipped": [d.isoformat() for d in skipped],
+                    "kept": [d.isoformat() for d in kept],
                 },
                 status=201,
             )

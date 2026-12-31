@@ -297,18 +297,6 @@ def _attendance_nav_common_actions(request, extra_action=None):
     return actions
 
 
-def _attendance_validate_bulk_action():
-    return {
-        "action": _("Validate"),
-        "attrs": """
-            onclick="
-            bulkValidateTabAttendance();
-            "
-            style="cursor: pointer;"
-        """,
-    }
-
-
 def _attendance_bulk_resolve_action():
     return {
         "action": _("Bulk Resolve"),
@@ -435,9 +423,7 @@ class ValidateAttendanceNav(_AttendanceTabNavBase):
         )  # every open conflict, no preset dates
         self.search_url = reverse("validate-attendance-tab")
         self.search_swap_target = "#validateListContainer"
-        self.actions = _attendance_nav_common_actions(
-            self.request, _attendance_validate_bulk_action()
-        )
+        self.actions = _attendance_nav_common_actions(self.request)
         if (
             self.request.user.has_perm("attendance.change_attendance")
             or self.request.user.is_superuser

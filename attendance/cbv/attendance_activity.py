@@ -658,6 +658,6 @@ class PunchFixNavView(HorillaNavView):
         self.create_attrs = f"""
                 data-toggle="oh-modal-toggle"
                 data-target="#genericModal"
-                hx-get="{reverse('punch-fix-request')}"
+                hx-get="{reverse('punch-fix-multiple')}"
                 hx-target="#genericModalBody"
                 """

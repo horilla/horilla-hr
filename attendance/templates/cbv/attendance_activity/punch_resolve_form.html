@@ -1461,7 +1461,7 @@
             keepDay();
             if (!Object.keys(M.days).length) return;
             ask({title: T.reasonTitle, label: T.reasonLabel, required: T.reasonNeeded, confirm: T.send}).then(function (r) {
-                if (r.isConfirmed) send({action: "submit", days: JSON.stringify(M.days), reason: r.value, override: M.over ? "1" : ""});
+                if (r.isConfirmed) send({action: "submit", days: JSON.stringify(M.days), span: JSON.stringify(D.multi.days), reason: r.value, override: M.over ? "1" : ""});
             });
             return;
         }

@@ -275,12 +275,24 @@ def multi_range(request):
     return [first + timedelta(days=i) for i in range((last - first).days + 1)]
 
 
-def submit_many(request, employee, reason, edits, override=False):
+def read_span(values):
+    """The days of a multi-date request as dates, at most 31; raises ValueError for anything else."""
+    days = sorted({datetime.strptime(v, "%Y-%m-%d").date() for v in values})
+    if len(days) > 31:
+        raise ValueError
+    return days
+
+
+def submit_many(request, employee, reason, edits, override=False, span=()):
     """
     One request for each day of a multi-date request. ``edits`` maps each day to what was edited on it and whether
     it was meant for every day: a day edited for itself keeps its own edits, a day left alone takes the added
-    punches of the day last edited for all. Returns the days done and the days skipped for a conflict.
+    punches of the day last edited for all. ``span`` lists every day of the range, so a day nobody opened still
+    takes the copy. Returns the days done, the days skipped for a conflict and the days kept for punches of their own.
     """
+    edits = dict(edits)
+    for day in span:
+        edits.setdefault(day, {"ops": []})
     sources = sorted(
         (
             v
@@ -293,7 +305,7 @@ def submit_many(request, employee, reason, edits, override=False):
     for day, v in edits.items():
         if sources and v is sources[-1]:
             source_day = day
-    done, skipped = [], []
+    done, skipped, kept = [], [], []
     for day in sorted(edits):
         ops = list(edits[day].get("ops") or [])
         if not ops and source_day and day != source_day:
@@ -304,7 +316,10 @@ def submit_many(request, employee, reason, edits, override=False):
                 ).values_list("pk", flat=True)
             )
             if own and not override:
-                continue  # a day with punches of its own is left alone unless the copy may replace them
+                kept.append(
+                    day
+                )  # a day with punches of its own is left alone unless the copy may replace them
+                continue
             ops = [{"op": "delete", "id": pk} for pk in own] + [
                 {
                     "op": "add",
@@ -346,7 +361,7 @@ def submit_many(request, employee, reason, edits, override=False):
             },
             reverse("attendance-activity-view") + "?tab=fix",
         )
-    return done, skipped
+    return done, skipped, kept
 
 
 def _submit_many(request, employee, reason, override=False):
@@ -354,12 +369,13 @@ def _submit_many(request, employee, reason, override=False):
     try:
         sent = json.loads(request.POST.get("days", "{}"))
         edits = {datetime.strptime(k, "%Y-%m-%d").date(): v for k, v in sent.items()}
-        if not edits or len(edits) > 31:
+        span = read_span(json.loads(request.POST.get("span", "[]")))
+        if not (edits or span) or len(edits) > 31:
             raise ValueError
     except (ValueError, TypeError, AttributeError):
         messages.error(request, _("The Changes Could Not Be Read, Try Again."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
-    done, skipped = submit_many(request, employee, reason, edits, override)
+    done, skipped, kept = submit_many(request, employee, reason, edits, override, span)
     if done:
         messages.success(
             request,
@@ -370,6 +386,12 @@ def _submit_many(request, employee, reason, override=False):
             request,
             _("Skipped Days With Conflicting Punches: %(days)s")
             % {"days": ", ".join(d.strftime("%d %b") for d in skipped)},
+        )
+    if kept:
+        messages.info(
+            request,
+            _("Days With Punches Of Their Own Were Left As They Are: %(days)s")
+            % {"days": ", ".join(d.strftime("%d %b") for d in kept)},
         )
     if not done:
         messages.error(
@@ -653,7 +675,7 @@ def punch_fix_review(request, pk):
 @login_required
 @require_http_methods(["GET"])
 def punch_fix_multiple(request):
-    """Asks whom the request is for and the range of days, then opens the log editor over them."""
+    """Asks for one day or a range of days, and whom it is for when the user may answer for others, then opens the editor."""
     from employee.models import Employee
 
     me = request.user.employee_get
@@ -666,8 +688,16 @@ def punch_fix_multiple(request):
             employee_work_info__reporting_manager_id=me, is_active=True
         ) | Employee.objects.filter(pk=me.pk)
     people = people.distinct().order_by("employee_first_name", "employee_last_name")
+    people = list(people)
     return render(
         request,
         "cbv/attendance_activity/punch_fix_multiple.html",
-        {"today": django_timezone.localdate(), "people": people, "me": me},
+        {
+            "today": django_timezone.localdate(),
+            "people": people,
+            "me": me,
+            "can_choose": len(people)
+            > 1,  # only managers and admins have anyone to choose besides themselves
+            "mode": "multiple" if request.GET.get("mode") == "multiple" else "one",
+        },
     )

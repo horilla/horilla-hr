@@ -409,7 +409,7 @@ class _AttendanceRequestTabNavBase(HorillaNavView):
         self.create_attrs = f"""
                         data-toggle="oh-modal-toggle"
                         data-target="#genericModal"
-                        hx-get="{reverse('request-new-attendance')}"
+                        hx-get="{reverse('punch-fix-multiple')}"
                         hx-target="#genericModalBody"
                         """
 
@@ -432,7 +432,7 @@ class RequestedAttendanceNav(_AttendanceRequestTabNavBase):
                 "attrs": f"""
                     data-toggle="oh-modal-toggle"
                     data-target="#genericModal"
-                    hx-get="{reverse('punch-fix-multiple')}"
+                    hx-get="{reverse('punch-fix-multiple')}?mode=multiple"
                     hx-target="#genericModalBody"
                     style="cursor: pointer;"
                 """,
