@@ -103,6 +103,12 @@ def company_policy(employee):
     return FaceDetection.objects.filter(company_id=company).first()
 
 
+def side_face_required(employee):
+    """Whether a punch needs the head turned to the side as well as a straight photo; on unless the company turned it off."""
+    row = company_policy(employee)
+    return True if row is None else row.require_side_face
+
+
 def approvals_enabled(employee):
     """Face detection is on for the company and registrations need a manager, either way."""
     row = company_policy(employee)
@@ -369,6 +375,7 @@ def mobile_block(employee):
         and not _bootstrap_admin(employee),
         "authorization_method": row.authorization_method,
         "web_blocked": web_checkin_blocked(employee),
+        "side_face": row.require_side_face,
         "bypass": bypass_active(employee),
         "can_authorize": is_admin(employee) or is_manager(employee),
         "authorize_password": row.authorize_with_password,
@@ -841,6 +848,16 @@ def _check_challenge(employee, token, purpose):
         challenge.save(update_fields=["used"])
 
 
+def analyze_single(engine, straight):
+    """The face to match when the punch asks for one straight photo only: one face, looking at the camera."""
+    first = _single_face(engine, read_frame(straight))
+    if abs(first.yaw) > _setting("HORILLA_FACE_MAX_NEUTRAL_YAW", 0.25):
+        raise FaceError(
+            "face_liveness_failed", str(_("Look Straight At The Camera First."))
+        )
+    return first
+
+
 def analyze_pair(engine, neutral, turned):
     """
     The face to match, after checking both photos are of one live-looking person: a face looking at the camera,
@@ -1114,11 +1131,13 @@ def _verify_live(
     ok,
     channel,
     not_registered,
+    side=True,
 ):
     """
     The live check behind a punch and behind a manager's face authorization: both photos must show a live face
-    that matches ``employee``'s registered one. ``fails`` are the two event names a failure is logged under (their
-    count in the last minutes locks the check), ``ok`` the one a pass is logged under.
+    that matches ``employee``'s registered one, or with ``side`` off only the straight one. ``fails`` are the two
+    event names a failure is logged under (their count in the last minutes locks the check), ``ok`` the one a pass is
+    logged under.
     """
     row = company_policy(employee)
     limit = row.max_failed_attempts if row else 5
@@ -1142,13 +1161,17 @@ def _verify_live(
                 )
             ),
         )
-    if neutral is None or turned is None:
+    if neutral is None or (side and turned is None):
         raise FaceError("face_required", str(_("A Face Check Is Required.")))
     mismatch, liveness = fails
     try:
         engine = get_engine()
         _check_challenge(employee, challenge_token, purpose)
-        probe = analyze_pair(engine, neutral, turned)
+        probe = (
+            analyze_pair(engine, neutral, turned)
+            if side
+            else analyze_single(engine, neutral)
+        )
     except FaceEngineUnavailable:
         raise FaceError(
             "engine_unavailable",
@@ -1184,6 +1207,7 @@ def verify_punch(employee, neutral, turned, challenge_token, channel=MOBILE):
         ok="verified",
         channel=channel,
         not_registered=str(_("Register Your Face Before Punching.")),
+        side=side_face_required(employee),
     )
 
 

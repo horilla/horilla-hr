@@ -132,6 +132,11 @@ class FaceChallengeAPIView(FaceAPIView):
                 "challenge": challenge.token,
                 "action": challenge.action,
                 "expires_in": services.CHALLENGE_MINUTES * 60,
+                "side_face": (
+                    services.side_face_required(employee)
+                    if purpose == FaceChallenge.PUNCH
+                    else True
+                ),
             }
         )
 
