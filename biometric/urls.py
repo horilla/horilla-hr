@@ -85,6 +85,11 @@ urlpatterns = [
         name="biometric-device-fetch-range",
     ),
     path(
+        "biometric-device-fetch-confirm/",
+        views.biometric_device_fetch_confirm,
+        name="biometric-device-fetch-confirm",
+    ),
+    path(
         "biometric-device-fetch-logs/<uuid:device_id>/",
         views.biometric_device_fetch_logs,
         name="biometric-device-fetch-logs",

@@ -108,6 +108,23 @@ class DayIndex:
             return ("shift", i), self.windows[i][2]
         return ("day", moment.date()), moment.date()
 
+    def key_for_day(self, day, moment):
+        """The group of attendance day ``day`` (the one of its windows nearest ``moment``, else the calendar day)."""
+        best = None
+        for i, (low, high, window_day) in enumerate(self.windows):
+            if window_day == day:
+                gap = (
+                    0
+                    if low <= moment < high
+                    else min(
+                        abs((moment - low).total_seconds()),
+                        abs((moment - high).total_seconds()),
+                    )
+                )
+                if best is None or gap < best[0]:
+                    best = (gap, i)
+        return ("shift", best[1]) if best else ("day", day)
+
     def group_end(self, key):
         """When the group of a punch closes: the end of its window, or for a day without one, the next window or midnight."""
         kind, value = key
@@ -157,6 +174,23 @@ def window_cuts(employee, moments):
     )
 
 
+def window_anchors(employee, picks):
+    """For (punch time, assigned day) pairs: a moment inside the window of that day, so the editor groups the punch there."""
+    from base.methods import resolve_days
+
+    moments = [local_naive(moment) for moment, _day in picks]
+    index = DayIndex(resolve_days([employee], *span_of(moments)), employee.pk, moments)
+    anchors = []
+    for moment, day in zip(moments, (day for _moment, day in picks)):
+        key = index.key_for_day(day, moment)
+        anchors.append(
+            index.windows[key[1]][0] + timedelta(seconds=1)
+            if key[0] == "shift"
+            else datetime.combine(day, datetime.min.time())
+        )
+    return anchors
+
+
 def group_end(employee, moment):
     """When the window holding this punch time (aware or naive) closes, as a naive wall-clock datetime."""
     from base.methods import resolve_days
@@ -194,6 +228,7 @@ __all__ = [
     "span_of",
     "group_end",
     "window_cuts",
+    "window_anchors",
     "windows_from_spans",
     "shift_spans",
 ]

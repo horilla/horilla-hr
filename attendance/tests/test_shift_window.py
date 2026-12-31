@@ -8,7 +8,12 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from attendance.methods.punch_pairing import compute_activity, pair_employee, pair_live
+from attendance.methods.punch_pairing import (
+    compute_activity,
+    pair_batch,
+    pair_employee,
+    pair_live,
+)
 from attendance.methods.shift_window import attendance_day, windows_from_spans
 from attendance.models import Attendance, AttendanceActivity, PunchLog
 from base.tests.test_shift_resolver import make_shift
@@ -459,3 +464,194 @@ class WindowOverTests(TestCase):
             source="web",
         )
         self.assertTrue(_punch_log_block(self.employee)["is_clocked_in"])
+
+
+class AssignedDayTests(TestCase):
+    """A punch handed to a day by hand pairs inside that day's window, whatever the shift window says."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = make_company("Assign Co")
+        cls.night = make_shift("Night", EVERY_DAY, time(22, 0), time(6, 0))
+        cls.employee = make_employee(
+            company=cls.company, email="assign@test.horilla", shift=cls.night
+        )
+
+    def setUp(self):
+        self.sunday, self.monday = MON - timedelta(days=1), MON
+        # a pair the afternoon hand-over cut in two: the check in belongs to Sunday's shift, the check out to Monday's
+        self.checkin = PunchLog.record(
+            self.employee, at(self.monday, 13, 43), PunchLog.IN, source="web"
+        )
+        self.checkout = PunchLog.record(
+            self.employee, at(self.monday, 15, 18), PunchLog.OUT, source="web"
+        )
+
+    def statuses(self):
+        return [p.pair_status for p in PunchLog.objects.order_by("punch_time")]
+
+    def test_the_window_cut_leaves_the_check_in_in_conflict_and_the_check_out_alone(
+        self,
+    ):
+        pair_employee(self.employee)
+        self.assertEqual(self.statuses(), ["conflict", "unpaired"])
+
+    def test_assigning_the_check_out_to_the_day_of_the_check_in_pairs_them(self):
+        PunchLog.objects.filter(pk=self.checkout.pk).update(assigned_day=self.sunday)
+        pair_employee(self.employee)
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+        self.assertEqual(AttendanceActivity.objects.get().attendance_date, self.sunday)
+
+    def test_the_assignment_survives_pairing_again(self):
+        PunchLog.objects.filter(pk=self.checkout.pk).update(assigned_day=self.sunday)
+        pair_employee(self.employee)
+        first = AttendanceActivity.objects.get().pk
+        compute_activity([self.employee.pk])
+        self.assertEqual(AttendanceActivity.objects.get().pk, first)
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+
+    def test_without_an_assignment_a_punch_keeps_the_day_of_its_window(self):
+        later = PunchLog.record(
+            self.employee, at(self.monday, 22, 5), PunchLog.IN, source="web"
+        )
+        PunchLog.record(
+            self.employee,
+            at(self.monday + timedelta(days=1), 6, 1),
+            PunchLog.OUT,
+            source="web",
+        )
+        pair_employee(self.employee)
+        self.assertEqual(
+            PunchLog.objects.get(pk=later.pk).activity.attendance_date, self.monday
+        )
+
+
+class StaleAttendanceTests(TestCase):
+    """An attendance left on a day whose punches now belong to another day is removed; hand-made ones stay."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = make_company("Stale Co")
+        cls.night = make_shift("Night", EVERY_DAY, time(22, 0), time(6, 0))
+        cls.employee = make_employee(
+            company=cls.company, email="stale@test.horilla", shift=cls.night
+        )
+
+    def setUp(self):
+        self.tue = MON + timedelta(days=1)
+        # the morning punches of a night shift belong to Monday's shift
+        PunchLog.record(
+            self.employee, at(self.tue, 8, 21, 48), PunchLog.IN, source="biometric"
+        )
+        PunchLog.record(
+            self.employee, at(self.tue, 9, 13, 50), PunchLog.OUT, source="biometric"
+        )
+
+    def attendance(self, day, clock_in, clock_out=None, **extra):
+        return Attendance.objects.create(
+            employee_id=self.employee,
+            attendance_date=day,
+            attendance_clock_in_date=day,
+            attendance_clock_in=clock_in,
+            attendance_clock_out_date=day if clock_out else None,
+            attendance_clock_out=clock_out,
+            **extra,
+        )
+
+    def test_an_attendance_made_from_punches_now_counted_on_another_day_is_removed(
+        self,
+    ):
+        stale = self.attendance(self.tue, time(8, 21, 48), time(9, 13, 50))
+        pair_employee(self.employee, attendance=True)
+        self.assertFalse(Attendance.objects.filter(pk=stale.pk).exists())
+        self.assertEqual(
+            list(Attendance.objects.values_list("attendance_date", flat=True)), [MON]
+        )
+
+    def test_an_attendance_with_its_own_activity_stays(self):
+        pair_employee(self.employee, attendance=True)
+        keep = Attendance.objects.get(attendance_date=MON)
+        pair_employee(self.employee, attendance=True)
+        self.assertTrue(Attendance.objects.filter(pk=keep.pk).exists())
+
+    def test_an_attendance_made_by_hand_stays(self):
+        by_hand = self.attendance(self.tue, time(10, 0), time(18, 0))
+        pair_employee(self.employee, attendance=True)
+        self.assertTrue(Attendance.objects.filter(pk=by_hand.pk).exists())
+
+    def test_a_pending_validate_request_stays(self):
+        asked = self.attendance(
+            self.tue, time(8, 21, 48), time(9, 13, 50), is_validate_request=True
+        )
+        pair_employee(self.employee, attendance=True)
+        self.assertTrue(Attendance.objects.filter(pk=asked.pk).exists())
+
+    def test_the_removal_happens_on_a_fetch_too(self):
+        stale = self.attendance(self.tue, time(8, 21, 48), time(9, 13, 50))
+        PunchLog.record_batch(
+            [(self.employee.pk, at(self.tue, 10, 0), PunchLog.IN, None, None)]
+        )
+        pair_batch({self.employee.pk: at(self.tue, 8, 0)})
+        self.assertFalse(Attendance.objects.filter(pk=stale.pk).exists())
+
+
+class DryRunTests(TestCase):
+    """A dry run reports what pairing would do and writes nothing."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = make_company("Dry Co")
+        cls.night = make_shift("Night", EVERY_DAY, time(22, 0), time(6, 0))
+        cls.employee = make_employee(
+            company=cls.company, email="dry@test.horilla", shift=cls.night
+        )
+
+    def setUp(self):
+        self.tue = MON + timedelta(days=1)
+        PunchLog.record(
+            self.employee, at(self.tue, 8, 21, 48), PunchLog.IN, source="biometric"
+        )
+        PunchLog.record(
+            self.employee, at(self.tue, 9, 13, 50), PunchLog.OUT, source="biometric"
+        )
+        self.stale = Attendance.objects.create(
+            employee_id=self.employee,
+            attendance_date=self.tue,
+            attendance_clock_in_date=self.tue,
+            attendance_clock_in=time(8, 21, 48),
+            attendance_clock_out_date=self.tue,
+            attendance_clock_out=time(9, 13, 50),
+        )
+
+    def test_it_reports_the_changes_and_keeps_nothing(self):
+        from attendance.methods.punch_pairing import dry_run
+
+        _totals, report = dry_run(lambda: pair_employee(self.employee, attendance=True))
+        self.assertEqual(report.counts["attendance_removed"], 1)
+        self.assertEqual(report.counts["attendance_created"], 1)
+        self.assertEqual(report.counts["activity_added"], 1)
+        self.assertTrue(Attendance.objects.filter(pk=self.stale.pk).exists())
+        self.assertEqual(AttendanceActivity.objects.count(), 0)
+        self.assertEqual(
+            set(PunchLog.objects.values_list("pair_status", flat=True)), {""}
+        )
+
+    def test_the_summary_names_the_stale_attendance(self):
+        from attendance.methods.punch_pairing import dry_run
+        from attendance.methods.punch_report import render_summary
+
+        totals, report = dry_run(lambda: pair_employee(self.employee, attendance=True))
+        html, changed = render_summary(report, totals)
+        self.assertTrue(changed)
+        self.assertIn("Stale Attendance To Remove", html)
+        self.assertIn(self.employee.get_full_name(), html)
+
+    def test_a_run_with_nothing_to_do_says_so(self):
+        from attendance.methods.punch_pairing import dry_run
+        from attendance.methods.punch_report import render_summary
+
+        pair_employee(self.employee, attendance=True)
+        totals, report = dry_run(lambda: pair_employee(self.employee, attendance=True))
+        html, changed = render_summary(report, totals)
+        self.assertFalse(changed)
+        self.assertIn("Everything Is Already Up To Date", html)

@@ -8,4 +8,8 @@
     <h3 class="bio-loader__title">{% trans "Connecting To Device" %}<span class="bio-loader__dots"><i></i><i></i><i></i></span></h3>
     <p class="bio-loader__hint">{% trans "This May Take A Few Seconds" %}</p>
     <div class="bio-loader__bar"><span></span></div>
+    <div class="bio-loader__slow">
+        <p>{% trans "Still Working. The Device May Be Slow To Answer." %}</p>
+        <button type="button" class="oh-btn oh-btn--light" onclick="cancelBiometricRequest()">{% trans "Cancel" %}</button>
+    </div>
 </div>

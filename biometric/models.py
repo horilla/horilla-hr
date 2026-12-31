@@ -11,6 +11,8 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.urls import reverse, reverse_lazy
+from django.utils import timezone
+from django.utils.formats import date_format
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
@@ -114,6 +116,15 @@ class BiometricDevices(HorillaModel):
     )
     last_fetch_date = models.DateField(null=True, blank=True)
     last_fetch_time = models.TimeField(null=True, blank=True)
+    last_fetched_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name=_("Last Fetched At"),
+        help_text=_(
+            "When logs were last read from the device, by a fetch or the scheduler."
+        ),
+    )
     device_direction = models.CharField(
         max_length=50,
         choices=BIO_DEVICE_DIRECTION,
@@ -142,6 +153,20 @@ class BiometricDevices(HorillaModel):
             return "scheduled", _("Scheduled")
         return "off", _("Not-Connected")
 
+    @classmethod
+    def mark_fetched(cls, devices):
+        """Record that logs were just read from these devices (instances or ids)."""
+        ids = [getattr(d, "pk", d) for d in devices]
+        if ids:
+            cls.objects.filter(pk__in=ids).update(last_fetched_at=timezone.now())
+
+    @property
+    def last_fetch_label(self):
+        """When logs were last read, in the user's time zone, or "Never"."""
+        if not self.last_fetched_at:
+            return _("Never")
+        return date_format(timezone.localtime(self.last_fetched_at), "d M Y, h:i A")
+
     def get_card_details(self):
         """
         return card details based on machine type
@@ -151,6 +176,7 @@ class BiometricDevices(HorillaModel):
             rows = [
                 (_("Machine IP"), self.machine_ip),
                 (_("Port No"), self.port),
+                (_("Last Fetch"), self.last_fetch_label),
             ]
             if self.location:
                 rows.append((_("Location"), self.location))

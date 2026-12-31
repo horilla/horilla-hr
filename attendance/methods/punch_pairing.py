@@ -7,11 +7,13 @@ group. The work is done for many employees at once with a fixed number of querie
 the roster, and a bulk write of only the rows that changed.
 """
 
+import contextvars
 import logging
-from collections import defaultdict
-from datetime import timedelta
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta
 
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
 from attendance.methods.shift_window import DayIndex, local_naive, span_of
@@ -23,6 +25,7 @@ BATCH = 200  # employees handled per round, which bounds the memory a big run ho
 LOOKBACK = timedelta(
     days=5
 )  # a live run reads this far back: the group before the punch, whole
+SPREAD = timedelta(days=14)  # employees whose reach differs by more are run apart
 
 
 def _now():
@@ -76,6 +79,21 @@ def pair_punches(punches, groups):
     return units
 
 
+def reach_back(ids, since_of):
+    """
+    How far back a run from these moments reads: five days before the earliest, or before the latest older punch
+    of an employee when theirs is further back, so the group before a punch is whole.
+    """
+    cutoff = min(since_of[pid] for pid in ids) - LOOKBACK
+    older = (
+        PunchLog.objects.filter(employee_id__in=ids, punch_time__lt=cutoff)
+        .order_by()
+        .values_list("employee_id")
+        .annotate(last=Max("punch_time"))
+    )
+    return min([cutoff] + [last - LOOKBACK for _pid, last in older])
+
+
 def _tail_start(groups, first):
     """Where the group before the one holding index ``first`` begins."""
     begin = first
@@ -89,9 +107,54 @@ def _tail_start(groups, first):
     return before
 
 
-def _run(employees, since=None, attendance=False):
+_REPORT = contextvars.ContextVar("punch_pairing_report", default=None)
+
+
+class Report:
+    """What a pairing run did: counts of each change, and the employee and day behind the first few."""
+
+    ROWS = 300
+
+    def __init__(self):
+        self.counts = Counter()
+        self.rows = []  # (kind, employee id, day)
+
+    def add(self, kind, employee_id=None, day=None):
+        self.counts[kind] += 1
+        if employee_id is not None and len(self.rows) < self.ROWS:
+            self.rows.append((kind, employee_id, day))
+
+
+def note(kind, employee_id=None, day=None):
+    """Tell the report being collected, if any, about one change."""
+    report = _REPORT.get()
+    if report is not None:
+        report.add(kind, employee_id, day)
+
+
+def dry_run(run):
+    """
+    Run ``run()`` as it would run for real, with everything it writes rolled back afterwards.
+
+    Returns:
+        (what ``run`` returned, the Report of what it would change).
+    """
+    report = Report()
+    token = _REPORT.set(report)
+    try:
+        with transaction.atomic():
+            value = run()
+            transaction.set_rollback(True)
+    finally:
+        _REPORT.reset(token)
+    return value, report
+
+
+def _run(employees, since=None, attendance=False, cutoff=None):
     """
     Rebuild the activity of these employees, or, with ``since``, only from the group before that moment.
+    ``since`` is one moment, or a moment for each employee id; ``cutoff`` is how far back the punches are read
+    (worked out from ``since`` when it is not given).
 
     Returns:
         dict of the counts of the punches handled: paired, open, conflict, unpaired.
@@ -117,22 +180,21 @@ def _run(employees, since=None, attendance=False):
             .values_list("pk")
         )
         queryset = PunchLog.objects.filter(employee_id__in=ids)
+        since_of = since if isinstance(since, dict) else dict.fromkeys(ids, since)
         if (
-            since is not None
-        ):  # one employee: read back to the latest older punch and its days, so the group before is whole
-            cutoff = since - LOOKBACK
-            older = (
-                PunchLog.objects.filter(employee_id__in=ids, punch_time__lt=cutoff)
-                .order_by("-punch_time")
-                .values_list("punch_time", flat=True)
-                .first()
-            )
-            if older is not None:
-                cutoff = min(cutoff, older - LOOKBACK)
+            since is not None and cutoff is None
+        ):  # read back to the latest older punch and its days, so the group before is whole
+            cutoff = reach_back(ids, since_of)
+        if since is not None:
             queryset = queryset.filter(punch_time__gte=cutoff)
         punches = list(
             queryset.order_by("employee_id", "punch_time", "id").only(
-                "employee_id", "punch_time", "punch_code", "pair_status", "activity"
+                "employee_id",
+                "punch_time",
+                "punch_code",
+                "pair_status",
+                "activity",
+                "assigned_day",
             )
         )
         per_employee = defaultdict(list)
@@ -153,11 +215,19 @@ def _run(employees, since=None, attendance=False):
         for pid, rows in per_employee.items():
             index = DayIndex(roster, pid, moments[pid])
             located = [index.locate(moment) for moment in moments[pid]]
+            for i, row in enumerate(rows):
+                if row.assigned_day:  # a day chosen by hand wins over the shift window
+                    located[i] = (
+                        index.key_for_day(row.assigned_day, moments[pid][i]),
+                        row.assigned_day,
+                    )
             groups = [key for key, _day in located]
             start = 0
+            from_time = since_of.get(pid)
             if since is not None:
                 first = next(
-                    (i for i, row in enumerate(rows) if row.punch_time >= since), None
+                    (i for i, row in enumerate(rows) if row.punch_time >= from_time),
+                    None,
                 )
                 if first is None:
                     continue
@@ -178,7 +248,11 @@ def _run(employees, since=None, attendance=False):
             seen |= activity_ids
             days = touched.setdefault(pid, {})
             newest = date_of[
-                next(row.pk for row in rows if since is None or row.punch_time >= since)
+                next(
+                    row.pk
+                    for row in rows
+                    if since is None or row.punch_time >= from_time
+                )
             ]
             fresh[pid] = newest
             closed = local_naive(_now())
@@ -228,6 +302,8 @@ def _run(employees, since=None, attendance=False):
                     (first_punch, second, status, begin, end)
                 )
         AttendanceActivity._base_manager.bulk_create(new_activities)
+        for _ in new_activities:
+            note("activity_added")
         changed = []
         for punch, status, activity in changes:
             if punch.pair_status != status or punch.activity_id != activity.pk:
@@ -237,15 +313,25 @@ def _run(employees, since=None, attendance=False):
             PunchLog.objects.bulk_update(
                 changed, ["pair_status", "activity"], batch_size=1000
             )
+            for _ in changed:
+                note("punch_changed")
         obsolete = seen - keep
         if obsolete:
             AttendanceActivity._base_manager.filter(pk__in=obsolete).delete()
+            for _ in obsolete:
+                note("activity_removed")
     if attendance:
+        drop_orphan_attendance(touched.keys())
         for employee in employees:
             for day, units in touched.get(employee.pk, {}).items():
                 try:
                     sync_attendance(
-                        employee, day, units, roster, create=day >= fresh[employee.pk]
+                        employee,
+                        day,
+                        units,
+                        roster,
+                        create=day >= fresh[employee.pk],
+                        shift_days=shift_days,
                     )
                 except (
                     Exception
@@ -258,14 +344,99 @@ def _run(employees, since=None, attendance=False):
     return total
 
 
-def sync_attendance(employee, day, units, roster, create=True):
+def drop_orphan_attendance(employee_ids):
+    """
+    Remove the attendance a day keeps after its punches moved to another day (an earlier run, or a different shift
+    window, counted them there). It is told by having no activity on its date while its check in, and its check
+    out, are live punches of the same employee that are paired into another day. An attendance made by hand,
+    imported or regularized has no such twin, so it stays; so does one with a pending validate request or approved
+    overtime. A fixed number of queries, whatever the number of employees.
+
+    Parameters:
+        employee_ids: the employees to check.
+
+    Returns:
+        how many attendance records were removed.
+    """
+    from django.db.models import Exists, OuterRef
+
+    from attendance.models import Attendance
+
+    ids = list(employee_ids)
+    if not ids:
+        return 0
+    candidates = list(
+        Attendance._base_manager.filter(
+            employee_id__in=ids,
+            is_validate_request=False,
+            attendance_overtime_approve=False,
+            attendance_clock_in__isnull=False,
+        )
+        .annotate(
+            has_activity=Exists(
+                AttendanceActivity._base_manager.filter(
+                    employee_id=OuterRef("employee_id"),
+                    attendance_date=OuterRef("attendance_date"),
+                )
+            )
+        )
+        .filter(has_activity=False)
+    )
+    if not candidates:
+        return 0
+
+    def moments(record):
+        found = [
+            (
+                record.attendance_clock_in_date or record.attendance_date,
+                record.attendance_clock_in,
+            )
+        ]
+        if record.attendance_clock_out is not None:
+            found.append(
+                (
+                    record.attendance_clock_out_date or record.attendance_date,
+                    record.attendance_clock_out,
+                )
+            )
+        return [timezone.make_aware(datetime.combine(d, t)) for d, t in found]
+
+    wanted = {moment for record in candidates for moment in moments(record)}
+    elsewhere = defaultdict(
+        set
+    )  # (employee, punch time) -> the attendance days those punches are paired into
+    for employee, moment, day in PunchLog.objects.filter(
+        employee_id__in={r.employee_id_id for r in candidates},
+        punch_time__in=wanted,
+        activity__isnull=False,
+    ).values_list("employee_id", "punch_time", "activity__attendance_date"):
+        elsewhere[(employee, moment)].add(day)
+    removed = 0
+    for record in candidates:
+        if not all(
+            elsewhere[(record.employee_id_id, moment)] - {record.attendance_date}
+            for moment in moments(record)
+        ):
+            continue
+        try:
+            with transaction.atomic():
+                record.late_come_early_out.all().delete()
+                record.delete()
+            removed += 1
+            note("attendance_removed", record.employee_id_id, record.attendance_date)
+        except Exception:  # something still depends on it: leave it for a person
+            logger.exception("Could not remove the stale attendance %s", record.pk)
+    return removed
+
+
+def sync_attendance(employee, day, units, roster, create=True, shift_days=None):
     """
     Bring the Attendance of one day in line with its paired activity.
 
     The check in is the first check in of the day, the check out the last paired check out (none while a check in
     is open), and the worked hours the sum of the pairs. A day with only stray check outs has no attendance. A day
     whose attendance is a pending validate request is left to the person handling it. With ``create`` off, a day
-    that has no attendance yet is left without one.
+    that has no attendance yet is left without one. ``shift_days`` is the weekday rows by name, when the caller has them.
     """
     from attendance.methods.utils import (
         format_time,
@@ -282,6 +453,9 @@ def sync_attendance(employee, day, units, roster, create=True):
     from attendance.views.views import attendance_validate
     from base.models import EmployeeShiftDay
 
+    if shift_days is None:
+        shift_days = {row.day: row for row in EmployeeShiftDay.objects.all()}
+    weekday = shift_days.get(day.strftime("%A").lower())
     ins = [unit for unit in units if unit[0].punch_code == PunchLog.IN]
     if not ins:
         return
@@ -302,6 +476,8 @@ def sync_attendance(employee, day, units, roster, create=True):
         employee_id=employee, attendance_date=day
     ).first()
     created = record is None
+    if record is not None:
+        record._resolved = resolved
     if created and not create:
         return
     if created:
@@ -309,22 +485,31 @@ def sync_attendance(employee, day, units, roster, create=True):
             employee_id=employee,
             attendance_date=day,
             shift_id=shift,
-            work_type_id=work_info.work_type_id,
-            attendance_day=EmployeeShiftDay.objects.filter(
-                day=day.strftime("%A").lower()
-            ).first(),
+            work_type_id_id=work_info.work_type_id_id,
+            attendance_day=weekday,
             minimum_hour=minimum_hour,
         )
+        record._resolved = resolved
     elif record.is_validate_request:
         return
     # an attendance made without them (by an earlier run or by hand) takes the shift, day, work type and minimum hours
-    if not created:
-        record.shift_id = record.shift_id or shift
-        record.work_type_id = record.work_type_id or work_info.work_type_id
-        record.attendance_day = (
-            record.attendance_day
-            or EmployeeShiftDay.objects.filter(day=day.strftime("%A").lower()).first()
+    stored = (
+        None
+        if created
+        else (
+            record.shift_id_id,
+            record.minimum_hour,
+            record.attendance_day_id,
+            record.work_type_id_id,
         )
+    )
+    if not created:
+        if record.shift_id_id is None and shift is not None:
+            record.shift_id = shift
+        if record.work_type_id_id is None:
+            record.work_type_id_id = work_info.work_type_id_id
+        if record.attendance_day_id is None and weekday is not None:
+            record.attendance_day = weekday
         if not record.minimum_hour or record.minimum_hour == "00:00":
             record.minimum_hour = minimum_hour
     before = (
@@ -334,13 +519,6 @@ def sync_attendance(employee, day, units, roster, create=True):
         record.attendance_clock_out,
         record.attendance_worked_hour,
         record.attendance_validated,
-    )
-    stored = (
-        Attendance._base_manager.filter(pk=record.pk)
-        .values_list("shift_id", "minimum_hour", "attendance_day", "work_type_id")
-        .first()
-        if not created
-        else None
     )
     record.attendance_clock_in_date, record.attendance_clock_in = (
         first_in.date(),
@@ -373,6 +551,9 @@ def sync_attendance(employee, day, units, roster, create=True):
     if not created and before == after and not filled:
         return
     record.save()
+    note("attendance_created" if created else "attendance_updated", employee.pk, day)
+    if not clean:
+        note("attendance_attention", employee.pk, day)
     marks = {mark.type: mark for mark in record.late_come_early_out.all()}
     late = late_come_due(record, start_sec, end_sec, shift)
     if late and "late_come" not in marks:
@@ -413,11 +594,69 @@ def pair_live(employee, since):
         return None
 
 
+def pair_batch(since_of, attendance=True):
+    """
+    Pair, right after punches were written, the employees that received them: ``since_of`` maps an employee id to
+    the time of their earliest new punch. Each employee is rebuilt from the group before it. Employees whose
+    reach differs a lot are run apart, so one long absence does not make everybody's read long. Never raises.
+    """
+    from employee.models import Employee
+
+    try:
+        employees = {
+            e.pk: e
+            for e in Employee.objects.filter(pk__in=since_of).select_related(
+                "employee_work_info"
+            )
+            if getattr(e, "employee_work_info", None) is not None
+        }
+        if not employees:
+            return _counts()
+        since_of = {pid: since_of[pid] for pid in employees}
+        ids = sorted(employees)
+        reach = {pid: since_of[pid] - LOOKBACK for pid in ids}
+        older = (
+            PunchLog.objects.filter(
+                employee_id__in=ids, punch_time__lt=min(reach.values())
+            )
+            .order_by()
+            .values_list("employee_id")
+            .annotate(last=Max("punch_time"))
+        )
+        for pid, last in older:
+            reach[pid] = min(reach[pid], last - LOOKBACK)
+        ids.sort(key=lambda pid: reach[pid])
+        total = _counts()
+        begin = 0
+        while begin < len(ids):
+            end = begin + 1
+            while (
+                end < len(ids)
+                and end - begin < BATCH
+                and reach[ids[end]] - reach[ids[begin]] <= SPREAD
+            ):
+                end += 1
+            chunk = ids[begin:end]
+            counts = _run(
+                [employees[pid] for pid in chunk],
+                since={pid: since_of[pid] for pid in chunk},
+                attendance=attendance,
+                cutoff=reach[chunk[0]],
+            )
+            for key, value in counts.items():
+                total[key] += value
+            begin = end
+        return total
+    except Exception:
+        logger.exception("Could not pair the punches just written")
+        return None
+
+
 def compute_activity(employee_ids):
     """Pair the punches of these employees; returns the summed counts and how many employees were skipped."""
     from employee.models import Employee
 
-    total = dict(_counts(), skipped=0)
+    total = dict(_counts(), skipped=0, stale=0)
     employees = list(
         Employee.objects.filter(pk__in=employee_ids)
         .select_related("employee_work_info")
@@ -428,4 +667,8 @@ def compute_activity(employee_ids):
     for begin in range(0, len(ready), BATCH):
         for key, value in _run(ready[begin : begin + BATCH]).items():
             total[key] += value
+    try:  # attendance left on a day its punches no longer belong to goes with the recompute
+        total["stale"] = drop_orphan_attendance([e.pk for e in ready])
+    except Exception:
+        logger.exception("Could not check for stale attendance")
     return total

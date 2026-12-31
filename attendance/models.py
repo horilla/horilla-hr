@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
@@ -358,10 +359,18 @@ class AttendanceActivity(HorillaModel):
         return f"{self.employee_id} - {self.attendance_date} - {self.clock_in} - {self.clock_out}"
 
 
+class LivePunchManager(HorillaCompanyManager):
+    """Punch logs that have not been archived: what every list, pairing run and report works on."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(archived_at__isnull=True)
+
+
 class PunchLog(HorillaModel):
     """
     One row per punch, whatever recorded it: the browser, the mobile API, a biometric device,
-    an import or the automatic check out. Rows are written once and never changed.
+    an import or the automatic check out. A punch removed by hand is archived, not deleted, so the
+    next fetch from the device does not bring it back.
     """
 
     IN, OUT = 0, 1
@@ -431,7 +440,37 @@ class PunchLog(HorillaModel):
         verbose_name=_("Device"),
         help_text=_("The biometric device the punch was read from."),
     )
-    objects = HorillaCompanyManager(
+    assigned_day = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_("Assigned Day"),
+        help_text=_(
+            "The attendance day chosen by hand for this punch; it overrides the shift window."
+        ),
+    )
+    archived_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        editable=False,
+        verbose_name=_("Archived At"),
+        help_text=_(
+            "Set when the punch was removed by hand; it is kept so a device fetch does not add it again."
+        ),
+    )
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+        verbose_name=_("Archived By"),
+    )
+    objects = LivePunchManager(
+        related_company_field="employee_id__employee_work_info__company_id"
+    )
+    with_archived = HorillaCompanyManager(
         related_company_field="employee_id__employee_work_info__company_id"
     )
 
@@ -445,6 +484,57 @@ class PunchLog(HorillaModel):
 
     def __str__(self):
         return f"{self.employee_id} {self.get_punch_code_display()} {self.punch_time:%Y-%m-%d %H:%M:%S}"
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
+
+    def archive(self, user=None):
+        """Take the punch out of pairing and every list, keeping the row so a device fetch skips it."""
+        self.archived_at, self.archived_by = timezone.now(), (
+            user if getattr(user, "pk", None) else None
+        )
+        self.activity, self.pair_status, self.assigned_day = None, "", None
+        self.save(
+            update_fields=[
+                "archived_at",
+                "archived_by",
+                "activity",
+                "pair_status",
+                "assigned_day",
+            ]
+        )
+
+    def restore(self):
+        """Bring an archived punch back; the next pairing run places it again."""
+        self.archived_at = self.archived_by = None
+        self.save(update_fields=["archived_at", "archived_by"])
+
+    def archive_original(self, user=None):
+        """Keep a copy of this punch as it was read from the device, archived, before it is edited."""
+        return type(self).with_archived.create(
+            employee_id=self.employee_id,
+            punch_time=self.punch_time,
+            punch_code=self.punch_code,
+            source=self.source,
+            location=self.location,
+            latitude=self.latitude,
+            longitude=self.longitude,
+            device=self.device,
+            archived_at=timezone.now(),
+            archived_by=user if getattr(user, "pk", None) else None,
+        )
+
+    @classmethod
+    def archive_many(cls, queryset, user=None):
+        """Archive many live punches at once; returns how many."""
+        return queryset.update(
+            archived_at=timezone.now(),
+            archived_by=user if getattr(user, "pk", None) else None,
+            activity=None,
+            pair_status="",
+            assigned_day=None,
+        )
 
     @classmethod
     def record(
@@ -469,7 +559,7 @@ class PunchLog(HorillaModel):
         place = place or {}
         if source == "biometric":
             # a device is read again on every fetch: the same punch is kept once
-            same = cls.objects.filter(
+            same = cls.with_archived.filter(  # one archived by hand is not added again
                 employee_id=employee,
                 punch_time=punch_time,
                 punch_code=punch_code,
@@ -490,6 +580,76 @@ class PunchLog(HorillaModel):
             longitude=place.get("longitude"),
             device=device,
         )
+
+    BOUNCE_SECONDS = (
+        60  # a device taps the same direction again within this: one punch, not two
+    )
+
+    @classmethod
+    def record_batch(cls, entries, source="biometric"):
+        """
+        Write many device punches at once, with a fixed number of queries.
+
+        A punch already held (same employee, time, direction and source) is skipped, and so is a repeat of the
+        direction just before it within ``BOUNCE_SECONDS``: a second tap of the same finger, not a new punch.
+
+        Parameters:
+            entries: (employee id, aware time, punch code, device or None, place dict or None) tuples.
+            source: one of the SOURCES keys.
+
+        Returns:
+            the PunchLog rows written, in time order per employee.
+        """
+        from bisect import bisect_right, insort
+
+        if not entries:
+            return []
+        entries = sorted(entries, key=lambda e: (e[0], e[1]))
+        bounce = timedelta(seconds=cls.BOUNCE_SECONDS)
+        employees = {e[0] for e in entries}
+        low, high = min(e[1] for e in entries) - bounce, max(e[1] for e in entries)
+        timeline, held = {}, set()
+        for employee, moment, code, kind, gone in (
+            cls.with_archived.filter(
+                employee_id__in=employees, punch_time__gte=low, punch_time__lte=high
+            )
+            .order_by()
+            .values_list(
+                "employee_id", "punch_time", "punch_code", "source", "archived_at"
+            )
+        ):
+            if (
+                gone is None
+            ):  # an archived punch is not a tap to bounce against, but it is still held
+                timeline.setdefault(employee, []).append((moment, code))
+            if kind == source:
+                held.add((employee, moment, code))
+        for rows in timeline.values():
+            rows.sort()
+        fresh = []
+        for employee, moment, code, device, place in entries:
+            if (employee, moment, code) in held:
+                continue
+            rows = timeline.setdefault(employee, [])
+            at = bisect_right(rows, (moment, 99))
+            if at and rows[at - 1][1] == code and moment - rows[at - 1][0] <= bounce:
+                continue
+            insort(rows, (moment, code))
+            held.add((employee, moment, code))
+            place = place or {}
+            fresh.append(
+                cls(
+                    employee_id_id=employee,
+                    punch_time=moment,
+                    punch_code=code,
+                    source=source,
+                    location=(place.get("location") or "")[:255],
+                    latitude=place.get("latitude"),
+                    longitude=place.get("longitude"),
+                    device=device,
+                )
+            )
+        return cls.objects.bulk_create(fresh, batch_size=1000)
 
     @classmethod
     def repeated(cls, employee, punch_code, seconds=5):
@@ -798,6 +958,14 @@ class Attendance(HorillaModel):
             context={"instance": self},
         )
 
+    def punch_problems(self):
+        """How many of the day's punches are a conflict or have no pair; a day with any is not validated."""
+        return PunchLog.objects.filter(
+            employee_id=self.employee_id_id,
+            activity__attendance_date=self.attendance_date,
+            pair_status__in=(PunchLog.CONFLICT, PunchLog.UNPAIRED),
+        ).count()
+
     @property
     def punch_pairing(self):
         """How the day's punches paired: Conflict (with how many), No Pair, Open or Paired; a dash when it has none."""
@@ -940,7 +1108,13 @@ class Attendance(HorillaModel):
         """
         check is night shift or not
         """
-        return Roster.day_info(self.employee_id, self.attendance_date).is_night
+        return self.resolved_day().is_night
+
+    def resolved_day(self):
+        """The roster day of this attendance; a caller that has just resolved it can hand it over in ``_resolved``."""
+        return getattr(self, "_resolved", None) or Roster.day_info(
+            self.employee_id, self.attendance_date
+        )
 
     def __str__(self) -> str:
         return f"{self.employee_id.employee_first_name} \
@@ -1309,7 +1483,7 @@ class Attendance(HorillaModel):
         """
         Set minimum_hour to 00:00 if the attendance date is not a working day in the roster.
         """
-        if Roster.day_info(self.employee_id, self.attendance_date).is_working:
+        if self.resolved_day().is_working:
             self.is_holiday = False
         else:
             self.minimum_hour = "00:00"

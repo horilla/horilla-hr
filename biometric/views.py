@@ -452,26 +452,13 @@ def biometric_device_fetch_range(request, device_id=None):
                     "warning",
                 )
             )
-        before = PunchLog.objects.filter(source="biometric").count()
-        read, error = zk_biometric_attendance_logs(
-            zk_devices,
-            start_date=form.cleaned_data["start_date"],
-            employee_ids=form.cleaned_data["employee_ids"],
-        )
-        if error:
-            return HttpResponse(
-                render_connection_response(
-                    _("Connection Unsuccessful"), error, "warning"
-                )
-            )
-        added = PunchLog.objects.filter(source="biometric").count() - before
-        return HttpResponse(
-            render_connection_response(
-                _("Punches Imported"),
-                _("%(added)s New Punches Imported, %(read)s Read From The Device.")
-                % {"added": added, "read": read},
-                "success",
-            )
+        return _review_fetch(
+            request,
+            read_zk_punches(
+                zk_devices,
+                start_date=form.cleaned_data["start_date"],
+                employee_ids=form.cleaned_data["employee_ids"],
+            ),
         )
     response = render(
         request,
@@ -1020,6 +1007,149 @@ def biometric_device_test(request, device_id):
     return HttpResponse(script)
 
 
+PREVIEW_KEY = "biometric_fetch_preview"
+
+
+def _pack_read(read):
+    """The read punches in a form the session keeps, so Confirm keeps exactly what the summary showed."""
+    return {
+        "entries": [
+            [emp, moment.isoformat(), code, str(device.pk), place["location"]]
+            for emp, moment, code, device, place in read["entries"]
+        ],
+        "markers": {
+            str(pk): [day.isoformat(), moment.isoformat()]
+            for pk, (day, moment) in read["markers"].items()
+        },
+        "read_ids": [str(pk) for pk in read["read_ids"]],
+        "count": read["count"],
+        "employees": sorted(read["employees"]),
+        "errors": read["errors"],
+    }
+
+
+def _unpack_read(data):
+    from datetime import date, time
+
+    devices = BiometricDevices.objects.in_bulk(
+        {item[3] for item in data["entries"]}
+        | set(data["read_ids"])
+        | set(data["markers"])
+    )
+    devices = {str(pk): device for pk, device in devices.items()}
+    return {
+        "entries": [
+            (
+                emp,
+                datetime.fromisoformat(moment),
+                code,
+                devices[device_id],
+                {"location": location},
+            )
+            for emp, moment, code, device_id, location in data["entries"]
+            if device_id in devices
+        ],
+        "markers": {
+            pk: (date.fromisoformat(day), time.fromisoformat(moment))
+            for pk, (day, moment) in data["markers"].items()
+            if pk in devices
+        },
+        "read_ids": [pk for pk in data["read_ids"] if pk in devices],
+        "count": data["count"],
+        "employees": set(data["employees"]),
+        "errors": data["errors"],
+    }
+
+
+def _fetch_failure(read):
+    """The warning to show when no device answered, else None."""
+    if not read["errors"] or read["read_ids"]:
+        return None
+    error = "; ".join(read["errors"])
+    if "Authentication" in error:
+        return render_connection_response(
+            _("Authentication Error"),
+            _("Double-check the provided IP, Port, and Password."),
+            "warning",
+        )
+    return render_connection_response(
+        _("Connection Unsuccessful"),
+        _(f"Please check the IP, Port, and Password. Error: {error}"),
+        "warning",
+    )
+
+
+def _kept_response(count, new):
+    return render_connection_response(
+        _("Logs Fetched Successfully"),
+        _("%(new)s New Punches Kept, %(read)s Read From The Device.")
+        % {"new": new, "read": count},
+        "success",
+    )
+
+
+def _review_fetch(request, read):
+    """
+    Show what keeping the punches just read would do, and keep them only on Confirm. Nothing is written for the
+    summary. When keeping them would change nothing, they are kept at once: only the last fetch time moves.
+    """
+    import uuid
+
+    failure = _fetch_failure(read)
+    if failure:
+        return HttpResponse(failure)
+    (count, _error, new, totals), report = dry_run(lambda: apply_zk_punches(read))
+    html, changed = render_summary(report, totals, {"read": count, "new": new})
+    if not changed:
+        count, error, new, _totals = apply_zk_punches(read)
+        return HttpResponse(_kept_response(count, new))
+    token = uuid.uuid4().hex
+    request.session[PREVIEW_KEY] = {"token": token, "read": _pack_read(read)}
+    return HttpResponse(
+        render_to_string(
+            "biometric/fetch_review_script.html",
+            {
+                "title": _("Review Before Keeping The Logs"),
+                "html": html,
+                "token": token,
+                "confirm_url": reverse("biometric-device-fetch-confirm"),
+                "confirm": _("Confirm And Keep"),
+                "cancel": _("Cancel"),
+                "waiting": _("Keeping The Logs"),
+                "failed": _("The Logs Could Not Be Kept, Try Again."),
+            },
+            request=request,
+        )
+    )
+
+
+@login_required
+@install_required
+@hx_request_required
+@permission_required("biometric.view_biometricdevices")
+def biometric_device_fetch_confirm(request):
+    """Keep the punches whose summary was just confirmed."""
+    held = request.session.pop(PREVIEW_KEY, None)
+    if (
+        request.method != "POST"
+        or not held
+        or held["token"] != request.POST.get("token")
+    ):
+        return HttpResponse(
+            render_connection_response(
+                _("Summary Expired"),
+                _("Fetch The Logs Again To Review Them."),
+                "warning",
+            )
+        )
+    count, error, new, _totals = apply_zk_punches(_unpack_read(held["read"]))
+    if error:
+        return HttpResponse(
+            render_connection_response(_("Logs Kept With Errors"), error, "warning")
+        )
+    return HttpResponse(_kept_response(count, new))
+
+
 @login_required
 @install_required
 @hx_request_required
@@ -1040,28 +1170,7 @@ def biometric_device_bulk_fetch_logs(request):
         )
         return HttpResponse(script)
 
-    attendance_count, error_message = zk_biometric_attendance_logs(zk_devices)
-    if isinstance(attendance_count, int):
-        script = render_connection_response(
-            _("Logs Fetched Successfully"),
-            _(
-                f"Biometric attendance logs fetched successfully. Total records: {attendance_count}"
-            ),
-            "success",
-        )
-    elif "Authentication" in error_message:
-        script = render_connection_response(
-            _("Authentication Error"),
-            _("Double-check the provided IP, Port, and Password."),
-            "warning",
-        )
-    else:
-        script = render_connection_response(
-            _("Connection Unsuccessful"),
-            _(f"Please check the IP, Port, and Password. Error: {error_message}"),
-            "warning",
-        )
-    return HttpResponse(script)
+    return _review_fetch(request, read_zk_punches(zk_devices))
 
 
 @login_required
@@ -1079,28 +1188,9 @@ def biometric_device_fetch_logs(request, device_id=None):
     if not device:
         return HttpResponse("Device not found.", status=404)
     script = ""
+    attendance_count = None
     if device.machine_type == "zk":
-        attendance_count, error_message = zk_biometric_attendance_logs(device)
-        if isinstance(attendance_count, int):
-            script = render_connection_response(
-                _("Logs Fetched Successfully"),
-                _(
-                    f"Biometric attendance logs fetched successfully. Total records: {attendance_count}"
-                ),
-                "success",
-            )
-        elif "Authentication" in error_message:
-            script = render_connection_response(
-                _("Authentication Error"),
-                _("Double-check the provided IP, Port, and Password."),
-                "warning",
-            )
-        else:
-            script = render_connection_response(
-                _("Connection Unsuccessful"),
-                _(f"Please check the IP, Port, and Password. Error: {error_message}"),
-                "warning",
-            )
+        return _review_fetch(request, read_zk_punches(device))
     elif device.machine_type == "anviz":
         attendance_count = anviz_biometric_attendance_logs(device)
         if isinstance(attendance_count, int):
@@ -1172,6 +1262,8 @@ def biometric_device_fetch_logs(request, device_id=None):
             "Please select a valid biometric device.",
             "warning",
         )
+    if device.machine_type != "zk" and isinstance(attendance_count, int):
+        BiometricDevices.mark_fetched([device])
 
     return HttpResponse(script)
 
@@ -2347,17 +2439,18 @@ def biometric_device_live(request):
     return HttpResponse(script)
 
 
-def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_ids=None):
+def read_zk_punches(device_or_devices, start_date=None, employee_ids=None):
     """
-    Retrieve and process attendance logs from one or more ZKTeco biometric devices.
+    Read the punches of one or more ZKTeco devices, without writing anything.
 
     Handles scenarios where the same user_id may exist across multiple devices for the same employee.
 
     :param device_or_devices: A single BiometricDevice instance or a queryset/list of them.
-    :param start_date: when given, every punch from this date on is read, whatever was fetched before,
-        and the "last fetched" markers are left alone.
+    :param start_date: when given, every punch from this date on is read, whatever was fetched before.
     :param employee_ids: when given, only the punches of these employees are kept.
-    :return: Tuple (number_of_attendance_processed, error_message or None)
+    :return: dict with ``entries`` (employee id, aware time, punch code, device, place), ``markers`` (device id ->
+        last punch time, to store once the punches are kept), ``read_ids`` (the devices that answered), ``count``
+        (punches the devices gave back), ``employees`` (everyone enrolled on them) and ``errors``.
     """
     if hasattr(device_or_devices, "__iter__") and not isinstance(
         device_or_devices, dict
@@ -2367,6 +2460,8 @@ def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_id
         devices = [device_or_devices]
 
     errors = []
+    read_ids = []
+    markers = {}
     combined_attendances = []
     patch_direction = {"in": 0, "out": 1}
 
@@ -2392,6 +2487,7 @@ def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_id
             conn = zk_device.connect()
             conn.enable_device()
             attendances = conn.get_attendance()
+            read_ids.append(device.pk)
             if not attendances:
                 continue
 
@@ -2414,11 +2510,12 @@ def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_id
             else:
                 filtered = attendances
 
-            # Update last fetch markers
+            # the "last fetched" markers move once the punches are kept
             if not start_date:
-                device.last_fetch_date = last_attendance_datetime.date()
-                device.last_fetch_time = last_attendance_datetime.time()
-                device.save()
+                markers[device.pk] = (
+                    last_attendance_datetime.date(),
+                    last_attendance_datetime.time(),
+                )
             for attendance in filtered:
                 attendance.device = device  # Attach device info
                 attendance.punch = (
@@ -2440,40 +2537,93 @@ def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_id
     # Sort all filtered attendances by time
     combined_attendances.sort(key=lambda a: a.timestamp)
 
+    places = {
+        device.id: {"location": device.location or device.name or ""}
+        for device in devices
+    }
+    entries = []
     for attendance in combined_attendances:
-        user_id = attendance.user_id
         punch_code = attendance.punch
-        date_time = django_timezone.make_aware(attendance.timestamp)
-        date = date_time.date()
-        time = date_time.time()
-        device_id = attendance.device.id
-        bio_id = bio_id_map.get((device_id, user_id))
-        if (
-            bio_id
-            and employee_ids is not None
-            and bio_id.employee_id_id not in employee_ids
+        if punch_code in {0, 3, 4}:
+            code = PunchLog.IN
+        elif punch_code in {1, 2, 5}:
+            code = PunchLog.OUT
+        else:
+            continue
+        device = attendance.device
+        bio_id = bio_id_map.get((device.id, attendance.user_id))
+        if bio_id is None or (
+            employee_ids is not None and bio_id.employee_id_id not in employee_ids
         ):
             continue
-        if bio_id:
-            request_data = Request(
-                user=bio_id.employee_id.employee_user_id,
-                date=date,
-                time=time,
-                datetime=date_time,
-                device=attendance.device,
+        entries.append(
+            (
+                bio_id.employee_id_id,
+                django_timezone.make_aware(attendance.timestamp),
+                code,
+                device,
+                places[device.id],
             )
-            try:
-                if punch_code in {0, 3, 4}:
-                    clock_in(request_data)
-                elif punch_code in {1, 2, 5}:
-                    clock_out(request_data)
-            except Exception:
-                logger.error(
-                    f"[Device: {attendance.device.name}] Punch processing error",
-                    exc_info=True,
-                )
+        )
+    return {
+        "entries": entries,
+        "markers": markers,
+        "read_ids": read_ids,
+        "count": len(combined_attendances),
+        "employees": {
+            bio.employee_id_id
+            for bio in bio_id_map.values()
+            if employee_ids is None or bio.employee_id_id in employee_ids
+        },
+        "errors": errors,
+    }
 
-    return len(combined_attendances), "; ".join(errors) if errors else None
+
+def apply_zk_punches(read):
+    """
+    Keep what ``read_zk_punches`` read: move the "last fetched" markers, write every punch once in bulk, pair the
+    employees that received new ones, and drop the attendance a day keeps after its punches moved to another day.
+
+    :return: (punches the devices gave back, error text or None, new punches kept, the punch counts of the pairing)
+    """
+    errors = list(read["errors"])
+    for device_id, (day, moment) in read["markers"].items():
+        BiometricDevices.objects.filter(pk=device_id).update(
+            last_fetch_date=day, last_fetch_time=moment
+        )
+    BiometricDevices.mark_fetched(read["read_ids"])
+    try:
+        written = PunchLog.record_batch(read["entries"])
+    except Exception:
+        logger.error("Could not keep the device punches", exc_info=True)
+        errors.append("Could not keep the device punches")
+        written = []
+    counts = None
+    if written:
+        earliest = {}
+        for punch in written:
+            earliest[punch.employee_id_id] = min(
+                punch.punch_time, earliest.get(punch.employee_id_id, punch.punch_time)
+            )
+        counts = pair_batch(earliest)
+    try:  # everyone enrolled on these devices, new punches or not: an attendance left on a day its punches moved from goes now
+        drop_orphan_attendance(read["employees"])
+    except Exception:
+        logger.error("Could not check for stale attendance", exc_info=True)
+    return read["count"], "; ".join(errors) if errors else None, len(written), counts
+
+
+def zk_biometric_attendance_logs(device_or_devices, start_date=None, employee_ids=None):
+    """
+    Retrieve and keep the attendance logs of one or more ZKTeco biometric devices, at once.
+
+    The fetch pages read first and keep only after the summary is confirmed; the scheduler calls this directly.
+
+    :return: Tuple (number_of_attendance_processed, error_message or None)
+    """
+    read = read_zk_punches(device_or_devices, start_date, employee_ids)
+    count, error, _new, _counts = apply_zk_punches(read)
+    return count, error
 
 
 def zk_biometric_attendance_scheduler(device_id):
@@ -2598,6 +2748,7 @@ def anviz_biometric_attendance_scheduler(device_id):
     device = BiometricDevices.find(device_id)
     if device and device.is_scheduler:
         anviz_biometric_attendance_logs(device)
+        BiometricDevices.mark_fetched([device])
 
 
 def cosec_biometric_attendance_logs(device):
@@ -2680,6 +2831,7 @@ def cosec_biometric_attendance_scheduler(device_id):
     device = BiometricDevices.find(device_id)
     if device and device.is_scheduler:
         cosec_biometric_attendance_logs(device)
+        BiometricDevices.mark_fetched([device])
 
 
 def dahua_biometric_attendance_logs(device):
@@ -2763,6 +2915,7 @@ def dahua_biometric_attendance_scheduler(device_id):
     device = BiometricDevices.find(device_id)
     if device and device.is_scheduler:
         dahua_biometric_attendance_logs(device)
+        BiometricDevices.mark_fetched([device])
 
 
 def etimeoffice_biometric_attendance_logs(device):
@@ -2843,6 +2996,7 @@ def etimeoffice_biometric_attendance_scheduler(device_id):
     device = BiometricDevices.find(device_id)
     if device and device.is_scheduler:
         etimeoffice_biometric_attendance_logs(device)
+        BiometricDevices.mark_fetched([device])
 
 
 # Device polling runs as one registered job in the scheduler process rather

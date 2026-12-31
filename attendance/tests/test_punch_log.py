@@ -929,3 +929,294 @@ class OpenAttendanceNotValidatedTests(LegacyBase):
         )
         self.assertTrue(page.context["data"]["open"])
         self.assertContains(page, "Check-Out Is Missing")
+
+
+class ConflictNeverValidatedTests(LegacyBase):
+    """A day with a conflicting punch is never validated; it can be once the conflict is resolved."""
+
+    def setUp(self):
+        super().setUp()
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        self.worker = make_employee(
+            company=self.acme, email="conflict-worker@test.horilla"
+        )
+        self.stray = PunchLog.record(self.worker, stamp(9), PunchLog.IN, source="web")
+        PunchLog.record(
+            self.worker, stamp(10), PunchLog.IN, source="web"
+        )  # the first check in never got its check out
+        out = PunchLog.record(self.worker, stamp(17), PunchLog.OUT, source="web")
+        from attendance.methods.punch_pairing import pair_live
+
+        pair_live(self.worker, out.punch_time)
+        self.attendance = Attendance.objects.get(employee_id=self.worker)
+
+    def validated(self):
+        self.attendance.refresh_from_db()
+        return self.attendance.attendance_validated
+
+    def test_the_day_has_a_conflict_and_is_not_validated(self):
+        self.assertEqual(self.attendance.punch_problems(), 1)
+        self.assertFalse(self.validated())
+
+    def test_validate_is_refused(self):
+        self.client.get(reverse("validate-this-attendance", args=[self.attendance.pk]))
+        self.assertFalse(self.validated())
+
+    def test_bulk_validate_is_refused(self):
+        self.client.post(
+            reverse("validate-bulk-attendance"),
+            {"ids": json.dumps([self.attendance.pk])},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertFalse(self.validated())
+
+    def test_the_timeline_reports_the_conflict_so_validate_stays_off(self):
+        page = self.client.get(
+            reverse("attendance-regularize", args=[self.attendance.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(page.context["data"]["problems"], 1)
+        self.assertContains(page, "Resolve The Conflicting Punches Before Validating")
+
+    def test_once_the_conflict_is_removed_it_can_be_validated(self):
+        url = reverse("attendance-regularize", args=[self.attendance.pk])
+        self.client.post(
+            url,
+            {
+                "action": "batch",
+                "ops": json.dumps([{"op": "delete", "id": self.stray.pk}]),
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.attendance.refresh_from_db()
+        self.assertEqual(self.attendance.punch_problems(), 0)
+        page = self.client.get(url, HTTP_HX_REQUEST="true")
+        self.assertEqual(page.context["data"]["problems"], 0)
+        self.client.get(reverse("validate-this-attendance", args=[self.attendance.pk]))
+        self.assertTrue(self.validated())
+
+
+class CombineAcrossTheWindowTests(LegacyBase):
+    """A night shift pair the afternoon cut tore apart can be combined from the editor."""
+
+    def setUp(self):
+        super().setUp()
+        from base.tests.test_shift_resolver import make_shift
+
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        every = (
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        )
+        night = make_shift("Night Combine", every, time(22, 0), time(6, 0))
+        self.worker = make_employee(
+            company=self.acme, email="night-combine@test.horilla", shift=night
+        )
+        self.saturday = date(2026, 10, 31)
+        self.sunday = self.saturday + timedelta(days=1)
+        self.monday = self.sunday + timedelta(days=1)
+
+        def at(day, hour, minute=0):
+            return timezone.make_aware(datetime.combine(day, time(hour, minute)))
+
+        # 13:43 and 15:18 are one session the 14:00 hand-over cut in two; Sunday's night shift is a clean pair
+        self.checkin = PunchLog.record(
+            self.worker, at(self.sunday, 13, 43), PunchLog.IN, source="web"
+        )
+        self.checkout = PunchLog.record(
+            self.worker, at(self.sunday, 15, 18), PunchLog.OUT, source="web"
+        )
+        PunchLog.record(self.worker, at(self.sunday, 22, 0), PunchLog.IN, source="web")
+        PunchLog.record(self.worker, at(self.monday, 6, 0), PunchLog.OUT, source="web")
+        from attendance.methods.punch_pairing import pair_employee
+
+        pair_employee(self.worker, attendance=True)
+        self.attendance = Attendance.objects.get(
+            employee_id=self.worker, attendance_date=self.sunday
+        )
+
+    def url(self):
+        return reverse("attendance-regularize", args=[self.attendance.pk])
+
+    def post(self, ops):
+        return self.client.post(
+            self.url(),
+            {"action": "batch", "ops": json.dumps(ops)},
+            HTTP_HX_REQUEST="true",
+        )
+
+    def test_the_orphan_check_out_offers_the_check_in_left_open_the_day_before(self):
+        join = self.client.get(self.url(), HTTP_HX_REQUEST="true").context["data"][
+            "join"
+        ]
+        self.assertEqual(join["before"]["punch"], self.checkout.pk)
+        self.assertEqual(join["before"]["with"], self.checkin.pk)
+        self.assertEqual(join["before"]["day"], self.saturday.isoformat())
+
+    def test_handing_the_check_out_to_that_day_pairs_it_and_cleans_both_days(self):
+        self.post(
+            [{"op": "assign", "id": self.checkout.pk, "day": self.saturday.isoformat()}]
+        )
+        self.assertEqual(
+            PunchLog.objects.get(pk=self.checkout.pk).assigned_day, self.saturday
+        )
+        self.assertEqual(
+            set(PunchLog.objects.values_list("pair_status", flat=True)), {"paired"}
+        )
+        self.attendance.refresh_from_db()
+        self.assertEqual(self.attendance.punch_problems(), 0)
+        self.assertEqual(
+            Attendance.objects.get(
+                employee_id=self.worker, attendance_date=self.saturday
+            ).punch_problems(),
+            0,
+        )
+
+    def test_a_day_more_than_one_away_is_refused(self):
+        self.post(
+            [
+                {
+                    "op": "assign",
+                    "id": self.checkout.pk,
+                    "day": (self.sunday - timedelta(days=3)).isoformat(),
+                }
+            ]
+        )
+        self.assertIsNone(PunchLog.objects.get(pk=self.checkout.pk).assigned_day)
+
+    def test_moving_the_punch_in_time_gives_its_day_back_to_the_window(self):
+        PunchLog.objects.filter(pk=self.checkout.pk).update(assigned_day=self.saturday)
+        moved = timezone.make_aware(
+            datetime.combine(self.sunday, time(15, 30))
+        ).strftime("%Y-%m-%dT%H:%M:%S")
+        self.post(
+            [
+                {
+                    "op": "update",
+                    "id": self.checkout.pk,
+                    "code": PunchLog.OUT,
+                    "time": moved,
+                }
+            ]
+        )
+        self.assertIsNone(PunchLog.objects.get(pk=self.checkout.pk).assigned_day)
+
+    def test_a_punch_handed_to_a_day_is_grouped_with_that_day_in_the_editor(self):
+        PunchLog.objects.filter(pk=self.checkout.pk).update(assigned_day=self.saturday)
+        from attendance.methods.punch_pairing import pair_employee
+
+        pair_employee(self.worker, attendance=True)
+        saturday = Attendance.objects.get(
+            employee_id=self.worker, attendance_date=self.saturday
+        )
+        punches = self.client.get(
+            reverse("attendance-regularize", args=[saturday.pk]), HTTP_HX_REQUEST="true"
+        ).context["data"]["punches"]
+        handed = next(p for p in punches if p["id"] == self.checkout.pk)
+        self.assertEqual(handed["day"], self.saturday.isoformat())
+        self.assertTrue(handed["group_at"])
+        self.assertLess(
+            handed["group_at"], handed["time"]
+        )  # inside the window of the day before the cut
+
+
+class ArchiveInTheEditorTests(RegularizeTests):
+    """Deleting or editing a device punch in the editor archives it, so the next fetch cannot bring it back."""
+
+    def device_punch(self, hour, code):
+        return PunchLog.record(self.worker, stamp(hour), code, source="biometric")
+
+    def post(self, ops):
+        return self.client.post(
+            reverse("attendance-regularize", args=[self.attendance.pk]),
+            {"action": "batch", "ops": json.dumps(ops)},
+            HTTP_HX_REQUEST="true",
+        )
+
+    def test_a_deleted_device_punch_is_archived_and_a_fetch_does_not_return_it(self):
+        stray = self.device_punch(12, PunchLog.IN)
+        self.post([{"op": "delete", "id": stray.pk}])
+        self.assertFalse(PunchLog.objects.filter(pk=stray.pk).exists())
+        self.assertTrue(PunchLog.with_archived.get(pk=stray.pk).is_archived)
+        self.assertEqual(
+            PunchLog.record_batch(
+                [(self.worker.pk, stray.punch_time, PunchLog.IN, None, None)]
+            ),
+            [],
+        )
+
+    def test_editing_a_device_punch_keeps_the_original_so_a_fetch_cannot_add_it_back(
+        self,
+    ):
+        original = self.device_punch(12, PunchLog.IN)
+        moved = stamp(13).strftime("%Y-%m-%dT%H:%M:%S")
+        self.post(
+            [{"op": "update", "id": original.pk, "code": PunchLog.IN, "time": moved}]
+        )
+        self.assertEqual(
+            PunchLog.record_batch(
+                [(self.worker.pk, stamp(12), PunchLog.IN, None, None)]
+            ),
+            [],
+        )
+        self.assertEqual(PunchLog.objects.filter(punch_time=stamp(12)).count(), 0)
+        self.assertEqual(
+            PunchLog.with_archived.filter(
+                punch_time=stamp(12), archived_at__isnull=False
+            ).count(),
+            1,
+        )
+
+    def test_bulk_delete_archives_too(self):
+        stray = self.device_punch(12, PunchLog.IN)
+        self.client.post(
+            reverse("punch-log-bulk-delete"),
+            {"ids": json.dumps([stray.pk])},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertTrue(PunchLog.with_archived.get(pk=stray.pk).is_archived)
+
+
+class ComputePreviewTests(RegularizeTests):
+    """Compute Activity shows what it would do first and writes nothing until it is confirmed."""
+
+    def setUp(self):
+        super().setUp()
+        PunchLog.objects.update(activity=None, pair_status="")
+        AttendanceActivity.objects.all().delete()
+
+    def post(self, **extra):
+        return self.client.post(
+            reverse("punch-log-compute-activity"), extra, HTTP_HX_REQUEST="true"
+        )
+
+    def test_the_preview_reports_and_writes_nothing(self):
+        data = self.post(preview=1).json()
+        self.assertTrue(data["changed"])
+        self.assertIn("Confirm And Compute", data["confirm"])
+        self.assertIn("Activity", data["html"])
+        self.assertEqual(AttendanceActivity.objects.count(), 0)
+        self.assertEqual(
+            set(PunchLog.objects.values_list("pair_status", flat=True)), {""}
+        )
+
+    def test_confirming_pairs_the_punches(self):
+        self.post()
+        self.assertEqual(
+            set(PunchLog.objects.values_list("pair_status", flat=True)), {"paired"}
+        )
+
+    def test_a_second_preview_has_nothing_to_change(self):
+        self.post()
+        data = self.post(preview=1).json()
+        self.assertFalse(data["changed"])
+        self.assertEqual(data["title"], "Nothing To Change")

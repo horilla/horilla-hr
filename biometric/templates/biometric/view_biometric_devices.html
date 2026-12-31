@@ -160,6 +160,10 @@
             background: var(--primary-600, #e54f38); animation: bioBar 1.4s ease-in-out infinite;
         }
         @keyframes bioBar { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+        /* a way out when the device is slow: shown after a few seconds */
+        .bio-loader__slow { margin-top: 1.1rem; text-align: center; visibility: hidden; opacity: 0; animation: bioSlow 0.3s ease 6s forwards; }
+        .bio-loader__slow p { margin: 0 0 0.6rem; font-size: 0.85rem; color: #667085; }
+        @keyframes bioSlow { to { visibility: visible; opacity: 1; } }
     </style>
     <div
         class="oh-modal"
@@ -286,6 +290,42 @@
                 if (loaderHtml !== null) $("#BiometricDeviceTestFormTarget").html(loaderHtml);
                 $(".reload-record").first().click();
             };
+
+            // The request that is waiting behind the loader: it can be cancelled, and it can never leave the
+            // loader stuck on screen, whether it fails, times out or is cancelled.
+            var waiting = null;
+            var WAIT_LIMIT = 180000;
+            function behindLoader(detail) {
+                return detail && detail.target && detail.target.id === "BiometricDeviceTestFormTarget";
+            }
+            function giveUp(title, text, icon) {
+                waiting = null;
+                refreshBiometricDevices();
+                Swal.fire({title: title, text: text, icon: icon, confirmButtonText: "{% trans 'OK' %}"});
+            }
+            window.cancelBiometricRequest = function () {
+                if (waiting) htmx.trigger(waiting, "htmx:abort");
+                waiting = null;
+                refreshBiometricDevices();
+            };
+            document.body.addEventListener("htmx:beforeRequest", function (event) {
+                if (behindLoader(event.detail)) waiting = event.detail.elt;
+            });
+            document.body.addEventListener("htmx:beforeSend", function (event) {
+                if (behindLoader(event.detail) && event.detail.xhr) event.detail.xhr.timeout = WAIT_LIMIT;
+            });
+            document.body.addEventListener("htmx:afterRequest", function (event) {
+                if (event.detail.elt === waiting) waiting = null;
+            });
+            document.body.addEventListener("htmx:responseError", function (event) {
+                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed' %}", "{% trans 'The Server Could Not Complete This Request. The Device May Still Have Been Read, Check The Last Fetch Time.' %}", "error");
+            });
+            document.body.addEventListener("htmx:sendError", function (event) {
+                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed' %}", "{% trans 'The Server Could Not Be Reached.' %}", "error");
+            });
+            document.body.addEventListener("htmx:timeout", function (event) {
+                if (behindLoader(event.detail)) giveUp("{% trans 'Taking Too Long' %}", "{% trans 'The Device Did Not Answer In Time. Try Again Later Or Check The Device.' %}", "warning");
+            });
 
             function paintHealth() {
                 if (!health) return;

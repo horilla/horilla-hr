@@ -14,7 +14,8 @@
     .prx-stat--bad { background: #fef3f2; border-color: #fecdca; }
     .prx-stat--bad b { color: #b42318; }
     .prx-head .oh-modal__close { position: static; }
-    .prx-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0.8rem 1.1rem; background: #fcfcfd; }
+    .prx-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 0.8rem 1.1rem; background: #fcfcfd; }
+    .prx-scroll > .prx-hint, .prx-scroll > .prx-trackbox, .prx-scroll > .prx-insp { flex-shrink: 0; }
     .prx-hint { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; font-size: 0.72rem; color: #98a2b3; }
     .prx-hint ion-icon { font-size: 14px; }
     .prx-legend { display: flex; gap: 0.8rem; margin-left: auto; white-space: nowrap; }
@@ -82,7 +83,9 @@
     .prx-meta { font-size: 0.72rem; color: #98a2b3; }
 
     /* list */
-    .prx-list { margin-top: 0.7rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .prx-list { flex: 1 1 auto; min-height: 150px; display: flex; flex-direction: column; margin-top: 0.7rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .prx-listbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    .prx-cols { flex-shrink: 0; }
     .prx-cols, .prx-row { display: grid; grid-template-columns: 12px minmax(150px, 1fr) 18px minmax(150px, 1fr) 84px 92px; align-items: center; column-gap: 0.5rem; padding: 0 1rem; }
     .prx-cols { height: 32px; background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: 0.66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; }
     .prx-cols span:nth-child(2), .prx-cols span:nth-child(4) { padding-left: 0.6rem; }
@@ -154,7 +157,7 @@
         {% if data.can_add %}<button type="button" class="prx-btn" id="prx-add"><ion-icon name="add-outline"></ion-icon>{% trans "Add Punch" %}</button>{% endif %}
         <button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Close" %}</button>
         <button type="button" class="oh-btn {% if attendance %}oh-btn--light{% else %}oh-btn--secondary oh-btn--shadow{% endif %}" id="prx-save" disabled>{% if attendance %}{% trans "Save Changes" %}{% else %}{% trans "Save And Pair Again" %}{% endif %}</button>
-        {% if attendance %}<button type="button" class="oh-btn oh-btn--success oh-btn--shadow" id="prx-validate"{% if data.validated or data.open %} disabled title="{% if data.open %}{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}{% endif %}"{% endif %}><ion-icon name="checkmark-done-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon>{% if data.validated %}{% trans "Validated" %}{% else %}{% trans "Validate" %}{% endif %}</button>{% endif %}
+        {% if attendance %}<button type="button" class="oh-btn oh-btn--success oh-btn--shadow" id="prx-validate"{% if data.validated or data.open or data.problems %} disabled title="{% if data.problems %}{% trans 'Resolve The Conflicting Punches Before Validating' %}{% elif data.open %}{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}{% endif %}"{% endif %}><ion-icon name="checkmark-done-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon><span id="prx-validate-text">{% if data.validated %}{% trans "Validated" %}{% else %}{% trans "Validate" %}{% endif %}</span></button>{% endif %}
     </div>
 </div>
 {{ data|json_script:"pr-data" }}
@@ -169,7 +172,10 @@
         select: "{% trans 'Select A Punch On The Track Or In The List' %}", added: "{% trans 'Added' %}",
         addOut: "{% trans 'Add Check Out' %}", addIn: "{% trans 'Add Check In' %}", newPunch: "{% trans 'New Punch' %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch' %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch' %}",
         whyConflict: "{% trans 'Another Punch Follows With No Check Out' %}", whyNoIn: "{% trans 'No Check In Before This Check Out' %}",
-        saveFirst: "{% trans 'Save Your Changes Before Validating' %}", sure: "{% trans 'Are You Sure?' %}", ask: "{% trans 'Do You Want To Validate This Attendance?' %}", confirm: "{% trans 'Confirm' %}", cancel: "{% trans 'Cancel' %}",
+        blockedConflict: "{% trans 'Resolve The Conflicting Punches Before Validating' %}", blockedOpen: "{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}", blockedNone: "{% trans 'No Pairs To Validate' %}",
+        validate: "{% trans 'Validate' %}", saveValidate: "{% trans 'Save And Validate' %}", askSave: "{% trans 'Do You Want To Save Your Changes And Validate This Attendance?' %}", sure: "{% trans 'Are You Sure?' %}", ask: "{% trans 'Do You Want To Validate This Attendance?' %}", confirm: "{% trans 'Confirm' %}", cancel: "{% trans 'Cancel' %}",
+        joinPrev: "{% trans 'Combine With Previous Check In' %}", joinNext: "{% trans 'Combine With Next Check Out' %}", unjoin: "{% trans 'Undo Combine' %}", moved: "{% trans 'Moved' %}",
+        joinPrevTip: "{% trans 'Hand This Check Out To The Day Of The Check In Left Open At' %}", joinNextTip: "{% trans 'Bring The Check Out Of The Next Day Into This Day, Paired With The Check In Left Open At' %}", joined: "{% trans 'Combined With The Check In Of This Day' %}",
         whyOpen: "{% trans 'Still Open, No Check Out Yet' %}", whyPaired: "{% trans 'Paired' %}", empty: "{% trans 'No Punches On This Day' %}"
     };
     var root = document.getElementById("prx"), track = document.getElementById("prx-track");
@@ -188,7 +194,7 @@
     var items = D.punches.map(function (p) {
         var t = parse(p.time);
         return {key: "p" + p.id, id: p.id, code: p.code, t: t, o: {code: p.code, t: t}, del: false, isNew: false,
-                source: p.source, device: p.device, added: p.added, canRemove: p.can_remove};
+                source: p.source, device: p.device, added: p.added, canRemove: p.can_remove, day: p.day || "", move: "", joinAt: p.group_at ? parse(p.group_at) : 0};
     });
     var sel = null;
     var lo = 0, hi = 1;
@@ -236,7 +242,7 @@
         var L = live().slice().sort(function (a, b) { return a.t - b.t || (a.id || 9e15) - (b.id || 9e15); });
         var st = {}, pairs = [], open = null, openGroup = -1;
         L.forEach(function (p, idx) {
-            var later = idx < L.length - 1 || D.after, g = group(p.t);
+            var later = idx < L.length - 1 || D.after, g = group(p.t === p.o.t ? (p.joinAt || p.t) : p.t);
             if (open && g !== openGroup) { st[open.key] = "conflict"; open = null; }
             if (p.code === 0) { if (open) st[open.key] = "conflict"; open = p; openGroup = g; }
             else if (open) { st[open.key] = "paired"; st[p.key] = "paired"; pairs.push([open, p]); open = null; }
@@ -245,8 +251,18 @@
         if (open) st[open.key] = D.after ? "conflict" : "open";
         return {L: L, st: st, pairs: pairs};
     }
-    function edited(i) { return i.isNew || i.code !== i.o.code || i.t !== i.o.t; }
+    function edited(i) { return i.isNew || !!i.joined || i.code !== i.o.code || i.t !== i.o.t; }
     function dirtyCount() { return items.filter(function (i) { return i.del ? !i.isNew : edited(i); }).length; }
+    // A check out the shift window put in the wrong day can be handed to the day of the check in it belongs to
+    var J = D.join || {};
+    function joinFor(p) {
+        if (D.validated || !D.can_add || p.isNew || p.del || p.joined) return null;
+        if (J.before && J.before.punch === p.id) return {act: "joinprev", label: T.joinPrev, tip: T.joinPrevTip, at: J.before.time};
+        var A = analyze(), last = A.L[A.L.length - 1];
+        if (J.after && last === p && p.code === 0 && !items.some(function (i) { return i.joined; }))
+            return {act: "joinnext", label: T.joinNext, tip: T.joinNextTip, at: J.after.time};
+        return null;
+    }
     function get(key) { return items.filter(function (i) { return i.key === key; })[0]; }
 
     function render() {
@@ -291,7 +307,9 @@
         if (!p) { box.innerHTML = '<span class="prx-insp-empty">' + (items.length ? T.select : T.empty) + "</span>"; return; }
         var h = "";
         if (p.del) {
-            h = '<div class="prx-ig"><b>' + hms(p.t) + '</b><span class="prx-pill">' + T.removed + '</span></div><div class="prx-ig"><button class="prx-btn" data-act="undo"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.undo + "</button></div>";
+            h = '<div class="prx-ig"><b>' + hms(p.t) + '</b><span class="prx-pill">' + (p.move ? T.moved : T.removed) + '</span></div><div class="prx-ig"><button class="prx-btn" data-act="undo"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.undo + "</button></div>";
+        } else if (p.joined) {
+            h = '<div class="prx-ig"><b>' + hms(p.t) + '</b><span class="prx-note" data-st="paired">' + esc(T.joined) + '</span></div><div class="prx-ig"><button class="prx-btn" data-act="unjoin"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.unjoin + "</button></div>";
         } else {
             var st = A.st[p.key];
             h += '<div class="prx-ig"><span class="prx-seg"><button data-act="code" data-code="0" class="' + (p.code === 0 ? "on" : "") + '">' + T.checkIn + '</button><button data-act="code" data-code="1" class="' + (p.code === 1 ? "on" : "") + '">' + T.checkOut + "</button></span>";
@@ -304,6 +322,8 @@
                     ? '<button class="prx-btn prx-btn--fix" data-act="fix" title="' + (p.code === 0 ? T.addOutTip : T.addInTip) + '"><ion-icon name="log-out-outline"></ion-icon>' + T.addOut + "</button>"
                     : '<button class="prx-btn prx-btn--fix" data-act="fix" title="' + (p.code === 0 ? T.addOutTip : T.addInTip) + '"><ion-icon name="log-in-outline"></ion-icon>' + T.addIn + "</button>";
             }
+            var jn = joinFor(p);
+            if (jn) h += '<button class="prx-btn prx-btn--fix" data-act="' + jn.act + '" title="' + esc(jn.tip + " " + dayTag(parse(jn.at)) + " " + hms(parse(jn.at))) + '"><ion-icon name="git-merge-outline"></ion-icon>' + jn.label + " · " + dayTag(parse(jn.at)) + " " + hms(parse(jn.at)) + "</button>";
             if (!p.isNew && edited(p)) h += '<button class="prx-btn" data-act="revert"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.revert + "</button>";
             if (p.isNew) h += '<button class="prx-btn prx-btn--danger" data-act="drop"><ion-icon name="close-outline"></ion-icon>' + T.discard + "</button>";
             else if (p.canRemove) h += '<button class="prx-btn prx-btn--danger" data-act="del"><ion-icon name="trash-outline"></ion-icon>' + T.remove + "</button>";
@@ -316,7 +336,8 @@
         return '<button type="button" class="prx-tok' + (sel === p.key ? " sel" : "") + '" data-pick="' + p.key + '"><i class="' + (p.code === 0 ? "in" : "out") + '">' + (p.code === 0 ? "IN" : "OUT") + "</i>" + hms(p.t) + (dayOf(p.t) !== viewDay ? '<span class="prx-day">' + dayTag(p.t) + "</span>" : "") + "</button>";
     }
     function renderList(A) {
-        var seen = {}, h = '<div class="prx-cols"><span></span><span>' + T.checkIn + "</span><span></span><span>" + T.checkOut + "</span><span style=\"text-align:right\">" + T.duration + "</span><span style=\"text-align:right\">" + T.status + "</span></div>";
+        var old = document.querySelector("#prx-list .prx-listbody"), keep = old ? old.scrollTop : 0;
+        var seen = {}, h = '<div class="prx-cols"><span></span><span>' + T.checkIn + "</span><span></span><span>" + T.checkOut + "</span><span style=\"text-align:right\">" + T.duration + "</span><span style=\"text-align:right\">" + T.status + "</span></div><div class=\"prx-listbody\">";
         A.L.forEach(function (p) {
             if (seen[p.key]) return;
             var st = A.st[p.key];
@@ -333,16 +354,34 @@
         });
         var gone = items.filter(function (i) { return i.del; });
         if (gone.length) {
-            h += '<div class="prx-removed">' + T.removed + ": " + gone.map(function (i) { return '<button type="button" class="prx-tok del" data-pick="' + i.key + '">' + hms(i.t) + "</button>"; }).join(" ") + "</div>";
+            h += '<div class="prx-removed">' + T.removed + ": " + gone.map(function (i) { return '<button type="button" class="prx-tok del" data-pick="' + i.key + '">' + hms(i.t) + (i.move ? " · " + T.moved : "") + "</button>"; }).join(" ") + "</div>";
         }
-        document.getElementById("prx-list").innerHTML = items.length ? h : '<div class="prx-removed">' + T.empty + "</div>";
+        document.getElementById("prx-list").innerHTML = items.length ? h + "</div>" : '<div class="prx-removed">' + T.empty + "</div>";
+        var body = document.querySelector("#prx-list .prx-listbody");
+        if (body) {  // the rows scroll on their own: keep the place, and keep the chosen punch in view
+            body.scrollTop = keep;
+            var on = body.querySelector(".prx-tok.sel");
+            if (on) {
+                var row = on.closest(".prx-row"), top = row.offsetTop - body.offsetTop;
+                if (top < body.scrollTop) body.scrollTop = top;
+                else if (top + row.offsetHeight > body.scrollTop + body.clientHeight) body.scrollTop = top + row.offsetHeight - body.clientHeight;
+            }
+        }
     }
     function renderFoot() {
         var n = dirtyCount();
         document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
         document.getElementById("prx-save").disabled = !n;
         var vb = document.getElementById("prx-validate");
-        if (vb && !D.validated && !D.open) { vb.disabled = !!n; vb.title = n ? T.saveFirst : ""; }
+        if (vb && !D.validated) {
+            // a day with a conflict, a punch without a pair or a check in left open is never validated; edits that clear
+            // them are saved first, in the same step
+            var A = analyze(), bad = 0, open = 0;
+            Object.keys(A.st).forEach(function (k) { if (A.st[k] === "conflict" || A.st[k] === "unpaired") bad++; else if (A.st[k] === "open") open++; });
+            var why = bad ? T.blockedConflict : (open || (D.open && !n)) ? T.blockedOpen : (n && !A.pairs.length) ? T.blockedNone : "";
+            vb.disabled = !!why; vb.title = why;
+            document.getElementById("prx-validate-text").textContent = n ? T.saveValidate : T.validate;
+        }
         document.getElementById("prx-reset").style.display = n ? "" : "none";
     }
 
@@ -357,9 +396,11 @@
         var h = e.target.closest(".prx-h"), bar = e.target.closest(".prx-bar");
         if (h) {
             var p = get(h.dataset.key); sel = p.key;
+            if (p.joined) { e.preventDefault(); render(); return; }
             drag = {mode: "one", p: p, min: room(p.t, [p]).min, max: room(p.t, [p]).max};
         } else if (bar) {
             var a = get(bar.dataset.a), b = get(bar.dataset.b); sel = a.key;
+            if (a.joined || b.joined) { e.preventDefault(); render(); return; }
             drag = {mode: "bar", a: a, b: b, start: timeAt(e.clientX), at: a.t, bt: b.t, min: room(a.t, [a, b]).min, max: room(b.t, [a, b]).max};
         } else { sel = null; render(); return; }
         e.preventDefault(); render();
@@ -413,7 +454,15 @@
         if (act === "code") p.code = +b.dataset.code;
         else if (act === "del") p.del = true;
         else if (act === "drop") { items.splice(items.indexOf(p), 1); sel = null; }
-        else if (act === "undo") p.del = false;
+        else if (act === "undo") { p.del = false; p.move = ""; }
+        else if (act === "joinprev") { p.del = true; p.move = J.before.day; }
+        else if (act === "joinnext") {
+            var at = parse(J.after.time);
+            items.push({key: "j" + J.after.punch, id: J.after.punch, code: 1, t: at, o: {code: 1, t: at}, del: false, isNew: false, joined: J.after.day,
+                        joinAt: p.t, source: "", device: "", added: false, canRemove: false, day: "", move: ""});
+            sel = "j" + J.after.punch;
+        }
+        else if (act === "unjoin") { items.splice(items.indexOf(p), 1); sel = null; }
         else if (act === "revert") { p.code = p.o.code; p.t = p.o.t; }
         else if (act === "fix") { if (p.code === 0) addAt(p.t + 1000, 1); else addAt(p.t - 1000, 0, true); return; }
         fit(true); render();
@@ -427,7 +476,7 @@
     document.addEventListener("keydown", function nav(e) {
         if (!document.getElementById("prx")) { document.removeEventListener("keydown", nav); return; }
         var p = sel && get(sel);
-        if (!p || p.del || e.target.tagName === "INPUT") return;
+        if (!p || p.del || p.joined || e.target.tagName === "INPUT") return;
         if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
             var r = room(p.t, [p]), to = p.t + (e.key === "ArrowLeft" ? -1 : 1) * unit() * (e.shiftKey ? 10 : 1);
             p.t = Math.min(Math.max(to, r.min), r.max); fit(true); render(); e.preventDefault();
@@ -440,31 +489,42 @@
         addAt(last ? last.t + 1000 : parse(viewDay + "T09:00:00"));
     });
     document.getElementById("prx-reset").addEventListener("click", function () {
-        items = items.filter(function (i) { return !i.isNew; });
-        items.forEach(function (i) { i.del = false; i.code = i.o.code; i.t = i.o.t; });
+        items = items.filter(function (i) { return !i.isNew && !i.joined; });
+        items.forEach(function (i) { i.del = false; i.move = ""; i.code = i.o.code; i.t = i.o.t; });
         fit(true); render();
     });
-    document.getElementById("prx-save").addEventListener("click", function () {
+    function save(then) {
         var ops = [];
         items.forEach(function (i) {
-            if (i.isNew) { if (!i.del) ops.push({op: "add", code: i.code, time: iso(i.t)}); }
-            else if (i.del) ops.push({op: "delete", id: i.id});
+            if (i.joined) ops.push({op: "assign", id: i.id, day: i.joined});
+            else if (i.isNew) { if (!i.del) ops.push({op: "add", code: i.code, time: iso(i.t)}); }
+            else if (i.del) ops.push(i.move ? {op: "assign", id: i.id, day: i.move} : {op: "delete", id: i.id});
             else if (edited(i)) ops.push({op: "update", id: i.id, code: i.code, time: iso(i.t)});
         });
         if (!ops.length) return;
-        this.disabled = true;
+        document.getElementById("prx-save").disabled = true;
+        if (then) document.body.addEventListener("htmx:afterSettle", function once(e) {
+            if (((e.detail && e.detail.target) || e.target).id !== "genericModalBody") return;
+            document.body.removeEventListener("htmx:afterSettle", once);
+            var saved = document.getElementById("pr-data");
+            if (saved) then(JSON.parse(saved.textContent));
+        });
         htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML",
             values: {action: "batch", ops: JSON.stringify(ops), focus: D.focus,
                      csrfmiddlewaretoken: root.querySelector("input[name=csrfmiddlewaretoken]").value}});
-    });
+    }
+    document.getElementById("prx-save").addEventListener("click", function () { save(); });
 
     var validateBtn = document.getElementById("prx-validate");
     if (validateBtn) validateBtn.addEventListener("click", function () {
-        Swal.fire({title: T.sure, text: T.ask, icon: "question", showCancelButton: true, confirmButtonColor: "#008000",
+        var dirty = dirtyCount() > 0;
+        Swal.fire({title: T.sure, text: dirty ? T.askSave : T.ask, icon: "question", showCancelButton: true, confirmButtonColor: "#008000",
                    cancelButtonColor: "#6c757d", confirmButtonText: T.confirm, cancelButtonText: T.cancel}).then(function (r) {
             if (!r.isConfirmed) return;
-            $("#genericModal").removeClass("oh-modal--show");
-            htmx.ajax("GET", D.validate, {swap: "none"});
+            var validate = function () { $("#genericModal").removeClass("oh-modal--show"); htmx.ajax("GET", D.validate, {swap: "none"}); };
+            if (!dirty) { validate(); return; }
+            // saved first; validated only when what was saved pairs cleanly, else the editor stays open on the result
+            save(function (now) { if (!now.problems && !now.open) validate(); });
         });
     });
 

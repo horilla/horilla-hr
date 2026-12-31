@@ -91,18 +91,38 @@ function deleteAttendanceNav() {
 
 
 // Pair the individual punches into attendance activity (the ticked ones, or everything listed), then reload.
+// A summary of what it would change is shown first (nothing is written); the computation runs on Confirm.
 function computePunchActivity() {
     var ids = JSON.parse($("#selectedInstances").attr("data-ids") || "[]");
-    $.ajax({
-        type: "POST",
-        url: "/attendance/punch-log-compute-activity/",
-        data: {
-            csrfmiddlewaretoken: getCookie("csrftoken"),
-            ids: JSON.stringify(ids),
-        },
-        success: function () {
-            $("#punchLogListContainer .reload-record").first().click();
-        },
+    var send = function (extra, done) {
+        $.ajax({
+            type: "POST",
+            url: "/attendance/punch-log-compute-activity/",
+            data: Object.assign({ csrfmiddlewaretoken: getCookie("csrftoken"), ids: JSON.stringify(ids) }, extra),
+            success: done,
+            error: function () { Swal.close(); },
+        });
+    };
+    Swal.fire({ title: "...", allowOutsideClick: false, showConfirmButton: false, didOpen: function () { Swal.showLoading(); } });
+    send({ preview: 1 }, function (plan) {
+        Swal.fire({
+            title: plan.title,
+            html: plan.html,
+            width: 640,
+            showCancelButton: plan.changed,
+            confirmButtonText: plan.changed ? plan.confirm : plan.close,
+            cancelButtonText: plan.cancel,
+            confirmButtonColor: "#008000",
+            cancelButtonColor: "#6c757d",
+        }).then(function (result) {
+            if (!result.isConfirmed || !plan.changed) return;
+            Swal.fire({ title: plan.waiting, allowOutsideClick: false, showConfirmButton: false, didOpen: function () { Swal.showLoading(); } });
+            send({}, function () {
+                Swal.close();
+                $("#reloadMessagesButton").click();
+                $("#punchLogListContainer .reload-record").first().click();
+            });
+        });
     });
 }
 

@@ -1041,7 +1041,7 @@ def attendance_activity_bulk_delete(request):
 @permission_required("attendance.delete_punchlog")
 @require_http_methods(["POST"])
 def punch_log_bulk_delete(request):
-    """Delete the selected individual punches; attendance already built from them is left alone."""
+    """Archive the selected individual punches (kept out of every list, never re-fetched); built attendance is left alone."""
     try:
         ids = [int(i) for i in json.loads(request.POST.get("ids", "[]"))]
     except (ValueError, TypeError):
@@ -1050,11 +1050,86 @@ def punch_log_bulk_delete(request):
     if not ids:
         messages.warning(request, _("No Punch Logs Selected For Deletion."))
     else:
-        count = PunchLog.objects.filter(id__in=ids).delete()[0]
+        count = PunchLog.archive_many(PunchLog.objects.filter(id__in=ids), request.user)
         messages.success(
             request, _("{count} Punch Logs Deleted Successfully.").format(count=count)
         )
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
+
+
+JOIN_REACH = timedelta(
+    hours=16
+)  # a check in and a check out further apart than this are not one session
+
+
+def _join_candidates(employee, punches, day):
+    """
+    The pair a window boundary tore apart, if the shown punches hold half of it: a check out with no check in
+    whose previous punch is a check in left open on the earlier day ("before"), or a last check in left open whose
+    next punch is a check out that fell into the next day ("after"). Each says which punch to hand to which day.
+    """
+    if not punches:
+        return {}
+    shown = [p.pk for p in punches]
+    base = PunchLog.objects.filter(employee_id=employee).exclude(pk__in=shown)
+    found = {}
+
+    def day_of(punch):
+        from attendance.methods.shift_window import attendance_day
+
+        return punch.assigned_day or attendance_day(employee, punch.punch_time)
+
+    def stamp(punch):
+        return django_timezone.localtime(punch.punch_time).strftime("%Y-%m-%dT%H:%M:%S")
+
+    first, last = punches[0], punches[-1]
+    if first.punch_code == PunchLog.OUT and first.pair_status in (
+        PunchLog.CONFLICT,
+        PunchLog.UNPAIRED,
+    ):
+        before = (
+            base.filter(
+                punch_time__lt=first.punch_time,
+                punch_time__gte=first.punch_time - JOIN_REACH,
+            )
+            .order_by("-punch_time", "-id")
+            .first()
+        )
+        if (
+            before
+            and before.punch_code == PunchLog.IN
+            and before.pair_status in (PunchLog.CONFLICT, PunchLog.OPEN)
+        ):
+            found["before"] = {
+                "punch": first.pk,
+                "with": before.pk,
+                "time": stamp(before),
+                "day": day_of(before).isoformat(),
+            }
+    if last.punch_code == PunchLog.IN and last.pair_status in (
+        PunchLog.CONFLICT,
+        PunchLog.OPEN,
+    ):
+        after = (
+            base.filter(
+                punch_time__gt=last.punch_time,
+                punch_time__lte=last.punch_time + JOIN_REACH,
+            )
+            .order_by("punch_time", "id")
+            .first()
+        )
+        if (
+            after
+            and after.punch_code == PunchLog.OUT
+            and after.pair_status in (PunchLog.CONFLICT, PunchLog.UNPAIRED)
+        ):
+            found["after"] = {
+                "punch": after.pk,
+                "with": last.pk,
+                "time": stamp(after),
+                "day": day_of(last).isoformat(),
+            }
+    return found
 
 
 def _punch_timeline(request, employee, day, focus, changed=False, attendance=None):
@@ -1080,7 +1155,7 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         .select_related("device")
         .order_by("punch_time", "id")
     )
-    from attendance.methods.shift_window import window_cuts
+    from attendance.methods.shift_window import window_anchors, window_cuts
 
     can_delete = request.user.has_perm("attendance.delete_punchlog")
     shown = [p.punch_time for p in punches] + [
@@ -1097,6 +1172,23 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         (p for p in punches if django_timezone.localtime(p.punch_time).date() == day),
         None,
     )
+    handed = [p for p in punches if p.assigned_day]
+    try:  # the editor groups a punch handed to a day with that day's window
+        anchors = (
+            {
+                p.pk: a.strftime("%Y-%m-%dT%H:%M:%S")
+                for p, a in zip(
+                    handed,
+                    window_anchors(
+                        employee, [(p.punch_time, p.assigned_day) for p in handed]
+                    ),
+                )
+            }
+            if handed
+            else {}
+        )
+    except Exception:
+        anchors = {}
     data = {
         "url": (
             reverse("attendance-regularize", args=[attendance.pk])
@@ -1117,6 +1209,7 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
             and attendance.attendance_clock_out is not None
         ),
         "open": bool(attendance and attendance.attendance_clock_out is None),
+        "problems": attendance.punch_problems() if attendance is not None else 0,
         "cuts": cuts,
         "after": bool(punches)
         and PunchLog.objects.filter(
@@ -1134,9 +1227,12 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
                 "added": p.source == "import",
                 "can_remove": can_delete or p.source == "import",
                 "status": p.pair_status,
+                "day": p.assigned_day.isoformat() if p.assigned_day else "",
+                "group_at": anchors.get(p.pk, ""),
             }
             for p in punches
         ],
+        "join": _join_candidates(employee, punches, day),
     }
     context = {
         "employee": employee,
@@ -1173,9 +1269,29 @@ def _apply_punch_batch(request, employee, ops, trusted=False):
                 ):
                     raise PermissionError
                 row = punch.activity
-                punch.delete()
+                punch.archive(request.user)
                 if row is not None and not row.punch_logs.exists():
                     row.delete()
+                applied += 1
+                continue
+            if kind == "assign":
+                punch = existing.get(int(op.get("id") or 0))
+                if punch is None:
+                    continue
+                day = (
+                    datetime.strptime(op["day"], "%Y-%m-%d").date()
+                    if op.get("day")
+                    else None
+                )
+                if (
+                    day
+                    and abs(
+                        (day - django_timezone.localtime(punch.punch_time).date()).days
+                    )
+                    > 1
+                ):
+                    raise ValueError  # a punch belongs to its own day, the one before or the one after
+                PunchLog.objects.filter(pk=punch.pk).update(assigned_day=day)
                 applied += 1
                 continue
             code = int(op["code"])
@@ -1192,6 +1308,17 @@ def _apply_punch_batch(request, employee, ops, trusted=False):
                 punch = existing.get(int(op.get("id") or 0))
                 if punch is None:
                     continue
+                if (when, code) != (
+                    punch.punch_time,
+                    punch.punch_code,
+                ) and punch.source == "biometric":
+                    punch.archive_original(
+                        request.user
+                    )  # the device still holds the original: a fetch must not add it back
+                if when != punch.punch_time:
+                    punch.assigned_day = (
+                        None  # moved in time: the shift window decides its day again
+                    )
                 punch.punch_code, punch.punch_time = code, when
                 punch.save()
             applied += 1
@@ -1257,7 +1384,7 @@ def punch_log_resolve(request, pk):
         row = (
             punch.activity
         )  # the stray punch's own activity row would be left behind otherwise
-        punch.delete()
+        punch.archive(request.user)
         if row is not None and not row.punch_logs.exists():
             row.delete()
         text = _("Punch Removed.")
@@ -1350,9 +1477,8 @@ def attendance_regularize(request, pk):
         return HttpResponseBadRequest()
     try:
         focus = int(request.POST.get("focus") or 0)
-        applied = _apply_punch_batch(
-            request, employee, json.loads(request.POST.get("ops", "[]")), trusted=True
-        )
+        ops = json.loads(request.POST.get("ops", "[]"))
+        applied = _apply_punch_batch(request, employee, ops, trusted=True)
     except PermissionError:
         return HttpResponse(status=403)
     except (ValueError, KeyError, TypeError):
@@ -1360,7 +1486,14 @@ def attendance_regularize(request, pk):
         return _punch_timeline(
             request, employee, day, 0, changed=True, attendance=attendance
         )
-    start = django_timezone.make_aware(datetime.combine(day, datetime.min.time()))
+    # a punch handed to a neighbouring day is paired from the day before this one
+    given = [
+        datetime.strptime(o["day"], "%Y-%m-%d").date()
+        for o in ops
+        if o.get("op") == "assign" and o.get("day")
+    ]
+    reach = min([day - timedelta(days=1)] + given) if given else day
+    start = django_timezone.make_aware(datetime.combine(reach, datetime.min.time()))
     counts = pair_employee(employee, since=start, attendance=True)
     attendance.refresh_from_db()
     text = _("{n} Changes Saved.").format(n=applied)
@@ -1397,10 +1530,33 @@ def punch_log_compute_activity(request):
         ids = []
     if ids:
         visible = visible.filter(id__in=ids)
-    counts = compute_activity(set(visible.values_list("employee_id", flat=True)))
+    employees = set(visible.values_list("employee_id", flat=True))
+    if request.POST.get("preview"):
+        # what the computation would do, shown before it is applied; nothing is kept
+        from attendance.methods.punch_pairing import dry_run
+        from attendance.methods.punch_report import render_summary
+
+        counts, report = dry_run(lambda: compute_activity(employees))
+        html, changed = render_summary(report, counts)
+        return JsonResponse(
+            {
+                "html": html,
+                "changed": changed,
+                "title": (
+                    _("Review Before Computing") if changed else _("Nothing To Change")
+                ),
+                "confirm": _("Confirm And Compute"),
+                "cancel": _("Cancel"),
+                "close": _("Close"),
+                "waiting": _("Computing"),
+            }
+        )
+    counts = compute_activity(employees)
     text = _(
         "{paired} Punches Paired, {open} Open, {conflict} In Conflict, {unpaired} Without A Pair."
     ).format(**counts)
+    if counts.get("stale"):
+        text += " " + _("{n} Stale Attendance Removed.").format(n=counts["stale"])
     if counts["conflict"]:
         messages.warning(request, text)
     else:
@@ -1832,6 +1988,13 @@ def validate_bulk_attendance(request):
                     )
                 )
                 continue
+            if attendance.punch_problems():
+                error_messages.append(
+                    _("{}'s attendance on {} has conflicting punches.").format(
+                        attendance.employee_id, attendance.attendance_date
+                    )
+                )
+                continue
 
             attendance.attendance_validated = True
             # Recalculate worked hours from attendance activities before validation
@@ -1916,6 +2079,16 @@ def validate_this_attendance(request, obj_id):
             messages.error(
                 request,
                 _("Check-Out Is Missing, Validate The Attendance After It Is Paired."),
+            )
+            return attendance_view_redirect(request)
+        if (
+            attendance.punch_problems()
+        ):  # a conflict is never validated: it has to be resolved first
+            messages.error(
+                request,
+                _(
+                    "This Attendance Has Conflicting Punches, Resolve Them Before Validating."
+                ),
             )
             return attendance_view_redirect(request)
         attendance.attendance_validated = True
