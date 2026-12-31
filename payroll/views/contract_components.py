@@ -15,6 +15,7 @@ offering a tick that would not hold.
 """
 
 from django.contrib import messages
+from django.http import JsonResponse
 from django.shortcuts import render
 from django.utils.translation import gettext_lazy as _
 
@@ -140,6 +141,11 @@ def bulk_contract_components(request):
     Worth saying on the form rather than leaving to be discovered.
     """
     ids = request.POST.getlist("instance_ids") or request.GET.getlist("instance_ids")
+    if not all(str(instance_id).isdigit() for instance_id in ids):
+        messages.error(request, _("Invalid value for parameter: instance_ids."))
+        return JsonResponse(
+            {"error": "Invalid value for parameter: instance_ids"}, status=400
+        )
     contracts = Contract.objects.filter(pk__in=ids)
 
     if request.method != "POST" or "action" not in request.POST:
