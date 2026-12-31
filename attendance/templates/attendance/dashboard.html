@@ -1851,11 +1851,13 @@
             const chartInstances = {};
             function renderChart(key, el, options) {
                 if (!el) return null;
-                if (chartInstances[key]) {
-                    chartInstances[key].destroy();
-                    chartInstances[key] = null;
-                }
+                // The chart is kept on its element too: after an in-place page
+                // swap the script can run again with an empty registry, and
+                // would draw a second chart below the first.
+                if (el.amChart) el.amChart.destroy();
+                el.innerHTML = "";
                 const chart = new ApexCharts(el, options);
+                el.amChart = chart;
                 chartInstances[key] = chart;
                 chart.render();
                 return chart;
