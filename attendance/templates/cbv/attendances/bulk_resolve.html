@@ -357,7 +357,7 @@
             var el = e.detail.elt;
             if (!el || !el.dataset || el.dataset.brzGuard !== '1' || !document.querySelector('#bulkResolveBody [name^="edit_"]')) { return; }
             e.preventDefault();
-            if (window.confirm("{% trans 'The Times You Moved On The Review Step Will Be Lost. Go To Another Step?' %}")) { e.detail.issueRequest(true); }
+            if (window.confirm("{% trans 'The Times You Moved On The Review Step Will Be Lost. Go To Another Step?'|escapejs %}")) { e.detail.issueRequest(true); }
         });
         var drag = null;
         var pad = function (n) { return (n < 10 ? '0' : '') + n; };
@@ -508,7 +508,7 @@
             blocked = blocked || empty;
         });
         var next = form.querySelector('#brzNext');
-        if (next) { next.disabled = blocked || next.dataset.noGroups === '1'; next.title = blocked ? "{% trans 'Type A Check In Or A Check Out Time For The Custom Fix' %}" : ''; }
+        if (next) { next.disabled = blocked || next.dataset.noGroups === '1'; next.title = blocked ? "{% trans 'Type A Check In Or A Check Out Time For The Custom Fix'|escapejs %}" : ''; }
     };
     // the days in view: the ones the filter and the search leave showing
     window.brzShown = function (form) { return Array.prototype.filter.call(form.querySelectorAll('.brz-day .brz-pick'), function (c) { return !c.closest('.brz-day').hidden; }); };
@@ -522,12 +522,12 @@
             untimed = untimed || (on > 0 && !typed);
             if (tick) { tick.checked = on > 0 && on === rows.length; tick.indeterminate = on > 0 && on < rows.length; }
         });
-        if (button) { button.title = untimed ? "{% trans 'Type A Check In Or A Check Out Time For The Ticked Days Of Each Shift' %}" : ''; }
-        if (button) { button.disabled = n === 0 || untimed; button.textContent = n === 1 ? "{% trans 'Apply To 1 Day' %}" : "{% trans 'Apply To' %} " + n + " {% trans 'Days' %}"; }
+        if (button) { button.title = untimed ? "{% trans 'Type A Check In Or A Check Out Time For The Ticked Days Of Each Shift'|escapejs %}" : ''; }
+        if (button) { button.disabled = n === 0 || untimed; button.textContent = n === 1 ? "{% trans 'Apply To 1 Day'|escapejs %}" : "{% trans 'Apply To'|escapejs %} " + n + " {% trans 'Days'|escapejs %}"; }
         var note = form.querySelector('#brzNote');
-        if (note) { note.textContent = n + " {% trans 'Of' %} " + picks.length + " {% trans 'Days Ticked' %}"; }
+        if (note) { note.textContent = n + " {% trans 'Of'|escapejs %} " + picks.length + " {% trans 'Days Ticked'|escapejs %}"; }
         var shown = brzShown(form), all = form.querySelector('#brzAll');
-        if (all) { all.textContent = shown.length && shown.every(function (c) { return c.checked; }) ? "{% trans 'Untick All' %}" : "{% trans 'Tick All' %}"; }
+        if (all) { all.textContent = shown.length && shown.every(function (c) { return c.checked; }) ? "{% trans 'Untick All'|escapejs %}" : "{% trans 'Tick All'|escapejs %}"; }
         form.querySelectorAll('.brz-group').forEach(function (g) {
             var boxes = g.querySelectorAll('.brz-pick'), on = g.querySelectorAll('.brz-pick:checked').length, tick = g.querySelector('.brz-gpick');
             if (tick) { tick.checked = on === boxes.length; tick.indeterminate = on > 0 && on < boxes.length; }

@@ -19,7 +19,7 @@
     <form id="pfm-form" onsubmit="
         event.preventDefault();
         var f = $(this), who = f.find('[name=employee]').val(), a = f.find('[name=date_from]').val(), b = f.find('[name=date_till]').val() || a;
-        if (b < a) { f.find('[name=date_till]')[0].setCustomValidity('{% trans 'Till Must Not Be Before From' %}'); f[0].reportValidity(); return; }
+        if (b < a) { f.find('[name=date_till]')[0].setCustomValidity('{% trans 'Till Must Not Be Before From'|escapejs %}'); f[0].reportValidity(); return; }
         var url = '{% url 'punch-fix-request' %}?employee=' + who + '&date=' + a;
         window.__prxMulti = null;
         htmx.ajax('GET', b === a ? url : url + '&from=' + a + '&till=' + b, {target: '#genericModalBody', swap: 'innerHTML'});
@@ -62,7 +62,7 @@
     <script>
         (function () {
             var f = document.getElementById("pfm-form"), from = f.date_from, till = f.date_till, sum = document.querySelector("#pfm-sum span"), box = document.getElementById("pfm-sum");
-            var T = {one: "{% trans 'One Day' %}", many: "{% trans 'Days Selected' %}", over: "{% trans 'At Most 31 Days At A Time' %}", pick: "{% trans 'Pick The First Day' %}"};
+            var T = {one: "{% trans 'One Day'|escapejs %}", many: "{% trans 'Days Selected'|escapejs %}", over: "{% trans 'At Most 31 Days At A Time'|escapejs %}", pick: "{% trans 'Pick The First Day'|escapejs %}"};
             var iso = function (back) { var d = new Date(); d.setDate(d.getDate() - back); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); };
             var days = function () { return from.value ? Math.round((Date.parse((till.value || from.value) + "T00:00:00Z") - Date.parse(from.value + "T00:00:00Z")) / 864e5) + 1 : 0; };
             var sync = function () {

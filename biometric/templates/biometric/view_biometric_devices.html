@@ -284,7 +284,7 @@
             function giveUp(title, text, icon) {
                 waiting = null;
                 refreshBiometricDevices();
-                Swal.fire({title: title, text: text, icon: icon, confirmButtonText: "{% trans 'OK' %}"});
+                Swal.fire({title: title, text: text, icon: icon, confirmButtonText: "{% trans 'OK'|escapejs %}"});
             }
             window.cancelBiometricRequest = function () {
                 if (waiting) htmx.trigger(waiting, "htmx:abort");
@@ -301,13 +301,13 @@
                 if (event.detail.elt === waiting) waiting = null;
             });
             document.body.addEventListener("htmx:responseError", function (event) {
-                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed' %}", "{% trans 'The Server Could Not Complete This Request. The Device May Still Have Been Read, Check The Last Fetch Time.' %}", "error");
+                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed'|escapejs %}", "{% trans 'The Server Could Not Complete This Request. The Device May Still Have Been Read, Check The Last Fetch Time.'|escapejs %}", "error");
             });
             document.body.addEventListener("htmx:sendError", function (event) {
-                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed' %}", "{% trans 'The Server Could Not Be Reached.' %}", "error");
+                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed'|escapejs %}", "{% trans 'The Server Could Not Be Reached.'|escapejs %}", "error");
             });
             document.body.addEventListener("htmx:timeout", function (event) {
-                if (behindLoader(event.detail)) giveUp("{% trans 'Taking Too Long' %}", "{% trans 'The Device Did Not Answer In Time. Try Again Later Or Check The Device.' %}", "warning");
+                if (behindLoader(event.detail)) giveUp("{% trans 'Taking Too Long'|escapejs %}", "{% trans 'The Device Did Not Answer In Time. Try Again Later Or Check The Device.'|escapejs %}", "warning");
             });
 
             function paintHealth() {
@@ -315,7 +315,7 @@
                 $(".bio-health").each(function () {
                     var info = health[$(this).data("device")];
                     if (!info) return;
-                    var label = {online: "{% trans 'Online' %}", offline: "{% trans 'Offline' %}", unknown: "{% trans 'Unknown' %}"}[info.status];
+                    var label = {online: "{% trans 'Online'|escapejs %}", offline: "{% trans 'Offline'|escapejs %}", unknown: "{% trans 'Unknown'|escapejs %}"}[info.status];
                     $(this).attr("data-state", info.status).text(label)
                         .attr("title", info.latency ? info.latency + " ms" : "");
                 });
@@ -338,7 +338,7 @@
                 if (!info) return;
                 var rows = info.rows.map(function (r) { return "<dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
                 livePop.attr("data-worker", info.state).data("for", id)
-                    .html("<h6><i></i>" + (info.kind === "schedule" ? "{% trans 'Scheduled Fetch' %}" : "{% trans 'Live Capture Worker' %}") + "</h6><dl>" + rows + "</dl>").css("display", "block");
+                    .html("<h6><i></i>" + (info.kind === "schedule" ? "{% trans 'Scheduled Fetch'|escapejs %}" : "{% trans 'Live Capture Worker'|escapejs %}") + "</h6><dl>" + rows + "</dl>").css("display", "block");
                 if (anchor) {
                     var box = anchor.getBoundingClientRect();
                     livePop.css({left: Math.min(box.left, window.innerWidth - livePop.outerWidth() - 12), top: box.bottom + 8});

@@ -89,9 +89,9 @@
     </style>
     <script>
         var punchFixText = {
-            fixApproveTitle: "{% trans 'Approve This Request?' %}", fixApproveText: "{% trans 'The Requested Punches Are Saved And The Attendance Is Updated.' %}", fixApprove: "{% trans 'Approve' %}",
-            fixRejectTitle: "{% trans 'Reject This Request' %}", fixRejectLabel: "{% trans 'Tell The Employee Why It Is Rejected' %}", fixReject: "{% trans 'Reject' %}", fixNoteNeeded: "{% trans 'A Note Is Required' %}",
-            fixBulkTitle: "{% trans 'Approve The Selected Requests?' %}", fixBulkText: "{% trans 'Requests With Conflicting Punches Are Left As They Are.' %}"
+            fixApproveTitle: "{% trans 'Approve This Request?'|escapejs %}", fixApproveText: "{% trans 'The Requested Punches Are Saved And The Attendance Is Updated.'|escapejs %}", fixApprove: "{% trans 'Approve'|escapejs %}",
+            fixRejectTitle: "{% trans 'Reject This Request'|escapejs %}", fixRejectLabel: "{% trans 'Tell The Employee Why It Is Rejected'|escapejs %}", fixReject: "{% trans 'Reject'|escapejs %}", fixNoteNeeded: "{% trans 'A Note Is Required'|escapejs %}",
+            fixBulkTitle: "{% trans 'Approve The Selected Requests?'|escapejs %}", fixBulkText: "{% trans 'Requests With Conflicting Punches Are Left As They Are.'|escapejs %}"
         };
     </script>
     <script src="{% static 'cbv/attendance_activity.js' %}?v=6"></script>
