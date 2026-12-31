@@ -1,5 +1,8 @@
 {% load i18n %}
 <div id="requestedAttendanceMerged" class="hlv-container">
+<button type="button" class="reload-record" hidden
+  hx-get="{% url 'attendance-requested-merged' %}?{{ base_query }}{% if pill %}&pill={{ pill }}{% endif %}"
+  hx-target="#requestedAttendanceMerged" hx-swap="outerHTML"></button>
 <div class="flex flex-wrap justify-between items-center gap-2 mb-1.5 ml-2 mr-2">
   <div class="flex flex-nowrap gap-1 items-center flex-shrink-0">
     <button type="button" id="mergedUnselect" style="display:none"

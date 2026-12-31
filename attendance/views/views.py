@@ -1566,13 +1566,12 @@ def _punch_timeline(
         "focus": focus,
         "locked": locked,
         "seal": day_seal(employee, day),
-        "can_add": not locked
-        and (
-            attendance is not None
-            or request_mode
-            or reviewer
-            or request.user.has_perm("attendance.add_punchlog")
-        ),
+        "can_add": attendance is not None
+        or request_mode
+        or reviewer
+        or request.user.has_perm("attendance.add_punchlog"),
+        "fix_url": reverse("punch-fix-request")
+        + f"?employee={employee.pk}",  # where the edits of a locked day are sent as a request
         "validate": (
             reverse("validate-this-attendance", args=[attendance.pk])
             if attendance is not None
@@ -1917,9 +1916,12 @@ def attendance_regularize(request, pk):
         ops = json.loads(request.POST.get("ops", "[]"))
         from attendance.methods.punch_fix_summary import summarize
 
-        if summarize(employee, day, ops)[
-            "conflicts"
-        ]:  # a day settled by hand is never saved in conflict
+        handed = any(
+            op.get("op") == "assign" for op in ops
+        )  # a punch handed to another day is judged by both days once they are paired
+        if (
+            not handed and summarize(employee, day, ops)["conflicts"]
+        ):  # a day settled by hand is never saved in conflict
             messages.error(
                 request, _("The Punches Still Conflict, Resolve Them Before Saving.")
             )

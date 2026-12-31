@@ -190,7 +190,8 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
     Rebuild the activity of these employees, or, with ``since``, only from the group before that moment.
     ``since`` is one moment, or a moment for each employee id; ``cutoff`` is how far back the punches are read
     (worked out from ``since`` when it is not given). A day whose attendance is locked (validated or approved) is
-    left as it is, unless ``override`` is set: only an approved fix request does that.
+    left as it is once its shift is over, unless ``override`` is set: only an approved fix request does that. While
+    its shift is still on, the day takes new punches; a punch removed by hand is archived and never comes back.
 
     Returns:
         dict of the counts of the punches handled: paired, open, conflict, unpaired.
@@ -261,6 +262,7 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
         shift_days = {day.day: day for day in EmployeeShiftDay.objects.all()}
 
         new_activities, changes, keep, seen = [], [], set(), set()
+        running = set()  # (employee id, day) of locked days whose shift is not over
         for pid, rows in per_employee.items():
             index = DayIndex(roster, pid, moments[pid])
             located = [index.locate(moment) for moment in moments[pid]]
@@ -311,16 +313,19 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                         PunchLog.CONFLICT
                     )  # its window is over and no check out came: it was missed
                 day = date_of[first_punch.pk]
-                if (
-                    pid,
-                    day,
-                ) in locked:  # approved: what is paired stays, a new punch waits for a request
-                    keep.update(
-                        p.activity_id
-                        for p in (first_punch, second)
-                        if p is not None and p.activity_id
-                    )
-                    continue
+                if (pid, day) in locked:
+                    if (
+                        index.group_end(group) <= closed
+                    ):  # approved and over: what is paired stays, a new punch waits for a request
+                        keep.update(
+                            p.activity_id
+                            for p in (first_punch, second)
+                            if p is not None and p.activity_id
+                        )
+                        continue
+                    running.add(
+                        (pid, day)
+                    )  # the shift is still on: a new punch is paired in, one removed by hand stays removed
                 begin = timezone.localtime(first_punch.punch_time)
                 if second is not None:
                     end = timezone.localtime(second.punch_time)
@@ -407,7 +412,7 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                         roster,
                         create=day >= fresh[employee.pk],
                         shift_days=shift_days,
-                        override=override,
+                        override=override or (employee.pk, day) in running,
                         memo=memo,
                     )
                 except (

@@ -283,6 +283,20 @@ class ReviewTests(PunchFixBase):
         )
         self.assertEqual(len(only.context["rows"]), 2)
 
+    def test_the_merged_list_can_reload_itself_and_keeps_its_filter(self):
+        """An answered request redraws the list through its reload button, on the same status filter."""
+        self.ask()
+        page = self.client.get(
+            reverse("attendance-requested-merged"),
+            {"pill": "requested"},
+            HTTP_HX_REQUEST="true",
+        )
+        html = page.content.decode()
+        self.assertIn("reload-record", html)
+        self.assertIn(
+            "pill=requested", html.split("reload-record", 1)[1].split("</button>", 1)[0]
+        )
+
     def test_the_multi_date_editor_shows_only_the_range_and_sends_each_day(self):
         self.login(self.worker_user)
         first = DAY - timedelta(days=5)

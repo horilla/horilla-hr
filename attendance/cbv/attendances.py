@@ -705,8 +705,9 @@ class ValidatedAttendancesList(LastWeekDefault, AttendancesListView):
                     "approved_by",
                 )
             )
-            self.queryset = self.queryset.filter(
-                attendance_validated=True, attendance_clock_out__isnull=False
+            # a day settled by hand or by a request is listed here whatever its punches look like
+            self.queryset = self.queryset.filter(attendance_validated=True).filter(
+                Q(attendance_clock_out__isnull=False) | Q(punch_locked=True)
             )
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
@@ -1010,7 +1011,7 @@ class ValidateAttendancesIndividualTabView(AttendancesListView):
         queryset = self.model.objects.filter(
             Q(attendance_validated=False) | Q(attendance_clock_out__isnull=True),
             employee_id=pk,
-        )
+        ).exclude(punch_locked=True, attendance_validated=True)
         queryset = (
             filtersubordinates(self.request, queryset, "attendance.view_attendance")
             | queryset

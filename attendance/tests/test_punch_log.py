@@ -1182,14 +1182,23 @@ class ArchiveInTheEditorTests(RegularizeTests):
     def test_editing_a_device_punch_keeps_the_original_so_a_fetch_cannot_add_it_back(
         self,
     ):
-        original = self.device_punch(12, PunchLog.IN)
+        original = self.device_punch(12, PunchLog.OUT)
         moved = stamp(13).strftime("%Y-%m-%dT%H:%M:%S")
+        # the 17:00 check out goes too, so the day is a clean pair and the edit is saved
         self.post(
-            [{"op": "update", "id": original.pk, "code": PunchLog.IN, "time": moved}]
+            [
+                {
+                    "op": "update",
+                    "id": original.pk,
+                    "code": PunchLog.OUT,
+                    "time": moved,
+                },
+                {"op": "delete", "id": self.out.pk},
+            ]
         )
         self.assertEqual(
             PunchLog.record_batch(
-                [(self.worker.pk, stamp(12), PunchLog.IN, None, None)]
+                [(self.worker.pk, stamp(12), PunchLog.OUT, None, None)]
             ),
             [],
         )

@@ -73,19 +73,28 @@
     .brz-switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.25); transition: transform .15s; }
     .brz-switch input:checked + i { background: var(--c, var(--primary-600, #e54f38)); }
     .brz-switch input:checked + i::after { transform: translateX(16px); }
-    .brz-strips { padding: .6rem .8rem .7rem; display: grid; gap: .3rem; }
-    .brz-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .6rem; align-items: center; padding: .35rem .6rem .45rem; border-radius: 8px; background: #f9fafb; }
+    .brz-strips { padding: .6rem .8rem .75rem; display: grid; gap: .4rem; }
+    .brz-strip { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .35rem .6rem; align-items: center; padding: .5rem .65rem .6rem; border: 1px solid #eaecf0; border-radius: 10px; background: #fff; transition: border-color .12s, box-shadow .12s; }
+    .brz-strip:hover { border-color: color-mix(in srgb, var(--c) 40%, #eaecf0); box-shadow: 0 2px 8px -4px rgba(16,24,40,.18); }
     .brz-strip > .brz-bar, .brz-strip > div:empty { grid-column: 1 / -1; grid-row: 2; }
-    .brz-strip-who { min-width: 0; line-height: 1.15; display: flex; gap: .45rem; align-items: baseline; }
-    .brz-strip-who b { font-weight: 500; font-size: .78rem; color: #344054; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .brz-strip-who small { font-size: .68rem; color: #98a2b3; white-space: nowrap; }
-    .brz-strip-res { display: flex; align-items: center; gap: .3rem; min-width: 0; max-width: 15rem; font-size: .72rem; }
+    .brz-strip-img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; box-shadow: 0 0 0 2px #fff, 0 0 0 3px #eaecf0; }
+    .brz-strip-who { min-width: 0; line-height: 1.2; display: grid; }
+    .brz-strip-who b { font-weight: 600; font-size: .78rem; color: #101828; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brz-strip-who small { display: flex; gap: .35rem; align-items: center; font-size: .68rem; color: #98a2b3; white-space: nowrap; }
+    .brz-strip-who small i { font-style: normal; padding: 0 6px; border-radius: 999px; background: #f2f4f7; color: #475467; font-weight: 500; }
+    .brz-strip-res { display: flex; align-items: center; gap: .3rem; min-width: 0; max-width: 14rem; font-size: .72rem; }
     .brz-strip-res ion-icon { flex: 0 0 auto; color: #98a2b3; }
     .brz-strip-res .brz-then, .brz-strip-res .brz-warn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-    .brz-strip .brz-bar { height: 12px; }
-    .brz-then { padding: 1px 7px; border-radius: 6px; background: #ecfdf3; color: #067647; font-variant-numeric: tabular-nums; }
+    .brz-strip .brz-bar { height: 12px; background: #f2f4f7; box-shadow: inset 0 0 0 1px #eaecf0; }
+    .brz-then { padding: 2px 8px; border-radius: 999px; background: #ecfdf3; color: #067647; font-weight: 600; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1px #abefc6; }
     .brz-more { font-size: .74rem; color: #98a2b3; }
     .brz-warn { color: #b54708; font-size: .74rem; font-weight: 600; }
+    .brz-strip--warn { border-color: #fedf89; background: #fffdf7; }
+    .brz-strip--warn .brz-strip-img { box-shadow: 0 0 0 2px #fff, 0 0 0 3px #fedf89; }
+    .brz-strip--warn .brz-strip-who { grid-column: 2 / -1; }
+    .brz-strip--warn .brz-bar { opacity: .75; }
+    .brz-strip-note { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: .4rem; padding: .3rem .55rem; border-radius: 8px; background: #fffaeb; color: #93370d; font-size: .72rem; font-weight: 600; line-height: 1.3; }
+    .brz-strip-note ion-icon { flex: 0 0 auto; margin-top: 1px; font-size: 14px; color: #f79009; }
 
     .brz-adv { margin-top: .5rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; }
     .brz-adv summary { cursor: pointer; list-style: none; padding: .65rem .9rem; font-weight: 600; font-size: .8rem; color: #475467; display: flex; align-items: center; gap: .4rem; }
@@ -168,7 +177,7 @@
     .brz { position: relative; }
     .brz-loading { display: none; position: absolute; inset: 0; z-index: 5; flex-direction: column; align-items: center; justify-content: center; gap: .8rem; background: rgba(255,255,255,.82); backdrop-filter: blur(1px); text-align: center; padding: 2rem; }
     .brz.htmx-request .brz-loading { display: flex; }
-    .brz.htmx-request .brz-foot button { pointer-events: none; opacity: .55; }
+    .brz.htmx-request .brz-foot button, .brz.htmx-request .brz-steps button { pointer-events: none; opacity: .55; }
     .brz-loading b { color: #101828; font-size: .95rem; }
     .brz-loading span { color: #667085; font-size: .8rem; max-width: 380px; }
     .brz-progress { position: relative; width: min(420px, 80%); height: 10px; border-radius: 999px; background: #eceef2; overflow: hidden; }
@@ -256,12 +265,36 @@
     .brz-lane > em { font-style: normal; font-size: .62rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; }
     .brz-axis { position: relative; height: 12px; margin: .1rem 0 0 2.9rem; font-size: .6rem; color: #98a2b3; }
     .brz-axis span { position: absolute; transform: translateX(-50%); }
-    .brz-grip { position: absolute; top: 50%; z-index: 2; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #667085; cursor: ew-resize; touch-action: none; }
-    .brz-grip:hover, .brz-grip.is-drag { background: #344054; }
+    .brz-node, .brz-grip { position: absolute; top: 50%; border-radius: 50%; background: #067647; opacity: 0; transition: opacity .12s; }
+    .brz-node { width: 8px; height: 8px; margin: -4px 0 0 -4px; pointer-events: none; }
+    .brz-node--r { left: 100%; } .brz-node--l { left: 0; }
+    .brz-grip { z-index: 3; width: 10px; height: 10px; margin: -5px 0 0 -5px; cursor: ew-resize; touch-action: none; }
+    .brz-grip--l { left: 0; } .brz-grip--r { left: 100%; }
+    .brz-work { transition: background .12s, box-shadow .12s; }
+    .brz-work:hover, .brz-work.is-drag { background: #079455; box-shadow: 0 0 0 3px rgba(18, 183, 106, .25); }
+    .brz-work:hover .brz-node, .brz-work.is-drag .brz-node, .brz-work:hover .brz-grip, .brz-work.is-drag .brz-grip, .brz-grip.is-drag { opacity: 1; }
+    .brz-grip:hover, .brz-grip.is-drag { box-shadow: 0 0 0 4px rgba(18, 183, 106, .28); }
+    @media (hover: none) { .brz-grip, .brz-node { opacity: 1; } }
     .brz-bar--move .brz-work { cursor: grab; touch-action: none; }
     .brz-bar--move .brz-work.is-drag { cursor: grabbing; }
-    .brz-undo { display: inline-flex; align-items: center; gap: .2rem; padding: .1rem .5rem; border: 1px solid #d0d5dd; border-radius: 999px; background: #fff; font-size: .7rem; font-weight: 600; color: #475467; cursor: pointer; }
-    .brz-undo:hover { background: #f9fafb; color: #101828; }
+    .brz-undo { display: inline-flex; align-items: center; gap: .25rem; padding: .12rem .55rem; border: 0; border-radius: 999px; background: var(--primary-100, #fff1ee); font-size: .7rem; font-weight: 600; color: var(--primary-600, #e54f38); cursor: pointer; }
+    .brz-undo ion-icon { font-size: .85rem; }
+    .brz-undo:hover { background: color-mix(in srgb, var(--primary-600, #e54f38) 16%, #fff); }
+    .brz-num { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 .45rem; border-radius: 999px; background: color-mix(in srgb, var(--c, #667085) 14%, #fff); color: var(--c, #344054); font-size: .72rem; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+    .brz-num--bad { background: #fef3f2; color: #b42318; }
+    .brz-num--info { background: #eff8ff; color: #1d63b8; }
+    .brz-chip.is-on .brz-num { background: rgba(255, 255, 255, .2); color: #fff; }
+    .brz-tip { font-style: normal; position: absolute; left: 50%; bottom: calc(100% + 9px); z-index: 6; display: none; min-width: 9rem; padding: .4rem .65rem; transform: translateX(-50%); border-radius: 8px; background: #101828; box-shadow: 0 6px 16px rgba(16, 24, 40, .28); color: #fff; font-size: .68rem; line-height: 1.4; white-space: nowrap; pointer-events: none; cursor: default; }
+    .brz-tip::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px; border: 5px solid transparent; border-top-color: #101828; }
+    .brz-tip-row { display: flex; justify-content: space-between; gap: 1rem; }
+    .brz-tip-row em { font-style: normal; color: #98a2b3; }
+    .brz-tip-row b { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .brz-work:hover > .brz-tip, .brz-work.is-drag > .brz-tip { display: block; }
+    .brz-times { flex-wrap: wrap; }
+    .brz-break { position: relative; flex: 1 1 100%; display: flex; align-items: center; gap: .45rem; font-size: .74rem; font-weight: 600; color: #475467; cursor: pointer; }
+    .brz-break input { width: 15px; height: 15px; accent-color: var(--primary-600, #e54f38); }
+    .brz-break ion-icon { font-size: 15px; color: #98a2b3; }
+    .brz-break:hover::after { content: attr(data-tip); position: absolute; left: 0; bottom: calc(100% + 7px); z-index: 8; width: max-content; max-width: 21rem; padding: .5rem .7rem; border-radius: 8px; background: #101828; box-shadow: 0 6px 16px rgba(16, 24, 40, .28); color: #fff; font-size: .7rem; font-weight: 500; line-height: 1.4; white-space: normal; }
     .brz-undo[hidden] { display: none; }
     .brz-times-live { font-size: .7rem; font-weight: 600; color: #475467; font-variant-numeric: tabular-nums; }
     .brz-foot-row .brz-count-chip { margin-left: auto; }
@@ -298,6 +331,13 @@
     // the two ends of a day's After line can be dragged: the first check in and the last check out, nothing in between
     if (!window.brzGripReady) {
         window.brzGripReady = true;
+        // going back from the review drops the times moved by hand: ask first, and only once a step is being read
+        document.addEventListener('htmx:confirm', function (e) {
+            var el = e.detail.elt;
+            if (!el || !el.dataset || el.dataset.brzGuard !== '1' || !document.querySelector('#bulkResolveBody [name^="edit_"]')) { return; }
+            e.preventDefault();
+            if (window.confirm("{% trans 'The Times You Moved On The Review Step Will Be Lost. Go To Another Step?' %}")) { e.detail.issueRequest(true); }
+        });
         var drag = null;
         var pad = function (n) { return (n < 10 ? '0' : '') + n; };
         var parse = function (iso) { var m = iso.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 60000; };
@@ -318,75 +358,115 @@
             chip.className = chip.className.replace(/brz-day-chip--\S+/, 'brz-day-chip--' + kind);
             chip.textContent = {full_present: 'P', half_present: 'HD', half_absent: 'HA', absent: 'A'}[kind];
         };
-        // one end of the After line to a new time; free skips the other end's limit (undo puts both back)
-        var setEnd = function (card, f, min, free) {
-            var d = card.dataset, bar = card.querySelectorAll('.brz-bar')[1], spans = bar.querySelectorAll('.brz-work');
-            var work = f === 'front' ? spans[0] : spans[spans.length - 1], grip = bar.querySelector('.brz-grip[data-f="' + f + '"]');
-            var base = parse(d.base), low = +d.low, width = +d.width, front = parse(d.front), back = parse(d.back);
-            var start = base + low * 60, end = base + (low + width) * 60, chip = card.querySelector('.brz-count-chip');
-            if (!card._orig) { card._orig = {sec: d.worked, worked: card.querySelector('[data-t="worked"]').textContent, chip: chip ? [chip.className, chip.innerHTML] : null}; }
-            if (f === 'front') { min = Math.min(Math.max(min, start), free ? end : Math.min(Math.ceil(parse(d.frontMax)) - 1, Math.ceil(back) - 1)); }
-            else { min = Math.max(Math.min(min, end), free ? start : Math.max(Math.floor(parse(d.backMin)) + 1, Math.floor(front) + 1)); }
-            var pct = Math.round((min - base - low * 60) / (width * 60) * 10000) / 100, at = parseFloat(grip.style.left);
-            var left = parseFloat(work.style.left), right = left + parseFloat(work.style.width);
-            grip.style.left = pct + '%';
-            if (f === 'front') { work.style.left = pct + '%'; work.style.width = Math.max(0, right - pct) + '%'; }
-            else { work.style.width = Math.max(0, pct - left) + '%'; }
-            bar.querySelectorAll('.brz-dot--added').forEach(function (dot) {  // an assumed time that is dragged becomes the reviewer's own
-                if (Math.abs(parseFloat(dot.style.left) - at) < 0.06) { dot.style.left = pct + '%'; d.waits = '0'; }
+        // the edges of a day's After line, the check ins and check outs in order: the times now, and as they were
+        var edgesOf = function (card) {
+            if (!card._iso) {
+                var chip = card.querySelector('.brz-count-chip'), dots = [];
+                card.querySelectorAll('.brz-dot--added').forEach(function (dot) { dots.push([dot, dot.style.left]); });
+                card._iso = JSON.parse(card.dataset.edges);
+                card._e0 = card._iso.map(parse);
+                card._e = card._e0.slice();
+                card._orig = {worked: card.querySelector('[data-t="worked"]').textContent, chip: chip ? [chip.className, chip.innerHTML] : null, dots: dots};
+            }
+            return card._e;
+        };
+        // the card as its edges say: the green spans, the times, the worked time, the chip and the posted edits
+        var draw = function (card) {
+            var d = card.dataset, e = card._e, e0 = card._e0, bar = card.querySelectorAll('.brz-bar')[1], id = card.querySelector('.brz-pick').value.split('-')[0];
+            var base = parse(d.base), low = +d.low, width = +d.width, worked = 0, changed = false;
+            var pct = function (m) { return Math.round((m - base - low * 60) / (width * 60) * 10000) / 100; };
+            var iso = function (k) { return e[k] === e0[k] ? card._iso[k] : stamp(e[k]); };
+            bar.querySelectorAll('.brz-work').forEach(function (span, k) {
+                var a = pct(e[2 * k]), b = pct(e[2 * k + 1]), mins = Math.max(0, Math.floor(e[2 * k + 1] - e[2 * k]));
+                span.style.left = a + '%'; span.style.width = Math.max(0, b - a) + '%';
+                span.querySelectorAll('[data-tip]').forEach(function (cell) {
+                    cell.textContent = cell.dataset.tip === 'in' ? clock(e[2 * k]) : cell.dataset.tip === 'out' ? clock(e[2 * k + 1]) : Math.floor(mins / 60) + 'h ' + pad(mins % 60) + 'm';
+                });
+                worked += (e[2 * k + 1] - e[2 * k]) * 60;
             });
-            var moved = min - (f === 'front' ? front : back);
-            d[f] = stamp(min);
-            d.worked = +d.worked + (f === 'front' ? -moved : moved) * 60;
-            var id = card.querySelector('.brz-pick').value;
-            card.querySelector('[name="edit_' + (f === 'front' ? 'in' : 'out') + '_' + id + '"]').value = d[f] === d[f + '0'] ? '' : d[f];
-            card.querySelector('[data-t="' + f + '"]').textContent = clock(min);
-            card.querySelector('[data-t="worked"]').textContent = hms(+d.worked);
+            e.forEach(function (m, k) {
+                var name = 'edit_' + k + '_' + id, field = card.querySelector('[name="' + name + '"]');
+                if (m === e0[k]) { if (field) { field.remove(); } return; }
+                changed = true;
+                if (!field) { field = document.createElement('input'); field.type = 'hidden'; field.name = name; card.appendChild(field); }
+                field.value = stamp(m);
+            });
+            d.worked = worked; d.front = iso(0); d.back = iso(e.length - 1);
+            card.querySelector('[data-t="front"]').textContent = clock(e[0]);
+            card.querySelector('[data-t="back"]').textContent = clock(e[e.length - 1]);
+            card.querySelector('[data-t="worked"]').textContent = hms(worked);
             var undo = card.querySelector('.brz-undo');
-            if (undo) { undo.hidden = d.front === d.front0 && d.back === d.back0; }
+            if (undo) { undo.hidden = !changed; }
             recount(card);
+            return pct;
+        };
+        // an assumed time that is dragged becomes the reviewer's own, and its dot goes with it
+        var follow = function (card, was, now) {
+            card.querySelectorAll('.brz-bar')[1].querySelectorAll('.brz-dot--added').forEach(function (dot) {
+                if (Math.abs(parseFloat(dot.style.left) - was) < 0.06) { dot.style.left = now + '%'; card.dataset.waits = '0'; }
+            });
+        };
+        // one edge to a new time, kept between its two neighbours and the window of the day
+        var setEdge = function (card, k, min) {
+            var d = card.dataset, e = edgesOf(card), base = parse(d.base), low = +d.low, width = +d.width;
+            var start = base + low * 60, end = base + (low + width) * 60, was = e[k];
+            var pct = function (m) { return Math.round((m - base - low * 60) / (width * 60) * 10000) / 100; };
+            min = Math.min(Math.max(min, k > 0 ? Math.floor(e[k - 1]) + 1 : start), k < e.length - 1 ? Math.ceil(e[k + 1]) - 1 : end);
+            e[k] = min;
+            follow(card, pct(was), pct(min));
+            draw(card);
+        };
+        // a whole span, both its edges, by the same amount and no further than its neighbours allow
+        var setSpan = function (card, k, e0, shift) {
+            var d = card.dataset, e = edgesOf(card), base = parse(d.base), low = +d.low, width = +d.width, a = 2 * k, b = a + 1;
+            var start = base + low * 60, end = base + (low + width) * 60;
+            var lo = (a > 0 ? Math.floor(e[a - 1]) + 1 : start) - e0[a], hi = (b < e.length - 1 ? Math.ceil(e[b + 1]) - 1 : end) - e0[b];
+            shift = lo > hi ? 0 : Math.min(hi, Math.max(lo, shift));
+            var pct = function (m) { return Math.round((m - base - low * 60) / (width * 60) * 10000) / 100; };
+            follow(card, pct(e[a]), pct(e0[a] + shift)); follow(card, pct(e[b]), pct(e0[b] + shift));
+            e[a] = e0[a] + shift; e[b] = e0[b] + shift;
+            draw(card);
         };
         // the day as it was before any dragging
         window.brzUndo = function (button) {
             var card = button.closest('.brz-day'), d = card.dataset, o = card._orig, chip = card.querySelector('.brz-count-chip');
-            setEnd(card, 'front', parse(d.front0), true);
-            setEnd(card, 'back', parse(d.back0), true);
+            if (!o) { return; }
+            card._e = card._e0.slice();
+            draw(card);
             d.waits = d.assumed === '1' ? '1' : '0';
-            d.front = d.front0; d.back = d.back0;  // back to the exact seconds, not the minute the drag rounds to
-            card.querySelectorAll('[name^="edit_"]').forEach(function (input) { input.value = ''; });
-            if (o) {
-                d.worked = o.sec;
-                card.querySelector('[data-t="worked"]').textContent = o.worked;
-                if (chip && o.chip) { chip.className = o.chip[0]; chip.innerHTML = o.chip[1]; }
-            }
+            o.dots.forEach(function (pair) { pair[0].style.left = pair[1]; });
+            card.querySelector('[data-t="worked"]').textContent = o.worked;
+            if (chip && o.chip) { chip.className = o.chip[0]; chip.innerHTML = o.chip[1]; }
             button.hidden = true;
         };
         document.addEventListener('pointerdown', function (e) {
             var grip = e.target.closest && e.target.closest('.brz-grip'), work = !grip && e.target.closest && e.target.closest('.brz-bar--move .brz-work');
             var handle = grip || work;
             if (!handle) { return; }
-            var card = handle.closest('.brz-day'), d = card.dataset;
+            var card = handle.closest('.brz-day'), bar = handle.closest('.brz-bar'), spans = Array.prototype.slice.call(bar.querySelectorAll('.brz-work'));
+            edgesOf(card);
             e.preventDefault();
             try { handle.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that is gone */ }
             handle.classList.add('is-drag');
-            drag = {handle: handle, card: card, bar: handle.parentNode, f: grip ? grip.dataset.f : null, x: e.clientX, front: parse(d.front), back: parse(d.back)};
+            if (grip) { grip.parentNode.classList.add('is-drag'); }
+            drag = {handle: handle, span: grip ? grip.parentNode : null, card: card, bar: bar, k: grip ? +grip.dataset.i : null, part: grip ? null : spans.indexOf(work), x: e.clientX, e0: card._e.slice()};
         });
         document.addEventListener('pointermove', function (e) {
             if (!drag) { return; }
             var d = drag.card.dataset, r = drag.bar.getBoundingClientRect(), base = parse(d.base), low = +d.low, width = +d.width;
-            if (drag.f) {
+            if (drag.k !== null) {
                 var frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
-                setEnd(drag.card, drag.f, Math.round(base + (low + frac * width) * 60));
+                setEdge(drag.card, drag.k, Math.round(base + (low + frac * width) * 60));
                 return;
             }
-            // the green bar moves both ends by the same amount, as far as the two limits allow
-            var lo = Math.max(base + low * 60 - drag.front, Math.floor(parse(d.backMin)) + 1 - drag.back);
-            var hi = Math.min(Math.ceil(parse(d.frontMax)) - 1 - drag.front, base + (low + width) * 60 - drag.back);
-            var shift = lo > hi ? 0 : Math.min(hi, Math.max(lo, Math.round((e.clientX - drag.x) / r.width * width * 60)));
-            if (shift > 0) { setEnd(drag.card, 'back', drag.back + shift); setEnd(drag.card, 'front', drag.front + shift); }
-            else { setEnd(drag.card, 'front', drag.front + shift); setEnd(drag.card, 'back', drag.back + shift); }
+            setSpan(drag.card, drag.part, drag.e0, Math.round((e.clientX - drag.x) / r.width * width * 60));
         });
-        var finish = function () { if (drag) { drag.handle.classList.remove('is-drag'); drag = null; } };
+        var finish = function () {
+            if (!drag) { return; }
+            drag.handle.classList.remove('is-drag');
+            if (drag.span) { drag.span.classList.remove('is-drag'); }
+            drag = null;
+        };
         document.addEventListener('pointerup', finish);
         document.addEventListener('pointercancel', finish);
     }
@@ -466,7 +546,7 @@
     <div class="brz-steps">
         {% for key, label, hint in steps %}
             {% if forloop.counter < step_index and not locked %}
-                <button type="button" class="brz-steps__step is-done" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "{{ key }}"}'>
+                <button type="button" class="brz-steps__step is-done" data-brz-guard="1" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-indicator="#bulkResolveBody" hx-vals='{"step": "{{ key }}"}'>
                     <span class="brz-steps__num">&#10003;</span><span style="min-width:0"><span class="brz-steps__label">{{ label }}</span><span class="brz-steps__hint">{{ hint }}</span></span>
                 </button>
             {% else %}
@@ -504,7 +584,7 @@
                         <div class="brz-sec-top">
                             <div class="brz-case-ico"><ion-icon name="{{ g.icon }}"></ion-icon></div>
                             <div style="flex:1;min-width:0">
-                                <h4>{{ g.label }} <span class="brz-pill {% if g.locked %}brz-pill--info{% endif %}">{{ g.count }}</span>{% if g.assumes %}<span class="brz-pill brz-pill--warn">{% trans "A Time Is Assumed" %}</span>{% endif %}</h4>
+                                <h4>{{ g.label }} <span class="brz-num {% if g.locked %}brz-num--info{% endif %}">{{ g.count }}</span>{% if g.assumes %}<span class="brz-pill brz-pill--warn">{% trans "A Time Is Assumed" %}</span>{% endif %}</h4>
                                 <p>{{ g.help }}</p>
                             </div>
                             {% if g.locked %}
@@ -516,12 +596,12 @@
                         {% if not g.locked %}
                             <div class="brz-strips">
                                 {% for r in g.samples %}
-                                    <div class="brz-strip" title="{{ r.before }}">
-                                        <div class="brz-strip-who"><b>{{ r.employee }}</b><small>{{ r.day|date:"D, d M" }}</small></div>
+                                    <div class="brz-strip{% if not r.ok %} brz-strip--warn{% endif %}" title="{{ r.before }}">
+                                        <img class="brz-strip-img" src="{{ r.employee.get_avatar }}" alt="" loading="lazy">
+                                        <div class="brz-strip-who"><b>{{ r.employee.get_full_name }}</b><small>{% if r.employee.badge_id %}{{ r.employee.badge_id }} · {% endif %}<i>{{ r.day|date:"D, d M" }}</i></small></div>
                                         {% if r.bars %}{% include "cbv/attendances/bulk_resolve_bar.html" with bars=r.bars side=r.bars.before %}{% else %}<div></div>{% endif %}
-                                        <div class="brz-strip-res">
-                                            {% if r.ok %}<ion-icon name="arrow-forward-outline"></ion-icon><span class="brz-then" title="{{ r.after }}">{{ r.after }}</span>{% else %}<span class="brz-warn" title="{{ r.reason }}">{{ r.reason }}</span>{% endif %}
-                                        </div>
+                                        {% if r.ok %}<div class="brz-strip-res"><ion-icon name="arrow-forward-outline"></ion-icon><span class="brz-then" title="{{ r.after }}">{{ r.after }}</span></div>{% endif %}
+                                        {% if not r.ok %}<div class="brz-strip-note"><ion-icon name="alert-circle"></ion-icon><span>{{ r.reason }}</span></div>{% endif %}
                                     </div>
                                 {% endfor %}
                                 {% if g.more %}<span class="brz-more">{% blocktrans with n=g.more %}And {{ n }} More Days Like These{% endblocktrans %}</span>{% endif %}
@@ -540,7 +620,7 @@
                 {% endif %}
                 {% if refused %}
                     <div class="brz-left">
-                        <div class="brz-left-head"><ion-icon name="remove-circle-outline"></ion-icon>{% trans "Left Out Of This Run" %}<span class="brz-pill">{{ refused|length }}</span></div>
+                        <div class="brz-left-head"><ion-icon name="remove-circle-outline"></ion-icon>{% trans "Left Out Of This Run" %}<span class="brz-num">{{ refused|length }}</span></div>
                         {% for a, why in refused|slice:":5" %}
                             <div class="brz-left-row"><span class="brz-left-who">{{ a.employee_id }}</span><span class="brz-left-day">{{ a.attendance_date|date:"d M" }}</span><span class="brz-left-why">{{ why }}</span></div>
                         {% endfor %}
@@ -568,7 +648,7 @@
                     <section class="brz-fix brz-c-{{ g.case }}">
                         <div class="brz-fix-head">
                             <div class="brz-case-ico"><ion-icon name="{{ g.icon }}"></ion-icon></div>
-                            <h4>{{ g.label }}</h4><span class="brz-pill">{{ g.count }}</span>
+                            <h4>{{ g.label }}</h4><span class="brz-num">{{ g.count }}</span>
                             {% if g.assumes %}<span class="brz-pill brz-pill--warn">{% trans "Stays For Review After" %}</span>{% endif %}
                             {% if g.example %}<span class="brz-fix-eg">{% trans "Example" %}: <b>{{ g.example.employee }}</b> &middot; {{ g.example.day|date:"d M" }}{% if g.example.shift_text %} &middot; {{ g.example.shift_text }}{% endif %}</span>{% endif %}
                         </div>
@@ -590,6 +670,8 @@
                                             <span>{% trans "Check In" %}<input type="time" name="custom_in_{{ g.case }}" value="{{ g.custom_in }}" oninput="brzCustom(this, '{{ g.case }}')"></span>
                                             <span>{% trans "Check Out" %}<input type="time" name="custom_out_{{ g.case }}" value="{{ g.custom_out }}" oninput="brzCustom(this, '{{ g.case }}')"></span>
                                             <em class="brz-times-note">{% if g.missing %}{% trans "Type At Least One Time To Continue" %}{% else %}{% trans "A Blank Time Keeps The Day's Own" %}{% endif %}</em>
+                                            {% trans "When The Shift Is Longer Than The Minimum Hours, The Extra Time Is Counted As A Break In The Middle Of The Day. The Day Then Has Four Punches: In, Out, In And Out." as break_tip %}
+                                            <label class="brz-break" data-tip="{{ break_tip }}"><input type="checkbox" name="custom_break_{{ g.case }}" value="1" {% if g.custom_break %}checked{% endif %} onchange="brzCustom(this, '{{ g.case }}')">{% trans "Count The Shift's Extra Hours As A Break" %}<ion-icon name="information-circle-outline"></ion-icon></label>
                                         </div>
                                     {% elif t.example.ok and t.example.bars.after %}
                                         {% include "cbv/attendances/bulk_resolve_bar.html" with bars=t.example.bars side=t.example.bars.after %}
@@ -660,8 +742,8 @@
                     <div class="brz-sticky">
                         {% if sections|length > 1 or counts.assumed or counts.careful %}
                         <div class="brz-chips">
-                            <button type="button" class="brz-chip is-on" data-f="all" onclick="brzChip(this)">{% trans "All" %} <b>{{ ready|length }}</b></button>
-                            {% for s in sections %}<button type="button" class="brz-chip brz-c-{{ s.case }}" data-f="{{ s.case }}" onclick="brzChip(this)"><i></i>{{ s.label }} <b>{{ s.rows|length }}</b></button>{% endfor %}
+                            <button type="button" class="brz-chip is-on" data-f="all" onclick="brzChip(this)">{% trans "All" %} <b class="brz-num">{{ ready|length }}</b></button>
+                            {% for s in sections %}<button type="button" class="brz-chip brz-c-{{ s.case }}" data-f="{{ s.case }}" onclick="brzChip(this)"><i></i>{{ s.label }} <b class="brz-num">{{ s.rows|length }}</b></button>{% endfor %}
                             {% if counts.assumed %}<button type="button" class="brz-chip" data-f="assumed" onclick="brzChip(this)"><i style="background:#f79009"></i>{% trans "Assumed Time" %} <b>{{ counts.assumed }}</b></button>{% endif %}
                             {% if counts.careful %}<button type="button" class="brz-chip" data-f="warn" onclick="brzChip(this)"><i style="background:#f04438"></i>{% trans "Needs A Look" %} <b>{{ counts.careful }}</b></button>{% endif %}
                         </div>
@@ -677,7 +759,7 @@
                     <details class="brz-group brz-c-{{ s.case }}" open>
                         <summary class="brz-group-head">
                             <span class="brz-case-ico brz-case-ico--on"><ion-icon name="{{ s.icon }}"></ion-icon></span>
-                            <b>{{ s.label }}</b><span class="brz-pill brz-group-count">{{ s.rows|length }}</span>
+                            <b>{{ s.label }}</b><span class="brz-num">{{ s.rows|length }}</span>
                             {% if s.assumed %}<span class="brz-pill brz-pill--warn">{% blocktrans with n=s.assumed %}{{ n }} With An Assumed Time{% endblocktrans %}</span>{% endif %}
                             <label class="brz-gtick"><input type="checkbox" class="brz-gpick" onchange="brzGroup(this)">{% trans "Tick Group" %}</label>
                             <ion-icon name="chevron-down-outline" class="brz-chev"></ion-icon>
@@ -685,9 +767,9 @@
                         <div class="brz-days">
                             {% for r in s.rows %}
                                 <article class="brz-day brz-c-{{ r.case }}" data-case="{{ r.case }}" data-name="{{ r.employee|lower }}" {% if r.assumed %}data-assumed="1" data-waits="1"{% endif %} {% if r.warnings %}data-warn="1"{% endif %}
-                                    {% if r.grip %}data-base="{{ r.grip.base }}" data-low="{{ r.grip.low }}" data-width="{{ r.grip.width }}" data-front="{{ r.grip.front }}" data-front0="{{ r.grip.front }}" data-back="{{ r.grip.back }}" data-back0="{{ r.grip.back }}" data-front-max="{{ r.grip.front_max }}" data-back-min="{{ r.grip.back_min }}" data-worked="{{ r.figs.after.worked.total_seconds|floatformat:0 }}" data-need="{{ r.need.total_seconds|default:0|floatformat:0 }}" data-mode="{{ r.mode }}" data-basis="{{ options.basis }}" data-full="{{ options.full_pct }}" data-half="{{ options.half_pct }}"{% endif %}>
+                                    {% if r.grip %}data-base="{{ r.grip.base }}" data-low="{{ r.grip.low }}" data-width="{{ r.grip.width }}" data-front="{{ r.grip.front }}" data-back="{{ r.grip.back }}" data-edges="{{ r.grip.edges }}" data-worked="{{ r.figs.after.worked.total_seconds|floatformat:0 }}" data-need="{{ r.need.total_seconds|default:0|floatformat:0 }}" data-mode="{{ r.mode }}" data-basis="{{ options.basis }}" data-full="{{ options.full_pct }}" data-half="{{ options.half_pct }}"{% endif %}>
                                     <label class="brz-day-top">
-                                        <input type="checkbox" class="brz-pick" name="row" value="{{ r.id }}" {% if not r.warnings %}checked{% endif %} onchange="brzCount(this.form)"><input type="hidden" name="fp_{{ r.id }}" value="{{ r.fp }}">
+                                        <input type="checkbox" class="brz-pick" name="row" value="{{ r.id }}-{{ r.fp }}" {% if not r.warnings %}checked{% endif %} onchange="brzCount(this.form)">
                                         <img src="{{ r.employee.get_avatar }}" alt="">
                                         <span class="brz-day-who"><strong>{{ r.employee }}</strong><small>{{ r.day|date:"D, d M Y" }}{% if r.shift_text %} &middot; {{ r.shift_text }}{% endif %}</small></span>
                                         {% if r.status_label %}<span class="brz-pill {% if r.status == 'absent' %}brz-pill--bad{% elif r.status == 'full_present' %}brz-pill--ok{% else %}brz-pill--warn{% endif %}">{{ r.status_label }}</span>{% endif %}
@@ -699,14 +781,13 @@
                                     {% endif %}
                                     <div class="brz-foot-row">
                                         <span class="brz-pill brz-pill--ok brz-worked-pill">{% trans "Worked" %} <span data-t="worked">{{ r.worked }}</span></span>
-                                        {% if r.grip %}<span class="brz-times-live" title="{% trans 'Drag The Two Ends Of The After Line, Or The Green Bar Itself, To Change The Check In And The Check Out' %}"><span data-t="front">{{ r.grip.front|slice:"11:16" }}</span> &ndash; <span data-t="back">{{ r.grip.back|slice:"11:16" }}</span></span><button type="button" class="brz-undo" hidden onclick="brzUndo(this)" title="{% trans 'Put The Check In And The Check Out Back As They Were' %}"><ion-icon name="arrow-undo-outline"></ion-icon>{% trans "Undo" %}</button>{% endif %}
+                                        {% if r.grip %}<span class="brz-times-live"><span data-t="front">{{ r.grip.front|slice:"11:16" }}</span> &ndash; <span data-t="back">{{ r.grip.back|slice:"11:16" }}</span></span><button type="button" class="brz-undo" hidden onclick="brzUndo(this)" title="{% trans 'Put The Check In And The Check Out Back As They Were' %}"><ion-icon name="arrow-undo-outline"></ion-icon>{% trans "Undo" %}</button>{% endif %}
                                         {% if r.assumed %}<span class="brz-pill brz-pill--warn">{% trans "Assumed Time" %}</span>{% endif %}
                                         {% if r.removed %}<span class="brz-pill brz-pill--info">{% blocktrans count n=r.removed %}Removes {{ n }} Punch{% plural %}Removes {{ n }} Punches{% endblocktrans %}</span>{% endif %}
                                         {% for w in r.warnings %}<span class="brz-warn">&#9888; {{ w }}</span>{% endfor %}
                                         {% if r.count %}<em class="brz-day-chip brz-day-chip--{{ r.count.0|default:'keep' }} brz-count-chip" title="{% if r.assumed %}{% trans 'Stays For Review After Applying' %}{% elif r.status %}{% blocktrans with s=r.status_label %}Counts As {{ s }} In The Summary{% endblocktrans %}{% else %}{% trans 'Counts In The Summary From The Worked Hours' %}{% endif %}">{% if r.count.1 %}{{ r.count.1 }}{% else %}<ion-icon name="time-outline"></ion-icon>{% endif %}</em>{% endif %}
                                     </div>
-                                    {% if r.grip %}<input type="hidden" name="edit_in_{{ r.id }}" value=""><input type="hidden" name="edit_out_{{ r.id }}" value="">{% endif %}
-                                </article>
+                                                                    </article>
                             {% endfor %}
                         </div>
                     </details>
@@ -719,14 +800,17 @@
                 {% endfor %}
                 {% if ready %}<p class="brz-none" id="brzNone" hidden>{% trans "No Day Matches This Filter." %}</p>{% endif %}
                 {% if counts.skipped %}
-                    <div class="brz-box">
-                        <h4>{% trans "Cannot Be Fixed This Way" %}</h4>
-                        <ul class="brz-list">{% for r in counts.skipped|slice:":8" %}<li>{{ r.employee }} &middot; {{ r.day|date:"d M" }}: {{ r.reason }}</li>{% endfor %}</ul>
+                    <div class="brz-left">
+                        <div class="brz-left-head"><ion-icon name="alert-circle-outline"></ion-icon>{% trans "Cannot Be Fixed This Way" %}<span class="brz-num brz-num--bad">{{ counts.skipped|length }}</span></div>
+                        {% for r in counts.skipped|slice:":8" %}
+                            <div class="brz-left-row"><span class="brz-left-who">{{ r.employee }}</span><span class="brz-left-day">{{ r.day|date:"d M" }}</span><span class="brz-left-why">{{ r.reason }}</span></div>
+                        {% endfor %}
+                        {% if counts.skipped|length > 8 %}<p class="brz-left-more">{% blocktrans with more=counts.skipped|length|add:"-8" %}And {{ more }} More Days Like These{% endblocktrans %}</p>{% endif %}
                     </div>
                 {% endif %}
             </div>
             <div class="brz-foot">
-                <button type="button" class="oh-btn {% if ready %}oh-btn--light{% else %}oh-btn--secondary{% endif %}" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "rules"}'>{% trans "Back" %}</button>
+                <button type="button" class="oh-btn {% if ready %}oh-btn--light{% else %}oh-btn--secondary{% endif %}" data-brz-guard="1" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "rules"}'>{% trans "Back" %}</button>
                 {% if ready %}
                     <span class="brz-foot-note" id="brzNote"></span>
                     <button type="button" id="brzApply" class="oh-btn oh-btn--secondary brz-gap" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "apply"}'>{% trans "Apply To The Ticked Days" %}</button>

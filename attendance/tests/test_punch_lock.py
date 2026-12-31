@@ -1,6 +1,7 @@
 """A validated or approved attendance is not rebuilt by pairing; corrections go through a request."""
 
 import json
+from unittest import mock
 
 from django.urls import reverse
 
@@ -27,6 +28,28 @@ class LockTests(PunchFixBase):
         )
         self.assertIsNone(late.activity_id)
 
+    def test_a_locked_day_whose_shift_is_still_on_takes_new_punches(self):
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(punch_locked=True)
+        with mock.patch("attendance.methods.punch_pairing._now", return_value=at(12)):
+            late = PunchLog.record(self.worker, at(18), PunchLog.IN, source="biometric")
+            pair_employee(self.worker, attendance=True)
+        late.refresh_from_db()
+        self.assertIsNotNone(late.activity_id)
+        self.assertTrue(Attendance.objects.get(pk=record.pk).punch_locked)
+
+    def test_a_punch_removed_by_hand_does_not_come_back_on_a_running_locked_day(self):
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(punch_locked=True)
+        self.left.archive()
+        with mock.patch("attendance.methods.punch_pairing._now", return_value=at(12)):
+            PunchLog.record(
+                self.worker, at(17), PunchLog.OUT, source="biometric"
+            )  # the device sends it again
+            pair_employee(self.worker, attendance=True)
+        self.assertFalse(PunchLog.objects.filter(punch_time=at(17)).exists())
+        self.assertTrue(PunchLog.with_archived.get(pk=self.left.pk).is_archived)
+
     def test_an_unlocked_attendance_still_follows_new_punches(self):
         record = self.day_attendance()
         PunchLog.record(self.worker, at(18), PunchLog.IN, source="biometric")
@@ -42,6 +65,13 @@ class LockTests(PunchFixBase):
         url = reverse("attendance-regularize", args=[record.pk])
         page = self.client.get(url, HTTP_HX_REQUEST="true")
         self.assertTrue(page.context["data"]["locked"])
+        self.assertTrue(
+            page.context["data"]["can_add"]
+        )  # the edits are sent as a request, so they can be drawn
+        self.assertEqual(
+            page.context["data"]["fix_url"],
+            reverse("punch-fix-request") + "?employee=%d" % self.worker.pk,
+        )
         ops = [
             {"op": "update", "id": self.left.pk, "code": PunchLog.OUT, "time": iso(19)}
         ]
@@ -111,6 +141,9 @@ class LockTests(PunchFixBase):
         record.refresh_from_db()
         self.assertEqual(record.attendance_clock_out.hour, 18)
         self.assertTrue(record.punch_locked)
+        self.assertTrue(
+            record.attendance_validated
+        )  # an approved request settles the day
 
     def test_the_editor_shows_how_a_validated_day_was_settled(self):
         from attendance.views.views import day_seal

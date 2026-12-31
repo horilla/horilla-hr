@@ -13,8 +13,8 @@ def _local(moment):
     return timezone.localtime(moment).replace(tzinfo=None)
 
 
-def punches_with(employee, day, ops=None):
-    """The day's punches as (code, naive local time), with the edits (add, update, delete, assign) applied."""
+def punches_with(employee, day, ops=None, carried=True):
+    """The day's punches as (code, naive local time), with the edits (add, update, delete, assign) applied; ``carried=False`` leaves out a check in left open the day before."""
     start = datetime.combine(day, time.min)
     stop = start + timedelta(days=1)
     lo, hi = (timezone.make_aware(m) for m in (start, stop))
@@ -40,7 +40,7 @@ def punches_with(employee, day, ops=None):
         .first()
     )
     if (
-        before is not None and before.punch_code == PunchLog.IN
+        carried and before is not None and before.punch_code == PunchLog.IN
     ):  # a check in left open from the day before
         found.insert(0, [PunchLog.IN, _local(before.punch_time), True])
     return found

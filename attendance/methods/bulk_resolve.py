@@ -8,6 +8,7 @@ is applied, against the punches it was planned from.
 """
 
 import hashlib
+import json
 import math
 import threading
 import uuid
@@ -183,6 +184,10 @@ class Options:
             )
             for case in STRATEGIES
         }
+        self.custom_break = {
+            case: data.get(f"custom_break_{case}") in ("1", "on", "true")
+            for case in STRATEGIES
+        }
         for case, choices in STRATEGIES.items():
             names = [name for name, _label in choices]
             given = data.get(f"strategy_{case}")
@@ -222,6 +227,8 @@ class Options:
             for name, found in zip(("in", "out"), self.custom[case]):
                 if found:
                     out[f"custom_{name}_{case}"] = found.strftime("%H:%M")
+            if self.custom_break[case]:
+                out[f"custom_break_{case}"] = "1"
             out[f"strategy_{case}"] = self.strategy[case]
             out[f"status_{case}"] = self.status[case]
         return out
@@ -273,9 +280,11 @@ def _flip_one(body, strays):
 
 
 def fingerprint(punches, carried):
-    """A short hash of the punches a plan was made from, to see at apply time that they have not moved."""
+    """A short hash of the punches a plan was made from, to see at apply time that they have not moved; the day before matters only when its open check in is closed by this day's first check out."""
+    pairs_with_before = carried and bool(punches) and punches[0].code == PunchLog.OUT
     text = (
-        "|".join(f"{p.pk}:{p.code}:{p.stamp()}" for p in punches) + f"#{int(carried)}"
+        "|".join(f"{p.pk}:{p.code}:{p.stamp()}" for p in punches)
+        + f"#{int(pairs_with_before)}"
     )
     return hashlib.sha1(text.encode()).hexdigest()[:16]
 
@@ -335,6 +344,7 @@ def _day_state(attendance, options, now):
         "day": day,
         "punches": punches,
         "carried": carried,
+        "before_day": _local(before.punch_time).date() if carried else None,
         "shift": name,
         "start_at": start_at,
         "end_at": end_at,
@@ -440,8 +450,8 @@ def _edges(state, ops, assumed):
     return out, [a for a in assumed if a.strftime(FORMAT) in stamps]
 
 
-def _retime(state, ops, assumed, edit):
-    """The edits with the day's first check in and last check out moved to the times the reviewer dragged them to."""
+def _sim(state, ops):
+    """The day's punches as (id, code, time) once the edits are applied, in time order; an added punch has no id."""
     gone = {op["id"] for op in ops if op["op"] == "delete"}
     moved = {op["id"]: op for op in ops if op["op"] == "update"}
     skip = (
@@ -461,19 +471,31 @@ def _retime(state, ops, assumed, edit):
         for op in ops
         if op["op"] == "add"
     ]
+    return sorted(sim, key=lambda s: s[2])
+
+
+def _retime(state, ops, assumed, edit):
+    """The edits with punches moved to the times the reviewer dragged them to: "in" and "out" are the first check in and the last check out, a number is that place in the day's order."""
+    sim = _sim(state, ops)
     ins = [s for s in sim if s[1] == PunchLog.IN]
     outs = [s for s in sim if s[1] == PunchLog.OUT]
     if not ins or not outs:
         return ops, assumed, _("No Check In Or Check Out To Move")
     ops, assumed = [dict(op) for op in ops], list(assumed)
     moved = {op["id"]: op for op in ops if op["op"] == "update"}
-    for name, target in (
-        ("in", min(ins, key=lambda s: s[2])),
-        ("out", max(outs, key=lambda s: s[2])),
-    ):
-        new = edit.get(name)
-        if new is None or new == target[2]:
+    targets = []
+    for key, new in edit.items():
+        if key == "in":
+            target = min(ins, key=lambda s: s[2])
+        elif key == "out":
+            target = max(outs, key=lambda s: s[2])
+        elif isinstance(key, int) and 0 <= key < len(sim):
+            target = sim[key]
+        else:
             continue
+        if new is not None and new != target[2]:
+            targets.append((target, new))
+    for target, new in targets:
         stamp = new.strftime(FORMAT)
         if target[0] is None:  # a time that was assumed is now the reviewer's own
             for op in ops:
@@ -490,13 +512,14 @@ def _retime(state, ops, assumed, edit):
             ops.append(
                 {"op": "update", "id": target[0], "code": target[1], "time": stamp}
             )
+            moved[target[0]] = ops[-1]
     return ops, assumed, ""
 
 
-def _ops(state, case, strategy, custom=(None, None)):
+def _ops(state, case, strategy, custom=(None, None), pause=False):
     """(ops, assumed times, why not): the editor's edits that carry out the strategy; blank ops when nothing is changed."""
     if strategy == "custom":
-        return _custom_ops(state, custom)
+        return _custom_ops(state, custom, pause)
     edge = strategy == "edge"
     ops, assumed, why = _strategy_ops(
         state, case, STRATEGIES[case][0][0] if edge else strategy
@@ -509,8 +532,20 @@ def _ops(state, case, strategy, custom=(None, None)):
 NEED_TIMES = _("Type A Check In Or A Check Out Time")
 
 
-def _custom_ops(state, custom):
-    """The edits that leave the day with the typed check in and check out; a blank side keeps the day's own first in or last out."""
+def _break_of(state, at_in, at_out):
+    """The break the shift allows for, in the middle of the typed day: the shift's length beyond the minimum hours, or None."""
+    if not (state["need"] and state["start_at"] and state["end_at"]):
+        return None
+    extra = (state["end_at"] - state["start_at"]) - state["need"]
+    if extra < timedelta(minutes=1) or at_out - at_in < extra + timedelta(minutes=2):
+        return None
+    middle = at_in + (at_out - at_in) / 2
+    begin = (middle - extra / 2).replace(second=0, microsecond=0)
+    return begin, begin + timedelta(seconds=round(extra.total_seconds() / 60) * 60)
+
+
+def _custom_ops(state, custom, pause=False):
+    """The edits that leave the day with the typed check in and check out; a blank side keeps the day's own first in or last out. With ``pause`` the shift's extra hours are a break between two sessions."""
     given_in, given_out = custom
     if not given_in and not given_out:
         return [], [], NEED_TIMES
@@ -553,6 +588,12 @@ def _custom_ops(state, custom):
         ops.append({"op": "add", "code": PunchLog.IN, "time": at_in.strftime(FORMAT)})
     if given_out:
         ops.append({"op": "add", "code": PunchLog.OUT, "time": at_out.strftime(FORMAT)})
+    gap = _break_of(state, at_in, at_out) if pause else None
+    if gap:
+        ops += [
+            {"op": "add", "code": PunchLog.OUT, "time": gap[0].strftime(FORMAT)},
+            {"op": "add", "code": PunchLog.IN, "time": gap[1].strftime(FORMAT)},
+        ]
     return (
         ops,
         [],
@@ -696,12 +737,25 @@ def _scale(day, sets, marks, shift):
     }
 
 
+def _length(delta):
+    """A span as hours and minutes, for the hover popover."""
+    minutes = int(delta.total_seconds() // 60)
+    return f"{minutes // 60}h {minutes % 60:02d}m"
+
+
 def _side(scale, figures, marks):
     """One version of the day as bar pieces: work spans, then a dot per open check in, stray punch and assumed time."""
     hour, pct = scale["hour"], scale["pct"]
     return {
         "spans": [
-            {"l": pct(hour(a)), "w": round(pct(hour(b)) - pct(hour(a)), 2)}
+            {
+                "l": pct(hour(a)),
+                "w": round(pct(hour(b)) - pct(hour(a)), 2),
+                "r": pct(hour(b)),
+                "in": a.strftime("%H:%M"),
+                "out": b.strftime("%H:%M"),
+                "dur": _length(b - a),
+            }
             for a, b in figures["spans"]
         ],
         "dots": [{"l": pct(hour(m)), "kind": "open"} for m in figures["opens"]]
@@ -755,8 +809,30 @@ def shared_bars(rows):
     return rows
 
 
-def plan(attendance, options, now=None, edit=None):
-    """What bulk resolve would do to one attendance: its case, the edits, the day after them and any warnings. ``edit`` moves its first in and last out."""
+def plan_all(attendances, options, now=None, edits=None):
+    """The plan of each attendance, in the order given; a day whose earlier open check in is closed by another planned day of the same person is planned as if that day were already fixed."""
+    settled, rows = set(), {}
+    for attendance in sorted(attendances, key=lambda a: (a.attendance_date, a.pk)):
+        row = plan(
+            attendance,
+            options,
+            now,
+            edit=(edits or {}).get(attendance.pk),
+            settled=settled,
+        )
+        if row["ok"]:
+            settled.add((attendance.employee_id.pk, attendance.attendance_date))
+        rows[attendance.pk] = row
+    return [rows[a.pk] for a in attendances]
+
+
+def everyone_settled(attendances):
+    """Every (person, day) of these attendances, for a sample that assumes the earlier days of the run are fixed."""
+    return {(a.employee_id.pk, a.attendance_date) for a in attendances}
+
+
+def plan(attendance, options, now=None, edit=None, settled=None):
+    """What bulk resolve would do to one attendance: its case, the edits, the day after them and any warnings. ``edit`` moves its check ins and outs; ``settled`` holds the (person, day) pairs already planned to be fixed."""
     now = now or timezone.localtime().replace(tzinfo=None)
     state = _day_state(attendance, options, now)
     case = state["case"]
@@ -818,16 +894,31 @@ def plan(attendance, options, now=None, edit=None):
     strategy = options.strategy[case]
     row["strategy"] = strategy
     row["strategy_label"] = dict(STRATEGIES[case]).get(strategy, "")
-    ops, assumed, why = _ops(state, case, strategy, options.custom[case])
+    ops, assumed, why = _ops(
+        state, case, strategy, options.custom[case], options.custom_break[case]
+    )
     if why or not ops:
         row["reason"] = why or _("Left As It Is")
         return row
-    if edit and (edit.get("in") or edit.get("out")):
+    if edit:
         ops, assumed, why = _retime(state, ops, assumed, edit)
         if why:
             row["reason"] = why
             return row
-    found = punches_with(attendance.employee_id, attendance.attendance_date, ops)
+    first_is_out = bool(state["punches"]) and state["punches"][0].code == PunchLog.OUT
+    open_before = (
+        state["carried"] and not first_is_out
+    )  # a check in left open the day before, which this day's first check in would meet
+    closed_before = open_before and (
+        attendance.employee_id.pk,
+        state["before_day"],
+    ) in (settled or ())
+    found = punches_with(
+        attendance.employee_id,
+        attendance.attendance_date,
+        ops,
+        carried=not closed_before,
+    )
     figures = totals(found, attendance.attendance_date)
     row.update(
         ops=ops, assumed=assumed, after=_times(found), worked=hms(figures["worked"])
@@ -848,7 +939,23 @@ def plan(attendance, options, now=None, edit=None):
     row["figs"]["after"] = figures
     row["grip"] = _grip(found, figures, row["bars"], attendance.attendance_date)
     if figures["conflicts"] or figures["open"]:
-        row["reason"] = _("The Day Would Still Be In Conflict")
+        alone = (
+            totals(
+                punches_with(
+                    attendance.employee_id,
+                    attendance.attendance_date,
+                    ops,
+                    carried=False,
+                ),
+                attendance.attendance_date,
+            )
+            if open_before
+            else None
+        )
+        if alone and not alone["conflicts"] and not alone["open"]:
+            row["reason"] = _("An Earlier Day Has An Open Check In, Fix That Day First")
+        else:
+            row["reason"] = _("The Day Would Still Be In Conflict")
         return row
     status, note = judge(
         options,
@@ -893,8 +1000,9 @@ def _count(status, worked, need, waits):
 
 
 def _grip(found, figures, bars, day):
-    """What the review needs to let the first check in and the last check out be dragged: their places, how far each may go and the window."""
-    times = [r[1] for r in found if len(r) == 2]
+    """What the review needs to let the ends of every green span be dragged: their times, the window and the first and last places."""
+    rows = [r for r in found if len(r) == 2]
+    times = [r[1] for r in rows]
     front, back = figures["first_in"], figures["last_out"]
     if (
         not bars
@@ -908,7 +1016,18 @@ def _grip(found, figures, bars, day):
         return None
     after = bars["after"]
     spans = after["spans"]
-    if not spans:
+    alternate = len(rows) == 2 * len(spans) and all(
+        r[0] == (PunchLog.IN if k % 2 == 0 else PunchLog.OUT)
+        for k, r in enumerate(rows)
+    )
+    if (
+        not spans
+        or not alternate
+        or any(
+            (a, b) != (times[2 * k], times[2 * k + 1])
+            for k, (a, b) in enumerate(figures["spans"])
+        )
+    ):
         return None
     nxt = next((t for t in times if t > front), back)
     prev = next((t for t in reversed(times) if t < back), front)
@@ -922,6 +1041,7 @@ def _grip(found, figures, bars, day):
         "back_min": prev.strftime(FORMAT),
         "front_at": spans[0]["l"],
         "back_at": round(spans[-1]["l"] + spans[-1]["w"], 2),
+        "edges": json.dumps([t.strftime(FORMAT) for t in times]),
     }
 
 

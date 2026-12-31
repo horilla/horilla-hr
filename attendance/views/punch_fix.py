@@ -471,9 +471,13 @@ def _approve(request, fix, sent=None, note=""):
             attendance=True,
             override=True,
         )
-        Attendance.objects.filter(
+        settled = Attendance.objects.filter(
             employee_id=employee, attendance_date__in=[fix.day, *given]
-        ).update(punch_locked=True)
+        )
+        settled.update(punch_locked=True)
+        settled.filter(attendance_clock_out__isnull=False).update(
+            attendance_validated=True
+        )  # an approved request settles the day
         fix.status, fix.reviewed_by, fix.reviewed_at, fix.review_note, fix.changes = (
             PunchFixRequest.APPROVED,
             request.user.employee_get,

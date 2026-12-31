@@ -369,6 +369,38 @@ class CustomTests(BulkBase):
         )
         self.assertEqual(row["after"], "09:00 In · 18:30 Out")
 
+    def test_the_shifts_extra_hours_can_be_a_break_in_the_middle(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        times = {
+            "strategy_missed_out": "custom",
+            "custom_in_missed_out": "09:00",
+            "custom_out_missed_out": "18:00",
+        }
+        plain = self.row(attendance, **times)
+        self.assertEqual(plain["after"], "09:00 In · 18:00 Out")
+        row = self.row(
+            attendance, custom_break_missed_out="1", **times
+        )  # the shift is 9 hours and the minimum 8: one hour is the break
+        self.assertEqual(
+            (row["ok"], row["after"]),
+            (True, "09:00 In · 13:00 Out · 14:00 In · 18:00 Out"),
+        )
+        self.assertEqual(row["worked"], "08:00:00")
+        short = self.row(
+            attendance,
+            custom_break_missed_out="1",
+            **{**times, "custom_out_missed_out": "09:30"},
+        )
+        self.assertEqual(
+            short["after"], "09:00 In · 09:30 Out"
+        )  # too short a day to cut a break out of
+        self.assertEqual(
+            engine.Options({"custom_break_duplicate": "1"}).carry()[
+                "custom_break_duplicate"
+            ],
+            "1",
+        )
+
     def test_it_refuses_what_cannot_be_drawn(self):
         attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
         backwards = self.row(
@@ -437,6 +469,95 @@ class CustomTests(BulkBase):
         self.assertContains(page, 'name="custom_in_missed_out" value="09:10"')
 
 
+class OpenEarlierDayTests(BulkBase):
+    """A check in left open on an earlier day meets the next day's first check in, so the two days are fixed together."""
+
+    def setUp(self):
+        super().setUp()
+        from attendance.methods.punch_pairing import pair_employee
+
+        PunchLog.record(
+            self.worker, at(10, 0) - timedelta(days=3), PunchLog.IN, source="web"
+        )
+        self.later = self.day((0, 9, 30), (0, 16, 0))  # two check ins: a direction case
+        pair_employee(self.worker, attendance=True)
+        self.earlier = Attendance.objects.get(
+            employee_id=self.worker, attendance_date=DAY - timedelta(days=3)
+        )
+        self.times = {
+            "strategy_direction": "custom",
+            "custom_in_direction": "08:30",
+            "custom_out_direction": "17:30",
+            "strategy_missed_out": "shift_end",
+        }
+
+    def options(self):
+        return engine.Options(
+            {
+                "use_touched": "1",
+                **{f"use_{c}": "1" for c in engine.CASES},
+                **self.times,
+            }
+        )
+
+    def test_the_later_day_alone_says_the_earlier_day_has_to_be_fixed_first(self):
+        row = engine.plan(self.later, self.options())
+        self.assertFalse(row["ok"])
+        self.assertIn("Earlier Day", str(row["reason"]))
+
+    def test_planned_together_both_days_can_be_fixed(self):
+        rows = {
+            r["id"]: r
+            for r in engine.plan_all([self.later, self.earlier], self.options())
+        }
+        self.assertTrue(rows[self.earlier.pk]["ok"])
+        self.assertEqual(
+            (rows[self.later.pk]["ok"], rows[self.later.pk]["after"]),
+            (True, "08:30 In · 17:30 Out"),
+        )
+
+    def test_the_earlier_day_not_being_fixed_keeps_the_later_one_blocked(self):
+        options = engine.Options(
+            {"use_touched": "1", "use_direction": "1", **self.times}
+        )
+        rows = {
+            r["id"]: r for r in engine.plan_all([self.later, self.earlier], options)
+        }
+        self.assertFalse(rows[self.earlier.pk]["ok"])
+        self.assertFalse(rows[self.later.pk]["ok"])
+
+    def test_a_run_applies_the_earlier_day_first_and_the_later_day_follows(self):
+        options = self.options()
+        rows = engine.plan_all([self.later, self.earlier], options)
+        prints = {r["id"]: r["fp"] for r in rows}
+        _token, done, skipped = engine.run(
+            mock.Mock(user=self.admin),
+            [self.earlier, self.later],
+            {self.earlier.pk, self.later.pk},
+            prints,
+            options,
+        )
+        self.assertEqual((len(done), skipped), (2, []))
+        self.assertEqual(
+            Attendance.objects.get(pk=self.later.pk).attendance_clock_in, time(8, 30)
+        )
+
+    def test_the_preview_step_lists_both_days_as_ready(self):
+        self.login(self.admin)
+        data = {
+            "step": "preview",
+            "ids": json.dumps([self.later.pk, self.earlier.pk]),
+            "use_touched": "1",
+            "use_direction": "1",
+            "use_missed_out": "1",
+            **self.times,
+        }
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"), data, HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(len(page.context["ready"]), 2)
+
+
 class DragTests(BulkBase):
     def test_the_first_in_and_the_last_out_can_be_moved_on_the_planned_day(self):
         attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
@@ -457,6 +578,23 @@ class DragTests(BulkBase):
             (plain["grip"]["front"], plain["grip"]["back"]),
             ("%sT09:00:00" % DAY.isoformat(), "%sT17:00:00" % DAY.isoformat()),
         )
+
+    def test_every_edge_of_the_after_line_can_be_moved(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 12, 0), (0, 13, 0), (1, 17, 0))
+        options = engine.Options({"use_touched": "1", "use_duplicate": "1"})
+        plain = engine.plan(attendance, options)
+        edges = json.loads(plain["grip"]["edges"])
+        self.assertEqual(len(edges), 4)
+        row = engine.plan(
+            attendance,
+            options,
+            edit={
+                1: datetime.combine(DAY, time(12, 30)),
+                2: datetime.combine(DAY, time(13, 15)),
+            },
+        )
+        self.assertTrue(row["ok"])
+        self.assertEqual(row["after"], "09:00 In · 12:30 Out · 13:15 In · 17:00 Out")
 
     def test_an_assumed_time_that_is_moved_is_the_reviewers_own(self):
         attendance = self.day((0, 9, 0))
@@ -568,14 +706,17 @@ class DialogTests(BulkBase):
         self.assertEqual(page.context["ready"][0]["after"], "09:00 In · 17:00 Out")
         self.assertContains(page, "brz-grip")
         self.assertContains(page, "Present")
+        self.assertNotContains(
+            page, 'name="fp_'
+        )  # one posted field a day, a big run stays under Django's field limit
+        self.assertContains(page, "data-edges=")
         fp = page.context["ready"][0]["fp"]
         page = self.post(
             "apply",
             attendance,
             use_touched="1",
             use_duplicate="1",
-            row=str(attendance.pk),
-            **{f"fp_{attendance.pk}": fp},
+            row=f"{attendance.pk}-{fp}",
         )
         self.assertEqual(len(page.context["done"]), 1)
         self.assertContains(page, "Undo This Run")

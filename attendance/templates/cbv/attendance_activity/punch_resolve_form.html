@@ -425,7 +425,7 @@
         addOut: "{% trans 'Add Check Out' %}", addIn: "{% trans 'Add Check In' %}", newPunch: "{% trans 'New Punch' %}", manual: "{% trans 'Edited By Hand' %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch' %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch' %}",
         whyConflict: "{% trans 'Another Punch Follows With No Check Out' %}", whyNoIn: "{% trans 'No Check In Before This Check Out' %}",
         blockedSend: "{% trans 'Resolve The Conflicting Punches Before Sending The Request' %}", blockedApprove: "{% trans 'Resolve The Conflicting Punches Before Approving' %}", blockedConflict: "{% trans 'Resolve The Conflicting Punches Before Validating' %}", blockedSave: "{% trans 'Resolve The Conflicting Punches Before Saving' %}", blockedOpen: "{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}", blockedNone: "{% trans 'No Pairs To Validate' %}",
-        shiftDone: "{% trans 'Minimum Hours Met' %}", reasonTitle: "{% trans 'Request Attendance Fix' %}", reasonLabel: "{% trans 'Why Do These Punches Need A Fix?' %}", reasonNeeded: "{% trans 'Give A Reason For The Request' %}", send: "{% trans 'Send Request' %}", approveTitle: "{% trans 'Approve This Request?' %}", approveText: "{% trans 'The Punches Are Saved As They Are On The Timeline.' %}", noteOpt: "{% trans 'Note For The Employee (Optional)' %}", approve: "{% trans 'Approve' %}", rejectTitle: "{% trans 'Reject This Request' %}", rejectLabel: "{% trans 'Tell The Employee Why It Is Rejected' %}", reject: "{% trans 'Reject' %}", noteNeeded: "{% trans 'A Note Is Required' %}", updateTitle: "{% trans 'Update Your Request' %}", update: "{% trans 'Update Request' %}", cancelTitle: "{% trans 'Cancel This Request?' %}", cancelText: "{% trans 'A Manager Will No Longer See It.' %}", cancelReq: "{% trans 'Cancel Request' %}", keep: "{% trans 'Keep It' %}",
+        shiftDone: "{% trans 'Minimum Hours Met' %}", sendFix: "{% trans 'Send As A Fix Request' %}", reasonTitle: "{% trans 'Request Attendance Fix' %}", reasonLabel: "{% trans 'Why Do These Punches Need A Fix?' %}", reasonNeeded: "{% trans 'Give A Reason For The Request' %}", send: "{% trans 'Send Request' %}", approveTitle: "{% trans 'Approve This Request?' %}", approveText: "{% trans 'The Punches Are Saved As They Are On The Timeline.' %}", noteOpt: "{% trans 'Note For The Employee (Optional)' %}", approve: "{% trans 'Approve' %}", rejectTitle: "{% trans 'Reject This Request' %}", rejectLabel: "{% trans 'Tell The Employee Why It Is Rejected' %}", reject: "{% trans 'Reject' %}", noteNeeded: "{% trans 'A Note Is Required' %}", updateTitle: "{% trans 'Update Your Request' %}", update: "{% trans 'Update Request' %}", cancelTitle: "{% trans 'Cancel This Request?' %}", cancelText: "{% trans 'A Manager Will No Longer See It.' %}", cancelReq: "{% trans 'Cancel Request' %}", keep: "{% trans 'Keep It' %}",
         validate: "{% trans 'Validate' %}", saveValidate: "{% trans 'Save And Validate' %}", askSave: "{% trans 'Do You Want To Save Your Changes And Validate This Attendance?' %}", sure: "{% trans 'Are You Sure?' %}", ask: "{% trans 'Do You Want To Validate This Attendance?' %}", confirm: "{% trans 'Confirm' %}", cancel: "{% trans 'Cancel' %}",
         weekOff: "{% trans 'Week Off' %}", holiday: "{% trans 'Holiday' %}", noShift: "{% trans 'No Shift' %}", attDay: "{% trans 'Attendance Day' %}", pairsWord: "{% trans 'Pairs' %}", needWord: "{% trans 'Need Attention' %}",
         earlier: "{% trans 'Earlier Days' %}", later: "{% trans 'Later Days' %}", discardTitle: "{% trans 'Discard Unsaved Changes?' %}", discardText: "{% trans 'The Edits Made On This Day Will Be Lost.' %}", discard2: "{% trans 'Discard And Go' %}", stay: "{% trans 'Stay Here' %}",
@@ -1026,7 +1026,10 @@
         document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
         var sv = document.getElementById("prx-save");
         var elsewhere = M ? Object.keys(M.days).filter(function (d) { return d !== viewDay; }).length : 0;
-        sv.disabled = (!n && !elsewhere && D.mode !== "review") || !!D.locked;
+        var viaRequest = !!D.locked && !D.mode;  // a locked day is corrected through a request, so its edits are sent as one
+        if (!sv.dataset.label) sv.dataset.label = sv.textContent;
+        sv.textContent = viaRequest ? T.sendFix : sv.dataset.label;
+        sv.disabled = !n && !elsewhere && D.mode !== "review";
         var done = document.getElementById("prx-multi-done");
         if (done) done.textContent = elsewhere + (n ? 1 : 0);
         if (D.mode) {  // a day with a conflict is neither approved nor asked for
@@ -1463,6 +1466,14 @@
             return;
         }
         if (!ops.length) return;
+        if (D.locked && !D.mode) {  // a locked day: the edits go to a manager as a fix request
+            ask({title: T.reasonTitle, label: T.reasonLabel, required: T.reasonNeeded, confirm: T.send}).then(function (r) {
+                if (!r.isConfirmed) return;
+                document.getElementById("prx-save").disabled = true;
+                htmx.ajax("POST", D.fix_url, {target: "#genericModalBody", swap: "innerHTML", values: {action: "submit", ops: JSON.stringify(ops), reason: r.value, day: D.day, csrfmiddlewaretoken: csrf}});
+            });
+            return;
+        }
         if (D.mode === "request") {
             var upd = !!D.fix;
             ask({title: upd ? T.updateTitle : T.reasonTitle, label: T.reasonLabel, value: upd ? D.fix.reason : "", required: T.reasonNeeded, confirm: upd ? T.update : T.send}).then(function (r) {

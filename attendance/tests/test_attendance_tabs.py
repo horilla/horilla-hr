@@ -79,6 +79,31 @@ class ResolveConflictTabTests(LegacyBase):
             page, "Still Open, Nothing To Validate Until It Has A Check Out", count=1
         )  # only the open day, not the finished one
 
+    def test_a_corrected_day_is_listed_under_validated_and_not_under_resolve_conflict(
+        self,
+    ):
+        done = make_employee(company=self.acme, email="tab-done@test.horilla")
+        record = Attendance.objects.create(
+            employee_id=done,
+            attendance_date=TODAY,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+            attendance_validated=True,
+            punch_locked=True,
+        )
+        validated = self.client.get(
+            reverse("validated-attendance-tab"), HTTP_HX_REQUEST="true"
+        ).context["queryset"]
+        self.assertIn(record.pk, [a.pk for a in validated])
+        self.assertNotIn(record.pk, [a.pk for a in self.tab().context["queryset"]])
+        Attendance.objects.filter(pk=record.pk).update(
+            punch_locked=False
+        )  # validated but still open: not a finished day
+        validated = self.client.get(
+            reverse("validated-attendance-tab"), HTTP_HX_REQUEST="true"
+        ).context["queryset"]
+        self.assertNotIn(record.pk, [a.pk for a in validated])
+
     def test_the_filter_dates_open_empty(self):
         nav = self.client.get(
             reverse("validate-attendance-nav"), HTTP_HX_REQUEST="true"

@@ -1,6 +1,7 @@
 """The Bulk Resolve dialog of the Resolve Conflict tab: review, rules, preview and result, one step at a time."""
 
 import json
+import re
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 
@@ -76,7 +77,7 @@ def _rows(request, ids):
             or is_reportingmanger(request, attendance)
         ):
             refused.append((attendance, _("Not Your Team")))
-        elif attendance.punch_locked or (
+        elif (
             attendance.attendance_validated
             and attendance.attendance_clock_out is not None
         ):
@@ -85,6 +86,10 @@ def _rows(request, ids):
                     attendance,
                     _("Already Validated, Corrections Go Through A Fix Request"),
                 )
+            )
+        elif attendance.punch_locked:
+            refused.append(
+                (attendance, _("Locked, Corrections Go Through A Fix Request"))
             )
         elif attendance.is_validate_request:
             refused.append((attendance, _("A Validation Request Is Pending")))
@@ -191,7 +196,7 @@ def bulk_resolve(request):
 
     planned = None
     if step == "preview":
-        planned = [engine.plan(a, options) for a in allowed]
+        planned = engine.plan_all(allowed, options)
         missing = {r["case"] for r in planned if r["reason"] == engine.NEED_TIMES}
         if (
             missing
@@ -212,6 +217,9 @@ def bulk_resolve(request):
                 **{f"use_{case}": "1" for case in engine.CASES},
             }
         )
+        assumed_fixed = engine.everyone_settled(
+            allowed
+        )  # a sample shows the day as if the earlier days of the run were already fixed
         groups = [
             {
                 "case": case,
@@ -219,7 +227,10 @@ def bulk_resolve(request):
                 "label": engine.LABELS[case],
                 "help": engine.HELP[case],
                 "count": len(states[case]),
-                "samples": [engine.plan(a, probe) for a in states[case][:SAMPLES]],
+                "samples": [
+                    engine.plan(a, probe, settled=assumed_fixed)
+                    for a in states[case][:SAMPLES]
+                ],
                 "more": max(0, len(states[case]) - SAMPLES),
                 "fix": (
                     dict(engine.STRATEGIES[case]).get(options.strategy[case])
@@ -251,6 +262,7 @@ def bulk_resolve(request):
             "use_touched": "1",
             **{f"use_{case}": "1" for case in engine.CASES},
         }
+        assumed_fixed = engine.everyone_settled(allowed)
 
         def groups():
             for case in engine.CASES:
@@ -277,6 +289,7 @@ def bulk_resolve(request):
                                     f"strategy_{case}": value,
                                 }
                             ),
+                            settled=assumed_fixed,
                         )
                         for value, _label in values
                     ]
@@ -310,6 +323,7 @@ def bulk_resolve(request):
                         if options.custom[case][1]
                         else ""
                     ),
+                    "custom_break": options.custom_break[case],
                     "status": options.status[case],
                     "assumes": case in (engine.MISSED_OUT, engine.MISSED_IN),
                 }
@@ -384,26 +398,32 @@ def bulk_resolve(request):
         )
     elif step == "apply":
         by_id = {a.pk: a for a in allowed}
-        chosen = {
-            int(x)
-            for x in request.POST.getlist("row")
-            if x.isdigit() and int(x) in by_id
-        }
-        prints = {pk: request.POST.get(f"fp_{pk}") for pk in chosen}
+        chosen, prints = set(), {}
+        for value in request.POST.getlist(
+            "row"
+        ):  # "<id>-<fingerprint>", one field a day keeps a big run under the field limit
+            pk, _dash, fp = value.partition("-")
+            if pk.isdigit() and int(pk) in by_id:
+                chosen.add(int(pk))
+                prints[int(pk)] = fp or request.POST.get(f"fp_{pk}")
         edits = {}
         for (
-            pk
-        ) in chosen:  # the first in and the last out the reviewer dragged on the card
-            moved = {}
-            for name in ("in", "out"):
-                try:
-                    moved[name] = datetime.strptime(
-                        request.POST.get(f"edit_{name}_{pk}", ""), engine.FORMAT
-                    )
-                except ValueError:
-                    pass
-            if moved:
-                edits[pk] = moved
+            name,
+            value,
+        ) in (
+            request.POST.items()
+        ):  # "edit_<place>_<id>": a check in or out the reviewer dragged on the card, the place being in, out or its number in the day
+            match = re.fullmatch(r"edit_(in|out|\d+)_(\d+)", name)
+            if not match or int(match.group(2)) not in chosen:
+                continue
+            try:
+                moved = datetime.strptime(value, engine.FORMAT)
+            except ValueError:
+                continue
+            place = match.group(1)
+            edits.setdefault(int(match.group(2)), {})[
+                int(place) if place.isdigit() else place
+            ] = moved
         token = engine.start(
             request.user, [a.pk for a in allowed], chosen, prints, options, edits
         )
@@ -415,7 +435,13 @@ def bulk_resolve(request):
         | {
             f"{kind}_{case}"
             for case in engine.STRATEGIES
-            for kind in ("strategy", "status", "custom_in", "custom_out")
+            for kind in (
+                "strategy",
+                "status",
+                "custom_in",
+                "custom_out",
+                "custom_break",
+            )
         },
     }.get(step, set())
     context["carry"] = [
