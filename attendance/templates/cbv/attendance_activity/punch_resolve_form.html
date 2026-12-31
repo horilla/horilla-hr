@@ -28,6 +28,13 @@
     .prx-zoom button { min-width: 24px; height: 24px; padding: 0 0.35rem; border: 1px solid #d0d5dd; border-radius: 7px !important; background: #fff; color: #344054; font-size: 0.74rem; font-weight: 700; line-height: 1; cursor: pointer; }
     .prx-zoom button:hover:not(:disabled) { background: #f9fafb; border-color: #98a2b3; }
     .prx-zoom button:disabled { opacity: .4; cursor: default; }
+    .prx-zoom .prx-hold { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .6rem; margin-right: .4rem; touch-action: none; user-select: none; white-space: nowrap; }
+    .prx-zoom .prx-hold[hidden] { display: none; }
+    .prx-zoom .prx-hold ion-icon { font-size: 14px; }
+    .prx-zoom .prx-hold.on, .prx-zoom .prx-hold.on:hover { background: #101828; border-color: #101828; color: #fff; }
+    .prx-origtag { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; padding: .2rem .7rem; border-radius: 999px; background: #101828; color: #fff; font-size: .68rem; font-weight: 700; letter-spacing: .02em; pointer-events: none; }
+    .prx-origtag[hidden] { display: none; }
+    .prx.is-orig .prx-trackbox, .prx.is-orig .prx-insp { pointer-events: none; }
     .prx-zoom output { min-width: 2.4rem; text-align: center; font-size: 0.72rem; font-weight: 700; color: #475467; font-variant-numeric: tabular-nums; }
     .prx-legend { display: flex; gap: 0.8rem; margin-left: 0.8rem; white-space: nowrap; }
     .prx-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 0.25rem; border-radius: 3px; vertical-align: -1px; }
@@ -360,6 +367,7 @@
             <ion-icon name="move-outline"></ion-icon>
             <span class="prx-hinttxt" title="{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click The Row To Add, Drag Elsewhere For Day, Ctrl + Scroll To Zoom." %}">{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click To Add" %}</span>
             <span class="prx-zoom">
+                <button type="button" id="prx-hold" class="prx-hold" hidden title="{% trans 'Hold To See The Punches As They Were Before These Changes' %}"><ion-icon name="eye-outline"></ion-icon>{% trans "Hold To See Original" %}</button>
                 <button type="button" id="prx-zout" title="{% trans 'Zoom Out (Ctrl + Scroll)' %}">&minus;</button>
                 <output id="prx-zlvl" title="{% trans 'Time Shown Across The Track' %}"></output>
                 <button type="button" id="prx-zin" title="{% trans 'Zoom In (Ctrl + Scroll)' %}">+</button>
@@ -372,7 +380,7 @@
                 <span><i style="background:#2e90fa"></i>{% trans "Open" %}</span>
             </span>
         </div>
-        <div class="prx-trackbox"><div class="prx-page l" id="prx-pan-l"></div><div class="prx-page r" id="prx-pan-r"></div><div class="prx-track" id="prx-track"></div></div>
+        <div class="prx-trackbox"><div class="prx-origtag" id="prx-origtag" hidden>{% trans "Original Punches" %}</div><div class="prx-page l" id="prx-pan-l"></div><div class="prx-page r" id="prx-pan-r"></div><div class="prx-track" id="prx-track"></div></div>
         <div class="prx-hbar" id="prx-hbar"><i></i></div>
         <div class="prx-insp" id="prx-insp"></div>
         <div class="prx-stats prx-stats--row">
@@ -573,7 +581,7 @@
     // a thin scroll bar under the track: where the zoomed view sits in the window; drag it, or click beside it, to slide the view
     function hbarUi() {
         var bar = document.getElementById("prx-hbar"); if (!bar) return;
-        var thumb = bar.firstElementChild, whole = hi - lo, show = zoom.z > 1 && whole > 0 && (vhi - vlo) < whole;
+        var thumb = bar.firstElementChild, whole = hi - lo, show = whole > 0 && (vhi - vlo) < whole - 1000;  // also on Fit, where the window reaches past the shift
         bar.classList.toggle("on", show);
         if (!show) return;
         var w = Math.max(0, Math.min(1, (vhi - vlo) / whole)), x = Math.max(0, Math.min(1 - w, (vlo - lo) / whole));
@@ -910,7 +918,37 @@
         drawTrack(A);
         renderStats(A); renderInspector(A); renderList(A); renderFoot();
         document.getElementById("prx-undo").disabled = !undoStack.length; document.getElementById("prx-redo").disabled = !redoStack.length;
+        holdUi();
     }
+
+    // hold the button to see the day as it was before these changes; letting go brings the changes back
+    var held = null;
+    function changed() { return items.some(function (i) { return i.isNew || i.joined || i.del || i.t !== i.o.t || i.code !== i.o.code; }); }
+    function holdUi() { var b = document.getElementById("prx-hold"); if (b && !held) b.hidden = !changed(); }
+    function holdShow(on) {
+        document.getElementById("prx").classList.toggle("is-orig", on);
+        document.getElementById("prx-origtag").hidden = !on;
+        document.getElementById("prx-hold").classList.toggle("on", on);
+    }
+    function holdOn() {
+        if (held || !changed()) return;
+        held = {items: items, sel: sel};
+        items = items.filter(function (i) { return !i.isNew && !i.joined; }).map(function (i) { return Object.assign({}, i, {t: i.o.t, code: i.o.code, del: false, move: ""}); });
+        sel = null; holdShow(true); fit(true, false); render();
+    }
+    function holdOff() {
+        if (!held) return;
+        items = held.items; sel = held.sel; held = null;
+        holdShow(false); fit(true, false); render();
+    }
+    (function () {
+        var b = document.getElementById("prx-hold");
+        b.addEventListener("pointerdown", function (e) { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} holdOn(); });
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) { b.addEventListener(n, holdOff); });
+        b.addEventListener("keydown", function (e) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); holdOn(); } });
+        b.addEventListener("keyup", holdOff);
+        b.addEventListener("blur", holdOff);
+    })();
 
     function renderStats(A) {
         var worked = 0; A.pairs.forEach(function (p) { worked += p[1].t - p[0].t; });
@@ -1122,7 +1160,7 @@
         var z = zoom.z, ms = vhi - vlo;  // the label is how much time the track shows
         document.getElementById("prx-zlvl").textContent = ms >= 3600000 ? (Math.round(ms / 360000) / 10) + "h" : ms >= 60000 ? Math.round(ms / 60000) + "m" : Math.round(ms / 1000) + "s";
         document.getElementById("prx-zout").disabled = z <= zoomMin() + 0.001;
-        document.getElementById("prx-zfit").disabled = z === 1;
+        document.getElementById("prx-zfit").disabled = z === 1 && !zoom.moved;
         document.getElementById("prx-zin").disabled = z >= zoomMax() - 0.01;
     }
     function zoomTo(z, at, smooth) {
@@ -1134,7 +1172,7 @@
         fit(true, smooth); drawTrack(); zoomUi();
         if (panX) { fillPage(panL, -1); fillPage(panR, 1); }  // a page resting beside the track follows the new scale
     }
-    function viewTo(c) { zoom.c = Math.min(c, maxCentre()); zoom.moved = true; axisGlide = null; fit(true, false); drawTrack(); }
+    function viewTo(c) { zoom.c = Math.min(c, maxCentre()); zoom.moved = true; axisGlide = null; fit(true, false); drawTrack(); zoomUi(); }
     function zoomAnchor() { var p = sel && get(sel); return p && !p.del && p.t >= vlo && p.t <= vhi ? p.t : (vlo + vhi) / 2; }
     document.getElementById("prx-zin").addEventListener("click", function () { zoomTo(zoom.z * 2, zoomAnchor(), true); });
     document.getElementById("prx-zout").addEventListener("click", function () { zoomTo(zoom.z / 2, zoomAnchor(), true); });
@@ -1142,7 +1180,7 @@
     track.addEventListener("wheel", function (e) {
         var W = track.offsetWidth, r = track.getBoundingClientRect();
         if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom.z * Math.exp(-e.deltaY * 0.0025), unfrac((e.clientX - r.left) / r.width).t, false); }
-        else if (zoom.z > 1 && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) { e.preventDefault(); viewTo(zoom.c + (e.deltaX || e.deltaY) / W * (vhi - vlo)); }
+        else if ((Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) && (vhi - vlo) < hi - lo - 1000) { e.preventDefault(); viewTo((zoom.c == null ? (vlo + vhi) / 2 : zoom.c) + (e.deltaX || e.deltaY) / W * (vhi - vlo)); }
     }, {passive: false});
 
     // ---- pan: drag the empty track sideways, like a map, and the next day is already there beside it ------------------
