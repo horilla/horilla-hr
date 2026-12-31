@@ -32,6 +32,12 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Fixed
+
+- **Registration page when registration is off.** With `HORILLA_REGISTRATION=False` the page still
+  showed its form and stored what was entered, although nothing was ever sent. It now only says that
+  registration is not active, and a submitted form is refused.
+
 ## [2.6.4] — 2026-12-22
 
 Small release: Settings no longer offers "Register This Installation" and "Contact support" where

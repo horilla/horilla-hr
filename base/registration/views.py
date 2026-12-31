@@ -112,7 +112,17 @@ def registration_delete_view(request):
 @login_required
 @superuser_required
 def registration_page_view(request):
-    """The same form as a page: the gate target, the reminder link and the Settings entry."""
+    """The same form as a page: the gate target, the reminder link and the Settings entry.
+
+    Where registration does not apply (switched off, a hosted edition) nothing would ever be sent,
+    so the page says so without the form, and a posted form is refused instead of stored.
+    """
+    skip_reason = client.skip_reason()
+    if request.method == "POST" and skip_reason:
+        messages.info(
+            request, _("Registration is not active here, so nothing was saved.")
+        )
+        return redirect("registration-page")
     row = InstallRegistration.load()
     if request.method == "POST":
         form = RegistrationForm(request.POST, instance=row)
@@ -123,7 +133,7 @@ def registration_page_view(request):
     else:
         form = RegistrationForm(instance=row, initial=_prefill(request))
     context = _context(form, row)
-    context["skip_reason"] = client.skip_reason()
+    context["skip_reason"] = skip_reason
     return render(request, "base/registration/page.html", context)
 
 
