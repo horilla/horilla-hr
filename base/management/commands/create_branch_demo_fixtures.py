@@ -2441,6 +2441,21 @@ class Command(ExtrasMixin, BaseCommand):
     )
 
     def handle(self, *args, **options):
+        from horilla_automations.signals import suspend_automations
+
+        with suspend_automations():
+            self._seed()
+
+    def _seed(self):
+        """
+        Flush the database and load the two-company demo dataset.
+
+        Parameters:
+            None
+
+        Returns:
+            None
+        """
         self.stdout.write(self.style.WARNING("Flushing the database..."))
         call_command("flush", "--no-input", verbosity=0)
 
