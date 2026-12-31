@@ -49,6 +49,12 @@ class MobileHomeTests(TestCase):
         clock = patch("horilla_api.api_views.mobile.views.date", _FrozenDate)
         clock.start()
         self.addCleanup(clock.stop)
+        window = patch(
+            "horilla_api.api_views.mobile.views.current_attendance_day",
+            return_value=FIXED_TODAY,
+        )  # the shift window that holds "now"
+        window.start()
+        self.addCleanup(window.stop)
 
     def test_requires_authentication(self):
         self.assertEqual(APIClient().get(HOME_URL).status_code, 401)

@@ -384,26 +384,13 @@ class Employee(models.Model):
         This method is used to the employees current day shift status
         """
         if apps.is_installed("attendance"):
-            today = datetime.today()
-            yesterday = today - timedelta(days=1)
-            today_attendance = None
-            yesterday_attendance = None
-            attendances = list(
-                self.employee_attendances.filter(
-                    attendance_date__in=[yesterday, today]
-                ).order_by("attendance_date")
-            )
+            from attendance.methods.shift_window import current_attendance_day
 
-            if len(attendances) == 1:
-                yesterday_attendance, today_attendance = attendances[0], None
-            elif len(attendances) == 2:
-                yesterday_attendance, today_attendance = attendances
-            else:
-                yesterday_attendance, today_attendance = None, None
-
-            attendance = today_attendance
-            if not today_attendance:
-                attendance = yesterday_attendance
+            # the day of the shift window that holds now: a night shift that began yesterday is still today's work,
+            # a day shift that ended yesterday is not, and nothing is shown for a day that has not begun
+            attendance = self.employee_attendances.filter(
+                attendance_date=current_attendance_day(self)
+            ).first()
             minimum_hour_seconds = strtime_seconds(
                 getattr(attendance, "minimum_hour", "0")
             )

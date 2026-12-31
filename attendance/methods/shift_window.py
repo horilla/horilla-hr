@@ -270,9 +270,19 @@ def attendance_day(employee, moment, roster=None):
     ]
 
 
+def current_attendance_day(employee, now=None):
+    """The attendance date of the shift window that holds now (the calendar date when there is none or it cannot be worked out)."""
+    now = now or timezone.localtime()
+    try:
+        return attendance_day(employee, now)
+    except Exception:  # the roster must never keep the clock from showing
+        return local_naive(now).date()
+
+
 __all__ = [
     "DayIndex",
     "attendance_day",
+    "current_attendance_day",
     "local_naive",
     "span_of",
     "group_end",

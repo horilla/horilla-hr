@@ -655,3 +655,68 @@ class DryRunTests(TestCase):
         html, changed = render_summary(report, totals)
         self.assertFalse(changed)
         self.assertIn("Everything Is Already Up To Date", html)
+
+
+class CurrentShiftWindowTests(TestCase):
+    """The clock button and the dashboard show the hours of the shift window that holds now, not of today else yesterday."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.company = make_company("Clock Co")
+        cls.day = make_shift("Day Clock", EVERY_DAY, time(9, 0), time(18, 0))
+        cls.night = make_shift("Night Clock", EVERY_DAY, time(22, 0), time(6, 0))
+        cls.employee = make_employee(
+            company=cls.company, email="clock-day@test.horilla", shift=cls.day
+        )
+        cls.nightly = make_employee(
+            company=cls.company, email="clock-night@test.horilla", shift=cls.night
+        )
+
+    def worked_yesterday(self):
+        """A full day on Monday, 09:00 to 17:00."""
+        PunchLog.record(self.employee, at(MON, 9), PunchLog.IN, source="web")
+        PunchLog.record(self.employee, at(MON, 17), PunchLog.OUT, source="web")
+        pair_employee(self.employee, attendance=True)
+
+    def now_is(self, moment):
+        patcher = patch(
+            "attendance.methods.shift_window.timezone.localtime", return_value=moment
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_morning_before_the_shift_belongs_to_that_days_window(self):
+        from attendance.methods.shift_window import current_attendance_day
+
+        tue = MON + timedelta(days=1)
+        self.assertEqual(current_attendance_day(self.employee, at(tue, 7, 9)), tue)
+        self.assertEqual(
+            current_attendance_day(self.nightly, at(tue, 1, 0)), MON
+        )  # a night shift that began on Monday
+
+    def test_nothing_is_shown_before_the_first_check_in_of_a_new_shift_window(self):
+        self.worked_yesterday()
+        self.now_is(at(MON + timedelta(days=1), 7, 9))
+        figures = self.employee.get_forecasted_at_work()
+        self.assertEqual(
+            (figures["has_attendance"], figures["forecasted_at_work_seconds"]),
+            (False, 0),
+        )
+
+    def test_the_hours_of_the_window_are_shown_while_it_lasts(self):
+        self.worked_yesterday()
+        self.now_is(at(MON, 19))
+        figures = self.employee.get_forecasted_at_work()
+        self.assertEqual(
+            (figures["has_attendance"], figures["forecasted_at_work_seconds"]),
+            (True, 8 * 3600),
+        )
+
+    def test_the_mobile_first_in_is_the_windows_own(self):
+        from horilla_api.api_views.mobile.views import _punch_log_block
+
+        self.worked_yesterday()
+        self.assertEqual(_punch_log_block(self.employee, MON)["clock_in_time"], "09:00")
+        self.assertIsNone(
+            _punch_log_block(self.employee, MON + timedelta(days=1))["clock_in_time"]
+        )

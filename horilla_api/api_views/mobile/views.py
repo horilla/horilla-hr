@@ -24,6 +24,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from attendance.methods.shift_window import current_attendance_day
 from attendance.methods.utils import get_client_ip
 from attendance.models import Attendance, AttendanceActivity
 from base.methods import resolve_days
@@ -36,10 +37,12 @@ def _format_seconds(seconds):
     return f"{seconds // 3600:02}:{(seconds % 3600) // 60:02}:{seconds % 60:02}"
 
 
-def _todays_activities(employee):
+def _todays_activities(employee, day=None):
+    """The activities of the attendance day of the shift window that holds now."""
     return list(
         AttendanceActivity.objects.filter(
-            employee_id=employee, attendance_date=date.today()
+            employee_id=employee,
+            attendance_date=day or current_attendance_day(employee),
         ).order_by("in_datetime")
     )
 
@@ -80,13 +83,12 @@ def _break_seconds(activities):
     return int(total)
 
 
-def _punch_log_block(employee):
-    """The clock state from the individual punches: open when the latest is a check in."""
+def _punch_log_block(employee, day=None):
+    """The clock state from the individual punches of the current shift window: open when the latest is a check in."""
+    from attendance.methods.punch_fix_summary import day_punches
     from attendance.models import PunchLog
 
-    today = PunchLog.objects.filter(
-        employee_id=employee, punch_time__date=timezone.localdate()
-    ).order_by("punch_time", "id")
+    today = day_punches(employee, day or current_attendance_day(employee))
     first_in = today.filter(punch_code=PunchLog.IN).first()
     open_now = PunchLog.is_open(
         employee
@@ -111,9 +113,9 @@ def _punch_log_block(employee):
     }
 
 
-def _punch_block(employee, activities):
+def _punch_block(employee, activities, day=None):
     if not getattr(settings, "PAIR_PUNCHES", False):
-        return _punch_log_block(employee)
+        return _punch_log_block(employee, day)
     open_activity = next((a for a in activities if not a.clock_out), None)
     first = activities[0] if activities else None
     return {
@@ -338,10 +340,13 @@ class MobileHomeAPIView(APIView):
 
     def get(self, request):
         employee = request.user.employee_get
-        activities = _todays_activities(employee)
+        day = current_attendance_day(
+            employee
+        )  # every figure below is of the shift window that holds now
+        activities = _todays_activities(employee, day)
 
         attendance_today = Attendance.objects.filter(
-            employee_id=employee, attendance_date=date.today()
+            employee_id=employee, attendance_date=day
         ).first()
         worked_seconds = employee.get_forecasted_at_work().get(
             "forecasted_at_work_seconds", 0
@@ -355,7 +360,7 @@ class MobileHomeAPIView(APIView):
                     "avatar": employee.get_avatar(),
                 },
                 "capabilities": build_capabilities(request.user),
-                "punch": _punch_block(employee, activities),
+                "punch": _punch_block(employee, activities, day),
                 "geofence": _geofence_block(employee, get_client_ip(request)),
                 "face": _face_block(employee),
                 "today": {
