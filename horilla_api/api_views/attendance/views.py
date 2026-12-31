@@ -23,10 +23,16 @@ from attendance.models import (
     AttendanceActivity,
     AttendanceOverTime,
     EmployeeShiftDay,
+    PunchLog,
 )
 from attendance.templatetags.attendancefilters import is_clocked_in
 from attendance.views.clock_in_out import *
-from attendance.views.clock_in_out import clock_out
+from attendance.views.clock_in_out import (
+    clock_out,
+    log_punch,
+    pair_after,
+    pairing_enabled,
+)
 from attendance.views.dashboard import (
     find_expected_attendances,
     find_late_come,
@@ -273,6 +279,18 @@ class ClockInAPIView(APIView):
             datetime_now = datetime.now()
             if request.__dict__.get("datetime"):
                 datetime_now = request.datetime
+            if employee and work_info is not None and not pairing_enabled():
+                # the punch is kept and paired live, as on the web button
+                if not PunchLog.repeated(employee, PunchLog.IN):
+                    punch = log_punch(
+                        employee,
+                        datetime_now,
+                        PunchLog.IN,
+                        "api",
+                        api_place(request, employee),
+                    )
+                    pair_after(request, employee, punch)
+                return Response({"message": "Clocked-In"}, status=200)
             if employee and work_info is not None:
                 date_today = date.today()
                 if request.__dict__.get("date"):

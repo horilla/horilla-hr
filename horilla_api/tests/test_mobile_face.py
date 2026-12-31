@@ -251,18 +251,8 @@ class AuthorizationApiTests(FaceApiBase):
         self.assertEqual(response.status_code, 403)
 
 
-@patch(
-    f"{VIEWS}.clock_in_day",
-    return_value={
-        "attendance_date": None,
-        "day": None,
-        "shift": None,
-        "minimum_hour": "08:00",
-        "start_time_sec": 0,
-        "end_time_sec": 0,
-    },
-)
-@patch(f"{VIEWS}.clock_in_attendance_and_activity")
+@patch(f"{VIEWS}.pair_after")
+@patch(f"{VIEWS}.log_punch")
 class PunchTests(FaceApiBase):
     def setUp(self):
         super().setUp()

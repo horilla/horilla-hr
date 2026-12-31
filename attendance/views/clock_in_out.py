@@ -182,9 +182,9 @@ def log_punch(employee, punch_time, punch_code, source, place=None, device=None)
 def pair_after(request, employee, punch):
     """
     Pair the punches, and update the attendance, as soon as an employee punches: live, from the punch just made.
-    A request made for a biometric device is not a direct punch and is left to Compute Activity.
+    A punch read from a biometric device is not a direct punch and is left to Compute Activity.
     """
-    if punch is None or request.__dict__.get("datetime"):
+    if punch is None or getattr(request, "punch_source", "web") == "biometric":
         return
     from attendance.methods.punch_pairing import pair_live
 
