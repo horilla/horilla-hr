@@ -147,21 +147,16 @@ def convert_nan(field, data):
     return value
 
 
-def dynamic_prefix_sort(item):
-    """
-    Sorts items based on a dynamic prefix length.
-    """
-    # Assuming the dynamic prefix length is 3
-    prefix = get_initial_prefix(None)["get_initial_prefix"]
-
-    prefix_length = len(prefix) if len(prefix) >= 3 else 3
-    return item[:prefix_length]
-
-
 def get_ordered_badge_ids():
     """
     This method is used to return ordered badge ids
     """
+    initial_prefix = get_initial_prefix(None)["get_initial_prefix"]
+    prefix_length = max(len(initial_prefix), 3)
+
+    def dynamic_prefix(item):
+        return item[:prefix_length]
+
     employees = Employee.objects.entire()
     data = (
         employees.exclude(badge_id=None)
@@ -170,7 +165,7 @@ def get_ordered_badge_ids():
     )
     if not data.first():
         data = [
-            f'{get_initial_prefix(None)["get_initial_prefix"]}0001',
+            f"{initial_prefix}0001",
         ]
     # Separate pure number strings and convert them to integers
     pure_numbers = [int(item) for item in data if item.isdigit()]
@@ -179,11 +174,11 @@ def get_ordered_badge_ids():
     data = [item for item in data if not item.isdigit()]
 
     # Sort the remaining data by dynamic prefixes
-    sorted_data = sorted(data, key=dynamic_prefix_sort)
+    sorted_data = sorted(data, key=dynamic_prefix)
 
     # Group the sorted data by dynamic prefixes
     grouped_data = [
-        list(group) for _, group in groupby(sorted_data, key=dynamic_prefix_sort)
+        list(group) for _, group in groupby(sorted_data, key=dynamic_prefix)
     ]
 
     # Sort each subgroup numerically by the digits in the badge id, so e.g.
