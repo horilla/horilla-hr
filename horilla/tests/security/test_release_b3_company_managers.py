@@ -79,6 +79,8 @@ class EveryModelTests(SimpleTestCase):
                 continue
             if model.__module__.endswith("audit") or hasattr(model, "history_id"):
                 continue
+            if ".tests." in model.__module__:  # made by another test, in no database
+                continue
             yield model
 
     def test_a_model_that_leads_to_a_company_has_the_manager(self):
