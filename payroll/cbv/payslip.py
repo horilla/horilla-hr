@@ -13,7 +13,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
-from base.methods import eval_validate, has_export_access
+from base.methods import eval_validate, has_export_access, joining_date
 from employee import views as employee_view
 from employee.cbv.employee_profile import EmployeeProfileView
 from horilla.http.response import HorillaRedirect
@@ -492,6 +492,9 @@ class PayrollCreateFormView(HorillaFormView):
             ).first()
             if start_date < contract.contract_start_date:
                 start_date = contract.contract_start_date
+            joined = joining_date(employee)
+            if joined and start_date < joined:
+                start_date = joined  # the days before the employee joined are not paid
             try:
                 payslip_data = payroll_calculation(employee, start_date, end_date)
             except TaxComputationError as exc:

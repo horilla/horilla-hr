@@ -1811,6 +1811,14 @@ def get_company_leave_dates(year):
     return company_leave_dates
 
 
+def joining_date(employee):
+    """The day the employee joined, or None when it is not recorded; nothing before it counts."""
+    try:
+        return employee.employee_work_info.date_joining
+    except (ObjectDoesNotExist, AttributeError):
+        return None
+
+
 def get_working_days(start_date, end_date, employee=None):
     """
     This method is used to calculate the total working days, total leave, worked days on that period
@@ -1842,6 +1850,10 @@ def get_working_days(start_date, end_date, employee=None):
             if start_date <= end_date
             else []
         )
+        # Days before the employee joined are neither worked nor closed: they are not theirs at all.
+        joined = joining_date(employee)
+        if joined:
+            resolved = [day for day in resolved if day.day >= joined]
         working_days = [day.day for day in resolved if day.is_working]
         result = {
             "total_working_days": len(working_days),

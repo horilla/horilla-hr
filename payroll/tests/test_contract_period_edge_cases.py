@@ -361,3 +361,107 @@ class BatchRunOnEachContract(ContractFixture):
         )
         self.assertEqual(ok, [])
         self.assertIn("No contract in force", str(excluded[0][1]))
+
+
+class JoiningDateProration(ContractFixture):
+    """March 2024, 31 days: nobody is paid for the days before they joined, whatever the contract says."""
+
+    def join(self, on):
+        from employee.models import EmployeeWorkInformation
+
+        EmployeeWorkInformation.objects.filter(employee_id=self.employee).update(
+            date_joining=on
+        )
+        self.employee = Employee.objects.get(
+            pk=self.employee.pk
+        )  # not the copy that still holds the old joining date
+
+    def run_batch(self, whole):
+        batch = batch_run.create_batch(
+            name="Joiner", start_date=START, end_date=END, employees=[self.employee]
+        )
+        with patch.object(
+            batch_run, "_summaries_for", return_value={self.employee.pk: whole}
+        ), patch.object(
+            batch_run,
+            "_slice_summary",
+            side_effect=lambda employee, first, last: _slice_summary(
+                (last - first).days + 1
+            ),
+        ):
+            while batch_run.generate_slice(batch):
+                pass
+        return list(Payslip.objects.filter(payroll_batch=batch).order_by("start_date"))
+
+    def test_a_contract_that_starts_before_the_joining_date_is_paid_from_joining(self):
+        self.join(day(16))
+        self.contract("Early", START, None, 31000.0)
+        self.assertEqual(
+            [
+                (first, last)
+                for _contract, first, last in contracts_in_period(
+                    self.employee, START, END
+                )
+            ],
+            [(day(16), END)],
+        )
+        slips = self.run_period()
+        self.assertEqual((slips[0].start_date, slips[0].end_date), (day(16), END))
+        self.assertAlmostEqual(
+            self.paid(slips), self.due(31000.0, day(16), END), places=2
+        )
+
+    def test_someone_who_joins_after_the_period_gets_no_payslip(self):
+        self.join(date(2024, 4, 10))
+        self.contract("Early", START, None, 31000.0)
+        self.assertEqual(self.run_period(), [])
+
+    def test_a_joiner_in_a_batch_run_is_prorated_even_though_the_summary_skips_the_days_before_joining(
+        self,
+    ):
+        """The whole-month summary no longer counts those days as absent, so the wage has to be cut to the days from joining."""
+        self.join(day(16))
+        self.contract("Joiner", day(16), None, 31000.0)
+        slips = self.run_batch(
+            _slice_summary(16)
+        )  # a summary that has nothing unpaid in it
+        self.assertEqual((slips[0].start_date, slips[0].end_date), (day(16), END))
+        self.assertAlmostEqual(
+            self.paid(slips), self.due(31000.0, day(16), END), places=2
+        )
+
+    def test_a_joiner_whose_contract_began_earlier_is_prorated_the_same_way(self):
+        self.join(day(16))
+        self.contract("Early", START, None, 31000.0)
+        slips = self.run_batch(_slice_summary(16))
+        self.assertAlmostEqual(
+            self.paid(slips), self.due(31000.0, day(16), END), places=2
+        )
+
+    def test_someone_there_from_the_first_day_is_paid_the_whole_month(self):
+        self.join(date(2023, 1, 1))
+        self.contract("Day One", START, None, 31000.0)
+        slips = self.run_batch(_slice_summary(31))
+        self.assertAlmostEqual(self.paid(slips), 31000.0, places=2)
+
+    def test_an_unpaid_day_after_joining_still_costs_a_days_pay(self):
+        self.join(day(16))
+        self.contract("Joiner", day(16), None, 31000.0)
+        slips = self.run_batch({})
+        with_absence = {
+            **_slice_summary(15),
+            "absent": 1,
+            "paid_days": 15,
+            "unpaid_days": 1,
+        }
+        batch = batch_run.create_batch(
+            name="Absent", start_date=START, end_date=END, employees=[self.employee]
+        )
+        Payslip.objects.filter(payroll_batch=slips[0].payroll_batch).delete()
+        with patch.object(batch_run, "_summaries_for", return_value={}), patch.object(
+            batch_run, "_slice_summary", return_value=with_absence
+        ):
+            while batch_run.generate_slice(batch):
+                pass
+        paid = Payslip.objects.get(payroll_batch=batch).basic_pay
+        self.assertAlmostEqual(paid, self.due(31000.0, day(16), END) - 1000.0, places=2)

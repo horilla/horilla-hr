@@ -16,6 +16,8 @@ from datetime import timedelta
 
 from django.db.models import Q
 
+from base.methods import joining_date
+
 # Expired ones count: an ended contract still has days to be paid in its last period.
 PAYABLE_STATUSES = ("active", "expired")
 
@@ -62,9 +64,10 @@ def contracts_in_period(employee, start, end):
         c for c in candidates if c.contract_status == "active" or c.contract_end_date
     ]
 
+    joined = joining_date(employee)  # nobody is paid for the days before they joined
     slices = []
     for index, contract in enumerate(candidates):
-        first = max(contract.contract_start_date, start)
+        first = max(contract.contract_start_date, start, joined or start)
         last = min(contract.contract_end_date or end, end)
         later = [
             c.contract_start_date
