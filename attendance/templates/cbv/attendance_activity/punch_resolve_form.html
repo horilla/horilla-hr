@@ -1,19 +1,22 @@
 {% load i18n %}
 <style>
-    #genericModalBody:has(.prx) { max-width: 980px; width: 94vw; }
-    .prx { display: flex; flex-direction: column; height: min(86vh, 700px); font-size: 0.82rem; color: #344054; }
+    #genericModalBody:has(.prx) { max-width: 1040px; width: 94vw; }
+    .prx { display: flex; flex-direction: column; height: min(94vh, 880px); font-size: 0.82rem; color: #344054; }
     .prx * { box-sizing: border-box; }
     .prx-head { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; padding: 0.7rem 1.1rem; border-bottom: 1px solid #eaecf0; background: #fff; }
     .prx-ico { width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center; font-size: 18px; color: var(--primary-600, #e54f38); background: color-mix(in srgb, var(--primary-600, #e54f38) 12%, #fff); }
     .prx-title { margin: 0; font-size: 1rem; font-weight: 600; color: #101828; line-height: 1.2; }
-    .prx-sub { margin: 0; font-size: 0.75rem; color: #667085; }
-    .prx-stats { display: flex; gap: 0.4rem; margin-left: auto; margin-right: 0.5rem; }
-    .prx-stat { display: flex; align-items: baseline; gap: 0.35rem; padding: 0.25rem 0.65rem; border: 1px solid #eaecf0; border-radius: 999px; background: #fff; font-size: 0.72rem; color: #667085; }
+    .prx-sub { margin: 0; font-size: 0.75rem; color: #667085; white-space: nowrap; }
+    .prx-stats { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem; min-width: 0; margin-left: auto; margin-right: 0.5rem; }
+    .prx-stats--row { flex-shrink: 0; justify-content: flex-start; margin: .7rem 0 0; }
+    .prx-stats--row .prx-stat { padding: .3rem .75rem; font-size: .76rem; }
+    .prx-stat { display: flex; align-items: baseline; gap: 0.3rem; padding: 0.25rem 0.55rem; white-space: nowrap; border: 1px solid #eaecf0; border-radius: 999px; background: #fff; font-size: 0.72rem; color: #667085; }
     .prx-stat b { font-size: 0.85rem; color: #101828; font-variant-numeric: tabular-nums; }
     .prx-stat--good b { color: #067647; }
     .prx-stat--bad { background: #fef3f2; border-color: #fecdca; }
     .prx-stat--bad b { color: #b42318; }
-    .prx-head .oh-modal__close { position: static; }
+    .prx-head .oh-modal__close { position: static; flex-shrink: 0; margin-left: auto; }
+    .prx-head > div:first-of-type { flex-shrink: 0; }
     .prx-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 0.8rem 1.1rem; background: #fcfcfd; }
     .prx-scroll > .prx-hint, .prx-scroll > .prx-trackbox, .prx-scroll > .prx-insp { flex-shrink: 0; }
     .prx-btn--icon { padding: 0.35rem 0.5rem; }
@@ -186,6 +189,15 @@
 
     /* list */
     .prx-list { flex: 1 1 auto; min-height: 150px; display: flex; flex-direction: column; margin-top: 0.7rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .prx-scroll, .prx-listbody { scrollbar-width: thin; scrollbar-color: #c9ced8 transparent; }
+    .prx-scroll::-webkit-scrollbar, .prx-listbody::-webkit-scrollbar { width: 6px; height: 6px; }
+    .prx-scroll::-webkit-scrollbar-track, .prx-listbody::-webkit-scrollbar-track { background: transparent; }
+    .prx-scroll::-webkit-scrollbar-thumb, .prx-listbody::-webkit-scrollbar-thumb { background: #d0d5dd; border-radius: 999px; }
+    .prx-scroll::-webkit-scrollbar-thumb:hover, .prx-listbody::-webkit-scrollbar-thumb:hover { background: #98a2b3; }
+    .prx-hbar { position: relative; flex-shrink: 0; height: 6px; margin: .4rem .9rem 0; border-radius: 999px; background: #eef0f4; opacity: 0; transition: opacity .15s; }
+    .prx-hbar.on { opacity: 1; }
+    .prx-hbar i { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #c9ced8; cursor: grab; min-width: 24px; }
+    .prx-hbar i:hover, .prx-hbar i.drag { background: #98a2b3; }
     .prx-listbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
     .prx-cols { flex-shrink: 0; }
     .prx-cols, .prx-row { display: grid; grid-template-columns: 12px minmax(150px, 1fr) 18px minmax(150px, 1fr) 84px 92px; align-items: center; column-gap: 0.5rem; padding: 0 1rem; }
@@ -219,6 +231,20 @@
     .prx-dirty { font-size: 0.78rem; color: #667085; }
     .prx-dirty b { color: #7a5af8; }
     .prx-foot .sp { flex: 1; }
+    .prx-req { display: flex; gap: .7rem; align-items: flex-start; margin: .6rem 1.1rem 0; padding: .65rem .85rem; border: 1px solid #fedf89; background: #fffaeb; border-radius: 10px; flex-shrink: 0; }
+    .prx-req > ion-icon { font-size: 1.25rem; color: #dc6803; margin-top: 2px; }
+    .prx-req b { display: block; font-size: .78rem; color: #93370d; }
+    .prx-req span { display: block; font-size: .86rem; color: #344054; white-space: pre-wrap; }
+    .prx-req small { display: block; margin-top: .2rem; font-size: .72rem; color: #b54708; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) { width: 28rem; max-width: 94vw; padding: 1.5rem 1.6rem 1.3rem; border-radius: 14px; text-align: left; font-family: inherit; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-title { font-size: 1.1rem; font-weight: 600; color: #101828; padding: 0; text-align: left; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-html-container { font-size: .86rem; color: #667085; margin: .35rem 0 0; text-align: left; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-input-label { justify-content: flex-start; margin: 1rem 0 0; padding: 0; font-size: .8rem; font-weight: 600; color: #344054; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-textarea { display: block; box-sizing: border-box; width: 100%; min-height: 96px; margin: .45rem 0 0; padding: .6rem .75rem; border: 1px solid #d0d5dd; border-radius: 8px; font-size: .88rem; box-shadow: none; resize: vertical; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-textarea:focus { border-color: #e54f38; box-shadow: 0 0 0 3px rgba(229, 79, 56, .12); outline: 0; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-validation-message { margin: .6rem 0 0; background: #fef3f2; color: #b42318; font-size: .78rem; justify-content: flex-start; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-actions { justify-content: flex-end; margin: 1.2rem 0 0; gap: .6rem; width: 100%; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-actions .oh-btn { height: 34px; min-height: 34px; margin: 0; padding: 0 1.2rem; font-size: .84rem; }
     .prx-foot .oh-btn { height: 34px; min-height: 34px; padding: 0 1rem; font-size: 0.82rem; line-height: 1; }
     .prx-foot .oh-btn[disabled] { opacity: .45; cursor: not-allowed; }
 </style>
@@ -227,17 +253,13 @@
     <div class="prx-head">
         <span class="prx-ico"><ion-icon name="git-compare-outline"></ion-icon></span>
         <div>
-            <h2 class="prx-title">{% if attendance %}{% trans "Validate Attendance" %}{% else %}{% trans "Resolve Punch" %}{% endif %}</h2>
+            <h2 class="prx-title">{% if review_mode %}{% trans "Review Attendance Request" %}{% elif request_mode and data.fix %}{% trans "Your Attendance Request" %}{% elif request_mode %}{% trans "Request Attendance Fix" %}{% elif attendance %}{% trans "Validate Attendance" %}{% else %}{% trans "Resolve Punch" %}{% endif %}</h2>
             <p class="prx-sub">{{ employee }} &middot; {{ day|date:"Y-m-d" }}<span class="prx-shiftline" id="prx-shiftline" style="display:none"></span></p>
-        </div>
-        <div class="prx-stats">
-            <span class="prx-stat prx-stat--good">{% trans "Worked" %} <b id="prx-worked">00:00:00</b></span>
-            <span class="prx-stat">{% trans "Pairs" %} <b id="prx-pairs">0</b></span>
-            <span class="prx-stat" id="prx-bad-box">{% trans "Need Attention" %} <b id="prx-bad">0</b></span>
         </div>
         <button class="oh-modal__close" type="button" aria-label="{% trans 'Close' %}" onclick="$('#genericModal').removeClass('oh-modal--show')"><ion-icon name="close-outline"></ion-icon></button>
     </div>
     <div class="prx-ribbon" id="prx-ribbon"></div>
+    {% if data.fix %}<div class="prx-req"><ion-icon name="chatbubble-ellipses-outline"></ion-icon><div><b>{% if review_mode %}{{ data.fix.who }} &middot; {% endif %}{% trans "Reason" %}</b><span>{{ data.fix.reason }}</span><small>{% if review_mode %}{% trans "The Requested Changes Are Drawn On The Timeline, Adjust Them If Needed And Approve" %}{% else %}{% trans "You Can Change This Request Until A Manager Answers It" %}{% endif %}</small></div></div>{% endif %}
     <div class="prx-scroll">
         <div class="prx-hint">
             <ion-icon name="move-outline"></ion-icon>
@@ -256,7 +278,16 @@
             </span>
         </div>
         <div class="prx-trackbox"><div class="prx-page l" id="prx-pan-l"></div><div class="prx-page r" id="prx-pan-r"></div><div class="prx-track" id="prx-track"></div></div>
+        <div class="prx-hbar" id="prx-hbar"><i></i></div>
         <div class="prx-insp" id="prx-insp"></div>
+        <div class="prx-stats prx-stats--row">
+            <span class="prx-stat prx-stat--good" title="{% trans 'Total Time Worked In The Pairs Below' %}">{% trans "Worked" %} <b id="prx-worked">00:00:00</b></span>
+            <span class="prx-stat" title="{% trans 'Time Away Between The Pairs' %}">{% trans "Break" %} <b id="prx-break">00:00:00</b></span>
+            <span class="prx-stat" id="prx-pending-box" title="{% trans 'Minimum Hours Minus The Time Worked' %}">{% trans "Pending" %} <b id="prx-pending">-</b></span>
+            <span class="prx-stat">{% trans "Pairs" %} <b id="prx-pairs">0</b></span>
+            <span class="prx-stat" id="prx-day-box" title="{% trans 'Status Of This Day From The Punches Below' %}">{% trans "Day" %} <b id="prx-day">-</b></span>
+            <span class="prx-stat" id="prx-bad-box">{% trans "Attention" %} <b id="prx-bad">0</b></span>
+        </div>
         <div class="prx-list" id="prx-list"></div>
     </div>
     <div class="prx-foot">
@@ -266,9 +297,11 @@
         <button type="button" class="prx-btn" id="prx-reset" style="display:none"><ion-icon name="refresh-outline"></ion-icon>{% trans "Reset All" %}</button>
         <span class="sp"></span>
         {% if data.can_add %}<button type="button" class="prx-btn" id="prx-add"><ion-icon name="add-outline"></ion-icon>{% trans "Add Punch" %}</button>{% endif %}
-        <button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Close" %}</button>
-        <button type="button" class="oh-btn {% if attendance %}oh-btn--light{% else %}oh-btn--secondary oh-btn--shadow{% endif %}" id="prx-save" disabled>{% if attendance %}{% trans "Save Changes" %}{% else %}{% trans "Save And Pair Again" %}{% endif %}</button>
-        {% if attendance %}<button type="button" class="oh-btn oh-btn--success oh-btn--shadow" id="prx-validate"{% if data.validated or data.open or data.problems %} disabled title="{% if data.problems %}{% trans 'Resolve The Conflicting Punches Before Validating' %}{% elif data.open %}{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}{% endif %}"{% endif %}><ion-icon name="checkmark-done-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon><span id="prx-validate-text">{% if data.validated %}{% trans "Validated" %}{% else %}{% trans "Validate" %}{% endif %}</span></button>{% endif %}
+        {% if review_mode %}<button type="button" class="oh-btn oh-btn--light" id="prx-reject">{% trans "Reject" %}</button>
+        {% elif request_mode and data.fix %}<button type="button" class="oh-btn oh-btn--light" id="prx-cancelreq">{% trans "Cancel Request" %}</button>
+        {% elif not request_mode %}<button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Close" %}</button>{% endif %}
+        <button type="button" class="oh-btn {% if attendance and not request_mode and not review_mode %}oh-btn--light{% else %}oh-btn--secondary oh-btn--shadow{% endif %}" id="prx-save" disabled>{% if review_mode %}{% trans "Approve" %}{% elif request_mode and data.fix %}{% trans "Update Request" %}{% elif request_mode %}{% trans "Submit Request" %}{% elif attendance %}{% trans "Save Changes" %}{% else %}{% trans "Save And Pair Again" %}{% endif %}</button>
+        {% if attendance and not request_mode %}<button type="button" class="oh-btn oh-btn--success oh-btn--shadow" id="prx-validate"{% if data.validated or data.open or data.problems %} disabled title="{% if data.problems %}{% trans 'Resolve The Conflicting Punches Before Validating' %}{% elif data.open %}{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}{% endif %}"{% endif %}><ion-icon name="checkmark-done-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon><span id="prx-validate-text">{% if data.validated %}{% trans "Validated" %}{% else %}{% trans "Validate" %}{% endif %}</span></button>{% endif %}
     </div>
 </div>
 {{ data|json_script:"pr-data" }}
@@ -283,7 +316,8 @@
         select: "{% trans 'Select A Punch On The Track Or In The List' %}", added: "{% trans 'Added' %}",
         addOut: "{% trans 'Add Check Out' %}", addIn: "{% trans 'Add Check In' %}", newPunch: "{% trans 'New Punch' %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch' %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch' %}",
         whyConflict: "{% trans 'Another Punch Follows With No Check Out' %}", whyNoIn: "{% trans 'No Check In Before This Check Out' %}",
-        blockedConflict: "{% trans 'Resolve The Conflicting Punches Before Validating' %}", blockedOpen: "{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}", blockedNone: "{% trans 'No Pairs To Validate' %}",
+        blockedSend: "{% trans 'Resolve The Conflicting Punches Before Sending The Request' %}", blockedApprove: "{% trans 'Resolve The Conflicting Punches Before Approving' %}", blockedConflict: "{% trans 'Resolve The Conflicting Punches Before Validating' %}", blockedOpen: "{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}", blockedNone: "{% trans 'No Pairs To Validate' %}",
+        shiftDone: "{% trans 'Minimum Hours Met' %}", reasonTitle: "{% trans 'Request Attendance Fix' %}", reasonLabel: "{% trans 'Why Do These Punches Need A Fix?' %}", reasonNeeded: "{% trans 'Give A Reason For The Request' %}", send: "{% trans 'Send Request' %}", approveTitle: "{% trans 'Approve This Request?' %}", approveText: "{% trans 'The Punches Are Saved As They Are On The Timeline.' %}", noteOpt: "{% trans 'Note For The Employee (Optional)' %}", approve: "{% trans 'Approve' %}", rejectTitle: "{% trans 'Reject This Request' %}", rejectLabel: "{% trans 'Tell The Employee Why It Is Rejected' %}", reject: "{% trans 'Reject' %}", noteNeeded: "{% trans 'A Note Is Required' %}", updateTitle: "{% trans 'Update Your Request' %}", update: "{% trans 'Update Request' %}", cancelTitle: "{% trans 'Cancel This Request?' %}", cancelText: "{% trans 'A Manager Will No Longer See It.' %}", cancelReq: "{% trans 'Cancel Request' %}", keep: "{% trans 'Keep It' %}",
         validate: "{% trans 'Validate' %}", saveValidate: "{% trans 'Save And Validate' %}", askSave: "{% trans 'Do You Want To Save Your Changes And Validate This Attendance?' %}", sure: "{% trans 'Are You Sure?' %}", ask: "{% trans 'Do You Want To Validate This Attendance?' %}", confirm: "{% trans 'Confirm' %}", cancel: "{% trans 'Cancel' %}",
         weekOff: "{% trans 'Week Off' %}", holiday: "{% trans 'Holiday' %}", noShift: "{% trans 'No Shift' %}", attDay: "{% trans 'Attendance Day' %}", pairsWord: "{% trans 'Pairs' %}", needWord: "{% trans 'Need Attention' %}",
         earlier: "{% trans 'Earlier Days' %}", later: "{% trans 'Later Days' %}", discardTitle: "{% trans 'Discard Unsaved Changes?' %}", discardText: "{% trans 'The Edits Made On This Day Will Be Lost.' %}", discard2: "{% trans 'Discard And Go' %}", stay: "{% trans 'Stay Here' %}",
@@ -292,6 +326,7 @@
         joinPrevTip: "{% trans 'Hand This Check Out To The Day Of The Check In Left Open At' %}", joinNextTip: "{% trans 'Bring The Check Out Of The Next Day Into This Day, Paired With The Check In Left Open At' %}", joined: "{% trans 'Combined With The Check In Of This Day' %}",
         noEarlier: "{% trans 'No Earlier Day' %}", addAt: "{% trans 'Add Punch At' %}", dblAdd: "{% trans 'Double-Click To Add' %}", sourceWord: "{% trans 'Source' %}", shiftWord: "{% trans 'Shift' %}", originalWord: "{% trans 'Original Time' %}", pairedSession: "{% trans 'Paired Session' %}", gapTitle: "{% trans 'Gap Between Punches' %}", away: "{% trans 'Time Away From Work' %}", crossShift: "{% trans 'Crosses A Shift Window' %}", windowWord: "{% trans 'Shift Window' %}", fromWord: "{% trans 'From' %}", toWord: "{% trans 'To' %}", noShiftTimes: "{% trans 'No Shift Hours' %}", noLater: "{% trans 'No Later Day' %}", whyOpen: "{% trans 'Still Open, No Check Out Yet' %}", whyPaired: "{% trans 'Paired' %}", empty: "{% trans 'No Punches On This Day' %}"
     };
+    var STATES = {validated: T.sValidated, clean: T.sClean, open: T.sOpen, conflict: T.sConflict, punches: T.sPunches, empty: T.sEmpty};
     var root = document.getElementById("prx"), track = document.getElementById("prx-track");
     var p2 = function (n) { return String(n).padStart(2, "0"); };
     var parse = function (s) { var m = s.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); };
@@ -309,6 +344,17 @@
         var t = parse(p.time);
         return {key: "p" + p.id, id: p.id, code: p.code, t: t, o: {code: p.code, t: t}, del: false, isNew: false,
                 source: p.source, device: p.device, added: p.added, canRemove: p.can_remove, day: p.day || "", move: "", joinAt: p.group_at ? parse(p.group_at) : 0};
+    });
+    // a request opened for the reviewer or its owner: what it asks for is drawn as unsaved edits on the day's punches
+    (D.staged || []).forEach(function (c) {
+        var at = c.time ? parse(c.time) : 0, p = c.id ? items.filter(function (i) { return i.id === c.id; })[0] : null;
+        if (c.op === "add") items.push({key: "n" + (++seq), id: null, code: c.code, t: at, o: {code: 0, t: 0}, del: false, isNew: true, source: "", device: "", added: true, canRemove: true, day: "", move: "", joinAt: 0});
+        else if (c.op === "update" && p) { p.code = c.code; p.t = at; }
+        else if (c.op === "delete" && p) p.del = true;
+        else if (c.op === "assign") {
+            if (p) { p.del = true; p.move = c.day; }
+            else items.push({key: "n" + (++seq), id: c.id, code: c.code || 0, t: at, o: {code: 0, t: 0}, del: false, isNew: false, joined: c.day, source: "", device: "", added: false, canRemove: true, day: "", move: "", joinAt: 0});
+        }
     });
     var sel = null;
     // undo and redo: a snapshot of every punch before each change
@@ -388,7 +434,30 @@
         zoom.c = zoom.z === 1 && !zoom.moved ? null : c;
         var k = knotsFor(ts, vlo, vhi); knots = k.knots; total = k.total;
         if (smooth && was.knots.length) glideAxis(was);
+        hbarUi();
     }
+    // a thin scroll bar under the track: where the zoomed view sits in the window; drag it, or click beside it, to slide the view
+    function hbarUi() {
+        var bar = document.getElementById("prx-hbar"); if (!bar) return;
+        var thumb = bar.firstElementChild, whole = hi - lo, show = zoom.z > 1 && whole > 0 && (vhi - vlo) < whole;
+        bar.classList.toggle("on", show);
+        if (!show) return;
+        var w = Math.max(0, Math.min(1, (vhi - vlo) / whole)), x = Math.max(0, Math.min(1 - w, (vlo - lo) / whole));
+        thumb.style.width = w * 100 + "%"; thumb.style.left = x * 100 + "%";
+    }
+    (function () {
+        var bar = document.getElementById("prx-hbar"), thumb = bar.firstElementChild, st = null;
+        thumb.addEventListener("mousedown", function (e) { st = {x: e.clientX, c: zoom.c == null ? (vlo + vhi) / 2 : zoom.c}; thumb.classList.add("drag"); e.preventDefault(); e.stopPropagation(); });
+        bar.addEventListener("mousedown", function (e) {
+            if (e.target === thumb) return;
+            var r = bar.getBoundingClientRect(), whole = hi - lo; viewTo(lo + (e.clientX - r.left) / r.width * whole);
+        });
+        document.addEventListener("mousemove", function m(e) {
+            if (!document.getElementById("prx-hbar")) { document.removeEventListener("mousemove", m); return; }
+            if (st) viewTo(st.c + (e.clientX - st.x) / bar.getBoundingClientRect().width * (hi - lo));
+        });
+        document.addEventListener("mouseup", function () { st = null; thumb.classList.remove("drag"); });
+    })();
     // After an edit the axis settles into its new layout over a moment instead of jumping: every position is a blend of the old and the new one.
     var axisGlide = null;
     function glideAxis(from) {
@@ -707,7 +776,28 @@
         var worked = 0; A.pairs.forEach(function (p) { worked += p[1].t - p[0].t; });
         var bad = 0; Object.keys(A.st).forEach(function (k) { if (A.st[k] === "conflict" || A.st[k] === "unpaired") bad++; });
         document.getElementById("prx-worked").textContent = dur(worked);
+        var ordered = A.pairs.slice().sort(function (a, b) { return a[0].t - b[0].t; }), away = 0;
+        for (var i = 1; i < ordered.length; i++) if (ordered[i][0].t > ordered[i - 1][1].t) away += ordered[i][0].t - ordered[i - 1][1].t;
+        document.getElementById("prx-break").textContent = dur(away);
+        var shift = (D.groups || []).filter(function (x) { return x.day === viewDay; })[0], need = 0;
+        // pending is what is left of the minimum hours; a shift with none falls back to its whole span
+        var mh = shift && shift.min_hours ? shift.min_hours.split(":") : null;
+        if (mh && (+mh[0] || +mh[1])) need = (+mh[0] * 60 + +mh[1]) * 60000;
+        else if (shift && shift.start && shift.end) {
+            var a = shift.start.split(":"), z = shift.end.split(":");
+            need = ((+z[0] * 60 + +z[1]) - (+a[0] * 60 + +a[1])) * 60000;
+            if (need <= 0) need += 86400000;
+        }
+        var left = Math.max(0, need - worked), box = document.getElementById("prx-pending");
+        box.textContent = !need ? "-" : left ? dur(left) : T.shiftDone;
+        document.getElementById("prx-pending-box").className = "prx-stat" + (need && !left ? " prx-stat--good" : "");
         document.getElementById("prx-pairs").textContent = A.pairs.length;
+        // the day's status as the ribbon shows it, worked out from the punches on the timeline now
+        var opens = Object.keys(A.st).filter(function (k) { return A.st[k] === "open"; }).length;
+        var dayState = !live().length ? "empty" : bad ? "conflict" : opens ? "open" : D.validated && !dirtyCount() ? "validated" : "clean";
+        var dayBox = document.getElementById("prx-day-box");
+        document.getElementById("prx-day").textContent = STATES[dayState];
+        dayBox.className = "prx-stat" + (dayState === "conflict" ? " prx-stat--bad" : dayState === "clean" || dayState === "validated" ? " prx-stat--good" : "");
         document.getElementById("prx-bad").textContent = bad;
         document.getElementById("prx-bad-box").className = "prx-stat" + (bad ? " prx-stat--bad" : "");
     }
@@ -802,7 +892,13 @@
     function renderFoot() {
         var n = dirtyCount();
         document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
-        document.getElementById("prx-save").disabled = !n;
+        var sv = document.getElementById("prx-save");
+        sv.disabled = !n && D.mode !== "review";
+        if (D.mode) {  // a day with a conflict is neither approved nor asked for
+            var A0 = analyze(), clash = Object.keys(A0.st).some(function (k) { return A0.st[k] === "conflict" || A0.st[k] === "unpaired"; });
+            if (clash) sv.disabled = true;
+            sv.title = clash ? (D.mode === "review" ? T.blockedApprove : T.blockedSend) : "";
+        }
         var vb = document.getElementById("prx-validate");
         if (vb && !D.validated) {
             // a day with a conflict, a punch without a pair or a check in left open is never validated; edits that clear
@@ -1174,6 +1270,14 @@
         items.forEach(function (i) { i.del = false; i.move = ""; i.code = i.o.code; i.t = i.o.t; });
         fit(true, true); render();
     });
+    // one styled dialog for every question the editor asks; a textarea shows when it has a label
+    function ask(o) {
+        return Swal.fire({title: o.title, text: o.text || undefined, input: o.label ? "textarea" : undefined, inputLabel: o.label, inputValue: o.value || "",
+            showCancelButton: true, buttonsStyling: false, reverseButtons: true, focusConfirm: !o.label,
+            customClass: {popup: "prx-swal", confirmButton: "oh-btn oh-btn--secondary oh-btn--shadow", cancelButton: "oh-btn oh-btn--light"},
+            confirmButtonText: o.confirm, cancelButtonText: o.cancelText || T.cancel,
+            inputValidator: o.required ? function (v) { return v && v.trim() ? null : o.required; } : undefined});
+    }
     function save(then) {
         var ops = [];
         items.forEach(function (i) {
@@ -1182,7 +1286,27 @@
             else if (i.del) ops.push(i.move ? {op: "assign", id: i.id, day: i.move} : {op: "delete", id: i.id});
             else if (edited(i)) ops.push({op: "update", id: i.id, code: i.code, time: iso(i.t)});
         });
+        var csrf = root.querySelector("input[name=csrfmiddlewaretoken]").value;
+        var send = function (values) {
+            document.getElementById("prx-save").disabled = true;
+            values.csrfmiddlewaretoken = csrf;
+            htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML", values: values});
+        };
+        if (D.mode === "review") {
+            ask({title: T.approveTitle, text: T.approveText, label: T.noteOpt, confirm: T.approve}).then(function (r) {
+                if (r.isConfirmed) send({action: "approve", ops: JSON.stringify(ops), note: r.value || ""});
+            });
+            return;
+        }
         if (!ops.length) return;
+        if (D.mode === "request") {
+            var upd = !!D.fix;
+            ask({title: upd ? T.updateTitle : T.reasonTitle, label: T.reasonLabel, value: upd ? D.fix.reason : "", required: T.reasonNeeded, confirm: upd ? T.update : T.send}).then(function (r) {
+                if (!r.isConfirmed) return;
+                send(upd ? {action: "update", ops: JSON.stringify(ops), reason: r.value} : {action: "submit", ops: JSON.stringify(ops), reason: r.value, day: D.day});
+            });
+            return;
+        }
         document.getElementById("prx-save").disabled = true;
         if (then) document.body.addEventListener("htmx:afterSettle", function once(e) {
             if (((e.detail && e.detail.target) || e.target).id !== "genericModalBody") return;
@@ -1195,6 +1319,18 @@
                      csrfmiddlewaretoken: root.querySelector("input[name=csrfmiddlewaretoken]").value}});
     }
     document.getElementById("prx-save").addEventListener("click", function () { save(); });
+    function answer(values) {
+        values.csrfmiddlewaretoken = root.querySelector("input[name=csrfmiddlewaretoken]").value;
+        htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML", values: values});
+    }
+    var rejectBtn = document.getElementById("prx-reject");
+    if (rejectBtn) rejectBtn.addEventListener("click", function () {
+        ask({title: T.rejectTitle, label: T.rejectLabel, required: T.noteNeeded, confirm: T.reject}).then(function (r) { if (r.isConfirmed) answer({action: "reject", note: r.value}); });
+    });
+    var cancelBtn = document.getElementById("prx-cancelreq");
+    if (cancelBtn) cancelBtn.addEventListener("click", function () {
+        ask({title: T.cancelTitle, text: T.cancelText, confirm: T.cancelReq, cancelText: T.keep}).then(function (r) { if (r.isConfirmed) answer({action: "cancel"}); });
+    });
 
     var validateBtn = document.getElementById("prx-validate");
     if (validateBtn) validateBtn.addEventListener("click", function () {
@@ -1214,7 +1350,6 @@
     var S = window.__prxSlide && window.__prxSlide.key === D.ribbon_url ? window.__prxSlide : null;
     window.__prxSlide = null;
     var R = {days: D.ribbon.days.slice(), older: D.ribbon.older, newer: D.ribbon.newer}, WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-    var STATES = {validated: T.sValidated, clean: T.sClean, open: T.sOpen, conflict: T.sConflict, punches: T.sPunches, empty: T.sEmpty};
     var rbBusy = false, rbStep = 46 * 7, rbDays = null;
     if (S) {
         // the strip the last day had, brought up to date with what this one says, so it keeps its place and glides to the new day

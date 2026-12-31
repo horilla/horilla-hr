@@ -23,6 +23,7 @@ from attendance.models import (
     AttendanceOverTime,
     AttendanceValidationCondition,
     GraceTime,
+    PunchFixRequest,
     PunchLog,
     strtime_seconds,
 )
@@ -1573,6 +1574,43 @@ class PunchLogFilter(HorillaFilterSet):
             "device",
             "pair_status",
         ]
+
+    def filter_name_or_badge(self, queryset, name, value):
+        """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""
+        return filter_name_or_badge_terms(
+            queryset,
+            value,
+            "employee_id__employee_first_name",
+            "employee_id__employee_last_name",
+            "employee_id__badge_id",
+        )
+
+
+class PunchFixRequestFilter(HorillaFilterSet):
+    """Filter set for the punch fix requests: who, the state of the request and the day it is about."""
+
+    search = django_filters.CharFilter(method="filter_name_or_badge", label=_("Search"))
+    name_or_badge = django_filters.CharFilter(
+        method="filter_name_or_badge", label=_("Name or Badge ID")
+    )
+    date_from = django_filters.DateFilter(
+        field_name="day",
+        lookup_expr="gte",
+        label=_("From"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    date_till = django_filters.DateFilter(
+        field_name="day",
+        lookup_expr="lte",
+        label=_("Till"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    class Meta:
+        """Meta class to add additional options"""
+
+        model = PunchFixRequest
+        fields = ["employee_id", "status"]
 
     def filter_name_or_badge(self, queryset, name, value):
         """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""

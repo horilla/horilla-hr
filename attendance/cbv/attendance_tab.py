@@ -9,7 +9,7 @@ from django.urls import reverse
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
-from attendance.cbv.attendance_request import AttendanceRequestListTab
+from attendance.cbv.attendance_activity import PunchFixListView
 from attendance.cbv.hour_account import HourAccountList
 from attendance.cbv.my_attendances import MyAttendancesListView
 from attendance.filters import AttendanceFilters
@@ -96,9 +96,10 @@ class AttendanceTabView(HorillaTabView):
     name="dispatch",
 )
 @method_decorator(login_required, name="dispatch")
-class RequestedAttendanceIndividualView(AttendanceRequestListTab):
+class RequestedAttendanceIndividualView(PunchFixListView):
     """
-    list view for requested attendance tab view
+    The requested attendance tab of the profile: the punch fix requests of this employee. A row opens the request,
+    where a reviewer can open the timeline editor to correct the punches before answering it.
     """
 
     show_saved_filters = False
@@ -113,12 +114,8 @@ class RequestedAttendanceIndividualView(AttendanceRequestListTab):
         self.view_id = "attendance-requests-container"
 
     def get_queryset(self):
-        queryset = super().get_queryset()
         pk = self.request.resolver_match.kwargs.get("pk")
-        queryset = self.model.objects.filter(
-            employee_id=pk,
-        )
-        return queryset
+        return super().get_queryset().filter(employee_id=pk)
 
 
 # The profile tab's accessibility rule, also on this route (see dispatch_profile_tab).

@@ -1061,7 +1061,12 @@ RIBBON_DAYS = 14
 RIBBON_REACH = 365
 
 
-def _day_ribbon(employee, end, current):
+def request_day_link(day):
+    """The address that opens a day in the employee's own request editor."""
+    return reverse("punch-fix-request") + "?date=" + day.isoformat()
+
+
+def _day_ribbon(employee, end, current, link=None):
     """
     The strip of days the editor shows to jump between dates: the ``RIBBON_DAYS`` days up to ``end``, each with
     what the day holds (validated, waiting to be validated, open, conflict, punches without attendance, nothing),
@@ -1127,6 +1132,8 @@ def _day_ribbon(employee, end, current):
                 .first()
             )
             url = reverse("punch-log-resolve", args=[first]) if first else ""
+        if link is not None:
+            url = link(day) if day <= django_timezone.localdate() else ""
         days.append(
             {
                 "date": day.isoformat(),
@@ -1248,10 +1255,23 @@ def _join_candidates(employee, punches, day):
     return found
 
 
-def _punch_timeline(request, employee, day, focus, changed=False, attendance=None):
+def _punch_timeline(
+    request,
+    employee,
+    day,
+    focus,
+    changed=False,
+    attendance=None,
+    request_mode=False,
+    fix=None,
+    reviewer=False,
+):
     """
     Render the day's punches of one employee in the draggable timeline editor. For an attendance, the punches its
-    activity was paired from (its whole shift window) are shown and the editor offers to validate it.
+    activity was paired from (its whole shift window) are shown and the editor offers to validate it. In request
+    mode the editor is the employee's own: nothing is changed, the edits are sent to a manager as a request. With
+    ``fix`` (a request) the editor opens with its changes already drawn: the employee may edit them while it waits,
+    and a ``reviewer`` may correct them and approve, which saves the punches as they stand on the timeline.
     """
     of_day = PunchLog.objects.filter(employee_id=employee, punch_time__date=day)
     if attendance is not None:
@@ -1308,12 +1328,41 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         anchors = {}
     data = {
         "url": (
-            reverse("attendance-regularize", args=[attendance.pk])
-            if attendance is not None
-            else (reverse("punch-log-resolve", args=[anchor.pk]) if anchor else "")
+            (
+                reverse("punch-fix-review", args=[fix.pk])
+                if fix is not None
+                else reverse("punch-fix-request")
+            )
+            if (request_mode or reviewer)
+            else (
+                reverse("punch-fix-request")
+                if request_mode
+                else (
+                    reverse("attendance-regularize", args=[attendance.pk])
+                    if attendance is not None
+                    else (
+                        reverse("punch-log-resolve", args=[anchor.pk]) if anchor else ""
+                    )
+                )
+            )
         ),
+        "mode": "review" if reviewer else "request" if request_mode else "",
+        "fix": (
+            {
+                "id": fix.pk,
+                "reason": fix.reason,
+                "who": str(fix.employee_id),
+                "count": fix.change_count,
+            }
+            if fix is not None
+            else None
+        ),
+        "staged": list(fix.changes) if fix is not None else [],
+        "day": day.isoformat(),
         "focus": focus,
         "can_add": attendance is not None
+        or request_mode
+        or reviewer
         or request.user.has_perm("attendance.add_punchlog"),
         "validate": (
             reverse("validate-this-attendance", args=[attendance.pk])
@@ -1333,8 +1382,13 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
             employee,
             max(day, min(day + timedelta(days=3), django_timezone.localdate())),
             day,
+            link=request_day_link if request_mode else None,
         ),
-        "ribbon_url": reverse("attendance-regularize-days", args=[employee.pk]),
+        "ribbon_url": (
+            reverse("punch-fix-days")
+            if request_mode
+            else reverse("attendance-regularize-days", args=[employee.pk])
+        ),
         "after": bool(punches)
         and PunchLog.objects.filter(
             employee_id=employee, punch_time__gt=punches[-1].punch_time
@@ -1349,7 +1403,10 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
                 "source": p.get_source_display(),
                 "device": p.device.name if p.device_id else "",
                 "added": p.source == "import",
-                "can_remove": can_delete or p.source == "import",
+                "can_remove": can_delete
+                or p.source == "import"
+                or request_mode
+                or reviewer,
                 "status": p.pair_status,
                 "day": p.assigned_day.isoformat() if p.assigned_day else "",
                 "group_at": anchors.get(p.pk, ""),
@@ -1364,14 +1421,18 @@ def _punch_timeline(request, employee, day, focus, changed=False, attendance=Non
         "data": data,
         "changed": changed,
         "attendance": attendance,
+        "request_mode": request_mode,
+        "review_mode": reviewer,
+        "fix": fix,
     }
     return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
 
 
-def _apply_punch_batch(request, employee, ops, trusted=False):
+def _apply_punch_batch(request, employee, ops, trusted=False, approved=False):
     """
     Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied.
-    ``trusted`` lets whoever may change the attendance add a punch to regularize it.
+    ``trusted`` lets whoever may change the attendance add a punch to regularize it; ``approved`` marks edits a
+    manager approved as a request, which may remove any punch.
     """
     from django.db import transaction
 
@@ -1388,7 +1449,8 @@ def _apply_punch_batch(request, employee, ops, trusted=False):
                 if punch is None:
                     continue
                 if not (
-                    request.user.has_perm("attendance.delete_punchlog")
+                    approved
+                    or request.user.has_perm("attendance.delete_punchlog")
                     or punch.source == "import"
                 ):
                     raise PermissionError

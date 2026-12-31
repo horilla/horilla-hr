@@ -12,6 +12,7 @@ from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
 
+from attendance.cbv.detail_style import AttendanceDetailStyle
 from attendance.filters import AttendanceFilters
 from attendance.forms import (
     AttendanceRequestForm,
@@ -468,7 +469,7 @@ class AllAttendanceTabShell(HorillaTabContentShell):
     scoped_manager_can_enter("attendance.view_attendance", Attendance, allow_self=True),
     name="dispatch",
 )
-class AttendanceListTabDetailView(HorillaDetailedView):
+class AttendanceListTabDetailView(AttendanceDetailStyle, HorillaDetailedView):
     """
     Detail view of page
     """

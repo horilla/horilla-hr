@@ -1,15 +1,18 @@
 {% load i18n %}
-{% include "generic/components.html" %}
-<span class="oh-timeoff-modal__stat-title">{% trans "Activities" %}</span>
-<span
-    data-target="#activityViewModal"
-    data-toggle="oh-modal-toggle"
-    hx-get="{% url 'get-attendance-activities' instance.id  %}"
-    hx-target="#activityViewModalBody"
-    class="oh-timeoff-modal__stat-count"
-    style="display: flex"
-    title="{% trans 'View Activities' %}"
->
-    <p class="m-0">{{ instance.activities.count }} {% trans "Activity" %}</p>
-    <ion-icon name="eye-outline" class="md hydrated ml-1 mt-1" role="img" aria-label="{% trans 'chevron back outline' %}"></ion-icon>
-</span>
+<div class="atd-edit">
+    <ion-icon name="git-compare-outline"></ion-icon>
+    <div>
+        <b>{{ instance.activities.count }} {% trans "Activity" %}</b>
+        <small>{% trans "Open The Timeline Editor To Review And Regularize The Punches" %}</small>
+    </div>
+    <button
+        type="button"
+        class="oh-btn oh-btn--secondary oh-btn--shadow"
+        title="{% trans 'Open Editor' %}"
+        hx-get="{% url 'punch-fix-attendance' instance.id %}"
+        hx-target="#genericModalBody"
+        hx-swap="innerHTML"
+    >
+        <ion-icon name="eye-outline" class="mr-1"></ion-icon>{% trans "Open Editor" %}
+    </button>
+</div>

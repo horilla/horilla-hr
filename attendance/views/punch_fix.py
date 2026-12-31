@@ -1,0 +1,496 @@
+"""
+Punch fix requests: an employee draws the correction in the timeline editor and sends it as a request; a manager or
+admin reviews the list of changes and approves or rejects it. Nothing touches the punches until it is approved.
+"""
+
+import json
+from datetime import datetime, timedelta
+
+from django.contrib import messages
+from django.db import transaction
+from django.http import (
+    HttpResponse,
+    HttpResponseBadRequest,
+    HttpResponseForbidden,
+    JsonResponse,
+)
+from django.shortcuts import get_object_or_404, render
+from django.urls import reverse
+from django.utils import timezone as django_timezone
+from django.utils.translation import gettext as _
+from django.utils.translation import gettext_noop
+from django.views.decorators.http import require_http_methods
+
+from attendance.methods.punch_fix_summary import summarize
+from attendance.models import PunchFixRequest, PunchLog
+from base.methods import filtersubordinates
+from horilla.decorators import login_required
+from notifications.signals import notify
+
+MAX_CHANGES = 60
+TIME_FORMAT = "%Y-%m-%dT%H:%M:%S"
+CLOSE = "<script>$('#genericModal').removeClass('oh-modal--show'); $('.reload-record').click(); $('#reloadMessagesButton').click();</script>"
+
+
+def can_review(user, employee):
+    """Admins (and superusers) review anyone's request; a manager their own team's; nobody their own."""
+    if user.is_superuser:
+        return True
+    me = getattr(user, "employee_get", None)
+    if me is None or me.pk == employee.pk:
+        return False
+    if user.has_perm("attendance.change_attendance"):
+        return True
+    work_info = getattr(employee, "employee_work_info", None)
+    return getattr(work_info, "reporting_manager_id_id", None) == me.pk
+
+
+def requests_visible_to(request):
+    """The requests a user may see: their own, their team's, and everyone's for an admin."""
+    queryset = PunchFixRequest.objects.all()
+    own = queryset.filter(employee_id__employee_user_id=request.user)
+    if request.user.is_superuser or request.user.has_perm(
+        "attendance.change_attendance"
+    ):
+        return queryset
+    team = filtersubordinates(request, queryset, "attendance.view_attendance")
+    return (own | team).distinct()
+
+
+def _moment(text):
+    value = datetime.strptime(text, TIME_FORMAT)
+    return value
+
+
+def _stamp(moment):
+    return django_timezone.localtime(moment).strftime(TIME_FORMAT)
+
+
+def build_changes(employee, ops):
+    """
+    The edits staged in the editor, checked and written down with what each punch was at the time, so the
+    reviewer sees before and after. Raises ValueError for anything that is not an edit of this employee's punches.
+    """
+    if not ops or len(ops) > MAX_CHANGES:
+        raise ValueError
+    ids = [int(o["id"]) for o in ops if o.get("id")]
+    existing = {
+        p.pk: p for p in PunchLog.objects.filter(pk__in=ids, employee_id=employee)
+    }
+    now = django_timezone.localtime().replace(tzinfo=None)
+    changes = []
+    for op in ops:
+        kind = op.get("op")
+        if kind not in {"add", "update", "delete", "assign"}:
+            raise ValueError
+        if kind == "add":
+            code, when = int(op["code"]), _moment(op["time"])
+            if code not in (PunchLog.IN, PunchLog.OUT) or when > now:
+                raise ValueError
+            changes.append(
+                {"op": "add", "code": code, "time": when.strftime(TIME_FORMAT)}
+            )
+            continue
+        punch = existing.get(int(op.get("id") or 0))
+        if punch is None:
+            raise ValueError
+        change = {
+            "op": kind,
+            "id": punch.pk,
+            "old_code": punch.punch_code,
+            "old_time": _stamp(punch.punch_time),
+        }
+        if kind == "update":
+            code, when = int(op["code"]), _moment(op["time"])
+            if code not in (PunchLog.IN, PunchLog.OUT) or when > now:
+                raise ValueError
+            change.update(code=code, time=when.strftime(TIME_FORMAT))
+        elif kind == "assign":
+            day = (
+                datetime.strptime(op["day"], "%Y-%m-%d").date()
+                if op.get("day")
+                else None
+            )
+            if (
+                day
+                and abs((day - django_timezone.localtime(punch.punch_time).date()).days)
+                > 1
+            ):
+                raise ValueError
+            change["day"] = day.isoformat() if day else ""
+        changes.append(change)
+    return changes
+
+
+def describe(changes):
+    """The changes as rows for a person: what it is, what it was, what it becomes."""
+    names = {PunchLog.IN: _("Check In"), PunchLog.OUT: _("Check Out")}
+
+    def show(code, text):
+        return f"{names.get(code, '')} {datetime.strptime(text, TIME_FORMAT).strftime('%b %d, %I:%M:%S %p')}"
+
+    rows = []
+    for change in changes:
+        kind = change.get("op")
+        before = (
+            show(change["old_code"], change["old_time"])
+            if change.get("old_time")
+            else "-"
+        )
+        if kind == "add":
+            rows.append((_("Add"), "-", show(change["code"], change["time"])))
+        elif kind == "update":
+            rows.append((_("Change"), before, show(change["code"], change["time"])))
+        elif kind == "delete":
+            rows.append((_("Remove"), before, "-"))
+        else:
+            rows.append(
+                (_("Move To Day"), before, change.get("day") or _("Its Own Day"))
+            )
+    return rows
+
+
+def _notify(request, recipient, verb, params, redirect):
+    if recipient is None:
+        return
+    try:
+        notify.send(
+            request.user,
+            recipient=recipient,
+            verb=verb,
+            verb_params=params,
+            redirect=redirect,
+            icon="create-outline",
+        )
+    except Exception:  # a notification must not undo the request
+        pass
+
+
+def _reviewers(employee):
+    work_info = getattr(employee, "employee_work_info", None)
+    manager = getattr(work_info, "reporting_manager_id", None)
+    return getattr(manager, "employee_user_id", None)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def punch_fix_request(request):
+    """
+    The employee's own timeline editor, in request mode: GET shows the day (``?date=``, today by default) and POST
+    sends the edits made on it, with the reason, as a request to the manager.
+    """
+    from attendance.views.views import _punch_timeline
+
+    employee = request.user.employee_get
+    if request.method == "GET":
+        try:
+            day = datetime.strptime(request.GET.get("date", ""), "%Y-%m-%d").date()
+        except ValueError:
+            day = django_timezone.localdate()
+        day = min(day, django_timezone.localdate())
+        waiting = PunchFixRequest.objects.filter(
+            employee_id=employee, day=day, status=PunchFixRequest.REQUESTED
+        ).first()  # one request is active for a day, so it is opened for editing
+        if waiting is not None:
+            return _punch_timeline(
+                request, employee, day, 0, request_mode=True, fix=waiting
+            )
+        return _punch_timeline(request, employee, day, 0, request_mode=True)
+    try:
+        ops = json.loads(request.POST.get("ops", "[]"))
+        day = datetime.strptime(request.POST.get("day", ""), "%Y-%m-%d").date()
+        changes = build_changes(employee, ops)
+    except (ValueError, KeyError, TypeError):
+        messages.error(request, _("The Changes Could Not Be Read, Try Again."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    reason = (request.POST.get("reason") or "").strip()[:1000]
+    if not reason:
+        messages.error(request, _("Give A Reason For The Request."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    if summarize(employee, day, ops)["conflicts"]:
+        messages.error(
+            request,
+            _("The Punches Still Conflict, Resolve Them Before Sending The Request."),
+        )
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    with transaction.atomic():
+        PunchFixRequest.objects.filter(
+            employee_id=employee, day=day, status=PunchFixRequest.REQUESTED
+        ).update(
+            status=PunchFixRequest.CANCELLED,
+            review_note=_("Replaced By A Newer Request"),
+        )
+        fix = PunchFixRequest.objects.create(
+            employee_id=employee, day=day, reason=reason, changes=changes
+        )
+    _notify(
+        request,
+        _reviewers(employee),
+        gettext_noop("%(employee_name)s has asked to fix the punches of %(day)s"),
+        {"employee_name": str(employee.get_full_name()), "day": str(day)},
+        reverse("attendance-activity-view") + "?tab=fix",
+    )
+    messages.success(request, _("Your Request Was Sent For Approval."))
+    return HttpResponse(CLOSE)
+
+
+@login_required
+@require_http_methods(["GET"])
+def punch_fix_days(request):
+    """The day ribbon of the employee's own editor."""
+    from attendance.views.views import _day_ribbon
+
+    employee = request.user.employee_get
+    try:
+        end = datetime.strptime(request.GET.get("end", ""), "%Y-%m-%d").date()
+        current = datetime.strptime(request.GET.get("current", ""), "%Y-%m-%d").date()
+    except ValueError:
+        return HttpResponseBadRequest()
+    from attendance.views.views import request_day_link
+
+    return JsonResponse(
+        _day_ribbon(
+            employee,
+            min(end, django_timezone.localdate()),
+            current,
+            link=request_day_link,
+        )
+    )
+
+
+@login_required
+@require_http_methods(["GET"])
+def punch_fix_for_attendance(request, pk):
+    """Edit of an attendance row: your own opens the request editor on its day, someone else's the direct editor."""
+    from attendance.models import Attendance
+    from attendance.views.views import _punch_timeline, attendance_regularize
+
+    attendance = get_object_or_404(Attendance, pk=pk)
+    if attendance.employee_id.pk == request.user.employee_get.pk:
+        return _punch_timeline(
+            request,
+            attendance.employee_id,
+            attendance.attendance_date,
+            0,
+            request_mode=True,
+        )
+    return attendance_regularize(request, pk)
+
+
+def _editor_ops(request):
+    """The edits the editor sent, or None when it sent none (a request answered from the list keeps its own)."""
+    raw = request.POST.get("ops")
+    return None if raw is None else json.loads(raw)
+
+
+def _changes_of(employee, ops):
+    return build_changes(employee, ops) if ops else []
+
+
+def _approve(request, fix, sent=None, note=""):
+    """
+    Approve a waiting request: the punches are saved as the reviewer left them (``sent``, or the requested changes),
+    paired again with the attendance brought in line. Returns (done, text); a day left with a conflict is refused.
+    """
+    from attendance.methods.punch_pairing import pair_employee
+    from attendance.views.views import _apply_punch_batch
+
+    employee = fix.employee_id
+    keys = {"op", "id", "code", "time", "day"}
+    ops = (
+        sent
+        if sent is not None
+        else [{k: v for k, v in change.items() if k in keys} for change in fix.changes]
+    )
+    if summarize(employee, fix.day, ops)["conflicts"]:
+        return False, _("The Punches Still Conflict, Resolve Them Before Approving.")
+    changes = (
+        _changes_of(employee, ops) if sent is not None else fix.changes
+    )  # as they were before they are applied
+    with transaction.atomic():
+        applied = _apply_punch_batch(
+            request, employee, ops, trusted=True, approved=True
+        )
+        given = [
+            datetime.strptime(o["day"], "%Y-%m-%d").date()
+            for o in ops
+            if o.get("op") == "assign" and o.get("day")
+        ]
+        reach = min([fix.day - timedelta(days=1)] + given)
+        pair_employee(
+            employee,
+            since=django_timezone.make_aware(
+                datetime.combine(reach, datetime.min.time())
+            ),
+            attendance=True,
+        )
+        fix.status, fix.reviewed_by, fix.reviewed_at, fix.review_note, fix.changes = (
+            PunchFixRequest.APPROVED,
+            request.user.employee_get,
+            django_timezone.now(),
+            note,
+            changes,
+        )
+        fix.save()
+    _notify(
+        request,
+        employee.employee_user_id,
+        gettext_noop("Your punch fix request for %(day)s was approved"),
+        {"day": str(fix.day)},
+        reverse("attendance-activity-view") + "?tab=fix",
+    )
+    skipped = len(ops) - applied
+    if skipped:
+        return True, _("Approved, {n} Of The Changes No Longer Applied.").format(
+            n=skipped
+        )
+    return True, _("The Request Was Approved And The Punches Were Updated.")
+
+
+@login_required
+@require_http_methods(["POST"])
+def punch_fix_bulk(request):
+    """Approve the ticked requests as they were asked for; the ones that conflict, or that are not yours to answer, are left."""
+    try:
+        ids = [int(i) for i in json.loads(request.POST.get("ids", "[]"))]
+    except (ValueError, TypeError):
+        return HttpResponseBadRequest()
+    done = left = 0
+    for fix in (
+        requests_visible_to(request)
+        .filter(pk__in=ids, status=PunchFixRequest.REQUESTED)
+        .select_related("employee_id")
+    ):
+        if not can_review(request.user, fix.employee_id):
+            left += 1
+            continue
+        try:
+            ok, _text = _approve(request, fix)
+        except (ValueError, KeyError, TypeError, PermissionError):
+            ok = False
+        done += ok
+        left += not ok
+    if done:
+        messages.success(request, _("{n} Requests Approved.").format(n=done))
+    if left:
+        messages.warning(
+            request,
+            _(
+                "{n} Requests Were Left, They Conflict Or Are Not Yours To Answer."
+            ).format(n=left),
+        )
+    return HttpResponse(CLOSE)
+
+
+@login_required
+@require_http_methods(["GET", "POST"])
+def punch_fix_review(request, pk):
+    """
+    A request opened in the timeline editor with its changes drawn on it. The reviewer may correct them there and
+    approve (the punches are saved as they stand on the timeline) or reject with a note; the employee may edit it
+    or cancel it while it waits. Once answered, it opens as a read-only summary.
+    """
+    from attendance.views.views import _punch_timeline
+
+    fix = get_object_or_404(requests_visible_to(request), pk=pk)
+    employee = fix.employee_id
+    reviewer = can_review(request.user, employee)
+    owner = employee.employee_user_id_id == request.user.pk
+    waiting = fix.status == PunchFixRequest.REQUESTED
+    if request.method == "GET":
+        if waiting and reviewer:
+            return _punch_timeline(
+                request, employee, fix.day, 0, fix=fix, reviewer=True
+            )
+        if waiting and owner:
+            return _punch_timeline(
+                request, employee, fix.day, 0, request_mode=True, fix=fix
+            )
+        return render(
+            request,
+            "cbv/attendance_activity/punch_fix_review.html",
+            {"fix": fix, "rows": describe(fix.changes)},
+        )
+    if not waiting:
+        messages.error(request, _("This Request Was Already Answered."))
+        return HttpResponse(CLOSE)
+    action = request.POST.get("action")
+    note = (request.POST.get("note") or "").strip()[:1000]
+    redirect = reverse("attendance-activity-view") + "?tab=fix"
+    if action in ("cancel", "update"):
+        if not owner:
+            return HttpResponseForbidden()
+        if action == "cancel":
+            fix.status = PunchFixRequest.CANCELLED
+            fix.save(update_fields=["status"])
+            messages.success(request, _("The Request Was Cancelled."))
+            return HttpResponse(CLOSE)
+        reason = (request.POST.get("reason") or "").strip()[:1000]
+        try:
+            changes = build_changes(employee, json.loads(request.POST.get("ops", "[]")))
+        except (ValueError, KeyError, TypeError):
+            messages.error(request, _("The Changes Could Not Be Read, Try Again."))
+            return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+        if not reason:
+            messages.error(request, _("Give A Reason For The Request."))
+            return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+        if summarize(employee, fix.day, changes)["conflicts"]:
+            messages.error(
+                request,
+                _(
+                    "The Punches Still Conflict, Resolve Them Before Updating The Request."
+                ),
+            )
+            return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+        fix.reason, fix.changes = reason, changes
+        fix.save(update_fields=["reason", "changes"])
+        _notify(
+            request,
+            _reviewers(employee),
+            gettext_noop(
+                "%(employee_name)s has changed the request to fix the punches of %(day)s"
+            ),
+            {"employee_name": str(employee.get_full_name()), "day": str(fix.day)},
+            redirect,
+        )
+        messages.success(request, _("Your Request Was Updated."))
+        return HttpResponse(CLOSE)
+    if not reviewer:
+        return HttpResponseForbidden()
+    if action == "approve":
+        try:
+            sent = _editor_ops(request)
+            ok, text = _approve(request, fix, sent, note)
+        except PermissionError:
+            return HttpResponseForbidden()
+        except (ValueError, KeyError, TypeError):
+            ok, text = False, _(
+                "The Changes Could Not Be Applied, Reject The Request And Ask For A New One."
+            )
+        (messages.success if ok else messages.error)(request, text)
+        return HttpResponse(
+            CLOSE
+            if ok or "Conflict" not in text
+            else "<script>$('#reloadMessagesButton').click();</script>"
+        )
+    if action == "reject":
+        if not note:
+            messages.error(request, _("Give A Note For Rejecting The Request."))
+            return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+        fix.status, fix.reviewed_by, fix.reviewed_at, fix.review_note = (
+            PunchFixRequest.REJECTED,
+            request.user.employee_get,
+            django_timezone.now(),
+            note,
+        )
+        fix.save()
+        messages.success(request, _("The Request Was Rejected."))
+        _notify(
+            request,
+            employee.employee_user_id,
+            gettext_noop("Your punch fix request for %(day)s was rejected"),
+            {"day": str(fix.day)},
+            redirect,
+        )
+        return HttpResponse(CLOSE)
+    return HttpResponseBadRequest()

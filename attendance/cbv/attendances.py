@@ -16,6 +16,7 @@ from django.utils.translation import gettext_lazy as _
 
 from attendance.cbv.attendance_activity import AttendanceActivityListView
 from attendance.cbv.attendance_tab import AttendanceTabView
+from attendance.cbv.detail_style import AttendanceDetailStyle
 from attendance.filters import AttendanceFilters
 from attendance.forms import AttendanceExportForm, AttendanceForm, AttendanceUpdateForm
 from attendance.models import Attendance, AttendanceValidationCondition, strtime_seconds
@@ -657,7 +658,7 @@ def attendance_tabs_badge_counts(request):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class GenericAttendancesDetailView(HorillaDetailedView):
+class GenericAttendancesDetailView(AttendanceDetailStyle, HorillaDetailedView):
     """
     Generic Detail view of page
     """

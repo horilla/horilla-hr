@@ -514,3 +514,59 @@ document.body.addEventListener("htmx:afterRequest", function (evt) {
     }
     refreshAttendanceListContainer();
 });
+
+// ---- Fix Requests: answer a request, or many, straight from the list ----------------------------------
+function punchFixDialog(o) {
+    if (!document.getElementById("pf-swal-style")) {
+        var P = ".swal2-container .swal2-popup.prx-swal:not(.swal2-toast)";
+        $("<style id='pf-swal-style'>" + P + "{width:28rem;max-width:94vw;padding:1.5rem 1.6rem 1.3rem;border-radius:14px;text-align:left}" +
+            P + " .swal2-title{font-size:1.1rem;font-weight:600;color:#101828;padding:0;text-align:left}" +
+            P + " .swal2-html-container{font-size:.86rem;color:#667085;margin:.35rem 0 0;text-align:left}" +
+            P + " .swal2-input-label{justify-content:flex-start;margin:1rem 0 0;padding:0;font-size:.8rem;font-weight:600;color:#344054}" +
+            P + " .swal2-textarea{display:block;box-sizing:border-box;width:100%;min-height:96px;margin:.45rem 0 0;padding:.6rem .75rem;border:1px solid #d0d5dd;border-radius:8px;font-size:.88rem;box-shadow:none}" +
+            P + " .swal2-validation-message{margin:.6rem 0 0;background:#fef3f2;color:#b42318;font-size:.78rem;justify-content:flex-start}" +
+            P + " .swal2-actions{justify-content:flex-end;margin:1.2rem 0 0;gap:.6rem;width:100%}" +
+            P + " .swal2-actions .oh-btn{height:34px;min-height:34px;margin:0;padding:0 1.2rem;font-size:.84rem}</style>").appendTo("head");
+    }
+    return Swal.fire({
+        title: o.title, text: o.text, input: o.label ? "textarea" : undefined, inputLabel: o.label,
+        showCancelButton: true, buttonsStyling: false, reverseButtons: true,
+        customClass: { popup: "prx-swal", confirmButton: "oh-btn oh-btn--secondary oh-btn--shadow", cancelButton: "oh-btn oh-btn--light" },
+        confirmButtonText: o.confirm, cancelButtonText: o.cancel,
+        inputValidator: o.required ? function (v) { return v && v.trim() ? null : o.required; } : undefined,
+    });
+}
+
+function punchFixSend(url, data) {
+    $.ajax({
+        type: "POST", url: url, data: Object.assign({ csrfmiddlewaretoken: getCookie("csrftoken") }, data),
+        success: function (script) {
+            $("#selectedInstances").attr("data-ids", "[]");
+            $("body").append(script);
+        },
+    });
+}
+
+function punchFixAnswer(id, action) {
+    var url = "/attendance/punch-fix-review/" + id + "/";
+    if (action === "approve") {
+        punchFixDialog({ title: punchFixText.fixApproveTitle, text: punchFixText.fixApproveText, confirm: punchFixText.fixApprove, cancel: i18nMessages.cancel }).then(function (r) {
+            if (r.isConfirmed) punchFixSend(url, { action: "approve" });
+        });
+        return;
+    }
+    punchFixDialog({ title: punchFixText.fixRejectTitle, label: punchFixText.fixRejectLabel, required: punchFixText.fixNoteNeeded, confirm: punchFixText.fixReject, cancel: i18nMessages.cancel }).then(function (r) {
+        if (r.isConfirmed) punchFixSend(url, { action: "reject", note: r.value });
+    });
+}
+
+function punchFixBulk() {
+    var ids = JSON.parse($("#selectedInstances").attr("data-ids") || "[]");
+    if (!ids.length) {
+        Swal.fire({ text: i18nMessages.noRowsSelected, icon: "warning", confirmButtonText: i18nMessages.close });
+        return;
+    }
+    punchFixDialog({ title: punchFixText.fixBulkTitle, text: punchFixText.fixBulkText, confirm: punchFixText.fixApprove, cancel: i18nMessages.cancel }).then(function (r) {
+        if (r.isConfirmed) punchFixSend("/attendance/punch-fix-bulk/", { ids: JSON.stringify(ids) });
+    });
+}

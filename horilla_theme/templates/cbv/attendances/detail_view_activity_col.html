@@ -1,27 +1,18 @@
 {% load i18n %}
-{% include "generic/components.html" %}
-
-<div class="col-span-1 md:col-span-6 mb-2 flex items-center gap-5">
-    <!-- Label -->
-    <span class="font-medium text-xs text-[#565E6C] w-32">
-        Activities
-    </span>
-
-    <!-- Count -->
-    <span class="text-xs font-semibold gap-5">
-        : <span class="inline-flex items-center ml-3">{{ instance.activities.count }} {% trans "Activity" %}</span>
-    </span>
-
-    <!-- Eye Button -->
+<div class="atd-edit">
+    <ion-icon name="git-compare-outline"></ion-icon>
+    <div>
+        <b>{{ instance.activities.count }} {% trans "Activity" %}</b>
+        <small>{% trans "Open The Timeline Editor To Review And Regularize The Punches" %}</small>
+    </div>
     <button
         type="button"
-        data-target="#activityViewModal"
-        data-toggle="oh-modal-toggle"
-        hx-get="{% url 'get-attendance-activities' instance.id %}"
-        hx-target="#activityViewModalBody"
-        title="{% trans 'View Activities' %}"
-        class="px-2 py-1 bg-white rounded-md text-xs flex items-center justify-center gap-2 border border-info-500 text-info-600 hover:border-info-600 transition duration-300"
+        class="oh-btn oh-btn--secondary oh-btn--shadow"
+        title="{% trans 'Open Editor' %}"
+        hx-get="{% url 'punch-fix-attendance' instance.id %}"
+        hx-target="#genericModalBody"
+        hx-swap="innerHTML"
     >
-        <ion-icon name="eye-outline" class="hydrated w-4 h-4"></ion-icon>
+        <ion-icon name="eye-outline" class="mr-1"></ion-icon>{% trans "Open Editor" %}
     </button>
 </div>

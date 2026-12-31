@@ -1,0 +1,82 @@
+{% load static i18n %}
+{% load generic_template_filters %}
+<style>
+    #genericModalBody:has(.atd) { width: min(820px, 94vw); max-width: 94vw; }
+    .atd-box { width: 100%; max-width: 100%; box-sizing: border-box; }
+    .atd-box * { box-sizing: border-box; min-width: 0; }
+    .atd { font-size: .84rem; color: #344054; }
+    .atd-top { display: flex; align-items: center; gap: .8rem; }
+    .atd-top h2 { margin: 0; font-size: 1.05rem; font-weight: 600; color: #101828; }
+    .atd-nav { display: flex; gap: .35rem; margin-left: auto; }
+    .atd-nav button { width: 30px; height: 30px; border-radius: 999px; border: 0; background: #e54f38; color: #fff; font-size: .75rem; }
+    .atd-who { display: flex; align-items: center; gap: .85rem; margin: 1rem 0 .2rem; padding: .8rem .95rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fcfcfd; }
+    .atd-who img { width: 46px; height: 46px; border-radius: 999px; object-fit: cover; }
+    .atd-who b { display: block; font-size: .95rem; color: #101828; }
+    .atd-who small { color: #667085; font-size: .76rem; }
+    .atd-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .6rem; margin: .9rem 0; }
+    .atd-card { padding: .65rem .8rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; }
+    .atd-card span { display: block; font-size: .68rem; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #98a2b3; }
+    .atd-card b { display: block; margin-top: .2rem; font-size: 1.05rem; color: #101828; font-variant-numeric: tabular-nums; }
+    .atd-card small { display: block; font-size: .7rem; color: #667085; }
+    .atd-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid #eaecf0; border-radius: 12px; overflow: hidden; }
+    .atd-row { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem .9rem; border-bottom: 1px solid #f2f4f7; }
+    .atd-row:nth-last-child(-n+2) { border-bottom: 0; }
+    .atd-row span { color: #667085; font-size: .78rem; }
+    .atd-row b { font-weight: 600; min-width: 0; overflow-wrap: anywhere; color: #101828; text-align: right; font-size: .8rem; }
+    .atd-edit { display: flex; align-items: center; gap: .8rem; margin-top: .9rem; padding: .75rem .95rem; border: 1px dashed #f4b9b0; border-radius: 12px; background: #fff8f6; }
+    .atd-edit ion-icon { font-size: 1.3rem; color: #e54f38; }
+    .atd-edit div { flex: 1; }
+    .atd-edit b { display: block; color: #101828; font-size: .84rem; }
+    .atd-edit small { color: #667085; font-size: .74rem; }
+    .atd-foot { margin-top: .9rem; display: flex; gap: .4rem; flex-wrap: wrap; }
+    @media (max-width: 700px) { .atd-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } .atd-grid { grid-template-columns: 1fr; } }
+</style>
+{% with company=request.user.employee_get.employee_work_info.company_id %}
+<div class="modal-box atd-box bg-white rounded-lg shadow-card p-0 max-h-[88vh] flex flex-col">
+    <div class="p-5 atd overflow-y-auto" id="detailViewContainer">
+        <div class="atd-top">
+            <h2>{{ title }}</h2>
+            {% if instance_ids %}
+                <div class="atd-nav">
+                    <button type="button" data-action="previous" hx-get="{{ previous_url }}?{{ ids_key }}={{ instance_ids }}{% if extra_query %}&{{ extra_query }}{% endif %}" hx-target="#genericModalBody"><i class="fa-solid fa-angle-left"></i></button>
+                    <button type="button" data-action="next" hx-get="{{ next_url }}?{{ ids_key }}={{ instance_ids }}{% if extra_query %}&{{ extra_query }}{% endif %}" hx-target="#genericModalBody"><i class="fa-solid fa-angle-right"></i></button>
+                </div>
+            {% endif %}
+            <button class="oh-modal__close oh-modal__close--custom static {% if not instance_ids %}ml-auto{% endif %}" type="button" aria-label="{% trans 'Close' %}" onclick="$(this).closest('.oh-modal--show').removeClass('oh-modal--show')"><img src="{% static 'horilla_theme/assets/icons/close.svg' %}" alt=""></button>
+        </div>
+        {% if header %}
+            <div class="atd-who">
+                {% if header.avatar %}<img src="{{ object|getattribute:header.avatar }}" alt="">{% endif %}
+                <div>
+                    <b>{{ object|getattribute:header.title|selected_format:company }}</b>
+                    {% if header.subtitle %}<small>{{ object|getattribute:header.subtitle|selected_format:company }}</small>{% endif %}
+                </div>
+            </div>
+        {% endif %}
+        <div class="atd-cards">
+            {% for label, field in featured %}
+                <div class="atd-card"><span>{{ label }}</span><b>{{ object|getattribute:field|selected_format:company|default:"-" }}</b>{% if cross_day %}<small>{% if field == "attendance_clock_in" %}{{ object.attendance_clock_in_date|date:"Y-m-d" }}{% elif field == "attendance_clock_out" %}{{ object.attendance_clock_out_date|date:"Y-m-d" }}{% endif %}</small>{% endif %}</div>
+            {% endfor %}
+        </div>
+        <div class="atd-grid">
+            {% for col in body %}
+                {% if not col.2 and col.1 not in featured_keys %}
+                    {% if cross_day or col.1 != "attendance_clock_in_date" and col.1 != "attendance_clock_out_date" %}
+                        <div class="atd-row"><span>{{ col.0 }}</span><b>{{ object|getattribute:col.1|selected_format:company|linkify:request.user|render_cell|default:"-" }}</b></div>
+                    {% endif %}
+                {% endif %}
+            {% endfor %}
+        </div>
+        {% for col in body %}
+            {% if col.2 %}{{ object|getattribute:col.1|render_cell }}{% endif %}
+        {% endfor %}
+        {% if actions or action_method %}
+            <div class="atd-foot">
+                {% if actions and not action_method %}
+                    <div class="oh-btn-group">{% for action in actions %}<a {{ action.attrs|format:object|safe }}><ion-icon name="{{ action.icon }}"></ion-icon> {{ action.action }}</a>{% endfor %}</div>
+                {% else %}{{ object|getattribute:action_method|safe }}{% endif %}
+            </div>
+        {% endif %}
+    </div>
+</div>
+{% endwith %}

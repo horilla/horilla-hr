@@ -214,6 +214,7 @@ def window_layout(employee, moments):
                     resolved.end.strftime("%H:%M") if working and resolved.end else ""
                 ),
                 "night": bool(resolved.is_night),
+                "min_hours": (resolved.min_hours or "") if working else "",
                 "kind": resolved.kind,
                 "holiday": resolved.holiday_name or "",
                 "window": key[0] == "shift",

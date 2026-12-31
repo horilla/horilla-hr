@@ -81,7 +81,20 @@
   </form>
 </div> {% endcomment %}
 
-    <script src="{% static 'cbv/attendance_activity.js' %}?v=4"></script>
+    <style>
+        .fix-requested--dot { background-color: #f79009; }
+        .fix-approved--dot { background-color: #12b76a; }
+        .fix-rejected--dot { background-color: #f04438; }
+        .fix-cancelled--dot { background-color: #98a2b3; }
+    </style>
+    <script>
+        var punchFixText = {
+            fixApproveTitle: "{% trans 'Approve This Request?' %}", fixApproveText: "{% trans 'The Requested Punches Are Saved And The Attendance Is Updated.' %}", fixApprove: "{% trans 'Approve' %}",
+            fixRejectTitle: "{% trans 'Reject This Request' %}", fixRejectLabel: "{% trans 'Tell The Employee Why It Is Rejected' %}", fixReject: "{% trans 'Reject' %}", fixNoteNeeded: "{% trans 'A Note Is Required' %}",
+            fixBulkTitle: "{% trans 'Approve The Selected Requests?' %}", fixBulkText: "{% trans 'Requests With Conflicting Punches Are Left As They Are.' %}"
+        };
+    </script>
+    <script src="{% static 'cbv/attendance_activity.js' %}?v=5"></script>
     {% comment %} <script>
     $(document).ready(function () {
         Swal.fire({

@@ -31,6 +31,7 @@ from attendance.views import (
     geofaceconfig,
     gps_settings,
     penalty,
+    punch_fix,
     punch_restrictions,
     requests,
     search,
@@ -81,6 +82,34 @@ urlpatterns = [
         "punch-log-nav-view/",
         attendance_activity.PunchLogNavView.as_view(),
         name="punch-log-nav-view",
+    ),
+    path(
+        "punch-fix-tab-shell/",
+        attendance_activity.PunchFixTabShell.as_view(),
+        name="punch-fix-tab-shell",
+    ),
+    path(
+        "punch-fix-search/",
+        attendance_activity.PunchFixListView.as_view(),
+        name="punch-fix-search",
+    ),
+    path(
+        "punch-fix-nav-view/",
+        attendance_activity.PunchFixNavView.as_view(),
+        name="punch-fix-nav-view",
+    ),
+    path("punch-fix-request/", punch_fix.punch_fix_request, name="punch-fix-request"),
+    path("punch-fix-days/", punch_fix.punch_fix_days, name="punch-fix-days"),
+    path(
+        "punch-fix-attendance/<int:pk>/",
+        punch_fix.punch_fix_for_attendance,
+        name="punch-fix-attendance",
+    ),
+    path("punch-fix-bulk/", punch_fix.punch_fix_bulk, name="punch-fix-bulk"),
+    path(
+        "punch-fix-review/<int:pk>/",
+        punch_fix.punch_fix_review,
+        name="punch-fix-review",
     ),
     path(
         "attendance-nav-view/",
@@ -572,7 +601,7 @@ urlpatterns = [
     # ),
     path(
         "request-new-attendance/",
-        attendance_request.NewAttendanceRequestFormView.as_view(),
+        punch_fix.punch_fix_request,
         name="request-new-attendance",
     ),
     path(

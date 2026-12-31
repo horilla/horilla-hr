@@ -2,8 +2,8 @@
 <div class="oh-btn-group p-2 justify-content-end">
   <div>
     <button class="oh-btn oh-btn--secondary" title="{% trans 'New attendance request' %}"
-        data-toggle="oh-modal-toggle" data-target="#objectCreateModal"
-        hx-get="{% url 'request-new-attendance' %}" hx-target="#objectCreateModalTarget"
+        data-toggle="oh-modal-toggle" data-target="#genericModal"
+        hx-get="{% url 'request-new-attendance' %}" hx-target="#genericModalBody"
       >
       <ion-icon name="add-sharp" class="mr-2 md hydrated" role="img" aria-label="{% trans 'add sharp' %}"></ion-icon>
       {% trans "Create" %}

@@ -1,0 +1,29 @@
+{% load i18n %}
+<div class="oh-dropdown__filter-body">
+    <div class="row">
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.name_or_badge.id_for_label }}">{% trans "Name or Badge ID" %}</label>
+                {{ form.name_or_badge }}
+            </div>
+        </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.status.id_for_label }}">{% trans "Status" %}</label>
+                {{ form.status }}
+            </div>
+        </div>
+        <div class="col-sm-12 col-md-6">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.date_from.id_for_label }}">{% trans "From" %}</label>
+                {{ form.date_from }}
+            </div>
+        </div>
+        <div class="col-sm-12 col-md-6">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.date_till.id_for_label }}">{% trans "Till" %}</label>
+                {{ form.date_till }}
+            </div>
+        </div>
+    </div>
+</div>

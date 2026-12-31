@@ -1,0 +1,52 @@
+{% load i18n %}
+<style>
+    #genericModalBody:has(.pfr) { max-width: 600px; width: 94vw; border-radius: 14px; overflow: hidden; }
+    .pfr { font-size: .85rem; color: #344054; }
+    .pfr-head { display: flex; align-items: center; gap: .8rem; padding: 1rem 1.3rem; border-bottom: 1px solid #eaecf0; background: linear-gradient(180deg, #fff, #fcfcfd); }
+    .pfr-ico { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: #fdeceb; color: #e54f38; font-size: 1.25rem; flex-shrink: 0; }
+    .pfr-head h2 { margin: 0; font-size: 1.02rem; font-weight: 600; color: #101828; }
+    .pfr-head p { margin: .1rem 0 0; font-size: .76rem; color: #667085; display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+    .pfr-head .oh-modal__close { position: static; margin-left: auto; flex-shrink: 0; }
+    .pfr-body { padding: 1.1rem 1.3rem 1.3rem; display: flex; flex-direction: column; gap: 1rem; max-height: 70vh; overflow-y: auto; }
+    .pfr-label { margin: 0 0 .35rem; font-size: .68rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; }
+    .pfr-box { padding: .65rem .85rem; border: 1px solid #eaecf0; border-left: 3px solid #e54f38; border-radius: 8px; background: #fcfcfd; white-space: pre-wrap; word-break: break-word; }
+    .pfr-box--note { border-left-color: #12b76a; }
+    .pfr table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid #eaecf0; border-radius: 10px; overflow: hidden; }
+    .pfr th { padding: .5rem .75rem; text-align: left; font-size: .7rem; font-weight: 600; color: #667085; background: #f9fafb; border-bottom: 1px solid #eaecf0; }
+    .pfr td { padding: .55rem .75rem; border-bottom: 1px solid #f2f4f7; font-variant-numeric: tabular-nums; }
+    .pfr tr:last-child td { border-bottom: 0; }
+    .pfr-op { font-weight: 600; color: #101828; }
+</style>
+<div class="pfr">
+    <div class="pfr-head">
+        <span class="pfr-ico"><ion-icon name="git-compare-outline"></ion-icon></span>
+        <div>
+            <h2>{% trans "Attendance Fix Request" %}</h2>
+            <p>{{ fix.employee_id }} &middot; {{ fix.day|date:"Y-m-d" }} {{ fix.status_badge }}</p>
+        </div>
+        <button class="oh-modal__close" type="button" aria-label="{% trans 'Close' %}" onclick="$('#genericModal').removeClass('oh-modal--show')"><ion-icon name="close-outline"></ion-icon></button>
+    </div>
+    <div class="pfr-body">
+        <div>
+            <p class="pfr-label">{% trans "Reason" %}</p>
+            <div class="pfr-box">{{ fix.reason }}</div>
+        </div>
+        <div>
+            <p class="pfr-label">{% trans "Requested Changes" %}</p>
+            <table>
+                <thead><tr><th>{% trans "Change" %}</th><th>{% trans "Before" %}</th><th>{% trans "Requested" %}</th></tr></thead>
+                <tbody>
+                    {% for op, before, after in rows %}
+                        <tr><td class="pfr-op">{{ op }}</td><td>{{ before }}</td><td>{{ after }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if fix.reviewed_by %}
+            <div>
+                <p class="pfr-label">{% blocktrans with name=fix.reviewed_by %}Answered By {{ name }}{% endblocktrans %}</p>
+                <div class="pfr-box pfr-box--note">{% if fix.review_note %}{{ fix.review_note }}{% else %}&mdash;{% endif %}</div>
+            </div>
+        {% endif %}
+    </div>
+</div>

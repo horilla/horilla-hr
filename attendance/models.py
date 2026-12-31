@@ -747,6 +747,175 @@ class PunchLog(HorillaModel):
         return f"{self.latitude:.6f}, {self.longitude:.6f}"
 
 
+class PunchFixRequest(HorillaModel):
+    """
+    An employee's request to correct their punches, drawn in the timeline editor: the edits wait here, as changes,
+    until a manager or admin approves them, and only then are applied to the punches.
+    """
+
+    REQUESTED, APPROVED, REJECTED, CANCELLED = (
+        "requested",
+        "approved",
+        "rejected",
+        "cancelled",
+    )
+    STATUSES = [
+        (REQUESTED, _("Requested")),
+        (APPROVED, _("Approved")),
+        (REJECTED, _("Rejected")),
+        (CANCELLED, _("Cancelled")),
+    ]
+
+    employee_id = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name="punch_fix_requests",
+        verbose_name=_("Employee"),
+    )
+    day = models.DateField(db_index=True, verbose_name=_("Date"))
+    reason = models.TextField(verbose_name=_("Reason"))
+    changes = models.JSONField(default=list, verbose_name=_("Changes"))
+    status = models.CharField(
+        max_length=12,
+        choices=STATUSES,
+        default=REQUESTED,
+        db_index=True,
+        verbose_name=_("Status"),
+    )
+    reviewed_by = models.ForeignKey(
+        Employee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("Reviewed By"),
+    )
+    reviewed_at = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Reviewed On")
+    )
+    review_note = models.TextField(
+        blank=True, default="", verbose_name=_("Review Note")
+    )
+
+    objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = _("Punch Fix Request")
+        verbose_name_plural = _("Punch Fix Requests")
+
+    def __str__(self):
+        return f"{self.employee_id} {self.day}"
+
+    @property
+    def change_count(self):
+        return len(self.changes or [])
+
+    def change_summary(self):
+        """How many of each kind of change, for the list."""
+        names = {
+            "add": _("Added"),
+            "update": _("Changed"),
+            "delete": _("Removed"),
+            "assign": _("Moved"),
+        }
+        counts = {}
+        for change in self.changes or []:
+            counts[change.get("op")] = counts.get(change.get("op"), 0) + 1
+        return ", ".join(f"{n} {names.get(op, op)}" for op, n in counts.items()) or "-"
+
+    def status_badge(self):
+        colours = {
+            "requested": "#f79009",
+            "approved": "#12b76a",
+            "rejected": "#f04438",
+            "cancelled": "#98a2b3",
+        }
+        return format_html(
+            '<span style="color:{0};font-weight:600">{1}</span>',
+            colours.get(self.status, "#98a2b3"),
+            self.get_status_display(),
+        )
+
+    def review_url(self):
+        return reverse("punch-fix-review", args=[self.pk])
+
+    def reviewer_name(self):
+        return str(self.reviewed_by) if self.reviewed_by_id else "-"
+
+    def fix_actions(self):
+        """Approve and Reject buttons for a request the viewer may answer; empty otherwise."""
+        from attendance.views.punch_fix import can_review
+        from horilla.horilla_middlewares import _thread_locals
+
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        waiting = self.status == self.REQUESTED
+        can = bool(user) and waiting and can_review(user, self.employee_id)
+        why = ""  # why the buttons are off; a conflict only stops Approve, a request can still be rejected
+        if not waiting:
+            why = _("Already Answered")
+        elif not can:
+            why = _("Only A Manager Or Admin Can Answer")
+        clash = (
+            _("The Punches Conflict, Open The Request To Resolve Them")
+            if not why and self.figures()["conflicts"]
+            else ""
+        )
+        return render_template(
+            path="cbv/attendance_activity/punch_fix_actions.html",
+            context={"instance": self, "why": why, "clash": clash},
+        )
+
+    def figures(self):
+        """What the day adds up to with the requested changes (the punches as they are once approved)."""
+        if not hasattr(self, "_figures"):
+            from attendance.methods.punch_fix_summary import summarize
+
+            ops = None if self.status == self.APPROVED else self.changes
+            self._figures = summarize(self.employee_id, self.day, ops)
+        return self._figures
+
+    def first_in(self):
+        value = self.figures()["first_in"]
+        return value.strftime("%H:%M:%S") if value else "-"
+
+    def last_out(self):
+        value = self.figures()["last_out"]
+        return value.strftime("%H:%M:%S") if value else "-"
+
+    def worked_time(self):
+        from attendance.methods.punch_fix_summary import hms
+
+        return hms(self.figures()["worked"])
+
+    def break_time(self):
+        from attendance.methods.punch_fix_summary import hms
+
+        return hms(self.figures()["away"])
+
+    def pending_time(self):
+        from attendance.methods.punch_fix_summary import hms
+
+        return hms(self.figures()["pending"])
+
+    def shift_name(self):
+        f = self.figures()
+        return (
+            f"{f['shift']} {f['start']:%H:%M}-{f['end']:%H:%M}" if f["start"] else "-"
+        )
+
+    def minimum_hour(self):
+        return self.figures()["minimum"] or "-"
+
+    def day_status(self):
+        f = self.figures()
+        if f["conflicts"]:
+            return format_html(
+                '<span style="color:#f04438;font-weight:600">{}</span>', _("Conflict")
+            )
+        return _("Open") if f["open"] else (_("Complete") if f["pairs"] else "-")
+
+
 class BatchAttendance(HorillaModel):
     """
     Batch attendance model
@@ -1330,7 +1499,7 @@ class Attendance(HorillaModel):
         """
         Edit url
         """
-        url = reverse("update-attendance-request", kwargs={"pk": self.pk})
+        url = reverse("punch-fix-attendance", kwargs={"pk": self.pk})
         return url
 
     def ot_approve(self):

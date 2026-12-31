@@ -9,9 +9,14 @@ from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
-from attendance.filters import AttendanceActivityFilter, PunchLogFilter
+from attendance.filters import (
+    AttendanceActivityFilter,
+    PunchFixRequestFilter,
+    PunchLogFilter,
+)
 from attendance.forms import AttendanceActivityExportForm
-from attendance.models import AttendanceActivity, PunchLog
+from attendance.models import AttendanceActivity, PunchFixRequest, PunchLog
+from attendance.views.punch_fix import requests_visible_to
 from base.methods import filtersubordinates, has_export_access, is_reportingmanager
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
@@ -350,7 +355,23 @@ class AttendanceLogTabs(HorillaTabView):
                 "badge": punches.distinct().count(),
                 "badge_label": _("Punches"),
             },
+            {
+                "title": _("Fix Requests"),
+                "url": reverse("punch-fix-tab-shell"),
+                "badge": requests_visible_to(self.request)
+                .filter(status=PunchFixRequest.REQUESTED)
+                .count(),
+                "badge_label": _("Waiting"),
+            },
         ]
+
+
+class PunchFixTabShell(HorillaTabContentShell):
+    """Nav and list container of the Fix Requests tab."""
+
+    nav_url_name = "punch-fix-nav-view"
+    container_id = "punchFixListContainer"
+    tabs_root_id = "attendanceLogTabs"
 
 
 class PunchLogTabShell(HorillaTabContentShell):
@@ -486,3 +507,136 @@ class PunchLogNavView(HorillaNavView):
                 """,
                 }
             ]
+
+
+@method_decorator(login_required, name="dispatch")
+class PunchFixListView(HorillaListView):
+    """The punch fix requests the user may see: their own, their team's and, for an admin, everyone's."""
+
+    quick_export = False
+    model = PunchFixRequest
+    filter_class = PunchFixRequestFilter
+    history_tracking = False
+    action_method = "fix_actions"
+    header_attrs = {
+        "action": """ style="width:110px !important; min-width:110px !important;" """,
+    }
+    row_status_indications = [
+        (
+            "fix-requested--dot",
+            _("Requested"),
+            """
+            onclick="
+                $('#applyFilter').closest('form').find('[name=status]').val('requested');
+                $('#applyFilter').click();
+            "
+            """,
+        ),
+        (
+            "fix-approved--dot",
+            _("Approved"),
+            """
+            onclick="
+                $('#applyFilter').closest('form').find('[name=status]').val('approved');
+                $('#applyFilter').click();
+            "
+            """,
+        ),
+        (
+            "fix-rejected--dot",
+            _("Rejected"),
+            """
+            onclick="
+                $('#applyFilter').closest('form').find('[name=status]').val('rejected');
+                $('#applyFilter').click();
+            "
+            """,
+        ),
+        (
+            "fix-cancelled--dot",
+            _("Cancelled"),
+            """
+            onclick="
+                $('#applyFilter').closest('form').find('[name=status]').val('cancelled');
+                $('#applyFilter').click();
+            "
+            """,
+        ),
+    ]
+    row_attrs = """
+                hx-get='{review_url}'
+                hx-target="#genericModalBody"
+                hx-trigger="click"
+                data-target="#genericModal"
+                data-toggle="oh-modal-toggle"
+                """
+    columns = [
+        (_("Employee"), "employee_id", "employee_id__get_avatar"),
+        (_("Date"), "day"),
+        (_("Changes"), "change_summary"),
+        (_("First In"), "first_in"),
+        (_("Last Out"), "last_out"),
+        (_("Worked"), "worked_time"),
+        (_("Break"), "break_time"),
+        (_("Pending"), "pending_time"),
+        (_("Shift"), "shift_name"),
+        (_("Minimum Hour"), "minimum_hour"),
+        (_("Day"), "day_status"),
+        (_("Reason"), "reason"),
+        (_("Status"), "status_badge"),
+        (_("Reviewed By"), "reviewer_name"),
+    ]
+    sortby_mapping = [
+        (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
+        (_("Date"), "day"),
+        (_("Status"), "status"),
+    ]
+    group_by_fields = [
+        ("employee_id", _("Employee")),
+        ("status", _("Status")),
+        ("day", _("Date")),
+    ]
+    nested_group_by_fields = group_by_fields
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.search_url = reverse("punch-fix-search")
+        self.filter_instance = PunchFixRequestFilter()
+
+    def get_queryset(self):
+        return super().get_queryset(
+            requests_visible_to(self.request).select_related(
+                "employee_id", "reviewed_by"
+            )
+        )
+
+
+@method_decorator(login_required, name="dispatch")
+class PunchFixNavView(HorillaNavView):
+    """Search and filter bar of the Fix Requests tab; the Request button opens the employee's editor."""
+
+    template_name = "generic/inline_nav.html"
+    nav_title = _("Fix Requests")
+    filter_body_template = "cbv/attendance_activity/punch_fix_filter.html"
+    filter_instance = PunchFixRequestFilter()
+    filter_form_context_name = "form"
+    search_swap_target = "#punchFixListContainer"
+    modern_filter = True
+    group_by_fields = PunchFixListView.group_by_fields
+    nested_group_by_fields = PunchFixListView.group_by_fields
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.search_url = reverse("punch-fix-search")
+        self.actions = [
+            {
+                "action": _("Approve Selected"),
+                "attrs": 'onclick="punchFixBulk();" style="cursor: pointer;"',
+            },
+        ]
+        self.create_attrs = f"""
+                data-toggle="oh-modal-toggle"
+                data-target="#genericModal"
+                hx-get="{reverse('punch-fix-request')}"
+                hx-target="#genericModalBody"
+                """
