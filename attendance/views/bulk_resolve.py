@@ -2,7 +2,7 @@
 
 import json
 from collections import Counter, defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.contrib import messages
 from django.shortcuts import render
@@ -32,22 +32,30 @@ STATUS_TONE = {
     "rule": "info",
 }
 STATUS_HELP = {
-    "": _("Do not change"),
+    "": _("Computed From The Worked Hours"),
     "full_present": _("Full day"),
     "half_present": _("Half day"),
     "half_absent": _("Half day"),
     "absent": _("No pay day"),
-    "rule": _("From hours worked"),
+    "rule": _("By The Percentages Below"),
 }
+STATUS_CODE = {
+    "full_present": "P",
+    "half_present": "HD",
+    "half_absent": "HA",
+    "absent": "A",
+    "rule": "%",
+}  # the codes the day-wise summary shows
 SAMPLES = 3
 ICONS = {
-    engine.DUPLICATE: "copy-outline",
-    engine.DIRECTION: "swap-horizontal-outline",
-    engine.MISSED_OUT: "log-out-outline",
-    engine.MISSED_IN: "log-in-outline",
-    engine.COMPLEX: "shuffle-outline",
-    engine.LIVE: "time-outline",
+    engine.DUPLICATE: "copy",
+    engine.DIRECTION: "swap-horizontal",
+    engine.MISSED_OUT: "log-out",
+    engine.MISSED_IN: "log-in",
+    engine.COMPLEX: "shuffle",
+    engine.LIVE: "time",
 }
+STATUS_ORDER = ["full_present", "half_present", "half_absent", "absent", ""]
 
 
 def _rows(request, ids):
@@ -83,6 +91,12 @@ def _rows(request, ids):
         else:
             allowed.append(attendance)
     return allowed, refused
+
+
+def _clock(delta):
+    """A span as hours and minutes, with a sign when it is negative."""
+    minutes = int(delta.total_seconds() // 60)
+    return f"{'-' if minutes < 0 else ''}{abs(minutes) // 60}h {abs(minutes) % 60:02d}m"
 
 
 def _now():
@@ -170,8 +184,20 @@ def bulk_resolve(request):
         return render(request, "cbv/attendances/bulk_resolve.html", context)
 
     allowed, refused = _rows(request, ids)
-    context.update(total=len(ids), refused=refused, capped=len(ids) > engine.MAX_ROWS)
+    context.update(
+        total=len(ids), refused=refused, held=max(0, len(ids) - engine.MAX_ROWS)
+    )
     engine.warm(allowed)  # the shifts of every day, asked once per date
+
+    planned = None
+    if step == "preview":
+        planned = [engine.plan(a, options) for a in allowed]
+        missing = {r["case"] for r in planned if r["reason"] == engine.NEED_TIMES}
+        if (
+            missing
+        ):  # the times of a custom fix are not typed: back to the fixes, not on to the review
+            step = "rules"
+            context.update(step="rules", step_index=2, missing=missing)
 
     if step == "review":
         states = defaultdict(list)
@@ -261,6 +287,7 @@ def bulk_resolve(request):
                         "label": label,
                         "help": engine.STRATEGY_HELP[value],
                         "example": example,
+                        "custom": value == "custom",
                     }
                     for (value, label), example in zip(values, examples)
                 ]
@@ -272,19 +299,71 @@ def bulk_resolve(request):
                     "count": present[case],
                     "tiles": tiles,
                     "strategy": chosen,
+                    "missing": case in context.get("missing", ()),
+                    "custom_in": (
+                        options.custom[case][0].strftime("%H:%M")
+                        if options.custom[case][0]
+                        else ""
+                    ),
+                    "custom_out": (
+                        options.custom[case][1].strftime("%H:%M")
+                        if options.custom[case][1]
+                        else ""
+                    ),
                     "status": options.status[case],
                     "assumes": case in (engine.MISSED_OUT, engine.MISSED_IN),
                 }
 
         context["status_help"] = [
-            {"value": v, "label": label, "help": STATUS_HELP[v], "tone": STATUS_TONE[v]}
+            {
+                "value": v,
+                "label": label,
+                "help": STATUS_HELP[v],
+                "tone": STATUS_TONE[v],
+                "code": STATUS_CODE.get(v, ""),
+            }
             for v, label in engine.STATUSES
         ]
         context["groups"] = list(groups())
     elif step == "preview":
-        rows = [engine.plan(a, options) for a in allowed]
+        rows = planned
         ready = [r for r in rows if r["ok"]]
+        sections = [
+            {
+                "case": case,
+                "icon": ICONS[case],
+                "label": engine.LABELS[case],
+                "rows": [r for r in ready if r["case"] == case],
+                "assumed": sum(1 for r in ready if r["case"] == case and r["assumed"]),
+            }
+            for case in engine.CASES
+            if any(r["case"] == case for r in ready)
+        ]
+        spread = Counter(r["status"] for r in ready)
+        labels = {value: label for value, label in engine.STATUSES}
         context.update(
+            sections=sections,
+            spread=[
+                {
+                    "value": v,
+                    "label": labels.get(v) or _("Status Not Changed"),
+                    "tone": STATUS_TONE.get(v, ""),
+                    "count": spread[v],
+                    "share": round(spread[v] / len(ready) * 100, 1),
+                }
+                for v in STATUS_ORDER
+                if spread[v]
+            ],
+            gained=_clock(
+                sum(
+                    (
+                        r["figs"]["after"]["worked"] - r["figs"]["before"]["worked"]
+                        for r in ready
+                    ),
+                    timedelta(),
+                )
+            ),
+            removed=sum(r["removed"] for r in ready),
             ready=ready,
             counts={
                 "ready": len(ready),
@@ -311,8 +390,22 @@ def bulk_resolve(request):
             if x.isdigit() and int(x) in by_id
         }
         prints = {pk: request.POST.get(f"fp_{pk}") for pk in chosen}
+        edits = {}
+        for (
+            pk
+        ) in chosen:  # the first in and the last out the reviewer dragged on the card
+            moved = {}
+            for name in ("in", "out"):
+                try:
+                    moved[name] = datetime.strptime(
+                        request.POST.get(f"edit_{name}_{pk}", ""), engine.FORMAT
+                    )
+                except ValueError:
+                    pass
+            if moved:
+                edits[pk] = moved
         token = engine.start(
-            request.user, [a.pk for a in allowed], chosen, prints, options
+            request.user, [a.pk for a in allowed], chosen, prints, options, edits
         )
         context.update(_run_context(PunchBulkRun.objects.get(token=token)))
     shown = {
@@ -322,7 +415,7 @@ def bulk_resolve(request):
         | {
             f"{kind}_{case}"
             for case in engine.STRATEGIES
-            for kind in ("strategy", "status")
+            for kind in ("strategy", "status", "custom_in", "custom_out")
         },
     }.get(step, set())
     context["carry"] = [

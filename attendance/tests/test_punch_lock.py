@@ -51,6 +51,51 @@ class LockTests(PunchFixBase):
         self.left.refresh_from_db()
         self.assertEqual(self.left.punch_time, at(17))
 
+    def test_the_editor_does_not_save_a_day_in_conflict(self):
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(
+            attendance_validated=False, punch_locked=False
+        )
+        self.login(self.manager_user)
+        url = reverse("attendance-regularize", args=[record.pk])
+        ops = [
+            {"op": "add", "code": PunchLog.OUT, "time": iso(18)}
+        ]  # a second check out with no check in before it
+        page = self.client.post(
+            url, {"action": "batch", "ops": json.dumps(ops)}, HTTP_HX_REQUEST="true"
+        )
+        self.assertFalse(PunchLog.objects.filter(punch_time=at(18)).exists())
+        self.assertFalse(Attendance.objects.get(pk=record.pk).punch_locked)
+        from django.contrib.messages import get_messages
+
+        self.assertIn(
+            "Still Conflict", " ".join(str(m) for m in get_messages(page.wsgi_request))
+        )
+
+    def test_a_day_settled_by_hand_leaves_the_resolve_conflict_list(self):
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(
+            attendance_validated=False, punch_locked=False
+        )
+        self.login(self.manager_user)
+        listed = lambda: record.pk in [
+            a.pk
+            for a in self.client.get(
+                reverse("validate-attendance-tab"),
+                {"default_filter": "on"},
+                HTTP_HX_REQUEST="true",
+            ).context["queryset"]
+        ]  # noqa: E731
+        self.assertTrue(listed())
+        Attendance.objects.filter(pk=record.pk).update(
+            attendance_validated=True, punch_locked=True
+        )
+        self.assertFalse(listed())
+        Attendance.objects.filter(pk=record.pk).update(
+            attendance_validated=False
+        )  # waiting for review after an assumed time
+        self.assertTrue(listed())
+
     def test_an_approved_request_is_the_way_into_a_locked_day_and_locks_it_again(self):
         record = self.day_attendance()
         Attendance.objects.filter(pk=record.pk).update(punch_locked=True)

@@ -1,4 +1,4 @@
-"""The Resolve Conflict tab: conflicts first, then open days, the last 7 days by default, a warning instead of Validate."""
+"""The Resolve Conflict tab: conflicts first, then open days, every open day whatever its age, a warning instead of Validate."""
 
 from datetime import date, time, timedelta
 
@@ -50,7 +50,7 @@ class ResolveConflictTabTests(LegacyBase):
         order = [a.employee_id_id for a in self.tab().context["queryset"]]
         self.assertEqual(order, [self.clash.pk, self.open.pk, self.fine.pk])
 
-    def test_the_tab_opens_on_the_last_seven_days(self):
+    def test_the_tab_lists_every_open_day_whatever_its_age(self):
         old = make_employee(company=self.acme, email="tab-old@test.horilla")
         Attendance.objects.create(
             employee_id=old,
@@ -58,11 +58,13 @@ class ResolveConflictTabTests(LegacyBase):
             attendance_clock_in=time(9, 0),
             minimum_hour="08:00",
         )
-        self.assertNotIn(
-            old.pk, [a.employee_id_id for a in self.tab().context["queryset"]]
-        )
-        wide = self.tab(attendance_date__gte=(TODAY - timedelta(days=30)).isoformat())
-        self.assertIn(old.pk, [a.employee_id_id for a in wide.context["queryset"]])
+        for params in ({}, {"default_filter": "on"}):
+            self.assertIn(
+                old.pk,
+                [a.employee_id_id for a in self.tab(**params).context["queryset"]],
+            )
+        narrow = self.tab(attendance_date__gte=(TODAY - timedelta(days=6)).isoformat())
+        self.assertNotIn(old.pk, [a.employee_id_id for a in narrow.context["queryset"]])
         cleared = self.tab(attendance_date__gte="", attendance_date__lte="")
         self.assertIn(old.pk, [a.employee_id_id for a in cleared.context["queryset"]])
 
@@ -77,8 +79,8 @@ class ResolveConflictTabTests(LegacyBase):
             page, "Still Open, Nothing To Validate Until It Has A Check Out", count=1
         )  # only the open day, not the finished one
 
-    def test_the_filter_dates_open_on_the_last_seven_days(self):
+    def test_the_filter_dates_open_empty(self):
         nav = self.client.get(
             reverse("validate-attendance-nav"), HTTP_HX_REQUEST="true"
         )
-        self.assertContains(nav, (TODAY - timedelta(days=6)).isoformat())
+        self.assertNotContains(nav, (TODAY - timedelta(days=6)).isoformat())

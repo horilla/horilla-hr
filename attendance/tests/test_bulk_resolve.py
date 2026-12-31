@@ -255,6 +255,35 @@ class ApplyTests(BulkBase):
         self.assertEqual(PunchLog.objects.filter(employee_id=self.worker).count(), 3)
         self.assertTrue(PunchBulkRun.objects.get(token=token).undone)
 
+    def test_keep_as_it_is_leaves_the_status_to_the_worked_hours(self):
+        from attendance.models import WorkRecords
+
+        full = self.day(
+            (0, 9, 0), (0, 9, 2), (1, 17, 0)
+        )  # eight hours against a minimum of eight
+        Attendance.objects.filter(pk=full.pk).update(minimum_hour="08:00")
+        self.run_rows(full)
+        self.assertFalse(
+            AttendanceConflictResolution.objects.filter(
+                employee_id=self.worker, date=DAY
+            ).exists()
+        )
+        self.assertEqual(
+            WorkRecords.objects.get(employee_id=self.worker, date=DAY).work_record_type,
+            "FDP",
+        )
+        PunchLog.objects.all().delete()
+        Attendance.objects.filter(employee_id=self.worker).delete()
+        short = self.day(
+            (0, 9, 0), (0, 9, 2), (1, 10, 0)
+        )  # one hour: less than half the minimum
+        Attendance.objects.filter(pk=short.pk).update(minimum_hour="08:00")
+        self.run_rows(short)
+        self.assertEqual(
+            WorkRecords.objects.get(employee_id=self.worker, date=DAY).work_record_type,
+            "ABS",
+        )
+
     def test_a_resolved_day_is_locked_against_later_device_punches_and_undo_unlocks_it(
         self,
     ):
@@ -290,6 +319,203 @@ class ApplyTests(BulkBase):
             options,
         )
         self.assertEqual((done, len(skipped)), ([], 1))
+
+
+class EdgeTests(BulkBase):
+    def test_the_first_in_and_last_out_fix_cuts_the_breaks_from_a_fixed_day(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 12, 0), (0, 13, 0), (1, 17, 0))
+        plain = self.row(attendance)
+        self.assertEqual(plain["after"], "09:00 In · 12:00 Out · 13:00 In · 17:00 Out")
+        cut = self.row(attendance, strategy_duplicate="edge")
+        self.assertEqual(
+            (cut["after"], cut["edge"], cut["removed"]),
+            ("09:00 In · 17:00 Out", True, 2),
+        )
+
+    def test_it_keeps_a_time_that_has_to_be_assumed(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        row = self.row(attendance, strategy_missed_out="edge")
+        self.assertEqual(row["after"], "09:00 In · 18:00 Out")
+        self.assertEqual(len(row["assumed"]), 1)
+
+    def test_it_is_one_of_the_fixes_and_never_the_default(self):
+        self.assertEqual(engine.Options({}).strategy["duplicate"], "merge")
+        self.assertEqual(
+            engine.Options({"strategy_duplicate": "edge"}).carry()[
+                "strategy_duplicate"
+            ],
+            "edge",
+        )
+
+
+class CustomTests(BulkBase):
+    def test_typed_times_replace_the_punches_of_the_day(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        row = self.row(
+            attendance,
+            strategy_missed_out="custom",
+            custom_in_missed_out="09:30",
+            custom_out_missed_out="17:45",
+        )
+        self.assertEqual(
+            (row["ok"], row["after"], row["assumed"]),
+            (True, "09:30 In · 17:45 Out", []),
+        )
+
+    def test_a_blank_side_keeps_the_days_own_punch(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        row = self.row(
+            attendance, strategy_missed_out="custom", custom_out_missed_out="18:30"
+        )
+        self.assertEqual(row["after"], "09:00 In · 18:30 Out")
+
+    def test_it_refuses_what_cannot_be_drawn(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        backwards = self.row(
+            attendance, strategy_missed_out="custom", custom_out_missed_out="08:00"
+        )
+        self.assertEqual(
+            (backwards["ok"], backwards["reason"]),
+            (False, "The Check Out Must Be After The Check In"),
+        )
+        empty = self.row(attendance, strategy_missed_out="custom")
+        self.assertFalse(empty["ok"])
+
+    def test_it_is_carried_to_the_next_step(self):
+        options = engine.Options(
+            {
+                "strategy_duplicate": "custom",
+                "custom_in_duplicate": "08:15",
+                "custom_out_duplicate": "nonsense",
+            }
+        )
+        self.assertEqual(options.strategy["duplicate"], "custom")
+        self.assertEqual(options.custom["duplicate"][1], None)
+        self.assertEqual(options.carry()["custom_in_duplicate"], "08:15")
+        self.assertNotIn("custom_out_duplicate", options.carry())
+
+    def test_the_review_waits_until_the_times_of_a_custom_fix_are_typed(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        self.login(self.admin)
+        data = {
+            "step": "preview",
+            "ids": json.dumps([attendance.pk]),
+            "use_touched": "1",
+            "use_missed_out": "1",
+            "strategy_missed_out": "custom",
+        }
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"), data, HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(
+            (page.context["step"], page.context["step_index"]), ("rules", 2)
+        )
+        self.assertContains(page, "Type At Least One Time To Continue")
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"),
+            {**data, "custom_out_missed_out": "18:00"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(page.context["step"], "preview")
+
+    def test_the_rules_step_offers_the_times(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        self.login(self.admin)
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"),
+            {
+                "step": "rules",
+                "ids": json.dumps([attendance.pk]),
+                "use_touched": "1",
+                "use_missed_out": "1",
+                "strategy_missed_out": "custom",
+                "custom_in_missed_out": "09:10",
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(page, "Set The Times Yourself")
+        self.assertContains(page, 'name="custom_in_missed_out" value="09:10"')
+
+
+class DragTests(BulkBase):
+    def test_the_first_in_and_the_last_out_can_be_moved_on_the_planned_day(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
+        edit = {
+            "in": datetime.combine(DAY, time(8, 45)),
+            "out": datetime.combine(DAY, time(17, 30)),
+        }
+        row = engine.plan(
+            attendance,
+            engine.Options({"use_touched": "1", "use_duplicate": "1"}),
+            edit=edit,
+        )
+        self.assertEqual((row["ok"], row["after"]), (True, "08:45 In · 17:30 Out"))
+        plain = engine.plan(
+            attendance, engine.Options({"use_touched": "1", "use_duplicate": "1"})
+        )
+        self.assertEqual(
+            (plain["grip"]["front"], plain["grip"]["back"]),
+            ("%sT09:00:00" % DAY.isoformat(), "%sT17:00:00" % DAY.isoformat()),
+        )
+
+    def test_an_assumed_time_that_is_moved_is_the_reviewers_own(self):
+        attendance = self.day((0, 9, 0))
+        options = engine.Options({"use_touched": "1", "use_missed_out": "1"})
+        assert engine.plan(attendance, options)["assumed"]
+        row = engine.plan(
+            attendance, options, edit={"out": datetime.combine(DAY, time(17, 0))}
+        )
+        self.assertEqual(
+            (row["after"], row["assumed"], row["count"][0]),
+            ("09:00 In · 17:00 Out", [], "full_present"),
+        )
+
+    def test_a_move_that_crosses_the_other_end_is_refused(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
+        row = engine.plan(
+            attendance,
+            engine.Options({"use_touched": "1", "use_duplicate": "1"}),
+            edit={"in": datetime.combine(DAY, time(18, 0))},
+        )
+        self.assertFalse(row["ok"])
+
+    def test_the_day_shows_how_it_will_count(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
+        row = engine.plan(
+            attendance,
+            engine.Options(
+                {"use_touched": "1", "use_duplicate": "1", "status_duplicate": "absent"}
+            ),
+        )
+        self.assertEqual(row["count"], ("absent", "A"))
+        row = engine.plan(
+            attendance, engine.Options({"use_touched": "1", "use_duplicate": "1"})
+        )
+        self.assertEqual(row["count"][1], "P")
+
+    def test_a_day_worked_past_half_but_short_counts_as_half_absent(self):
+        attendance = self.day((0, 12, 25), (0, 12, 27), (1, 17, 51))
+        row = engine.plan(
+            attendance, engine.Options({"use_touched": "1", "use_duplicate": "1"})
+        )
+        self.assertEqual(row["count"], ("half_absent", "HA"))
+
+    def test_a_run_applies_the_moved_ends(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
+        options = engine.Options({"use_touched": "1", "use_duplicate": "1"})
+        row = engine.plan(attendance, options)
+        edits = {attendance.pk: {"out": datetime.combine(DAY, time(17, 45))}}
+        engine.run(
+            mock.Mock(user=self.admin),
+            [attendance],
+            {attendance.pk},
+            {attendance.pk: row["fp"]},
+            options,
+            edits=edits,
+        )
+        self.assertEqual(
+            Attendance.objects.get(pk=attendance.pk).attendance_clock_out, time(17, 45)
+        )
 
 
 class SharedScaleTests(BulkBase):
@@ -339,7 +565,8 @@ class DialogTests(BulkBase):
             use_duplicate="1",
             status_duplicate="rule",
         )
-        self.assertContains(page, "09:00 In · 17:00 Out")
+        self.assertEqual(page.context["ready"][0]["after"], "09:00 In · 17:00 Out")
+        self.assertContains(page, "brz-grip")
         self.assertContains(page, "Present")
         fp = page.context["ready"][0]["fp"]
         page = self.post(
@@ -352,6 +579,36 @@ class DialogTests(BulkBase):
         )
         self.assertEqual(len(page.context["done"]), 1)
         self.assertContains(page, "Undo This Run")
+
+    def test_the_totals_account_for_the_days_one_run_does_not_take(self):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
+        self.login(self.admin)
+        ids = [attendance.pk] + list(range(900000, 900000 + engine.MAX_ROWS + 5))
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"),
+            {"step": "review", "ids": json.dumps(ids)},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(page.context["held"], 6)
+        self.assertContains(page, "Left For The Next Run")
+
+    def test_the_rules_step_offers_the_option_and_the_review_groups_the_days_by_problem(
+        self,
+    ):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 12, 0), (0, 13, 0), (1, 17, 0))
+        page = self.post("rules", attendance, use_touched="1", use_duplicate="1")
+        self.assertContains(page, "Only Keep The First In And The Last Out")
+        page = self.post(
+            "preview",
+            attendance,
+            use_touched="1",
+            use_duplicate="1",
+            strategy_duplicate="edge",
+        )
+        self.assertContains(page, "brz-group")
+        self.assertContains(page, "Removes 2 Punches")
+        self.assertEqual(page.context["sections"][0]["case"], "duplicate")
+        self.assertEqual(page.context["removed"], 2)
 
     def test_a_run_in_progress_shows_how_far_it_has_got(self):
         attendance = self.day((0, 9, 0))

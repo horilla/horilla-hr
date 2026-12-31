@@ -430,6 +430,9 @@ class ValidateAttendanceNav(_AttendanceTabNavBase):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self.filter_instance = (
+            AttendanceFilters()
+        )  # every open conflict, no preset dates
         self.search_url = reverse("validate-attendance-tab")
         self.search_swap_target = "#validateListContainer"
         self.actions = _attendance_nav_common_actions(
@@ -556,6 +559,8 @@ class ValidateAttendancesList(LastWeekDefault, AttendancesListView):
     validate tab
     """
 
+    last_week_default = False  # an open conflict stays listed however old it is, so the count never jumps
+
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.search_url = reverse("validate-attendance-tab")
@@ -568,7 +573,9 @@ class ValidateAttendancesList(LastWeekDefault, AttendancesListView):
             self.queryset = self.queryset.filter(
                 Q(attendance_validated=False) | Q(attendance_clock_out__isnull=True),
                 employee_id__is_active=True,
-            )
+            ).exclude(
+                punch_locked=True, attendance_validated=True
+            )  # a day settled by hand or by a request is done
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
             )

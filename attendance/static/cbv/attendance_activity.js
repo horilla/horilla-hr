@@ -470,6 +470,16 @@ function otBulkValidateTabAttendance(dataReqValue) {
     }
 }
 
+// The tabs open on the last 7 days. A request from the filter form that does not carry the first-load flag is the
+// person filtering or clearing the dates, so from then on a refresh must not bring the 7 day default back.
+var attendanceDatesChosen = false;
+document.addEventListener("htmx:configRequest", function (event) {
+    var element = event.detail && event.detail.elt;
+    if (element && element.closest && element.closest("#filterForm") && !("default_filter" in event.detail.parameters)) {
+        attendanceDatesChosen = true;
+    }
+});
+
 function attendanceTabReloadUrl() {
     var url = "/attendance/attendances-tab-view/";
     // Each tab now carries its own independent Nav (its own #filterForm),
@@ -481,6 +491,10 @@ function attendanceTabReloadUrl() {
     var form = (activeTab && activeTab.querySelector("#filterForm")) || document.getElementById("filterForm");
     if (form && typeof jQuery !== "undefined") {
         var params = jQuery(form).serialize();
+        // a refresh after an action (validate, bulk resolve, delete) keeps the list on the last 7 days it opened on
+        if (params && !attendanceDatesChosen && params.indexOf("default_filter=") === -1) {
+            params += "&default_filter=on";
+        }
         if (params) {
             url = "/attendance/attendances-tab-view/?" + params;
         }

@@ -1915,6 +1915,15 @@ def attendance_regularize(request, pk):
     try:
         focus = int(request.POST.get("focus") or 0)
         ops = json.loads(request.POST.get("ops", "[]"))
+        from attendance.methods.punch_fix_summary import summarize
+
+        if summarize(employee, day, ops)[
+            "conflicts"
+        ]:  # a day settled by hand is never saved in conflict
+            messages.error(
+                request, _("The Punches Still Conflict, Resolve Them Before Saving.")
+            )
+            return _punch_timeline(request, employee, day, 0, attendance=attendance)
         applied = _apply_punch_batch(request, employee, ops, trusted=True)
     except PermissionError:
         return HttpResponse(status=403)

@@ -1,6 +1,7 @@
-{# One day as a bar: the shift behind it, work in green, a check in with no check out, a stray punch and an assumed time as dots. #}
-<div class="brz-bar">
+{% load i18n %}{# One day as a bar: the shift behind it, work in green, a check in with no check out, a stray punch and an assumed time as dots. #}
+<div class="brz-bar{% if grip %} brz-bar--move{% endif %}">
     {% if bars.shift %}<i class="brz-shift" style="left:{{ bars.shift.l }}%;width:{{ bars.shift.w }}%"></i>{% endif %}
     {% for s in side.spans %}<i class="brz-work" style="left:{{ s.l }}%;width:{{ s.w }}%"></i>{% endfor %}
     {% for d in side.dots %}<i class="brz-dot brz-dot--{{ d.kind }}" style="left:{{ d.l }}%"></i>{% endfor %}
+    {% if grip %}<b class="brz-grip" data-f="front" title="{% trans 'Drag To Change The Check In' %}" style="left:{{ grip.front_at }}%"></b><b class="brz-grip" data-f="back" title="{% trans 'Drag To Change The Check Out' %}" style="left:{{ grip.back_at }}%"></b>{% endif %}
 </div>

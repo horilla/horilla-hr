@@ -31,7 +31,7 @@
     .brz .brz-ask { font-size: 1.05rem !important; }
     .brz .brz-pill { font-weight: 600; }
 
-    .brz-body { padding: 1rem 1.3rem; overflow-y: auto; min-height: 0; background: #fff; }
+    .brz-body { padding: 1rem 1.3rem; overflow-y: auto; overscroll-behavior: contain; min-height: 0; background: #fff; }
     .brz-foot { display: flex; align-items: center; gap: .6rem; padding: .8rem 1.3rem; border-top: 1px solid #ececf0; background: #fff; }
     .brz-foot .brz-gap { margin-left: auto; }
     .brz-ask { margin: 0 0 .15rem; font-size: 1.05rem; font-weight: 700; color: #101828; }
@@ -56,20 +56,22 @@
     /* a problem: a ticket with an accent edge, the days drawn inside */
     .brz-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .8rem; align-items: start; margin-bottom: .8rem; }
     @media (max-width: 900px) { .brz-grid { grid-template-columns: 1fr; } }
-    .brz-sec { position: relative; margin-bottom: 0; min-width: 0; border: 1px solid #eaecf0; border-left: 4px solid #d0d5dd; border-radius: 12px; background: #fff; overflow: hidden; }
-    .brz-sec:has(.brz-switch input:checked) { border-left-color: var(--primary-600, #e54f38); }
-    .brz-sec--lock { border-left-color: #2e90fa; background: #f8fbff; }
+    /* the theme colour marks whatever is switched on; a switched off problem stays neutral, a protected one slate */
+    [class*="brz-c-"] { --c: var(--primary-600, #e54f38); --cbg: var(--primary-100, #fff1ee); }
+    .brz-c-live { --c: #475467; --cbg: #f2f4f7; }
+    .brz-sec { position: relative; margin-bottom: 0; min-width: 0; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .brz-sec:has(.brz-switch input:checked) { border-color: var(--c, var(--primary-600, #e54f38)); }
+    .brz-sec--lock { background: #f8fbff; }
     .brz-sec-top { display: flex; align-items: flex-start; gap: .7rem; padding: .7rem .9rem; border-bottom: 1px solid #eaecf0; }
-    .brz-case-ico { width: 38px; height: 38px; flex-shrink: 0; border-radius: 11px; display: grid; place-items: center; font-size: 19px; background: #f2f4f7; color: #475467; }
-    .brz-sec:has(.brz-switch input:checked) .brz-case-ico { background: color-mix(in srgb, var(--primary-600, #e54f38) 12%, #fff); color: var(--primary-600, #e54f38); }
-    .brz-sec--lock .brz-case-ico { background: #e1effb; color: #1d63b8; }
+    .brz-case-ico { width: 40px; height: 40px; flex-shrink: 0; border-radius: 12px; display: grid; place-items: center; font-size: 21px; background: #f2f4f7; color: #667085; box-shadow: inset 0 0 0 1px #eaecf0; transition: background .15s, color .15s, box-shadow .15s; }
+    .brz-sec:has(.brz-switch input:checked) .brz-case-ico, .brz-sec--lock .brz-case-ico, .brz-case-ico--on, .brz-fix-head .brz-case-ico { background: var(--c); color: #fff; box-shadow: 0 5px 12px -3px color-mix(in srgb, var(--c) 60%, transparent); }
     .brz-sec h4 { margin: 0; font-size: .95rem; color: #101828; display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
     .brz-sec p { margin: .2rem 0 0; font-size: .78rem; color: #667085; }
     .brz-switch { position: relative; margin-left: auto; flex-shrink: 0; width: 38px; height: 22px; }
     .brz-switch input { position: absolute; inset: 0; opacity: 0; cursor: pointer; margin: 0; z-index: 1; }
     .brz-switch i { position: absolute; inset: 0; border-radius: 999px; background: #d0d5dd; transition: background .15s; }
     .brz-switch i::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(16,24,40,.25); transition: transform .15s; }
-    .brz-switch input:checked + i { background: var(--primary-600, #e54f38); }
+    .brz-switch input:checked + i { background: var(--c, var(--primary-600, #e54f38)); }
     .brz-switch input:checked + i::after { transform: translateX(16px); }
     .brz-strips { padding: .6rem .8rem .7rem; display: grid; gap: .3rem; }
     .brz-strip { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem .6rem; align-items: center; padding: .35rem .6rem .45rem; border-radius: 8px; background: #f9fafb; }
@@ -100,7 +102,7 @@
     .brz-work { position: absolute; top: 3px; bottom: 3px; background: #12b76a; border-radius: 5px; }
     .brz-dot { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #d0d5dd; }
     .brz-dot--open { background: #2e90fa; } .brz-dot--stray { background: #f04438; } .brz-dot--added { background: #f79009; }
-    .brz-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0 0 .8rem; font-size: .72rem; color: #667085; }
+    .brz-legend { display: flex; flex-wrap: wrap; gap: .3rem 1rem; margin: 0 0 .6rem; font-size: .72rem; color: #667085; }
     .brz-legend i { display: inline-block; vertical-align: middle; margin-right: .3rem; }
     .brz-legend .a { width: 18px; height: 8px; background: #12b76a; border-radius: 4px; }
     .brz-legend .b { width: 18px; height: 8px; background: #e1effb; border-radius: 4px; }
@@ -109,21 +111,23 @@
 
     /* the fix: now above each way of fixing, on one shared scale so they compare at a glance */
     .brz-fix { margin-bottom: .9rem; border: 1px solid #eaecf0; border-radius: 14px; background: #fff; overflow: hidden; }
-    .brz-fix-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .65rem 1rem; background: linear-gradient(90deg, #fff7f5, #fff); border-bottom: 1px solid #f2e4e0; }
+    .brz-fix-head { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .65rem 1rem; background: linear-gradient(90deg, var(--cbg, #fff7f5), #fff 70%); border-bottom: 1px solid color-mix(in srgb, var(--c, #e54f38) 18%, #fff); }
+    .brz-fix { border-top: 3px solid var(--c, #eaecf0); }
     .brz-fix-head h4 { margin: 0; font-size: .95rem; color: #101828; }
     .brz-fix-eg { margin-left: auto; font-size: .74rem; color: #667085; }
     .brz-fix-eg b { color: #344054; }
     .brz-cmp { padding: .7rem 1rem .4rem; display: grid; gap: .35rem; }
-    .brz-cmp-row { display: grid; grid-template-columns: 17rem 1fr 13.5rem; gap: .8rem; align-items: center; padding: .4rem .6rem; border-radius: 10px; margin: 0; }
+    .brz-cmp-row { display: grid; grid-template-columns: 19.5rem 1fr 13rem; gap: .8rem; align-items: center; padding: .4rem .6rem; border-radius: 10px; margin: 0; }
     .brz-cmp-row--now { background: #f9fafb; }
     .brz-cmp-row--now .brz-cmp-name em { font-style: normal; font-weight: 700; font-size: .74rem; color: #667085; text-transform: uppercase; letter-spacing: .04em; }
     .brz-cmp-pick { border: 1.5px solid #eaecf0; cursor: pointer; background: #fff; }
     .brz-cmp-pick:hover { border-color: #cfd2da; }
-    .brz-cmp-pick:has(input:checked) { border-color: var(--primary-600, #e54f38); background: color-mix(in srgb, var(--primary-600, #e54f38) 4%, #fff); }
+    .brz-cmp-pick:has(input:checked) { border-color: var(--c, var(--primary-600, #e54f38)); background: color-mix(in srgb, var(--c, var(--primary-600, #e54f38)) 6%, #fff); }
     .brz-cmp-name { display: flex; align-items: center; gap: .6rem; min-width: 0; }
-    .brz-cmp-name input { position: absolute; opacity: 0; }
+    .brz-cmp-pick { position: relative; }
+    .brz-cmp-name input[type="radio"] { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }  /* kept inside its own row: a hidden input far away would scroll the dialog when it is focused */
     .brz-radio { flex: 0 0 auto; width: 16px; height: 16px; border: 2px solid #d0d5dd; border-radius: 50%; background: #fff; }
-    .brz-cmp-pick:has(input:checked) .brz-radio { border-color: var(--primary-600, #e54f38); background: radial-gradient(var(--primary-600, #e54f38) 45%, #fff 50%); }
+    .brz-cmp-pick:has(input:checked) .brz-radio { border-color: var(--c, var(--primary-600, #e54f38)); background: radial-gradient(var(--c, var(--primary-600, #e54f38)) 45%, #fff 50%); }
     .brz-cmp-name b { display: block; font-size: .82rem; color: #101828; line-height: 1.2; }
     .brz-cmp-name small { display: block; font-size: .7rem; color: #667085; line-height: 1.25; margin-top: .1rem; }
     .brz-cmp-txt { font-size: .72rem; color: #475467; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -133,16 +137,28 @@
     .brz-axis2 { position: relative; height: 12px; font-size: .62rem; color: #98a2b3; }
     .brz-axis2 span { position: absolute; transform: translateX(-50%); }
     .brz-fix-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; padding: .6rem 1rem .8rem; border-top: 1px dashed #eaecf0; margin-top: .3rem; }
-    .brz-fix-q { display: flex; align-items: center; gap: .4rem; font-size: .76rem; font-weight: 700; color: #475467; }
-    .brz-fix-q ion-icon { font-size: 16px; color: #98a2b3; }
-    .brz-opts { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 12px; background: #f2f4f7; }
-    .brz-opt { position: relative; cursor: pointer; margin: 0; }
-    .brz-opt input { position: absolute; opacity: 0; }
-    .brz-opt span { display: flex; flex-wrap: wrap; align-items: center; column-gap: .4rem; padding: .3rem .55rem; border-radius: 9px; font-size: .76rem; font-weight: 600; color: #475467; }
-    .brz-opt i { width: 8px; height: 8px; border-radius: 50%; background: #d0d5dd; }
-    .brz-opt--ok i { background: #12b76a; } .brz-opt--warn i { background: #f79009; } .brz-opt--bad i { background: #f04438; } .brz-opt--info i { background: #2e90fa; }
-    .brz-opt small { flex-basis: 100%; padding-left: calc(8px + .4rem); font-size: .64rem; font-weight: 500; color: #98a2b3; line-height: 1.1; }
-    .brz-opt:has(input:checked) span { background: #fff; color: #101828; box-shadow: 0 1px 3px rgba(16,24,40,.18); }
+    .brz-count { flex: 1 1 100%; padding: .7rem .8rem .8rem; border: 1px dashed #d0d5dd; border-radius: 12px; background: #fcfcfd; }
+    .brz-count-head { display: flex; align-items: center; gap: .45rem; margin-bottom: .6rem; font-size: .8rem; font-weight: 700; color: #101828; }
+    .brz-count-head ion-icon { font-size: 16px; color: #98a2b3; }
+    .brz-count-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+    @media (max-width: 700px) { .brz-count-opts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .brz-count-opt { position: relative; margin: 0; cursor: pointer; }
+    .brz-count-opt input { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .brz-count-opt > span { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: .55rem; align-items: center; height: 100%; padding: .45rem .7rem; border: 1px solid #e4e7ec; border-radius: 10px; background: #fff; transition: border-color .12s, background .12s; }
+    .brz-count-opt:hover > span { border-color: #cfd2da; }
+    .brz-count-opt em { grid-row: 1 / 3; }
+    /* the chips are the ones the day-wise summary draws, so a choice looks like the day it makes */
+    .brz-day-chip { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 8px; font-style: normal; font-size: .66rem; font-weight: 700; line-height: 1; color: #1f2937; }
+    .brz-day-chip ion-icon { font-size: 16px; }
+    .brz-day-chip--keep { background: #f2f4f7; color: #667085; box-shadow: inset 0 0 0 1px #e4e7ec; }
+    .brz-day-chip--full_present { background: #86efac; color: #14532d; }
+    .brz-day-chip--half_present { background: linear-gradient(to bottom right, #86efac 50%, #93c5fd 50%); }
+    .brz-day-chip--half_absent { background: linear-gradient(to bottom right, #fca5a5 50%, #86efac 50%); }
+    .brz-day-chip--absent { background: #fca5a5; color: #7f1d1d; }
+    .brz-day-chip--rule { background: linear-gradient(to bottom right, #86efac 50%, #fca5a5 50%); }
+    .brz-count-opt b { font-size: .78rem; color: #101828; line-height: 1.2; }
+    .brz-count-opt small { grid-column: 2; font-size: .66rem; color: #98a2b3; line-height: 1.2; }
+    .brz-count-opt:has(input:checked) > span { border-color: var(--primary-600, #e54f38); background: var(--primary-100, #fff1ee); box-shadow: 0 0 0 1px var(--primary-600, #e54f38); }
     .brz-rule { display: none; margin-top: .2rem; padding: 1rem; border: 1px solid #d6e6f7; border-radius: 14px; background: #f8fbff; }
     .brz-body:has(input[value=rule]:checked) .brz-rule { display: block; }
     .brz-rule h4 { margin: 0 0 .5rem; font-size: .9rem; color: #101828; }
@@ -168,21 +184,103 @@
     .brz-working p { margin: .2rem 0 0; color: #667085; }
 
     /* the check: one row per day, now above after */
-    .brz-tools { display: flex; align-items: center; gap: .6rem; margin-bottom: .6rem; }
     .brz-link { border: 0; background: none; color: var(--primary-600, #e54f38); font-weight: 600; font-size: .78rem; cursor: pointer; padding: 0; }
-    .brz-day { display: grid; grid-template-columns: 22px 1fr; gap: .2rem .7rem; margin-bottom: .55rem; padding: .75rem .9rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; }
+
+    /* the summary: how many, how the days will count, what changes */
+    .brz-sum { margin-bottom: .8rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .brz-sum-tiles { display: flex; flex-wrap: wrap; }
+    .brz-stat { flex: 1 1 110px; padding: .6rem .9rem; border-left: 1px solid #eaecf0; min-width: 0; }
+    .brz-stat:first-child { border-left: 0; flex-grow: 1.4; background: #f6fbf8; }
+    .brz-stat b { display: block; font-size: 1.2rem; line-height: 1.15; color: #101828; font-variant-numeric: tabular-nums; }
+    .brz-stat:first-child b { font-size: 1.6rem; color: #067647; }
+    .brz-stat span { display: block; font-size: .7rem; color: #667085; line-height: 1.25; }
+    .brz-stat.is-bad b { color: #b42318; }
+    .brz-sum-count { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .9rem; padding: .55rem .9rem; border-top: 1px solid #eaecf0; background: #fcfcfd; }
+    .brz-sum-count > em { font-style: normal; font-size: .72rem; font-weight: 700; color: #475467; }
+    .brz-sum-count .brz-spread { flex: 1 1 140px; }
+    .brz-sum-count .brz-spread-legend { margin: 0; }
+    .brz-spread { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: #eef0f3; gap: 2px; }
+    .brz-spread i { display: block; height: 100%; min-width: 6px; }
+    .brz-tone--ok { background: #12b76a; } .brz-tone--warn { background: #f79009; } .brz-tone--bad { background: #f04438; } .brz-tone--info { background: #2e90fa; } .brz-tone--none { background: #98a2b3; }
+    .brz-spread-legend { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: .72rem; color: #475467; }
+    .brz-spread-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: .35rem; }
+    .brz-spread-legend b { color: #101828; }
+
+    /* filters stay in view while the days scroll */
+    .brz-sticky { position: sticky; top: -1rem; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin: 0 -1.3rem .5rem; padding: .5rem 1.3rem; background: rgba(255,255,255,.96); backdrop-filter: blur(4px); border-bottom: 1px solid #eaecf0; }
+    .brz-chips { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .brz-chip { display: inline-flex; align-items: center; gap: .35rem; padding: .22rem .7rem; border: 1px solid #e4e7ec; border-radius: 999px; background: #fff; color: #475467; font-size: .75rem; font-weight: 600; cursor: pointer; }
+    .brz-times { grid-column: 2 / 4; display: flex; align-items: center; gap: .6rem; cursor: default; }
+    .brz-times > span { display: flex; align-items: center; gap: .4rem; font-size: .74rem; font-weight: 600; color: #475467; }
+    .brz-times > em { font-style: normal; font-size: .72rem; color: #98a2b3; margin-left: auto; }
+    .brz-times input { width: 7rem; border: 1px solid #d0d5dd; border-radius: 8px; padding: .15rem .4rem; font-size: .78rem; background: #fff; color: #101828; }
+    .brz-fix.is-missing .brz-times input { border-color: #f04438; background: #fffbfa; }
+    .brz-fix.is-missing .brz-times-note { color: #b42318; font-weight: 600; }
+    .brz-times input:focus { outline: none; border-color: var(--primary-600, #e54f38); }
+    .brz-chip i { width: 8px; height: 8px; border-radius: 50%; background: var(--c, #98a2b3); }
+    .brz-chip b { font-weight: 700; opacity: .65; }
+    .brz-chip:hover { border-color: #cfd2da; }
+    .brz-chip.is-on { background: #101828; border-color: #101828; color: #fff; }
+    .brz-search { position: relative; display: flex; align-items: center; flex: 0 1 15rem; margin: 0 0 0 auto; }
+    .brz-search ion-icon { position: absolute; left: .65rem; font-size: 15px; color: #98a2b3; pointer-events: none; }
+    .brz .brz-search input { width: 100%; height: 2rem; padding: 0 .7rem 0 2rem !important; border: 1px solid #d0d5dd !important; border-radius: 10px !important; background: #fff !important; font-size: .78rem; color: #101828; box-shadow: none !important; outline: none !important; transition: border-color .12s, box-shadow .12s; }
+    .brz .brz-search input::placeholder { color: #98a2b3; }
+    .brz .brz-search input:focus { border-color: var(--primary-600, #e54f38) !important; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary-600, #e54f38) 14%, #fff) !important; }
+    .brz-none { text-align: center; color: #98a2b3; padding: 1rem 0; }
+
+    /* the days of one problem, two to a row */
+    .brz-group { margin-bottom: .8rem; border: 1px solid #eaecf0; border-radius: 14px; background: #fff; }
+    .brz-group[hidden] { display: none; }
+    .brz-group-head { display: flex; align-items: center; gap: .6rem; padding: .6rem .9rem; cursor: pointer; list-style: none; border-radius: 14px; background: linear-gradient(90deg, var(--cbg), #fff 70%); }
+    .brz-group-head::-webkit-details-marker { display: none; }
+    .brz-group[open] > .brz-group-head { border-bottom: 1px solid color-mix(in srgb, var(--c) 18%, #fff); border-radius: 14px 14px 0 0; }
+    .brz-group-head b { font-size: .95rem; color: #101828; }
+    .brz-gtick { display: inline-flex; align-items: center; gap: .35rem; margin: 0 0 0 auto; font-size: .74rem; font-weight: 600; color: #475467; cursor: pointer; }
+    .brz-gtick input { width: 15px; height: 15px; accent-color: var(--c); }
+    .brz-chev { color: #98a2b3; transition: transform .15s; }
+    .brz-group[open] .brz-chev { transform: rotate(180deg); }
+    .brz-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; padding: .7rem; }
+    @media (max-width: 900px) { .brz-days { grid-template-columns: 1fr; } }
+    .brz-day { min-width: 0; margin: 0; padding: .6rem .7rem .65rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; transition: border-color .12s, opacity .12s; }
+    .brz-day[hidden] { display: none; }
+    .brz-day:has(.brz-pick:checked) { border-color: color-mix(in srgb, var(--c) 50%, #fff); }
     .brz-day:has(.brz-pick:not(:checked)) { opacity: .55; background: #f9fafb; }
-    .brz-day input[type=checkbox] { width: 16px; height: 16px; margin-top: .2rem; accent-color: var(--primary-600, #e54f38); }
-    .brz-who { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; }
-    .brz-who img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; }
-    .brz-who strong { color: #101828; font-size: .86rem; }
-    .brz-who small { color: #667085; }
-    .brz-line2 { display: grid; grid-template-columns: 3.4rem 1fr 14rem; align-items: center; gap: .6rem; margin-top: .4rem; }
-    .brz-line2 > em { font-style: normal; font-size: .72rem; font-weight: 700; color: #98a2b3; }
-    .brz-line2 > span { font-size: .72rem; color: #475467; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .brz-axis { position: relative; height: 12px; margin: .15rem 14.6rem 0 4rem; font-size: .62rem; color: #98a2b3; }
+    .brz-day-top { display: flex; align-items: center; gap: .55rem; margin: 0; cursor: pointer; }
+    .brz-day-top input { width: 16px; height: 16px; flex-shrink: 0; accent-color: var(--c); }
+    .brz-day-top img { width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; object-fit: cover; }
+    .brz-day-who { min-width: 0; line-height: 1.2; }
+    .brz-day-who strong { display: block; font-size: .82rem; font-weight: 500; color: #101828; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brz-day-who small { display: block; font-size: .68rem; color: #98a2b3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .brz-day-top .brz-pill { margin-left: auto; }
+    .brz-lane { display: grid; grid-template-columns: 2.5rem 1fr; align-items: center; gap: .4rem; margin-top: .4rem; }
+    .brz-lane > em { font-style: normal; font-size: .62rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; }
+    .brz-axis { position: relative; height: 12px; margin: .1rem 0 0 2.9rem; font-size: .6rem; color: #98a2b3; }
     .brz-axis span { position: absolute; transform: translateX(-50%); }
-    .brz-foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin-top: .4rem; }
+    .brz-grip { position: absolute; top: 50%; z-index: 2; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: #667085; cursor: ew-resize; touch-action: none; }
+    .brz-grip:hover, .brz-grip.is-drag { background: #344054; }
+    .brz-bar--move .brz-work { cursor: grab; touch-action: none; }
+    .brz-bar--move .brz-work.is-drag { cursor: grabbing; }
+    .brz-undo { display: inline-flex; align-items: center; gap: .2rem; padding: .1rem .5rem; border: 1px solid #d0d5dd; border-radius: 999px; background: #fff; font-size: .7rem; font-weight: 600; color: #475467; cursor: pointer; }
+    .brz-undo:hover { background: #f9fafb; color: #101828; }
+    .brz-undo[hidden] { display: none; }
+    .brz-times-live { font-size: .7rem; font-weight: 600; color: #475467; font-variant-numeric: tabular-nums; }
+    .brz-foot-row .brz-count-chip { margin-left: auto; }
+    .brz-foot-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; margin-top: .4rem; }
+    .brz-foot-note { margin-left: .6rem; font-size: .76rem; color: #667085; }
+    .brz-left { margin-top: .8rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .brz-left-head { display: flex; align-items: center; gap: .5rem; padding: .6rem .9rem; background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: .85rem; font-weight: 700; color: #101828; }
+    .brz-left-head ion-icon { font-size: 1.1rem; color: #667085; }
+    .brz-left-row { display: grid; grid-template-columns: minmax(0, 1.3fr) auto minmax(0, 2fr); align-items: center; gap: .8rem; padding: .5rem .9rem; font-size: .78rem; border-top: 1px solid #f2f4f7; }
+    .brz-left-head + .brz-left-row { border-top: 0; }
+    .brz-left-who { font-weight: 600; color: #344054; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brz-left-day { color: #667085; white-space: nowrap; }
+    .brz-left-why { color: #b54708; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .brz-left-more { margin: 0; padding: .45rem .9rem; border-top: 1px solid #f2f4f7; font-size: .74rem; color: #98a2b3; }
+    .brz-left p { margin: 0; }
+    .brz-left--info { background: var(--primary-100, #fff1ee); border-color: color-mix(in srgb, var(--primary-600, #e54f38) 25%, #fff); }
+    .brz-left--info .brz-left-head { background: transparent; border: 0; padding-bottom: .1rem; }
+    .brz-left--info .brz-left-head ion-icon { color: var(--primary-600, #e54f38); }
+    .brz-left--info p { padding: 0 .9rem .7rem 2.45rem; font-size: .78rem; color: #475467; }
     .brz-box { padding: .8rem .95rem; border: 1px solid #eaecf0; border-radius: 12px; background: #f9fafb; margin-top: .8rem; }
     .brz-box h4 { margin: 0 0 .4rem; font-size: .84rem; color: #101828; }
     .brz-list { margin: .2rem 0 0; padding-left: 1.1rem; color: #667085; font-size: .78rem; }
@@ -197,16 +295,160 @@
     .brz-done p { margin: .35rem auto 0; max-width: 520px; color: #667085; }
 </style>
 <script>
+    // the two ends of a day's After line can be dragged: the first check in and the last check out, nothing in between
+    if (!window.brzGripReady) {
+        window.brzGripReady = true;
+        var drag = null;
+        var pad = function (n) { return (n < 10 ? '0' : '') + n; };
+        var parse = function (iso) { var m = iso.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) / 60000; };
+        var stamp = function (min) { var d = new Date(min * 60000); return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate()) + 'T' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()) + ':00'; };
+        var clock = function (min) { var d = new Date(min * 60000); return pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes()); };
+        var hms = function (sec) { sec = Math.max(0, Math.round(sec)); return pad(Math.floor(sec / 3600)) + ':' + pad(Math.floor(sec % 3600 / 60)) + ':' + pad(sec % 60); };
+        var recount = function (card) {
+            var d = card.dataset, chip = card.querySelector('.brz-count-chip');
+            if (!chip || d.waits === '1') { return; }
+            var need = +d.need, worked = +d.worked, kind = null;
+            if (d.mode === '') {
+                kind = !need || worked >= need ? 'full_present' : worked >= need / 2 ? 'half_absent' : 'absent';
+            } else if (d.mode === 'rule' && need) {
+                var counted = d.basis === 'span' ? (parse(d.back) - parse(d.front)) * 60 : worked, share = counted / need * 100;
+                kind = share >= +d.full ? 'full_present' : share >= +d.half ? 'half_present' : 'absent';
+            }
+            if (!kind) { return; }
+            chip.className = chip.className.replace(/brz-day-chip--\S+/, 'brz-day-chip--' + kind);
+            chip.textContent = {full_present: 'P', half_present: 'HD', half_absent: 'HA', absent: 'A'}[kind];
+        };
+        // one end of the After line to a new time; free skips the other end's limit (undo puts both back)
+        var setEnd = function (card, f, min, free) {
+            var d = card.dataset, bar = card.querySelectorAll('.brz-bar')[1], spans = bar.querySelectorAll('.brz-work');
+            var work = f === 'front' ? spans[0] : spans[spans.length - 1], grip = bar.querySelector('.brz-grip[data-f="' + f + '"]');
+            var base = parse(d.base), low = +d.low, width = +d.width, front = parse(d.front), back = parse(d.back);
+            var start = base + low * 60, end = base + (low + width) * 60, chip = card.querySelector('.brz-count-chip');
+            if (!card._orig) { card._orig = {sec: d.worked, worked: card.querySelector('[data-t="worked"]').textContent, chip: chip ? [chip.className, chip.innerHTML] : null}; }
+            if (f === 'front') { min = Math.min(Math.max(min, start), free ? end : Math.min(Math.ceil(parse(d.frontMax)) - 1, Math.ceil(back) - 1)); }
+            else { min = Math.max(Math.min(min, end), free ? start : Math.max(Math.floor(parse(d.backMin)) + 1, Math.floor(front) + 1)); }
+            var pct = Math.round((min - base - low * 60) / (width * 60) * 10000) / 100, at = parseFloat(grip.style.left);
+            var left = parseFloat(work.style.left), right = left + parseFloat(work.style.width);
+            grip.style.left = pct + '%';
+            if (f === 'front') { work.style.left = pct + '%'; work.style.width = Math.max(0, right - pct) + '%'; }
+            else { work.style.width = Math.max(0, pct - left) + '%'; }
+            bar.querySelectorAll('.brz-dot--added').forEach(function (dot) {  // an assumed time that is dragged becomes the reviewer's own
+                if (Math.abs(parseFloat(dot.style.left) - at) < 0.06) { dot.style.left = pct + '%'; d.waits = '0'; }
+            });
+            var moved = min - (f === 'front' ? front : back);
+            d[f] = stamp(min);
+            d.worked = +d.worked + (f === 'front' ? -moved : moved) * 60;
+            var id = card.querySelector('.brz-pick').value;
+            card.querySelector('[name="edit_' + (f === 'front' ? 'in' : 'out') + '_' + id + '"]').value = d[f] === d[f + '0'] ? '' : d[f];
+            card.querySelector('[data-t="' + f + '"]').textContent = clock(min);
+            card.querySelector('[data-t="worked"]').textContent = hms(+d.worked);
+            var undo = card.querySelector('.brz-undo');
+            if (undo) { undo.hidden = d.front === d.front0 && d.back === d.back0; }
+            recount(card);
+        };
+        // the day as it was before any dragging
+        window.brzUndo = function (button) {
+            var card = button.closest('.brz-day'), d = card.dataset, o = card._orig, chip = card.querySelector('.brz-count-chip');
+            setEnd(card, 'front', parse(d.front0), true);
+            setEnd(card, 'back', parse(d.back0), true);
+            d.waits = d.assumed === '1' ? '1' : '0';
+            d.front = d.front0; d.back = d.back0;  // back to the exact seconds, not the minute the drag rounds to
+            card.querySelectorAll('[name^="edit_"]').forEach(function (input) { input.value = ''; });
+            if (o) {
+                d.worked = o.sec;
+                card.querySelector('[data-t="worked"]').textContent = o.worked;
+                if (chip && o.chip) { chip.className = o.chip[0]; chip.innerHTML = o.chip[1]; }
+            }
+            button.hidden = true;
+        };
+        document.addEventListener('pointerdown', function (e) {
+            var grip = e.target.closest && e.target.closest('.brz-grip'), work = !grip && e.target.closest && e.target.closest('.brz-bar--move .brz-work');
+            var handle = grip || work;
+            if (!handle) { return; }
+            var card = handle.closest('.brz-day'), d = card.dataset;
+            e.preventDefault();
+            try { handle.setPointerCapture(e.pointerId); } catch (err) { /* a pointer that is gone */ }
+            handle.classList.add('is-drag');
+            drag = {handle: handle, card: card, bar: handle.parentNode, f: grip ? grip.dataset.f : null, x: e.clientX, front: parse(d.front), back: parse(d.back)};
+        });
+        document.addEventListener('pointermove', function (e) {
+            if (!drag) { return; }
+            var d = drag.card.dataset, r = drag.bar.getBoundingClientRect(), base = parse(d.base), low = +d.low, width = +d.width;
+            if (drag.f) {
+                var frac = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
+                setEnd(drag.card, drag.f, Math.round(base + (low + frac * width) * 60));
+                return;
+            }
+            // the green bar moves both ends by the same amount, as far as the two limits allow
+            var lo = Math.max(base + low * 60 - drag.front, Math.floor(parse(d.backMin)) + 1 - drag.back);
+            var hi = Math.min(Math.ceil(parse(d.frontMax)) - 1 - drag.front, base + (low + width) * 60 - drag.back);
+            var shift = lo > hi ? 0 : Math.min(hi, Math.max(lo, Math.round((e.clientX - drag.x) / r.width * width * 60)));
+            if (shift > 0) { setEnd(drag.card, 'back', drag.back + shift); setEnd(drag.card, 'front', drag.front + shift); }
+            else { setEnd(drag.card, 'front', drag.front + shift); setEnd(drag.card, 'back', drag.back + shift); }
+        });
+        var finish = function () { if (drag) { drag.handle.classList.remove('is-drag'); drag = null; } };
+        document.addEventListener('pointerup', finish);
+        document.addEventListener('pointercancel', finish);
+    }
+    // typing a time picks the custom fix
+    window.brzCustom = function (input, kase) {
+        var radio = input.form.querySelector('input[name="strategy_' + kase + '"][value="custom"]');
+        if (radio) { radio.checked = true; }
+        brzCheckCustom(input.form);
+    };
+    // a custom fix with no time typed cannot go on to the review
+    window.brzCheckCustom = function (form) {
+        var blocked = false;
+        form.querySelectorAll('.brz-fix').forEach(function (fix) {
+            var radio = fix.querySelector('input[type="radio"][value="custom"]');
+            if (!radio) { return; }
+            var times = fix.querySelectorAll('.brz-times input'), empty = radio.checked && Array.prototype.every.call(times, function (t) { return !t.value; });
+            fix.classList.toggle('is-missing', empty);
+            blocked = blocked || empty;
+        });
+        var next = form.querySelector('#brzNext');
+        if (next) { next.disabled = blocked || next.dataset.noGroups === '1'; next.title = blocked ? "{% trans 'Type A Check In Or A Check Out Time For The Custom Fix' %}" : ''; }
+    };
+    // the days in view: the ones the filter and the search leave showing
+    window.brzShown = function (form) { return Array.prototype.filter.call(form.querySelectorAll('.brz-pick'), function (c) { return !c.closest('.brz-day').hidden; }); };
     window.brzCount = function (form) {
         var picks = form.querySelectorAll('.brz-pick'), n = form.querySelectorAll('.brz-pick:checked').length;
         var button = form.querySelector('#brzApply');
         if (button) { button.disabled = n === 0; button.textContent = n === 1 ? "{% trans 'Apply To 1 Day' %}" : "{% trans 'Apply To' %} " + n + " {% trans 'Days' %}"; }
-        var all = form.querySelector('#brzAll');
-        if (all) { all.textContent = n === picks.length ? "{% trans 'Untick All' %}" : "{% trans 'Tick All' %}"; }
+        var note = form.querySelector('#brzNote');
+        if (note) { note.textContent = n + " {% trans 'Of' %} " + picks.length + " {% trans 'Days Ticked' %}"; }
+        var shown = brzShown(form), all = form.querySelector('#brzAll');
+        if (all) { all.textContent = shown.length && shown.every(function (c) { return c.checked; }) ? "{% trans 'Untick All' %}" : "{% trans 'Tick All' %}"; }
+        form.querySelectorAll('.brz-group').forEach(function (g) {
+            var boxes = g.querySelectorAll('.brz-pick'), on = g.querySelectorAll('.brz-pick:checked').length, tick = g.querySelector('.brz-gpick');
+            if (tick) { tick.checked = on === boxes.length; tick.indeterminate = on > 0 && on < boxes.length; }
+        });
     };
     window.brzToggleAll = function (form) {
-        var picks = form.querySelectorAll('.brz-pick'), every = form.querySelectorAll('.brz-pick:checked').length === picks.length;
-        picks.forEach(function (c) { c.checked = !every; });
+        var shown = brzShown(form), every = shown.length && shown.every(function (c) { return c.checked; });
+        shown.forEach(function (c) { c.checked = !every; });
+        brzCount(form);
+    };
+    window.brzGroup = function (box) {
+        var form = box.form;
+        brzShown(form).filter(function (c) { return box.closest('.brz-group').contains(c); }).forEach(function (c) { c.checked = box.checked; });
+        brzCount(form);
+    };
+    window.brzChip = function (chip) {
+        chip.closest('.brz-chips').querySelectorAll('.brz-chip').forEach(function (c) { c.classList.toggle('is-on', c === chip); });
+        brzFilter(chip.form);
+    };
+    window.brzFilter = function (form) {
+        var chip = form.querySelector('.brz-chip.is-on'), key = chip ? chip.dataset.f : 'all';
+        var term = ((form.querySelector('#brzSearch') || {}).value || '').trim().toLowerCase(), seen = 0;
+        form.querySelectorAll('.brz-day').forEach(function (d) {
+            var ok = (key === 'all' || d.dataset.case === key || (key === 'assumed' && d.dataset.assumed) || (key === 'warn' && d.dataset.warn)) && (!term || d.dataset.name.indexOf(term) !== -1);
+            d.hidden = !ok;
+            if (ok) { seen += 1; }
+        });
+        form.querySelectorAll('.brz-group').forEach(function (g) { g.hidden = !g.querySelector('.brz-day:not([hidden])'); });
+        var none = form.querySelector('#brzNone');
+        if (none) { none.hidden = seen > 0; }
         brzCount(form);
     };
 </script>
@@ -250,6 +492,7 @@
                     <div class="brz-total brz-total--info"><b>{{ protected }}</b><span>{% trans "Protected, Still Working" %}</span></div>
                     <div class="brz-total"><b>{{ clean }}</b><span>{% trans "Fine As They Are" %}</span></div>
                     {% if refused %}<div class="brz-total brz-total--bad"><b>{{ refused|length }}</b><span>{% trans "Cannot Be Changed Here" %}</span></div>{% endif %}
+                    {% if held %}<div class="brz-total brz-total--warn"><b>{{ held }}</b><span>{% trans "Left For The Next Run" %}</span></div>{% endif %}
                 </div>
                 <div class="brz-legend">
                     <span><i class="b"></i>{% trans "Shift" %}</span><span><i class="a"></i>{% trans "Time Worked" %}</span><span><i class="c"></i>{% trans "Checked In, Not Out" %}</span><span><i class="d"></i>{% trans "Punch In Conflict" %}</span>
@@ -257,7 +500,7 @@
                 <input type="hidden" name="use_touched" value="1">
                 <div class="brz-grid">
                 {% for g in groups %}
-                    <section class="brz-sec {% if g.locked %}brz-sec--lock{% endif %}">
+                    <section class="brz-sec brz-c-{{ g.case }} {% if g.locked %}brz-sec--lock{% endif %}">
                         <div class="brz-sec-top">
                             <div class="brz-case-ico"><ion-icon name="{{ g.icon }}"></ion-icon></div>
                             <div style="flex:1;min-width:0">
@@ -265,7 +508,7 @@
                                 <p>{{ g.help }}</p>
                             </div>
                             {% if g.locked %}
-                                <ion-icon name="lock-closed" style="font-size:18px;color:#1d63b8"></ion-icon>
+                                <ion-icon name="lock-closed" style="font-size:18px;color:var(--c)"></ion-icon>
                             {% else %}
                                 <label class="brz-switch" title="{% trans 'Fix this problem' %}"><input type="checkbox" name="use_{{ g.case }}" value="1" {% if g.on %}checked{% endif %}><i></i></label>
                             {% endif %}
@@ -289,13 +532,21 @@
                     <div class="brz-empty" style="grid-column:1/-1"><ion-icon name="checkmark-circle-outline"></ion-icon><h3>{% trans "Nothing To Fix In This Selection" %}</h3><p>{% trans "These days have no conflicting or open punches that can be fixed here." %}</p></div>
                 {% endfor %}
                 </div>
-                {% if refused %}
-                    <div class="brz-box">
-                        <h4>{% trans "Left Out Of This Run" %}</h4>
-                        <ul class="brz-list">{% for a, why in refused|slice:":5" %}<li>{{ a.employee_id }} &middot; {{ a.attendance_date|date:"d M" }}: {{ why }}</li>{% endfor %}</ul>
+                {% if held %}
+                    <div class="brz-left brz-left--info">
+                        <div class="brz-left-head"><ion-icon name="layers-outline"></ion-icon>{% blocktrans %}{{ held }} Days Wait For The Next Run{% endblocktrans %}</div>
+                        <p>{% trans "One run takes the first 500 days. The rest stay selected in the list, so run it again after this one." %}</p>
                     </div>
                 {% endif %}
-                {% if capped %}<p class="brz-warn">{% trans "Only The First 500 Days Are Taken In One Run." %}</p>{% endif %}
+                {% if refused %}
+                    <div class="brz-left">
+                        <div class="brz-left-head"><ion-icon name="remove-circle-outline"></ion-icon>{% trans "Left Out Of This Run" %}<span class="brz-pill">{{ refused|length }}</span></div>
+                        {% for a, why in refused|slice:":5" %}
+                            <div class="brz-left-row"><span class="brz-left-who">{{ a.employee_id }}</span><span class="brz-left-day">{{ a.attendance_date|date:"d M" }}</span><span class="brz-left-why">{{ why }}</span></div>
+                        {% endfor %}
+                        {% if refused|length > 5 %}<p class="brz-left-more">{% blocktrans with more=refused|length|add:"-5" %}And {{ more }} More Days Left Out{% endblocktrans %}</p>{% endif %}
+                    </div>
+                {% endif %}
                 <details class="brz-adv" {% if options.dup_minutes != 5 or options.buffer_hours != 12 %}open{% endif %}>
                     <summary><ion-icon name="chevron-forward-outline"></ion-icon>{% trans "Advanced Settings" %}</summary>
                     <div class="brz-adv-body">
@@ -314,7 +565,7 @@
                 <h4 class="brz-ask">{% trans "How Should Each Problem Be Fixed?" %}</h4>
                 <p class="brz-lead">{% trans "Every choice shows how the first affected day would turn out. Nothing is saved until the last step." %}</p>
                 {% for g in groups %}
-                    <section class="brz-fix">
+                    <section class="brz-fix brz-c-{{ g.case }}">
                         <div class="brz-fix-head">
                             <div class="brz-case-ico"><ion-icon name="{{ g.icon }}"></ion-icon></div>
                             <h4>{{ g.label }}</h4><span class="brz-pill">{{ g.count }}</span>
@@ -330,11 +581,17 @@
                             {% for t in g.tiles %}
                                 <label class="brz-cmp-row brz-cmp-pick">
                                     <div class="brz-cmp-name">
-                                        <input type="radio" name="strategy_{{ g.case }}" value="{{ t.value }}" {% if t.value == g.strategy %}checked{% endif %}>
+                                        <input type="radio" name="strategy_{{ g.case }}" value="{{ t.value }}" {% if t.value == g.strategy %}checked{% endif %} onchange="brzCheckCustom(this.form)">
                                         <span class="brz-radio"></span>
                                         <span><b>{{ t.label }}</b><small>{{ t.help }}</small></span>
                                     </div>
-                                    {% if t.example.ok and t.example.bars.after %}
+                                    {% if t.custom %}
+                                        <div class="brz-times" onclick="event.stopPropagation()">
+                                            <span>{% trans "Check In" %}<input type="time" name="custom_in_{{ g.case }}" value="{{ g.custom_in }}" oninput="brzCustom(this, '{{ g.case }}')"></span>
+                                            <span>{% trans "Check Out" %}<input type="time" name="custom_out_{{ g.case }}" value="{{ g.custom_out }}" oninput="brzCustom(this, '{{ g.case }}')"></span>
+                                            <em class="brz-times-note">{% if g.missing %}{% trans "Type At Least One Time To Continue" %}{% else %}{% trans "A Blank Time Keeps The Day's Own" %}{% endif %}</em>
+                                        </div>
+                                    {% elif t.example.ok and t.example.bars.after %}
                                         {% include "cbv/attendances/bulk_resolve_bar.html" with bars=t.example.bars side=t.example.bars.after %}
                                         <div class="brz-cmp-txt brz-cmp-txt--new" title="{{ t.example.after }}">{{ t.example.after }}</div>
                                     {% else %}
@@ -348,11 +605,13 @@
                             {% endif %}
                         </div>
                         <div class="brz-fix-foot">
-                            <span class="brz-fix-q"><ion-icon name="calendar-outline"></ion-icon>{% trans "Then Count The Day In The Attendance Summary As" %}</span>
-                            <div class="brz-opts">
-                                {% for o in status_help %}
-                                    <label class="brz-opt brz-opt--{{ o.tone }}"><input type="radio" name="status_{{ g.case }}" value="{{ o.value }}" {% if o.value == g.status %}checked{% endif %}><span><i></i>{{ o.label }}<small>{{ o.help }}</small></span></label>
-                                {% endfor %}
+                            <div class="brz-count">
+                                <div class="brz-count-head"><ion-icon name="calendar-outline"></ion-icon>{% trans "Then Count The Day In The Attendance Summary As" %}</div>
+                                <div class="brz-count-opts">
+                                    {% for o in status_help %}
+                                        <label class="brz-count-opt brz-count-opt--{{ o.tone }}"><input type="radio" name="status_{{ g.case }}" value="{{ o.value }}" {% if o.value == g.status %}checked{% endif %}><span><em class="brz-day-chip brz-day-chip--{{ o.value|default:'keep' }}">{% if o.code %}{{ o.code }}{% else %}<ion-icon name="time-outline"></ion-icon>{% endif %}</em><b>{{ o.label }}</b><small>{{ o.help }}</small></span></label>
+                                    {% endfor %}
+                                </div>
                             </div>
                         </div>
                     </section>
@@ -371,48 +630,86 @@
             </div>
             <div class="brz-foot">
                 <button type="button" class="oh-btn oh-btn--light" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "review"}'>{% trans "Back" %}</button>
-                <button type="button" class="oh-btn oh-btn--secondary brz-gap" {% if not groups %}disabled{% endif %} hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "preview"}'>{% trans "Next: Review The Changes" %}</button>
+                <button type="button" id="brzNext" class="oh-btn oh-btn--secondary brz-gap" {% if not groups %}disabled data-no-groups="1"{% endif %} hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "preview"}'>{% trans "Next: Review The Changes" %}</button>
+                <script>brzCheckCustom(document.getElementById("bulkResolveForm"));</script>
             </div>
 
         {% elif step == "preview" %}
             <div class="brz-body">
                 <h4 class="brz-ask">{% trans "Review The Changes" %}</h4>
                 <p class="brz-lead">{% trans "Nothing is saved yet. Untick a day to leave it out, then apply." %}</p>
-                <div class="brz-lock"><ion-icon name="lock-closed-outline"></ion-icon><span><b>{% trans "Every Day You Apply Is Locked." %}</b> {% trans "Punches That The Biometric Devices Send Afterwards Are Kept In The Log But Do Not Change These Days. Undo Unlocks Them." %}</span></div>
-                <div class="brz-totals">
-                    <div class="brz-total brz-total--ok"><b>{{ counts.ready }}</b><span>{% trans "Ready To Apply" %}</span></div>
-                    <div class="brz-total brz-total--warn"><b>{{ counts.assumed }}</b><span>{% trans "With An Assumed Time" %}</span></div>
-                    <div class="brz-total brz-total--info"><b>{{ counts.protected }}</b><span>{% trans "Protected" %}</span></div>
-                    <div class="brz-total brz-total--bad"><b>{{ counts.skipped|length }}</b><span>{% trans "Cannot Be Fixed This Way" %}</span></div>
+                <div class="brz-lock"><ion-icon name="lock-closed-outline"></ion-icon><span><b>{% trans "Every Day You Apply Is Locked." %}</b> {% trans "Later Biometric Punches Are Kept In The Log But Do Not Change These Days. Undo Unlocks Them." %}</span></div>
+                <div class="brz-sum">
+                    <div class="brz-sum-tiles">
+                        <div class="brz-stat"><b>{{ counts.ready }}</b><span>{% trans "Days Ready To Apply" %}</span></div>
+                        <div class="brz-stat"><b>{{ gained }}</b><span>{% trans "Hours Added" %}</span></div>
+                        <div class="brz-stat"><b>{{ counts.assumed }}</b><span>{% trans "Assumed Times" %}</span></div>
+                        <div class="brz-stat"><b>{{ removed }}</b><span>{% trans "Punches Removed" %}</span></div>
+                        <div class="brz-stat"><b>{{ counts.protected }}</b><span>{% trans "Still Working" %}</span></div>
+                        {% if counts.skipped %}<div class="brz-stat is-bad"><b>{{ counts.skipped|length }}</b><span>{% trans "Cannot Be Fixed" %}</span></div>{% endif %}
+                    </div>
+                    {% if spread %}
+                        <div class="brz-sum-count">
+                            <em>{% trans "Counts In The Summary As" %}</em>
+                            <div class="brz-spread">{% for s in spread %}<i class="brz-tone--{{ s.tone|default:'none' }}" style="width:{{ s.share }}%"></i>{% endfor %}</div>
+                            <div class="brz-spread-legend">{% for s in spread %}<span><i class="brz-tone--{{ s.tone|default:'none' }}"></i>{{ s.label }} <b>{{ s.count }}</b></span>{% endfor %}</div>
+                        </div>
+                    {% endif %}
                 </div>
                 {% if ready %}
+                    <div class="brz-sticky">
+                        {% if sections|length > 1 or counts.assumed or counts.careful %}
+                        <div class="brz-chips">
+                            <button type="button" class="brz-chip is-on" data-f="all" onclick="brzChip(this)">{% trans "All" %} <b>{{ ready|length }}</b></button>
+                            {% for s in sections %}<button type="button" class="brz-chip brz-c-{{ s.case }}" data-f="{{ s.case }}" onclick="brzChip(this)"><i></i>{{ s.label }} <b>{{ s.rows|length }}</b></button>{% endfor %}
+                            {% if counts.assumed %}<button type="button" class="brz-chip" data-f="assumed" onclick="brzChip(this)"><i style="background:#f79009"></i>{% trans "Assumed Time" %} <b>{{ counts.assumed }}</b></button>{% endif %}
+                            {% if counts.careful %}<button type="button" class="brz-chip" data-f="warn" onclick="brzChip(this)"><i style="background:#f04438"></i>{% trans "Needs A Look" %} <b>{{ counts.careful }}</b></button>{% endif %}
+                        </div>
+                        {% endif %}
+                        <label class="brz-search"><ion-icon name="search-outline"></ion-icon><input type="search" id="brzSearch" placeholder="{% trans 'Search A Name' %}" oninput="brzFilter(this.form)" onkeydown="if (event.key === 'Enter') event.preventDefault()"></label>
+                        <button type="button" class="brz-link" id="brzAll" onclick="brzToggleAll(this.form)">{% trans "Untick All" %}</button>
+                    </div>
                     <div class="brz-legend">
                         <span><i class="b"></i>{% trans "Shift" %}</span><span><i class="a"></i>{% trans "Time Worked" %}</span><span><i class="c"></i>{% trans "Checked In, Not Out" %}</span><span><i class="d"></i>{% trans "Punch In Conflict" %}</span><span><i class="e"></i>{% trans "Assumed Time" %}</span>
                     </div>
-                    <div class="brz-tools"><button type="button" class="brz-link" id="brzAll" onclick="brzToggleAll(this.form)">{% trans "Untick All" %}</button></div>
                 {% endif %}
-                {% for r in ready %}
-                    <div class="brz-day">
-                        <input type="checkbox" class="brz-pick" name="row" value="{{ r.id }}" {% if not r.warnings %}checked{% endif %} onchange="brzCount(this.form)"><input type="hidden" name="fp_{{ r.id }}" value="{{ r.fp }}">
-                        <div>
-                            <div class="brz-who">
-                                <img src="{{ r.employee.get_avatar }}" alt="">
-                                <strong>{{ r.employee }}</strong><small>{{ r.day|date:"D, d M Y" }}</small>
-                                <span class="brz-pill">{{ r.label }}</span>
-                                {% if r.assumed %}<span class="brz-pill brz-pill--warn">{% trans "Assumed Time" %}</span>{% endif %}
-                            </div>
-                            {% if r.bars %}
-                                <div class="brz-line2"><em>{% trans "Now" %}</em>{% include "cbv/attendances/bulk_resolve_bar.html" with bars=r.bars side=r.bars.before %}<span title="{{ r.before }}">{{ r.before }}</span></div>
-                                <div class="brz-line2"><em>{% trans "After" %}</em>{% include "cbv/attendances/bulk_resolve_bar.html" with bars=r.bars side=r.bars.after %}<span title="{{ r.after }}"><b>{{ r.after }}</b></span></div>
-                                <div class="brz-axis">{% for t in r.bars.ticks %}<span style="left:{{ t.l }}%">{{ t.label }}</span>{% endfor %}</div>
-                            {% endif %}
-                            <div class="brz-foot-row">
-                                <span class="brz-pill brz-pill--ok">{% trans "Worked" %} {{ r.worked }}</span>
-                                {% if r.status_label %}<span class="brz-pill {% if r.status == 'absent' %}brz-pill--bad{% elif r.status == 'full_present' %}brz-pill--ok{% else %}brz-pill--warn{% endif %}">{% trans "Summary:" %} {{ r.status_label }}</span>{% endif %}
-                                {% for w in r.warnings %}<span class="brz-warn">&#9888; {{ w }}</span>{% endfor %}
-                            </div>
+                {% for s in sections %}
+                    <details class="brz-group brz-c-{{ s.case }}" open>
+                        <summary class="brz-group-head">
+                            <span class="brz-case-ico brz-case-ico--on"><ion-icon name="{{ s.icon }}"></ion-icon></span>
+                            <b>{{ s.label }}</b><span class="brz-pill brz-group-count">{{ s.rows|length }}</span>
+                            {% if s.assumed %}<span class="brz-pill brz-pill--warn">{% blocktrans with n=s.assumed %}{{ n }} With An Assumed Time{% endblocktrans %}</span>{% endif %}
+                            <label class="brz-gtick"><input type="checkbox" class="brz-gpick" onchange="brzGroup(this)">{% trans "Tick Group" %}</label>
+                            <ion-icon name="chevron-down-outline" class="brz-chev"></ion-icon>
+                        </summary>
+                        <div class="brz-days">
+                            {% for r in s.rows %}
+                                <article class="brz-day brz-c-{{ r.case }}" data-case="{{ r.case }}" data-name="{{ r.employee|lower }}" {% if r.assumed %}data-assumed="1" data-waits="1"{% endif %} {% if r.warnings %}data-warn="1"{% endif %}
+                                    {% if r.grip %}data-base="{{ r.grip.base }}" data-low="{{ r.grip.low }}" data-width="{{ r.grip.width }}" data-front="{{ r.grip.front }}" data-front0="{{ r.grip.front }}" data-back="{{ r.grip.back }}" data-back0="{{ r.grip.back }}" data-front-max="{{ r.grip.front_max }}" data-back-min="{{ r.grip.back_min }}" data-worked="{{ r.figs.after.worked.total_seconds|floatformat:0 }}" data-need="{{ r.need.total_seconds|default:0|floatformat:0 }}" data-mode="{{ r.mode }}" data-basis="{{ options.basis }}" data-full="{{ options.full_pct }}" data-half="{{ options.half_pct }}"{% endif %}>
+                                    <label class="brz-day-top">
+                                        <input type="checkbox" class="brz-pick" name="row" value="{{ r.id }}" {% if not r.warnings %}checked{% endif %} onchange="brzCount(this.form)"><input type="hidden" name="fp_{{ r.id }}" value="{{ r.fp }}">
+                                        <img src="{{ r.employee.get_avatar }}" alt="">
+                                        <span class="brz-day-who"><strong>{{ r.employee }}</strong><small>{{ r.day|date:"D, d M Y" }}{% if r.shift_text %} &middot; {{ r.shift_text }}{% endif %}</small></span>
+                                        {% if r.status_label %}<span class="brz-pill {% if r.status == 'absent' %}brz-pill--bad{% elif r.status == 'full_present' %}brz-pill--ok{% else %}brz-pill--warn{% endif %}">{{ r.status_label }}</span>{% endif %}
+                                    </label>
+                                    {% if r.bars %}
+                                        <div class="brz-lane"><em>{% trans "Now" %}</em>{% include "cbv/attendances/bulk_resolve_bar.html" with bars=r.bars side=r.bars.before %}</div>
+                                        <div class="brz-lane"><em>{% trans "After" %}</em>{% include "cbv/attendances/bulk_resolve_bar.html" with bars=r.bars side=r.bars.after grip=r.grip %}</div>
+                                        <div class="brz-axis">{% for t in r.bars.ticks %}<span style="left:{{ t.l }}%">{{ t.label }}</span>{% endfor %}</div>
+                                    {% endif %}
+                                    <div class="brz-foot-row">
+                                        <span class="brz-pill brz-pill--ok brz-worked-pill">{% trans "Worked" %} <span data-t="worked">{{ r.worked }}</span></span>
+                                        {% if r.grip %}<span class="brz-times-live" title="{% trans 'Drag The Two Ends Of The After Line, Or The Green Bar Itself, To Change The Check In And The Check Out' %}"><span data-t="front">{{ r.grip.front|slice:"11:16" }}</span> &ndash; <span data-t="back">{{ r.grip.back|slice:"11:16" }}</span></span><button type="button" class="brz-undo" hidden onclick="brzUndo(this)" title="{% trans 'Put The Check In And The Check Out Back As They Were' %}"><ion-icon name="arrow-undo-outline"></ion-icon>{% trans "Undo" %}</button>{% endif %}
+                                        {% if r.assumed %}<span class="brz-pill brz-pill--warn">{% trans "Assumed Time" %}</span>{% endif %}
+                                        {% if r.removed %}<span class="brz-pill brz-pill--info">{% blocktrans count n=r.removed %}Removes {{ n }} Punch{% plural %}Removes {{ n }} Punches{% endblocktrans %}</span>{% endif %}
+                                        {% for w in r.warnings %}<span class="brz-warn">&#9888; {{ w }}</span>{% endfor %}
+                                        {% if r.count %}<em class="brz-day-chip brz-day-chip--{{ r.count.0|default:'keep' }} brz-count-chip" title="{% if r.assumed %}{% trans 'Stays For Review After Applying' %}{% elif r.status %}{% blocktrans with s=r.status_label %}Counts As {{ s }} In The Summary{% endblocktrans %}{% else %}{% trans 'Counts In The Summary From The Worked Hours' %}{% endif %}">{% if r.count.1 %}{{ r.count.1 }}{% else %}<ion-icon name="time-outline"></ion-icon>{% endif %}</em>{% endif %}
+                                    </div>
+                                    {% if r.grip %}<input type="hidden" name="edit_in_{{ r.id }}" value=""><input type="hidden" name="edit_out_{{ r.id }}" value="">{% endif %}
+                                </article>
+                            {% endfor %}
                         </div>
-                    </div>
+                    </details>
                 {% empty %}
                     <div class="brz-empty">
                         <ion-icon name="alert-circle-outline"></ion-icon>
@@ -420,6 +717,7 @@
                         <p>{% trans "Go back and pick another fix. The reasons are listed below." %}</p>
                     </div>
                 {% endfor %}
+                {% if ready %}<p class="brz-none" id="brzNone" hidden>{% trans "No Day Matches This Filter." %}</p>{% endif %}
                 {% if counts.skipped %}
                     <div class="brz-box">
                         <h4>{% trans "Cannot Be Fixed This Way" %}</h4>
@@ -430,6 +728,7 @@
             <div class="brz-foot">
                 <button type="button" class="oh-btn {% if ready %}oh-btn--light{% else %}oh-btn--secondary{% endif %}" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "rules"}'>{% trans "Back" %}</button>
                 {% if ready %}
+                    <span class="brz-foot-note" id="brzNote"></span>
                     <button type="button" id="brzApply" class="oh-btn oh-btn--secondary brz-gap" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "apply"}'>{% trans "Apply To The Ticked Days" %}</button>
                     <script>brzCount(document.getElementById("bulkResolveForm"));</script>
                 {% endif %}

@@ -47,7 +47,7 @@ class PunchChangeTests(PunchFixBase):
     def test_an_added_and_a_removed_punch_are_logged(self):
         self.save(
             [
-                {"op": "add", "code": PunchLog.IN, "time": iso(12)},
+                {"op": "add", "code": PunchLog.OUT, "time": iso(12)},
                 {"op": "delete", "id": self.left.pk},
             ]
         )
