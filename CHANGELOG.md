@@ -32,13 +32,246 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.7.0] — 2027-01-04
+
+**Security release. Please upgrade soon.** It tightens who may see, change and approve what, how an
+installation starts, and how files, imports and passwords are handled. Many of these changes are
+noticeable in daily work, so read "Before you upgrade" and "Breaking" first and tell your HR team what
+changes for them. It also brings optional GPS positions for check-in and check-out and a number of fixes.
+
+### Before you upgrade
+
+1. **Back up the database and the media files.** The upgrade encrypts stored passwords and keys, so an
+   older version cannot read them any more. To go back you need this backup.
+2. **Keep your `SECRET_KEY`.** The encryption uses it. With another key, saved passwords have to be
+   entered again.
+3. **Check your `.env` file.** Production needs its own `SECRET_KEY`, your host names in `ALLOWED_HOSTS`
+   (not `*`) and an own `DB_INIT_PASSWORD`. The Docker files create a key and a setup password
+   themselves when you leave them empty.
+4. **Behind a proxy or load balancer**, set `HORILLA_TRUSTED_PROXIES` to its address.
+5. **Own certificates:** a directory server (`ldaps`), a Zimbra mail server or an attendance device with a
+   self-signed certificate needs a setting, see "Connections and devices" below.
+
+### After the upgrade
+
+17 migrations run by themselves. Then:
+
+1. With the Docker files of this repository, run `docker compose restart nginx`. Ask people to reload
+   Horilla pages that were open.
+2. Run `python manage.py list_login_address_conflicts`. It lists accounts without a login address,
+   addresses used by several accounts, and accounts with extra rights, so that you can check them.
+3. Run `python manage.py check_mail_placeholders`. It lists saved mail texts with a placeholder that is no
+   longer filled in.
+4. Look at your roles. Reports, imports, exports and approvals now ask for the permission that belongs to
+   them, so a role may need one more.
+5. Open the archived stages of your offboardings and check for people whose login still works.
+6. Look for rejected claims that still have a payout, and delete them. Earlier versions kept the payout.
+7. If you relied on the scheduled backup to Google Drive, set up another backup (see "Backups").
+8. If others could read your old database backups or the change log, change the passwords and keys that
+   are stored in Horilla.
+
+### Breaking
+
+- **Debug mode is off unless you switch it on.** Set `DEBUG=True` for local development. An installation
+  without a `.env` file stops at the start and says what is missing.
+- **A production start is refused with unsafe settings:** `*` in `ALLOWED_HOSTS`, an example value as
+  `SECRET_KEY`, or a missing or published `DB_INIT_PASSWORD`.
+- **Installations that still use the example key from the Docker instructions must set a new
+  `SECRET_KEY`.** Everybody is signed out once. Saved passwords and registered faces have to be entered
+  again.
+- **Password links, invitations and sign-in codes go to the login address only**, the email address on
+  the account. The upgrade copies the address used until now.
+- **Single sign-on finds a person by the login address only.** Where it differs from the address at your
+  identity provider, change it.
+- **Nobody approves an own request**, in any area. A superuser can, and the log records it. A company
+  whose only HR person is not a superuser needs a second person for that person's own requests.
+- **An import follows the permissions of each record.** Work information, pay, bank and login columns need
+  the add or change permission of that record. The page says which columns are left out. People are
+  imported into one selected company.
+- **A role counts in the company it was given for**, also with "All my companies" selected.
+- **Uploaded files need a rule.** A file that belongs to no record opens for superusers only. Add-on apps
+  that store files register a rule with `register_media_rule` (`base/media_access.py`).
+- **Actions such as approve, delete, archive and send work from their buttons only**, no longer from a
+  typed address or a bookmark.
+- **Mail texts fill in a fixed list of placeholders**, also in automations.
+- **Old `.xls` files are refused.** Save them as `.xlsx`.
+- **wkhtmltopdf and pdfkit are no longer used.** Payslips, letters and mail attachments are made without
+  them and now also work in the official Docker image. Letters support simple page styles only: no
+  flexbox, no outside style sheets, no pictures from other addresses.
+- **People who must verify their face check in with the mobile app only**, in new setups. Saved settings
+  keep their value.
+
+### Added
+
+- **GPS positions for check-in and check-out**, off by default. Switch it on under Attendance settings.
+  When it is on, the server sends the position to the OpenStreetMap service (Nominatim) to look up the
+  address: tell your employees. See also "Known limits".
+- **Login Email** on the Personal Info tab of the employee edit page, for those who may change it. The old
+  address is told about a change.
+- The commands `list_login_address_conflicts` and `check_mail_placeholders`.
+- `HORILLA_BASE_URL` sets the address used in the links of mails.
+- Limits for uploads, sheets and periods, each with a setting (`HORILLA_MAX_...` in `.env.dist`).
+- An access switch for the organisation chart.
+- "Add to recruitment" for people in a talent pool, and a switch that makes a candidate note visible to
+  the candidate.
+- A content security policy in report-only mode and a permissions policy. Nothing is blocked yet.
+
+### Changed
+
+**Signing in**
+
+- "Forgot password" gives the same answer for every address and has limits.
+- A new employee chooses a password before anything else opens. The password rules apply there as well.
+- Signing out in the app ends its access at once. A token of an archived employee stops working.
+- The first setup closes as soon as an administrator exists. Demo data cannot be loaded in production.
+- Without Redis (`REDIS_URL`) each server process counts wrong sign-ins and API calls on its own. Horilla
+  writes a warning at the start.
+
+**Several companies**
+
+- Only superusers create and delete companies. "All companies" shows the companies in which a person holds
+  the permission.
+- A record that other companies use as well (a job role, a leave type, a shift, a template and so on) is
+  changed for the own company only, and is deleted only by somebody with the permission in each of them.
+- Settings that apply to all companies are changed by people who may write for every company. A superuser
+  selects "All companies" first.
+
+**Employees and documents**
+
+- Colleagues no longer open each other's profile page. The setting "Default Employee Detailed View" opens
+  it again, without contact data.
+- Bank details need the bank permission. Dashboards and document lists show managers their team and
+  employees their own data.
+- **A document that an employee uploads without a request waits for approval.** Reporting managers can open
+  and approve the documents of their team. Stored documents keep their status.
+- Shift swaps: the other person's yes counts for that person, shift and days only. After a no the request
+  cannot be approved.
+- Former employees are left out of the directory, except for people with the view permission and their
+  managers.
+
+**Payroll**
+
+- Claims and encashments are approved with the payroll permission only. Reporting managers without it no
+  longer approve them.
+- Only waiting claims are edited. A claim that is rejected after its approval loses its payout, and the
+  days or points go back.
+- Leave is encashed in whole or half days.
+- A paid payslip is not deleted, edited or generated again. New payslips are drafts.
+- A Python tax formula is stopped after 2 seconds or 256 MB. Normal formulas give the same results.
+
+**Leave**
+
+- In an approval chain each approver waits for the earlier ones. A change of person, type or dates starts
+  the chain again.
+- Employees and managers edit a leave while it waits. An own approved leave is given back through a
+  cancellation request.
+
+**Attendance**
+
+- **An active IP restriction now applies to the mobile app too**, and so does switching check-in off. Check
+  Attendance settings > IP Restriction for each company.
+- An attendance that somebody enters for themselves waits for validation. A waiting or rejected request
+  gives no hours.
+- Punches more than 10 minutes in the future or older than 366 days are written to the log and not saved.
+- An open check-in from an earlier day no longer blocks a new one.
+
+**Recruitment, onboarding and offboarding**
+
+- Recruitment managers and stage managers see their own recruitments and candidates. Rating a candidate,
+  asking for documents and planning interviews is for people who work on that candidate.
+- An onboarding link serves one address and one account.
+- Applications are taken for open, published jobs only, with a limit for each network address.
+- Offboarding managers see their own offboardings. Entering an archived stage ends the login, leaving it
+  gives the login back.
+
+**Performance, projects and helpdesk**
+
+- Reading all anonymous feedback has its own permission. A question template that a review uses is locked.
+- Exports and charts of projects cover the projects a person may see.
+- The person who opened a ticket can resolve or cancel it. Everything else is for the people who work on it.
+- Answers of an anonymous survey are shown in groups of three or more. The upgrade removes names and times
+  from old anonymous answers. This cannot be undone.
+
+**Reports, exports and lists**
+
+- Each report asks for the view permission of the data it shows. Built-in roles that only see employees lose
+  some standard reports.
+- When exports are switched off by default, all exports follow that setting.
+- Lists are sorted, grouped and searched by the columns that the page offers.
+
+**Files and imports**
+
+- Largest file 50 MB, picture 10 MB, resume 20 MB and 100 pages, sheet 20 MB. A new SVG picture is refused,
+  stored ones stay.
+- An import that is not finished is deleted after 24 hours. This needs `python manage.py run_scheduler`.
+- With S3 storage the application reads the files and decides who may open them. The bucket must refuse
+  public access.
+
+**Connections and devices**
+
+- Saved passwords and keys are encrypted or hidden and are not shown again. An empty field keeps the saved
+  one. A new server address asks for the password again.
+- Certificates of `ldaps` directory servers and of Zimbra mail servers are checked. For an own certificate
+  set `LDAP_CA_CERT_FILE`, or switch the check off with `LDAP_VERIFY_TLS=0` or `ZIMBRA_VERIFY_TLS=0`.
+- Attendance devices over `https` with a self-signed certificate are listed in
+  `BIOMETRIC_UNVERIFIED_TLS_HOSTS`. A device address on the server itself is listed in
+  `BIOMETRIC_ALLOWED_HOSTS`. Office addresses such as 192.168.x.x need nothing.
+- WhatsApp: a number serves the employees of its companies. A phone number that several active employees
+  share is refused.
+
+**Backups**
+
+- **The scheduled backup to Google Drive is no longer offered.** It had not been able to run for some time.
+- The optional app `pg_backup` writes to `<project>_backups`, deletes its own copies after 30 days, always
+  keeps the newest three, and encrypts them when `BACKUP_PASSPHRASE` is set. Older `.sql` files are not
+  touched: store them safely or delete them.
+
+**API and administration site**
+
+- Exports, imports and bulk actions are limited to 6 in a minute for each person (`THROTTLE_BULK`).
+- The API documentation is for signed-in administrators (`HORILLA_API_DOCS_PUBLIC`).
+- The state of requests is only read on the administration site, and only a superuser changes roles,
+  permissions and account rights there.
+
+**Packages**
+
+- Django 5.2.20 or later and svglib 2.5.0 or later.
+
+### Removed
+
+- The second set of password reset pages under `/accounts/`.
+
 ### Fixed
 
+- **Rotating shifts:** a new rotation keeps the days off of each shift, and editing one no longer makes a
+  copy with the same name.
+- **A new hour account gets the current year.** After New Year it got the old year until the server was
+  restarted.
 - **Registration page when registration is off.** With `HORILLA_REGISTRATION=False` the page still
   showed its form and stored what was entered, although nothing was ever sent. It now only says that
   registration is not active, and a submitted form is refused.
 - **The new-employee form, the payslip form and the dashboard's incomplete work information list
   load faster.** Each ran extra queries for every employee, so they slowed down as the company grew.
+- The six-month cost trend of the payroll dashboard shows February.
+- Dashboards keep Sunday as the first day of the week where it is set.
+- The acceptance rate in recruitment counts accepted offers out of the offers made.
+- The list of leave balances is up to date after a change.
+- Browsers no longer show old styles and scripts after a Docker upgrade.
+
+### Known limits
+
+- **GPS positions:** the switch for all companies has no effect, so set it for each company. A saved
+  position can be changed by people who may edit the attendance, so do not use it as proof. In languages
+  with a decimal comma the small map can show the wrong place.
+- The nginx of the Docker files refuses files over 50 MB with its own error page.
+- The Docker image has no `pg_dump`, which the optional app `pg_backup` needs.
+
+### Security
+
+- This release fixes security problems that were found in an internal review, some of them serious.
+  Earlier versions are affected, and no setting replaces the upgrade.
+
+`docker pull horilla/horilla-hr:2.7.0`
 
 ## [2.6.4] — 2026-12-22
 
