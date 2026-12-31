@@ -6,7 +6,7 @@
     <div class="rg-head">
         <div>
             <h1 class="rg-title">{% trans "Register This Installation" %}</h1>
-            <p class="rg-lead">{% trans "Tell the Horilla team who runs this installation, to receive security release notices and upgrade alerts, and to get help if you ask." %}</p>
+            {% if not skip_reason %}<p class="rg-lead">{% trans "Tell the Horilla team who runs this installation, to receive security release notices and upgrade alerts, and to get help if you ask." %}</p>{% endif %}
         </div>
         {% if row.is_complete %}
             {% if row.status == "sent" %}<span class="rg-status rg-status--ok">{% trans "Registered" %}</span>
@@ -18,7 +18,7 @@
     {% if skip_reason %}
     <p class="rg-note">{% blocktrans %}Registration is not active here: {{ skip_reason }}.{% endblocktrans %}</p>
     {% endif %}
-    {% if row.is_complete %}
+    {% if row.is_complete and not skip_reason %}
         {% if row.status == "sent" %}
         <p class="rg-note">{% blocktrans with when=row.sent_at|date:"j M Y" %}Registered on {{ when }}. You can update the details below at any time.{% endblocktrans %}</p>
         {% elif row.status == "rejected" %}
@@ -28,6 +28,7 @@
         {% endif %}
     {% endif %}
 
+    {% if not skip_reason %}
     <form method="post" novalidate>
         {% csrf_token %}
         {% include "base/registration/_fields.html" with open_notice=True %}
@@ -35,9 +36,10 @@
             <button type="submit" class="rg-btn rg-btn--primary">{% if row.is_complete %}{% trans "Save Changes" %}{% else %}{% trans "Register" %}{% endif %}</button>
         </div>
     </form>
+    {% endif %}
 
     {% if row.is_complete and not delete_allowed %}
-    <p class="rg-meta">{% trans "To have your registration deleted, send a request through Support and the team will remove it." %}</p>
+    <p class="rg-meta">{% if skip_reason %}{% trans "To have your registration deleted, email support@horilla.com and the team will remove it." %}{% else %}{% trans "To have your registration deleted, send a request through Support and the team will remove it." %}{% endif %}</p>
     {% endif %}
     {% if row.is_complete and delete_allowed %}
     <div class="rg-danger">
