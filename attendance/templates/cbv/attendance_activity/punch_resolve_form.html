@@ -20,7 +20,13 @@
     .prx-btn--icon:disabled { opacity: .35; cursor: default; }
     .prx-hint { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; font-size: 0.72rem; color: #98a2b3; }
     .prx-hint ion-icon { font-size: 14px; }
-    .prx-legend { display: flex; gap: 0.8rem; margin-left: auto; white-space: nowrap; }
+    .prx-hinttxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prx-zoom { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: auto; flex-shrink: 0; }
+    .prx-zoom button { min-width: 24px; height: 24px; padding: 0 0.35rem; border: 1px solid #d0d5dd; border-radius: 7px !important; background: #fff; color: #344054; font-size: 0.74rem; font-weight: 700; line-height: 1; cursor: pointer; }
+    .prx-zoom button:hover:not(:disabled) { background: #f9fafb; border-color: #98a2b3; }
+    .prx-zoom button:disabled { opacity: .4; cursor: default; }
+    .prx-zoom output { min-width: 2.4rem; text-align: center; font-size: 0.72rem; font-weight: 700; color: #475467; font-variant-numeric: tabular-nums; }
+    .prx-legend { display: flex; gap: 0.8rem; margin-left: 0.8rem; white-space: nowrap; }
     .prx-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 0.25rem; border-radius: 3px; vertical-align: -1px; }
 
     /* the track */
@@ -32,26 +38,27 @@
     .prx-track { z-index: 1; }
     .prx-track.panning { cursor: grabbing; }
     .prx-track.rowadd { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='26' height='26' viewBox='0 0 26 26'><circle cx='13' cy='13' r='11' fill='%23175cd3'/><path d='M13 7v12M7 13h12' stroke='white' stroke-width='2.6' stroke-linecap='round'/></svg>") 13 13, crosshair; }
-    .prx-track { position: relative; height: 212px; touch-action: none; user-select: none; cursor: grab; will-change: transform; }
+    .prx-track { position: relative; overflow: hidden; height: 212px; touch-action: none; user-select: none; cursor: grab; will-change: transform; }
     .prx-tick { position: absolute; top: 70px; bottom: 78px; border-left: 1px dashed #eef0f3; pointer-events: none; }
     .prx-gaplab { position: absolute; bottom: 34px; transform: translateX(-50%); padding: 0.05rem 0.45rem; border-radius: 999px; background: #f2f4f7; color: #667085; font-size: 0.64rem; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
     .prx-gaplab.long { background: #fff4ed; color: #b93815; }
     .prx-axisline { position: absolute; left: 0; right: 0; bottom: 78px; border-top: 1px solid #e4e7ec; pointer-events: none; }
-    .prx-bar { position: absolute; top: 86px; height: 30px; border-radius: 8px; background: linear-gradient(180deg, #32d583, #12b76a); box-shadow: 0 1px 2px rgba(16, 24, 40, .12); cursor: grab; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
+    .prx-bar { position: absolute; top: 86px; height: 30px; border-radius: 4px; background: linear-gradient(180deg, #32d583, #12b76a); box-shadow: 0 1px 2px rgba(16, 24, 40, .12); cursor: grab; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
     .prx-bar:hover { filter: brightness(1.05); }
     .prx-bar.sel { box-shadow: 0 0 0 3px rgba(18, 183, 106, .3); }
     .prx-bar.dragging { cursor: grabbing; }
     .prx-openline { position: absolute; top: 100px; height: 0; border-top: 2px dashed #2e90fa; opacity: .6; pointer-events: none; }
-    .prx-h { position: absolute; top: 76px; width: 14px; height: 50px; margin-left: -7px; border-radius: 6px; background: var(--hc); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .3); cursor: ew-resize; z-index: 2; }
-    .prx-h::after { content: ""; position: absolute; left: 3px; right: 3px; top: 14px; height: 18px; border-left: 2px solid rgba(255, 255, 255, .85); border-right: 2px solid rgba(255, 255, 255, .85); }
-    .prx-h.sel, .prx-h:hover { transform: scaleY(1.12); z-index: 3; }
+    .prx-h { position: absolute; top: 76px; width: 6px; height: 50px; margin-left: -3px; border-radius: 4px; background-color: var(--hc); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(16, 24, 40, .35); cursor: ew-resize; z-index: 2; transition: width .14s ease, margin-left .14s ease, transform .14s ease; }
+    .prx-h::after { content: ""; position: absolute; left: -8px; right: -8px; top: -4px; bottom: -4px; }
+    .prx-h:hover { width: 14px; margin-left: -7px; transform: scaleY(1.08); z-index: 3; background-image: linear-gradient(90deg, transparent 4px, rgba(255, 255, 255, .85) 4px 6px, transparent 6px 8px, rgba(255, 255, 255, .85) 8px 10px, transparent 10px); }
+    .prx-h[data-st="paired"] { box-shadow: 0 1px 4px rgba(16, 24, 40, .25); }  /* a paired handle meets its bar with no white ring between them */
     .prx-h[data-code="0"] { --hc: #12b76a; }
     .prx-h[data-code="1"] { --hc: #f79009; }
     .prx-h[data-st="conflict"] { --hc: #f04438; }
     .prx-h[data-st="unpaired"] { --hc: #f79009; }
     .prx-h[data-st="open"] { --hc: #2e90fa; }
-    .prx-h.edited::before { content: ""; position: absolute; right: -6px; top: -6px; width: 9px; height: 9px; border-radius: 50%; background: #7a5af8; border: 2px solid #fff; }
-    .prx-h.sel { outline: 3px solid rgba(46, 144, 250, .35); }
+    .prx-h.edited::before { content: ""; position: absolute; right: -7px; top: -6px; width: 9px; height: 9px; border-radius: 50%; background: #7a5af8; border: 2px solid #fff; }
+    .prx-h.sel { z-index: 3; outline: 3px solid rgba(46, 144, 250, .35); outline-offset: 2px; }
     .prx-lab { position: absolute; transform: translateX(-50%); padding: 0.1rem 0.4rem; border-radius: 6px; background: #101828; color: #fff; font-size: 0.68rem; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
     .prx-lab::after { content: ""; position: absolute; left: 50%; bottom: -4px; margin-left: -4px; border: 4px solid transparent; border-bottom: 0; border-top-color: #101828; }
     .prx-lab small { margin-left: 0.3rem; opacity: .7; font-weight: 500; }
@@ -78,6 +85,7 @@
     .prx-hr b { position: absolute; top: 8px; left: 0; transform: translateX(-50%); font-size: 0.58rem; font-weight: 600; color: #98a2b3; white-space: nowrap; font-variant-numeric: tabular-nums; }
     .prx-hr b small { margin-left: 0.25rem; color: #7a5af8; font-weight: 700; }
     .prx-hr.day { border-left-color: #7a5af8; height: 10px; }
+    .prx-hr.fine { height: 4px; }
     .prx-gap { position: absolute; top: 66px; height: 70px; border-radius: 8px !important; }
     .prx-gap:hover { background: rgba(46, 144, 250, .07); }
     .prx-pop { position: fixed; z-index: 100000; min-width: 190px; max-width: 280px; padding: 0.55rem 0.7rem; border-radius: 10px !important; background: #fff; border: 1px solid #eaecf0; box-shadow: 0 10px 28px rgba(16, 24, 40, .18); font-size: 0.72rem; color: #344054; pointer-events: none; }
@@ -213,7 +221,13 @@
     <div class="prx-scroll">
         <div class="prx-hint">
             <ion-icon name="move-outline"></ion-icon>
-            <span>{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click The Row To Add, Drag Elsewhere For Day." %}</span>
+            <span class="prx-hinttxt" title="{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click The Row To Add, Drag Elsewhere For Day, Ctrl + Scroll To Zoom." %}">{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click To Add" %}</span>
+            <span class="prx-zoom">
+                <button type="button" id="prx-zout" title="{% trans 'Zoom Out (Ctrl + Scroll)' %}">&minus;</button>
+                <output id="prx-zlvl">1&times;</output>
+                <button type="button" id="prx-zin" title="{% trans 'Zoom In (Ctrl + Scroll)' %}">+</button>
+                <button type="button" id="prx-zfit" title="{% trans 'Show The Whole Window' %}">{% trans "Fit" %}</button>
+            </span>
             <span class="prx-legend">
                 <span><i style="background:#12b76a"></i>{% trans "Check In" %}</span>
                 <span><i style="background:#f79009"></i>{% trans "Check Out" %}</span>
@@ -288,23 +302,27 @@
     }
     function undo() { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); }
     function redo() { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); }
-    var lo = 0, hi = 1;
+    var lo = 0, hi = 1, vlo = 0, vhi = 1, bLo = 0, bHi = 1, zoom = {z: 1, c: null};  // lo..hi is the whole window, bLo..bHi what 1x shows, vlo..vhi what is on screen
 
     function live() { return items.filter(function (i) { return !i.del; }); }
-    // The axis is not linear: every gap between two punches gets a width that grows with the log of its length,
-    // so punches seconds apart stay apart and a gap of hours is folded into a short stretch.
+    // The axis is to scale: the same number of pixels for every minute of the window, so a distance on the track is the real time between two punches.
     var knots = [], total = 1;
-    function weight(ms) { return 1.2 + Math.log2(1 + ms / 1000) + 2.6 * ms / 3600000; }  // long stretches get real room, close punches stay apart
-    function knotsFor(ts, from, to, width) {
-        var pts = [from].concat(ts, [to]), ws = [], c = 0, tot = 0;
-        for (var i = 1; i < pts.length; i++) ws.push(weight(pts[i] - pts[i - 1]) * (i === 1 || i === pts.length - 1 ? 0.6 : 1));
-        // two punches never sit closer than a handle is wide: side by side, touching, never over one another
-        var share = 16 / (width || 900);
-        ws.forEach(function (w) { tot += w; });
-        for (var k = 0; k < 8; k++) { var t2 = 0; ws.forEach(function (w) { t2 += Math.max(w, share * tot); }); tot = t2; }
-        var kn = [{t: pts[0], c: 0}];
-        for (var j = 1; j < pts.length; j++) { c += Math.max(ws[j - 1], share * tot); kn.push({t: pts[j], c: c}); }
-        return {knots: kn, total: c, lo: from, hi: to};
+    function knotsFor(ts, from, to) {
+        var span = Math.max(1, to - from);
+        return {knots: [{t: from, c: 0}, {t: to, c: span}], total: span, lo: from, hi: to};
+    }
+    // Punches seconds apart would land on the same pixel: handles are set side by side (never over one another) around their true spot,
+    // which the tick on the axis keeps marking.
+    function dodge(xs, gap, W) {
+        var d = xs.slice(), n = d.length;
+        for (var it = 0; it < 60; it++) {
+            var moved = false;
+            for (var i = 1; i < n; i++) { var over = gap - (d[i] - d[i - 1]); if (over > 0.01) { d[i - 1] -= over / 2; d[i] += over / 2; moved = true; } }
+            if (!moved) break;
+        }
+        var lowest = d[0] - 8; if (lowest < 0) d = d.map(function (x) { return x - lowest; });
+        var over2 = n ? d[n - 1] + 8 - W : 0; if (over2 > 0) d = d.map(function (x) { return x - over2; });
+        return d;
     }
     // The axis is the whole window the punches belong to (about 24 hours between two shift cuts), widened to hold every punch
     function spanFor(cutsArr, groups, L, gof, day) {
@@ -315,19 +333,44 @@
         if (L.length) { from = Math.min(from, L[0].t - 1800000); to = Math.max(to, L[L.length - 1].t + 1800000); }
         return {a: a, b: b, lo: from, hi: to};
     }
+    // What "fit" shows: the shift with an hour either side, widened to hold any punch that falls outside it; with no shift, the punches with an hour either side
+    function baseRange(L, groups, day, wlo, whi) {
+        var m = groups.filter(function (g) { return g.day === day; })[0], a = Infinity, b = -Infinity;
+        if (m && m.start && m.end) {
+            a = parse(m.day + "T" + m.start + ":00"); b = parse(m.day + "T" + m.end + ":00");
+            if (b <= a) b += 86400000;
+            a -= 3600000; b += 3600000;
+        }
+        if (L.length) {
+            var first = L[0].t, last = L[L.length - 1].t;
+            if (a === Infinity) { a = first - 3600000; b = last + 3600000; } else { a = Math.min(a, first - 1200000); b = Math.max(b, last + 1200000); }
+        }
+        if (a === Infinity) return {a: wlo, b: whi};
+        a = Math.max(a, wlo); b = Math.min(b, whi);
+        if (b - a < 3600000) { var mid = (a + b) / 2; a = Math.max(wlo, mid - 1800000); b = Math.min(whi, mid + 1800000); }
+        return {a: a, b: b};
+    }
+    function zoomMin() { return Math.min(1, (bHi - bLo) / Math.max(1, hi - lo)); }  // all the way out shows the whole window
+    function zoomMax() { return Math.max(1, (bHi - bLo) / 60000); }  // never closer than a minute across
     var span = {a: 0, b: 0};
     function fit(force, smooth) {
-        var was = {knots: knots, total: total, lo: lo, hi: hi};
+        var was = axisGlide ? axisNow() : {knots: knots, total: total, lo: vlo, hi: vhi};
         var L = live().slice().sort(function (x, y) { return x.t - y.t; }), ts = L.map(function (i) { return i.t; });
-        if (!force && knots.length && ts.length && ts[0] > knots[0].t && ts[ts.length - 1] < knots[knots.length - 1].t) return;
+        if (!force && knots.length && ts.length && ts[0] > lo && ts[ts.length - 1] < hi) return;
         span = spanFor(cuts, D.groups || [], L, gOf, viewDay);
-        var k = knotsFor(ts, span.lo, span.hi, track.offsetWidth); knots = k.knots; total = k.total; lo = k.lo; hi = k.hi;
+        lo = span.lo; hi = span.hi;
+        var base = baseRange(L, D.groups || [], viewDay, lo, hi); bLo = base.a; bHi = base.b;
+        zoom.z = Math.max(zoomMin(), Math.min(zoom.z, zoomMax()));  // a level kept from another window may not suit this one
+        var vw = (bHi - bLo) / zoom.z, c = zoom.c == null ? (bLo + bHi) / 2 : zoom.c;
+        vlo = Math.min(Math.max(c - vw / 2, lo), hi - vw); vhi = vlo + vw;
+        zoom.c = zoom.z === 1 ? null : vlo + vw / 2;
+        var k = knotsFor(ts, vlo, vhi); knots = k.knots; total = k.total;
         if (smooth && was.knots.length) glideAxis(was);
     }
     // After an edit the axis settles into its new layout over a moment instead of jumping: every position is a blend of the old and the new one.
     var axisGlide = null;
     function glideAxis(from) {
-        var to = {knots: knots, total: total, lo: lo, hi: hi};
+        var to = {knots: knots, total: total, lo: vlo, hi: vhi};
         axisGlide = {a: from, b: to, t0: performance.now(), ms: 420, id: (axisGlide ? axisGlide.id : 0) + 1};
         var id = axisGlide.id;
         function go() { var g = axisGlide; if (!g || g.id !== id || g.busy) return; g.busy = true; drawTrack(); if (axisGlide && axisGlide.id === id) { axisGlide.busy = false; later(go); } }
@@ -336,7 +379,7 @@
     function later(fn) { var ran = false; function once() { if (ran) return; ran = true; fn(); } requestAnimationFrame(once); setTimeout(once, 34); }  // the timer covers a tab that is not painting
     function endGlide() { if (axisGlide) { axisGlide = null; drawTrack(); } }
     function axisNow() {
-        var g = axisGlide, base = {knots: knots, total: total, lo: lo, hi: hi};
+        var g = axisGlide, base = {knots: knots, total: total, lo: vlo, hi: vhi};
         if (!g) return base;
         var p = Math.min(1, (performance.now() - g.t0) / g.ms);
         if (p >= 1) { axisGlide = null; return base; }
@@ -346,6 +389,7 @@
     function fracK(K, t) {
         if (K.a) return (1 - K.e) * fracK(K.a, t) + K.e * fracK(K.b, t);
         var kn = K.knots;
+        if (kn.length === 2) return (t - kn[0].t) / (kn[1].t - kn[0].t);  // to scale, and not held to the edges: a punch outside a zoomed view sits outside it
         if (t <= kn[0].t) return 0;
         for (var i = 1; i < kn.length; i++) {
             if (t <= kn[i].t) { var a = kn[i - 1], b = kn[i]; return (a.c + (b.c - a.c) * (b.t === a.t ? 0 : (t - a.t) / (b.t - a.t))) / K.total; }
@@ -354,6 +398,7 @@
     }
     function frac(t) { return fracK({knots: knots, total: total}, t); }
     function unfrac(f) {
+        if (knots.length === 2) return {t: knots[0].t + f * (knots[1].t - knots[0].t), gap: 0};
         var c = f * total;
         for (var i = 1; i < knots.length; i++) {
             if (c <= knots[i].c) { var a = knots[i - 1], b = knots[i]; return {t: a.t + (b.t - a.t) * (b.c === a.c ? 0 : (c - a.c) / (b.c - a.c)), gap: b.t - a.t}; }
@@ -436,13 +481,17 @@
     // plain SVG, not an icon element: the track is redrawn on every frame of a drag or a glide, and icon elements are slow to set up
     var ICON_SUN = '<svg class="prx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4.2 2.8l2.8 2.8-1.4 1.4-2.8-2.8zM17 16.9l2.8 2.8-1.4 1.4-2.8-2.8zM2.8 19.8L5.6 17l1.4 1.4-2.8 2.8zM16.9 7l2.8-2.8 1.4 1.4L18.3 8.4z"/></svg>';
     var ICON_MOON = '<svg class="prx-ic" viewBox="0 0 24 24"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5z"/></svg>';
-    // hour marks of the 24-hour clock along the axis; a label only where there is room for it
+    // marks of the 24-hour clock along the axis: hourly, and finer as the view is zoomed in; a label only where there is room for it
+    var RULER_STEPS = [30000, 60000, 300000, 900000, 1800000, 3600000];
     function ruler(c) {
-        var W = c.W || 900, out = "", last = -1e9;
-        for (var t = Math.ceil(c.K.lo / 3600000) * 3600000; t <= c.K.hi; t += 3600000) {
-            var x = fracK(c.K, t), px = x * W, hr = new Date(t).getUTCHours(), show = px - last >= 40 && px > 16 && px < W - 16;
+        var W = c.W || 900, out = "", last = -1e9, per = W / Math.max(1, c.K.hi - c.K.lo), step = 3600000;
+        for (var i = 0; i < RULER_STEPS.length; i++) if (RULER_STEPS[i] * per >= 46) { step = RULER_STEPS[i]; break; }
+        for (var t = Math.ceil(c.K.lo / step) * step; t <= c.K.hi; t += step) {
+            var x = fracK(c.K, t), px = x * W, d = new Date(t), hr = d.getUTCHours(), mi = d.getUTCMinutes(), sc = d.getUTCSeconds(), midnight = hr === 0 && mi === 0 && sc === 0;
+            var show = px - last >= 40 && px > 16 && px < W - 16;
             if (show) last = px;
-            out += '<div class="prx-hr' + (hr === 0 ? " day" : "") + '" style="left:' + x * 100 + '%">' + (show ? "<b>" + p2(hr) + ":00" + (hr === 0 ? "<small>" + dayTag(t) + "</small>" : "") + "</b>" : "") + "</div>";
+            var label = p2(hr) + ":" + p2(mi) + (step < 60000 ? ":" + p2(sc) : "");
+            out += '<div class="prx-hr' + (midnight ? " day" : "") + (mi || sc ? " fine" : "") + '" style="left:' + x * 100 + '%">' + (show ? "<b>" + label + (midnight ? "<small>" + dayTag(t) + "</small>" : "") + "</b>" : "") + "</div>";
         }
         return '<div class="prx-rule">' + out + "</div>";
     }
@@ -456,25 +505,32 @@
     function trackHtml(c) {
         var A = c.A, fr = function (t) { return fracK(c.K, t); }, pc = function (t) { return fr(t) * 100; };
         var html = bands(A, c) + ruler(c) + '<div class="prx-axisline"></div>';
+        // a zoomed view shows part of the window: what lies outside is left out, and what crosses an edge is cut at it
+        var inView = function (t) { var f = fr(t); return f > -0.01 && f < 1.01; };
         for (var k = 1; k < A.L.length; k++) {
-            var x = pc(A.L[k - 1].t);
-            html += '<div class="prx-gap" data-tip="g:' + A.L[k - 1].key + ":" + A.L[k].key + '" style="left:' + x + "%;width:" + (pc(A.L[k].t) - x) + '%"></div>';
+            var gl = Math.max(0, pc(A.L[k - 1].t)), gr = Math.min(100, pc(A.L[k].t));
+            if (gr > gl) html += '<div class="prx-gap" data-tip="g:' + A.L[k - 1].key + ":" + A.L[k].key + '" style="left:' + gl + "%;width:" + (gr - gl) + '%"></div>';
         }
-        A.L.forEach(function (p) { html += '<div class="prx-tick" style="left:' + pc(p.t) + '%"></div>'; });
+        A.L.forEach(function (p) { if (inView(p.t)) html += '<div class="prx-tick" style="left:' + pc(p.t) + '%"></div>'; });
         var bars = "", handles = "", labels = "";
-        A.pairs.forEach(function (pr) {
-            var a = pr[0], b = pr[1], w = pc(b.t) - pc(a.t);
-            bars += '<div class="prx-bar' + ((c.sel === a.key || c.sel === b.key) ? " sel" : "") + '" data-a="' + a.key + '" data-b="' + b.key + '" data-tip="b:' + a.key + ":" + b.key + '" style="left:' + pc(a.t) + "%;width:" + w + '%">' + (w > 9 ? dur(b.t - a.t) : "") + "</div>";
-        });
         var Wp = c.W || 900, rows = [-1e9, -1e9, -1e9];  // right edge of the last time label in each of three rows
+        var seen = A.L.filter(function (p) { return inView(p.t); }), shownAt = dodge(seen.map(function (p) { return fr(p.t) * Wp; }), 10, Wp), shown = {};
+        seen.forEach(function (p, i) { shown[p.key] = shownAt[i]; });
+        // a bar and an open line run from where the handle is drawn, so a handle set aside from a neighbour still joins its bar edge to edge
+        var at = function (p) { return p.key in shown ? shown[p.key] / Wp * 100 : pc(p.t); };
+        A.pairs.forEach(function (pr) {
+            var a = pr[0], b = pr[1], bl = Math.max(0, at(a)), br = Math.min(100, at(b));
+            if (br > bl) bars += '<div class="prx-bar' + ((c.sel === a.key || c.sel === b.key) ? " sel" : "") + '" data-a="' + a.key + '" data-b="' + b.key + '" data-tip="b:' + a.key + ":" + b.key + '" style="left:' + bl + "%;width:" + (br - bl) + '%">' + (br - bl > 9 ? dur(b.t - a.t) : "") + "</div>";
+        });
         A.L.forEach(function (p, idx) {
             var st = A.st[p.key];
+            if (st === "open" && fr(p.t) < 1.01) bars += '<div class="prx-openline" style="left:' + Math.max(0, at(p)) + '%;right:0"></div>';
+            if (!(p.key in shown)) return;
             // a time label takes the first row where it clears the one before it, so labels never sit on one another
-            var lx = fr(p.t) * Wp, lw = 58 + (dayOf(p.t) !== c.day ? 42 : 0), row = rows.findIndex(function (edge) { return edge + 4 <= lx - lw / 2; });
+            var lw = 58 + (dayOf(p.t) !== c.day ? 42 : 0), lx = Math.min(Math.max(shown[p.key], lw / 2), Wp - lw / 2), sp = lx / Wp * 100, row = rows.findIndex(function (edge) { return edge + 4 <= lx - lw / 2; });
             if (row >= 0) rows[row] = lx + lw / 2;  // with no clear row the label is left out; hovering the punch still gives its time
-            if (st === "open") bars += '<div class="prx-openline" style="left:' + pc(p.t) + '%;right:0"></div>';
-            handles += '<div class="prx-h' + (c.sel === p.key ? " sel" : "") + (c.edited(p) ? " edited" : "") + '" data-key="' + p.key + '" data-code="' + p.code + '" data-st="' + st + '" data-tip="h:' + p.key + '" style="left:' + pc(p.t) + '%"></div>';
-            if (row >= 0) labels += '<div class="prx-lab" style="left:' + pc(p.t) + "%;top:" + row * 26 + 'px">' + hms(p.t) + (dayOf(p.t) !== c.day ? "<small>" + dayTag(p.t) + "</small>" : "") + "</div>";
+            handles += '<div class="prx-h' + (c.sel === p.key ? " sel" : "") + (c.edited(p) ? " edited" : "") + '" data-key="' + p.key + '" data-code="' + p.code + '" data-st="' + st + '" data-tip="h:' + p.key + '" style="left:' + shown[p.key] / Wp * 100 + '%"></div>';
+            if (row >= 0) labels += '<div class="prx-lab" style="left:' + sp + "%;top:" + row * 26 + 'px">' + hms(p.t) + (dayOf(p.t) !== c.day ? "<small>" + dayTag(p.t) + "</small>" : "") + "</div>";
         });
         return html + bars + handles + labels;
     }
@@ -648,7 +704,7 @@
     });
     window.addEventListener("pointermove", function (e) {
         if (!drag) return;
-        var t = timeAt(e.clientX); drag.moved = true;
+        var t = Math.min(Math.max(timeAt(e.clientX), vlo), vhi); drag.moved = true;  // a punch stays within what is on screen
         if (drag.mode === "one") drag.p.t = Math.min(Math.max(t, drag.min), drag.max);
         else {
             // a pair moves as one piece and stops against its neighbours
@@ -673,6 +729,37 @@
         if (drag.moved) { undoStack.push(drag.before); redoStack = []; }
         drag = null; dragDue = false; fit(true, true); render();
     });
+
+    // ---- zoom: the track shows the whole window, or a part of it blown up; Ctrl + scroll zooms at the pointer, a drag on the empty track slides the view ----
+    // the level is kept in the browser, so the next editor, or the next day, opens as zoomed as the last one was left
+    var ZOOM_KEY = "prx-zoom-level";
+    function loadZoom() { try { var z = parseFloat(localStorage.getItem(ZOOM_KEY)); return z > 0.01 && z < 2000 ? z : 1; } catch (err) { return 1; } }
+    function saveZoom() { try { localStorage.setItem(ZOOM_KEY, String(Math.round(zoom.z * 100) / 100)); } catch (err) {} }
+    function zoomUi() {
+        var z = zoom.z;
+        document.getElementById("prx-zlvl").textContent = (z >= 10 ? Math.round(z) : Math.round(z * 10) / 10) + "\u00d7";
+        document.getElementById("prx-zout").disabled = z <= zoomMin() + 0.001;
+        document.getElementById("prx-zfit").disabled = z === 1;
+        document.getElementById("prx-zin").disabled = z >= zoomMax() - 0.01;
+    }
+    function zoomTo(z, at, smooth) {
+        z = Math.max(zoomMin(), Math.min(z, zoomMax()));
+        if (Math.abs(z - 1) < 0.001) z = 1;
+        var oldW = vhi - vlo, f = oldW ? (at - vlo) / oldW : 0.5, nw = (bHi - bLo) / z;
+        zoom.z = z; zoom.c = z === 1 ? null : at - f * nw + nw / 2;
+        if (!smooth) axisGlide = null;
+        fit(true, smooth); drawTrack(); zoomUi(); saveZoom();
+    }
+    function viewTo(c) { zoom.c = c; axisGlide = null; fit(true, false); drawTrack(); }
+    function zoomAnchor() { var p = sel && get(sel); return p && !p.del && p.t >= vlo && p.t <= vhi ? p.t : (vlo + vhi) / 2; }
+    document.getElementById("prx-zin").addEventListener("click", function () { zoomTo(zoom.z * 2, zoomAnchor(), true); });
+    document.getElementById("prx-zout").addEventListener("click", function () { zoomTo(zoom.z / 2, zoomAnchor(), true); });
+    document.getElementById("prx-zfit").addEventListener("click", function () { zoomTo(1, zoomAnchor(), true); });
+    track.addEventListener("wheel", function (e) {
+        var W = track.offsetWidth, r = track.getBoundingClientRect();
+        if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom.z * Math.exp(-e.deltaY * 0.0025), unfrac((e.clientX - r.left) / r.width).t, false); }
+        else if (zoom.z > 1 && (Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey)) { e.preventDefault(); viewTo(zoom.c + (e.deltaX || e.deltaY) / W * (vhi - vlo)); }
+    }, {passive: false});
 
     // ---- pan: drag the empty track sideways, like a map, and the next day is already there beside it ------------------
     var tapped = null, pan = null, gliding = false, panX = 0, panL = document.getElementById("prx-pan-l"), panR = document.getElementById("prx-pan-r");
@@ -699,7 +786,8 @@
         var gof = function (p) { return grp(p.joinAt || p.t); }, groups = Dn.groups || [];
         var sp = spanFor(cutsN, groups, L, gof, day), A = analyzeFor(L, gof, Dn.after);
         var first = A.L.filter(function (p) { return A.st[p.key] !== "paired"; })[0] || A.L[0];  // the punch the editor would pick when it opens
-        return {A: A, K: knotsFor(L.map(function (p) { return p.t; }), sp.lo, sp.hi, track.offsetWidth), sel: first ? first.key : null, edited: function () { return false; },
+        var bs = baseRange(L, groups, day, sp.lo, sp.hi);
+        return {A: A, K: knotsFor(L.map(function (p) { return p.t; }), bs.a, bs.b), sel: first ? first.key : null, edited: function () { return false; },
                 meta: function (n) { return groups[n]; }, gof: gof, day: day, span: sp, cuts: cutsN, W: track.offsetWidth};
     }
     function fillPage(el, dir) {
@@ -719,7 +807,8 @@
     function panStart(e) {
         if (gliding || e.button) return;
         pan = {x: e.clientX, y: e.clientY, base: panX, dx: panX, moved: false, v: 0, px: e.clientX, pt: performance.now()};
-        if (!panX) { fillPage(panL, -1); fillPage(panR, 1); }  // pages left beside the track keep what they show
+        pan.zoomed = zoom.z > 1 && e.composedPath().indexOf(track) >= 0; pan.c0 = zoom.c;  // zoomed in, a drag slides the view; days change from the ribbon
+        if (!panX && !pan.zoomed) { fillPage(panL, -1); fillPage(panR, 1); }  // pages left beside the track keep what they show
         track.style.transition = "none";
     }
     // pressing on the side pages (or the margin of the box) pans as well, and a plain click on a page opens its day
@@ -728,6 +817,7 @@
         if (!pan) return;
         var dx = e.clientX - pan.x, now = performance.now(), W = track.offsetWidth;
         if (!pan.moved && Math.abs(dx) < 6) return;
+        if (pan.zoomed) { pan.moved = true; track.classList.add("panning"); viewTo(pan.c0 - dx / W * (vhi - vlo)); return; }
         pan.moved = true; track.classList.add("panning");
         pan.v = 0.7 * pan.v + 0.3 * (e.clientX - pan.px) / Math.max(1, now - pan.pt); pan.px = e.clientX; pan.pt = now;
         var at = pan.base + dx, dir = at > 0 ? -1 : 1, eff = neighbour(dir) ? at : at * 0.25;  // resists where there is no day to go to
@@ -752,6 +842,7 @@
     window.addEventListener("pointerup", function () {
         if (!pan) return;
         var s = pan; pan = null; track.classList.remove("panning");
+        if (s.zoomed && s.moved) return;
         var W = track.offsetWidth;
         if (!s.moved) {
             var hit = panX > 0 ? [panL, -1] : panX < 0 ? [panR, 1] : null, r = hit && hit[0].getBoundingClientRect(), n = hit && neighbour(hit[1]);
@@ -1074,10 +1165,12 @@
     });
     renderRibbon(); shiftLine();
 
-    fit(true);
     var A0 = analyze();
     var start = items.filter(function (i) { return i.id === D.focus; })[0] || A0.L.filter(function (p) { return A0.st[p.key] !== "paired"; })[0] || items[0];
     sel = start ? start.key : null;
+    var lastZoom = loadZoom();  // the zoom of the last time the editor was used, opened on the punch it starts with
+    if (lastZoom !== 1) { zoom.z = lastZoom; if (start && lastZoom > 1) zoom.c = start.t; }
+    fit(true); zoomUi();
     render();
     if (S && S.dir && !S.seamless && track.animate) track.animate([{transform: "translateX(" + S.dir * Math.min(140, track.clientWidth * 0.3) + "px)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 300, easing: "cubic-bezier(.2,.8,.2,1)"});
 })();
