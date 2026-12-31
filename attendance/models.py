@@ -2385,6 +2385,11 @@ class AttendanceRequestComment(HorillaModel):
         return f"{self.comment}"
 
 
+def current_year():
+    """The year now, read when a record is made and not when the server starts."""
+    return datetime.now().strftime("%Y")
+
+
 class AttendanceOverTime(HorillaModel):
     """
     AttendanceOverTime model
@@ -2402,7 +2407,7 @@ class AttendanceOverTime(HorillaModel):
     )
     month_sequence = models.PositiveSmallIntegerField(default=0)
     year = models.CharField(
-        default=datetime.now().strftime("%Y"),
+        default=current_year,
         null=True,
         max_length=10,
         verbose_name=_("Year"),
