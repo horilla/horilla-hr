@@ -17,6 +17,7 @@ from base.models import (
     DefaultExportPermission,
     TrackLateComeEarlyOut,
 )
+from base.settings_cache import cached_context, cached_setting
 from base.urls import urlpatterns
 from employee.models import EmployeeGeneralSetting, ProfileEditFeature
 from horilla.__version__ import __version__
@@ -83,13 +84,19 @@ def get_companies(request):
     )
     allowed_ids = get_allowed_company_ids(request.user) if scoped else None
     assigned_ids = get_assigned_company_ids(request.user) if scoped else None
-    company_qs = Company.objects.all()
-    if scoped:
-        company_qs = company_qs.filter(id__in=allowed_ids or [])
-    companies = list(
-        [company.id, company.company, company_icon_url(company), False]
-        for company in company_qs
+    all_companies = cached_setting(
+        request,
+        "companies",
+        lambda: [
+            (company.id, company.company, company_icon_url(company))
+            for company in Company.objects.all()
+        ],
     )
+    companies = [
+        [*company, False]
+        for company in all_companies
+        if not scoped or company[0] in (allowed_ids or [])
+    ]
     if scoped and assigned_ids and len(assigned_ids) >= 2:
         companies = [
             [
@@ -252,6 +259,7 @@ def doc_base_url(request):
     }
 
 
+@cached_context
 def resignation_request_enabled(request):
     """
     Check weather resignation_request enabled of not in offboarding
@@ -274,6 +282,7 @@ def resignation_request_enabled(request):
     return {"enabled_resignation_request": enabled_resignation_request}
 
 
+@cached_context
 def timerunner_enabled(request):
     """
     Whether Time Runner (at-work tracker) is enabled for the selected company.
@@ -298,6 +307,7 @@ def timerunner_enabled(request):
     return {"enabled_timerunner": enabled_timerunner}
 
 
+@cached_context
 def intial_notice_period(request):
     """
     Check weather resignation_request enabled of not in offboarding
@@ -411,6 +421,7 @@ def get_default_probation_period(request):
     return {"get_default_probation_period": SimpleLazyObject(_resolve)}
 
 
+@cached_context
 def get_initial_prefix(request):
     """
     This method is used to get the initial prefix
@@ -431,6 +442,7 @@ def biometric_app_exists(request):
     return {"biometric_app_exists": biometric_app_exists}
 
 
+@cached_context
 def enable_late_come_early_out_tracking(request):
     if request is None:
         tracking = TrackLateComeEarlyOut.objects.first()
@@ -450,8 +462,12 @@ def enable_late_come_early_out_tracking(request):
 def enable_profile_edit(request):
     from accessibility.accessibility import ACCESSBILITY_FEATURE
 
-    profile_edit = ProfileEditFeature.objects.filter().first()
-    enable = bool(profile_edit and profile_edit.is_enabled)
+    def _resolve():
+        profile_edit = ProfileEditFeature.objects.filter().first()
+        return bool(profile_edit and profile_edit.is_enabled)
+
+    # Only the lookup is cached: each worker still has to register the feature below.
+    enable = cached_setting(request, "profile_edit_enabled", _resolve)
     if enable:
         if not any(item[0] == "profile_edit" for item in ACCESSBILITY_FEATURE):
             ACCESSBILITY_FEATURE.append(("profile_edit", _("Profile Edit Access")))
@@ -468,7 +484,11 @@ def export_access_enabled(request):
     """
     if request.user.is_superuser:
         return {"export_access_enabled": True}
+    return _company_export_access(request)
 
+
+@cached_context
+def _company_export_access(request):
     selected_company = request.session.get("selected_company")
     if not selected_company or selected_company == "all":
         company = None
@@ -480,6 +500,7 @@ def export_access_enabled(request):
     return {"export_access_enabled": enabled}
 
 
+@cached_context
 def navbar_languages(request):
     """
     Exposes the list of languages available in the navbar language

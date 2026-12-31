@@ -9,8 +9,10 @@ Functions:
 """
 
 from base.models import BiometricAttendance, Company
+from base.settings_cache import cached_context
 
 
+@cached_context
 def biometric_is_installed(request):
     """
     Check if the biometric system is installed for the selected company.
