@@ -91,9 +91,10 @@ def _spawn():
     try:
         command = [
             _python(),
-            os.path.join(str(settings.BASE_DIR), "manage.py"),
+            "-m",
+            "biometric.lean",
             "live_capture",
-        ]
+        ]  # the lean start: no views, no PDF library
         options = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,

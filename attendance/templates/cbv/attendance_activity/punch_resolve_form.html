@@ -259,6 +259,7 @@
         <button class="oh-modal__close" type="button" aria-label="{% trans 'Close' %}" onclick="$('#genericModal').removeClass('oh-modal--show')"><ion-icon name="close-outline"></ion-icon></button>
     </div>
     <div class="prx-ribbon" id="prx-ribbon"></div>
+    {% if data.locked %}<div class="prx-req"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Approved" %}</b><small>{% trans "This Attendance Is Approved, Corrections Go Through A Fix Request" %}</small></div></div>{% endif %}
     {% if data.fix %}<div class="prx-req"><ion-icon name="chatbubble-ellipses-outline"></ion-icon><div><b>{% if review_mode %}{{ data.fix.who }} &middot; {% endif %}{% trans "Reason" %}</b><span>{{ data.fix.reason }}</span><small>{% if review_mode %}{% trans "The Requested Changes Are Drawn On The Timeline, Adjust Them If Needed And Approve" %}{% else %}{% trans "You Can Change This Request Until A Manager Answers It" %}{% endif %}</small></div></div>{% endif %}
     <div class="prx-scroll">
         <div class="prx-hint">
@@ -893,7 +894,7 @@
         var n = dirtyCount();
         document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
         var sv = document.getElementById("prx-save");
-        sv.disabled = !n && D.mode !== "review";
+        sv.disabled = (!n && D.mode !== "review") || !!D.locked;
         if (D.mode) {  // a day with a conflict is neither approved nor asked for
             var A0 = analyze(), clash = Object.keys(A0.st).some(function (k) { return A0.st[k] === "conflict" || A0.st[k] === "unpaired"; });
             if (clash) sv.disabled = true;

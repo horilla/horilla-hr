@@ -232,8 +232,15 @@ class ZKBioAttendance:
         """
         try:
             moment = attendance.timestamp
-            if device.device_direction in {"in": 0, "out": 1}:
-                punch = {"in": 0, "out": 1}[device.device_direction]
+            # the direction is read again for each punch, so changing a device's direction takes effect without a restart
+            direction = (
+                BiometricDevices.objects.filter(pk=device.pk)
+                .values_list("device_direction", flat=True)
+                .first()
+                or device.device_direction
+            )
+            if direction in {"in": 0, "out": 1}:
+                punch = {"in": 0, "out": 1}[direction]
             else:
                 punch = attendance.punch
             code = (

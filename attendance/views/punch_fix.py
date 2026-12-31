@@ -22,7 +22,7 @@ from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 
 from attendance.methods.punch_fix_summary import summarize
-from attendance.models import PunchFixRequest, PunchLog
+from attendance.models import Attendance, PunchFixRequest, PunchLog
 from base.methods import filtersubordinates
 from horilla.decorators import login_required
 from notifications.signals import notify
@@ -317,13 +317,18 @@ def _approve(request, fix, sent=None, note=""):
             if o.get("op") == "assign" and o.get("day")
         ]
         reach = min([fix.day - timedelta(days=1)] + given)
+        # an approved request is the one way into a locked day, and it locks the day again once it is applied
         pair_employee(
             employee,
             since=django_timezone.make_aware(
                 datetime.combine(reach, datetime.min.time())
             ),
             attendance=True,
+            override=True,
         )
+        Attendance.objects.filter(
+            employee_id=employee, attendance_date__in=[fix.day, *given]
+        ).update(punch_locked=True)
         fix.status, fix.reviewed_by, fix.reviewed_at, fix.review_note, fix.changes = (
             PunchFixRequest.APPROVED,
             request.user.employee_get,

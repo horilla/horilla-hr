@@ -147,7 +147,9 @@ class LiveWorkerTests(FetchBase):
         from biometric import live_worker
 
         self.live()
-        with mock.patch.object(live_worker, "_spawn") as spawn:
+        with mock.patch.object(live_worker, "_spawn") as spawn, mock.patch.object(
+            live_worker, "host_alive", return_value=False
+        ):
             self.assertTrue(live_worker.ensure_worker(self.entry.pk))
             self.assertFalse(live_worker.ensure_worker(self.entry.pk))
         spawn.assert_called_once()
@@ -200,7 +202,9 @@ class LiveWorkerTests(FetchBase):
         from biometric import live_worker
 
         self.live(live_pid=123, live_heartbeat=timezone.now() - timedelta(seconds=60))
-        with mock.patch.object(live_worker, "_spawn") as spawn:
+        with mock.patch.object(live_worker, "_spawn") as spawn, mock.patch.object(
+            live_worker, "host_alive", return_value=False
+        ):
             self.assertTrue(live_worker.ensure_worker(self.entry.pk))
         spawn.assert_called_once()
 

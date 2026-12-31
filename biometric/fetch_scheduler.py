@@ -211,9 +211,10 @@ def ensure_scheduler():
         os.close(fd)
         command = [
             _python(),
-            os.path.join(str(settings.BASE_DIR), "manage.py"),
+            "-m",
+            "biometric.lean",
             "biometric_scheduler",
-        ]
+        ]  # the lean start: no views, no PDF library
         options = {
             "stdin": subprocess.DEVNULL,
             "stdout": subprocess.DEVNULL,

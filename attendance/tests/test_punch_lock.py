@@ -1,0 +1,78 @@
+"""A validated or approved attendance is not rebuilt by pairing; corrections go through a request."""
+
+import json
+
+from django.urls import reverse
+
+from attendance.methods.punch_pairing import pair_employee
+from attendance.models import Attendance, PunchFixRequest, PunchLog
+from attendance.tests.test_punch_fix import DAY, PunchFixBase, at, iso
+
+
+class LockTests(PunchFixBase):
+    def day_attendance(self):
+        pair_employee(self.worker, attendance=True)
+        return Attendance.objects.get(employee_id=self.worker, attendance_date=DAY)
+
+    def test_pairing_leaves_a_locked_attendance_alone(self):
+        record = self.day_attendance()
+        before = (record.attendance_clock_in, record.attendance_clock_out)
+        Attendance.objects.filter(pk=record.pk).update(punch_locked=True)
+        late = PunchLog.record(self.worker, at(18), PunchLog.OUT, source="biometric")
+        pair_employee(self.worker, attendance=True)
+        record.refresh_from_db()
+        late.refresh_from_db()
+        self.assertEqual(
+            (record.attendance_clock_in, record.attendance_clock_out), before
+        )
+        self.assertIsNone(late.activity_id)
+
+    def test_an_unlocked_attendance_still_follows_new_punches(self):
+        record = self.day_attendance()
+        PunchLog.record(self.worker, at(18), PunchLog.IN, source="biometric")
+        pair_employee(self.worker, attendance=True)
+        self.assertIsNotNone(
+            PunchLog.objects.get(punch_time=at(18)).activity_id
+        )  # taken in, unlike when locked
+
+    def test_the_editor_of_a_locked_attendance_saves_nothing(self):
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(punch_locked=True)
+        self.login(self.manager_user)
+        url = reverse("attendance-regularize", args=[record.pk])
+        page = self.client.get(url, HTTP_HX_REQUEST="true")
+        self.assertTrue(page.context["data"]["locked"])
+        ops = [
+            {"op": "update", "id": self.left.pk, "code": PunchLog.OUT, "time": iso(19)}
+        ]
+        self.client.post(
+            url, {"action": "batch", "ops": json.dumps(ops)}, HTTP_HX_REQUEST="true"
+        )
+        self.left.refresh_from_db()
+        self.assertEqual(self.left.punch_time, at(17))
+
+    def test_an_approved_request_is_the_way_into_a_locked_day_and_locks_it_again(self):
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(punch_locked=True)
+        self.login(self.worker_user)
+        self.submit(self.later_out())
+        fix = PunchFixRequest.objects.get()
+        self.login(self.manager_user)
+        self.client.post(
+            reverse("punch-fix-review", args=[fix.pk]),
+            {"action": "approve"},
+            HTTP_HX_REQUEST="true",
+        )
+        record.refresh_from_db()
+        self.assertEqual(record.attendance_clock_out.hour, 18)
+        self.assertTrue(record.punch_locked)
+
+    def test_validating_locks_the_attendance(self):
+        record = self.day_attendance()
+        self.login(self.manager_user)
+        self.client.get(
+            reverse("validate-this-attendance", args=[record.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        record.refresh_from_db()
+        self.assertTrue(record.punch_locked)

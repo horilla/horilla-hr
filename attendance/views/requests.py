@@ -499,6 +499,7 @@ def approve_validate_attendance_request(request, attendance_id):
     prev_attendance_clock_in_date = attendance.attendance_clock_in_date
     prev_attendance_clock_in = attendance.attendance_clock_in
     attendance.attendance_validated = True
+    attendance.punch_locked = True
     attendance.is_validate_request_approved = True
     attendance.is_validate_request = False
     attendance.request_description = None

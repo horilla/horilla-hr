@@ -150,15 +150,17 @@ def dry_run(run):
     return value, report
 
 
-def _run(employees, since=None, attendance=False, cutoff=None):
+def _run(employees, since=None, attendance=False, cutoff=None, override=False):
     """
     Rebuild the activity of these employees, or, with ``since``, only from the group before that moment.
     ``since`` is one moment, or a moment for each employee id; ``cutoff`` is how far back the punches are read
-    (worked out from ``since`` when it is not given).
+    (worked out from ``since`` when it is not given). A day whose attendance is locked (validated or approved) is
+    left as it is, unless ``override`` is set: only an approved fix request does that.
 
     Returns:
         dict of the counts of the punches handled: paired, open, conflict, unpaired.
     """
+    from attendance.models import Attendance
     from base.methods import resolve_days
     from base.models import EmployeeShiftDay
 
@@ -166,6 +168,13 @@ def _run(employees, since=None, attendance=False, cutoff=None):
     ids = sorted(employee.pk for employee in employees)
     if not ids:
         return total
+    locked = set()
+    if not override:
+        locked = set(
+            Attendance._base_manager.filter(
+                employee_id__in=ids, punch_locked=True
+            ).values_list("employee_id", "attendance_date")
+        )
     touched = {}  # employee id -> {attendance date: units}
     fresh = (
         {}
@@ -262,6 +271,16 @@ def _run(employees, since=None, attendance=False, cutoff=None):
                         PunchLog.CONFLICT
                     )  # its window is over and no check out came: it was missed
                 day = date_of[first_punch.pk]
+                if (
+                    pid,
+                    day,
+                ) in locked:  # approved: what is paired stays, a new punch waits for a request
+                    keep.update(
+                        p.activity_id
+                        for p in (first_punch, second)
+                        if p is not None and p.activity_id
+                    )
+                    continue
                 begin = timezone.localtime(first_punch.punch_time)
                 if second is not None:
                     end = timezone.localtime(second.punch_time)
@@ -332,6 +351,7 @@ def _run(employees, since=None, attendance=False, cutoff=None):
                         roster,
                         create=day >= fresh[employee.pk],
                         shift_days=shift_days,
+                        override=override,
                     )
                 except (
                     Exception
@@ -369,6 +389,7 @@ def drop_orphan_attendance(employee_ids):
         Attendance._base_manager.filter(
             employee_id__in=ids,
             is_validate_request=False,
+            punch_locked=False,
             attendance_overtime_approve=False,
             attendance_clock_in__isnull=False,
         )
@@ -429,7 +450,9 @@ def drop_orphan_attendance(employee_ids):
     return removed
 
 
-def sync_attendance(employee, day, units, roster, create=True, shift_days=None):
+def sync_attendance(
+    employee, day, units, roster, create=True, shift_days=None, override=False
+):
     """
     Bring the Attendance of one day in line with its paired activity.
 
@@ -490,7 +513,7 @@ def sync_attendance(employee, day, units, roster, create=True, shift_days=None):
             minimum_hour=minimum_hour,
         )
         record._resolved = resolved
-    elif record.is_validate_request:
+    elif record.is_validate_request or (record.punch_locked and not override):
         return
     # an attendance made without them (by an earlier run or by hand) takes the shift, day, work type and minimum hours
     stored = (
@@ -568,14 +591,14 @@ def sync_attendance(employee, day, units, roster, create=True, shift_days=None):
             marks["early_out"].delete()
 
 
-def pair_employee(employee, since=None, attendance=False):
+def pair_employee(employee, since=None, attendance=False, override=False):
     """
     Rebuild the activity of one employee from every punch they have, or from the group before ``since``;
     with ``attendance`` the attendance of the days rebuilt is brought in line too. Returns the counts of the punches.
     """
     if getattr(employee, "employee_work_info", None) is None:
         return _counts()
-    return _run([employee], since=since, attendance=attendance)
+    return _run([employee], since=since, attendance=attendance, override=override)
 
 
 def pair_live(employee, since):

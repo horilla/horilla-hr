@@ -1273,6 +1273,13 @@ def _punch_timeline(
     ``fix`` (a request) the editor opens with its changes already drawn: the employee may edit them while it waits,
     and a ``reviewer`` may correct them and approve, which saves the punches as they stand on the timeline.
     """
+    # a validated or approved day is only corrected through a request: the editor shows it but does not save to it
+    locked = (
+        not (request_mode or reviewer)
+        and Attendance.objects.filter(
+            employee_id=employee, attendance_date=day, punch_locked=True
+        ).exists()
+    )
     of_day = PunchLog.objects.filter(employee_id=employee, punch_time__date=day)
     if attendance is not None:
         linked = PunchLog.objects.filter(
@@ -1360,10 +1367,14 @@ def _punch_timeline(
         "staged": list(fix.changes) if fix is not None else [],
         "day": day.isoformat(),
         "focus": focus,
-        "can_add": attendance is not None
-        or request_mode
-        or reviewer
-        or request.user.has_perm("attendance.add_punchlog"),
+        "locked": locked,
+        "can_add": not locked
+        and (
+            attendance is not None
+            or request_mode
+            or reviewer
+            or request.user.has_perm("attendance.add_punchlog")
+        ),
         "validate": (
             reverse("validate-this-attendance", args=[attendance.pk])
             if attendance is not None
@@ -1537,6 +1548,14 @@ def punch_log_resolve(request, pk):
     except ValueError:
         pass
     action = request.POST.get("action")
+    if Attendance.objects.filter(
+        employee_id=employee, attendance_date=day, punch_locked=True
+    ).exists():
+        messages.error(
+            request,
+            _("This Attendance Is Approved, Corrections Go Through A Fix Request."),
+        )
+        return _punch_timeline(request, employee, day, focus)
     if action == "batch":
         try:
             ops = json.loads(request.POST.get("ops", "[]"))
@@ -1661,6 +1680,12 @@ def attendance_regularize(request, pk):
         return _punch_timeline(request, employee, day, 0, attendance=attendance)
     if request.POST.get("action") != "batch":
         return HttpResponseBadRequest()
+    if attendance.punch_locked:
+        messages.error(
+            request,
+            _("This Attendance Is Approved, Corrections Go Through A Fix Request."),
+        )
+        return _punch_timeline(request, employee, day, 0, attendance=attendance)
     try:
         focus = int(request.POST.get("focus") or 0)
         ops = json.loads(request.POST.get("ops", "[]"))
@@ -2183,6 +2208,7 @@ def validate_bulk_attendance(request):
                 continue
 
             attendance.attendance_validated = True
+            attendance.punch_locked = True
             # Recalculate worked hours from attendance activities before validation
             # to ensure Hours Account reflects actual worked time.
             # Fixes: https://github.com/horilla/horilla-hr/issues/1055
@@ -2278,6 +2304,7 @@ def validate_this_attendance(request, obj_id):
             )
             return attendance_view_redirect(request)
         attendance.attendance_validated = True
+        attendance.punch_locked = True
         # Recalculate worked hours from attendance activities before validation
         # to ensure Hours Account reflects actual worked time.
         # Fixes: https://github.com/horilla/horilla-hr/issues/1055

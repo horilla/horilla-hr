@@ -1049,6 +1049,14 @@ class Attendance(HorillaModel):
     attendance_validated = models.BooleanField(
         default=False, verbose_name=_("Attendance Validate")
     )
+    punch_locked = models.BooleanField(
+        default=False,
+        editable=False,
+        verbose_name=_("Punches Locked"),
+        help_text=_(
+            "Set once the attendance is validated or approved: pairing leaves it alone, and corrections go through a request."
+        ),
+    )
     at_work_second = models.IntegerField(null=True, blank=True)
     overtime_second = models.IntegerField(
         null=True, blank=True, verbose_name=_("Overtime In Second")
