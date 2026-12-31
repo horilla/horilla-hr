@@ -11,6 +11,7 @@ from django.views import View
 
 from base.models import EmployeeShift
 from base.shift_wizard import ShiftWizardForm
+from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     hx_request_required,
     login_required,
@@ -42,7 +43,10 @@ class ShiftWizardView(View):
         return None
 
     def post_url(self):
-        return reverse("employee-shift-create-view")
+        url = reverse("employee-shift-create-view")
+        if self.request.GET.get("dynamic"):
+            url += "?dynamic=true"
+        return url
 
     def render_form(self, request, form):
         return render(
@@ -72,6 +76,8 @@ class ShiftWizardView(View):
         messages.success(
             request, _("Shift Updated") if shift is not None else _("Shift Created")
         )
+        if request.GET.get("dynamic"):
+            return HorillaRedirect(request)
         return HorillaFormView.HttpResponse("")
 
 

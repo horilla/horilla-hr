@@ -9,6 +9,7 @@
 </div>
 <div class="oh-modal__dialog-body">
     <form
+        id="employeeShiftForm"
         hx-post="{{ request.get_full_path }}"
         hx-target="{% if dynamic %} #dynamicCreateModalBody {% else %} #shiftForm {% endif %}"
         class="oh-profile-section"
@@ -23,3 +24,14 @@
         </div>
     </form>
 </div>
+<script>
+    (function () {
+        var $select = $("#employeeShiftForm select[name='company_id']");
+        if ($select.length && typeof $.fn.select2 === "function") {
+            if ($select.hasClass("select2-hidden-accessible") && $select.data("select2")) {
+                $select.select2("destroy");
+            }
+            $select.select2({ width: "100%", dropdownParent: $select.closest(".oh-modal__dialog-body") });
+        }
+    })();
+</script>

@@ -26,6 +26,7 @@ from base.methods import (
 from base.models import WorkType, WorkTypeRequest
 from base.views import include_employee_instance
 from employee.models import Employee
+from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import (
     EmployeeScopeMixin,
     RecordAccessMixin,
@@ -378,6 +379,8 @@ class WorkTypesCreateForm(DynamicWorkTypeCreateForm):
             else:
                 messages.success(self.request, _("New Work Type Created"))
             form.save()
+            if self.request.GET.get("dynamic"):
+                return HorillaRedirect(self.request)
             return self.HttpResponse()
         return super().form_valid(form)
 
