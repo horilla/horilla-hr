@@ -486,6 +486,19 @@ db:
     -c max_connections=100
 ```
 
+### Settings Cache
+
+With `REDIS_URL` set, the settings every page reads (company list, badge prefix, notice period, time
+runner, languages and similar) are kept in Redis, separately for each company. Saving one of them in
+Horilla clears the cache, so the change shows on the next page load.
+
+A change made outside Horilla, such as SQL run directly on the database, sends no signal and can take
+up to 5 minutes to show. Without `REDIS_URL` the settings are read from the database on every page,
+because each web worker would otherwise keep its own copy.
+
+For developers: use `cached_context` or `cached_setting` from `base/settings_cache.py`, and add the
+model to `CACHED_MODELS` there. Cache only values that depend on the company, never on the user.
+
 ### Redis Memory Limit
 
 Add a memory limit to prevent Redis from consuming all available RAM:

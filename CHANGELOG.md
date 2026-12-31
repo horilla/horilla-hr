@@ -32,6 +32,11 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Changed
+
+- **Company settings read on every page are cached when `REDIS_URL` is set.** A change to one of
+  these settings shows on the next page load. Without Redis nothing changes.
+
 ## [2.6.4] — 2026-12-22
 
 Small release: Settings no longer offers "Register This Installation" and "Contact support" where

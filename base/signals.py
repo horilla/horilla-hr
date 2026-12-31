@@ -31,9 +31,14 @@ from base.models import (
     RotatingShiftAssign,
     ShiftRequest,
 )
+from base.settings_cache import forget_cached_settings
 from employee.models import Employee, Policy
 from horilla.client_ip import client_ip
 from horilla.methods import get_horilla_model_class
+from horilla.signals import post_bulk_update
+
+for _signal in (post_save, post_delete, post_bulk_update):
+    _signal.connect(forget_cached_settings, dispatch_uid="forget_cached_settings")
 
 
 @receiver(post_save, sender=Company)
