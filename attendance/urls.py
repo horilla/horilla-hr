@@ -338,6 +338,9 @@ urlpatterns = [
         name="punch-log-compute-activity",
     ),
     path(
+        "punch-log-resolve/<int:pk>/", views.punch_log_resolve, name="punch-log-resolve"
+    ),
+    path(
         "punch-log-bulk-delete/",
         views.punch_log_bulk_delete,
         name="punch-log-bulk-delete",

@@ -485,6 +485,13 @@ class PunchLog(HorillaModel):
         )
         return bool(last) and last.punch_code == cls.IN
 
+    def resolve_action(self):
+        """The Resolve button of a punch that has no pair; empty for the others."""
+        return render_template(
+            path="cbv/attendance_activity/punch_resolve_action.html",
+            context={"instance": self},
+        )
+
     @property
     def pairing(self):
         """A coloured label of the pairing result, or "Not Computed" before Compute Activity has run."""

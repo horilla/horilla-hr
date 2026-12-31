@@ -1,0 +1,465 @@
+{% load i18n %}
+<style>
+    #genericModalBody:has(.prx) { max-width: 980px; width: 94vw; }
+    .prx { display: flex; flex-direction: column; height: min(86vh, 700px); font-size: 0.82rem; color: #344054; }
+    .prx * { box-sizing: border-box; }
+    .prx-head { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; padding: 0.7rem 1.1rem; border-bottom: 1px solid #eaecf0; background: #fff; }
+    .prx-ico { width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center; font-size: 18px; color: var(--primary-600, #e54f38); background: color-mix(in srgb, var(--primary-600, #e54f38) 12%, #fff); }
+    .prx-title { margin: 0; font-size: 1rem; font-weight: 600; color: #101828; line-height: 1.2; }
+    .prx-sub { margin: 0; font-size: 0.75rem; color: #667085; }
+    .prx-stats { display: flex; gap: 0.4rem; margin-left: auto; margin-right: 0.5rem; }
+    .prx-stat { display: flex; align-items: baseline; gap: 0.35rem; padding: 0.25rem 0.65rem; border: 1px solid #eaecf0; border-radius: 999px; background: #fff; font-size: 0.72rem; color: #667085; }
+    .prx-stat b { font-size: 0.85rem; color: #101828; font-variant-numeric: tabular-nums; }
+    .prx-stat--good b { color: #067647; }
+    .prx-stat--bad { background: #fef3f2; border-color: #fecdca; }
+    .prx-stat--bad b { color: #b42318; }
+    .prx-head .oh-modal__close { position: static; }
+    .prx-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 0.8rem 1.1rem; background: #fcfcfd; }
+    .prx-hint { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; font-size: 0.72rem; color: #98a2b3; }
+    .prx-hint ion-icon { font-size: 14px; }
+    .prx-legend { display: flex; gap: 0.8rem; margin-left: auto; white-space: nowrap; }
+    .prx-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 0.25rem; border-radius: 3px; vertical-align: -1px; }
+
+    /* the track */
+    .prx-trackbox { position: relative; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; padding: 0 0.9rem; }
+    .prx-track { position: relative; height: 170px; touch-action: none; user-select: none; cursor: crosshair; }
+    .prx-tick { position: absolute; top: 70px; bottom: 36px; border-left: 1px dashed #eef0f3; pointer-events: none; }
+    .prx-gaplab { position: absolute; bottom: 8px; transform: translateX(-50%); padding: 0.05rem 0.45rem; border-radius: 999px; background: #f2f4f7; color: #667085; font-size: 0.64rem; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+    .prx-gaplab.long { background: #fff4ed; color: #b93815; }
+    .prx-axisline { position: absolute; left: 0; right: 0; bottom: 36px; border-top: 1px solid #e4e7ec; pointer-events: none; }
+    .prx-bar { position: absolute; top: 86px; height: 30px; border-radius: 8px; background: linear-gradient(180deg, #32d583, #12b76a); box-shadow: 0 1px 2px rgba(16, 24, 40, .12); cursor: grab; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
+    .prx-bar:hover { filter: brightness(1.05); }
+    .prx-bar.sel { box-shadow: 0 0 0 3px rgba(18, 183, 106, .3); }
+    .prx-bar.dragging { cursor: grabbing; }
+    .prx-openline { position: absolute; top: 100px; height: 0; border-top: 2px dashed #2e90fa; opacity: .6; pointer-events: none; }
+    .prx-h { position: absolute; top: 76px; width: 14px; height: 50px; margin-left: -7px; border-radius: 6px; background: var(--hc); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(16, 24, 40, .3); cursor: ew-resize; z-index: 2; }
+    .prx-h::after { content: ""; position: absolute; left: 3px; right: 3px; top: 14px; height: 18px; border-left: 2px solid rgba(255, 255, 255, .85); border-right: 2px solid rgba(255, 255, 255, .85); }
+    .prx-h.sel, .prx-h:hover { transform: scaleY(1.12); z-index: 3; }
+    .prx-h[data-code="0"] { --hc: #12b76a; }
+    .prx-h[data-code="1"] { --hc: #f79009; }
+    .prx-h[data-st="conflict"] { --hc: #f04438; }
+    .prx-h[data-st="unpaired"] { --hc: #f79009; }
+    .prx-h[data-st="open"] { --hc: #2e90fa; }
+    .prx-h.edited::before { content: ""; position: absolute; right: -6px; top: -6px; width: 9px; height: 9px; border-radius: 50%; background: #7a5af8; border: 2px solid #fff; }
+    .prx-h.sel { outline: 3px solid rgba(46, 144, 250, .35); }
+    .prx-lab { position: absolute; transform: translateX(-50%); padding: 0.1rem 0.4rem; border-radius: 6px; background: #101828; color: #fff; font-size: 0.68rem; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+    .prx-lab::after { content: ""; position: absolute; left: 50%; bottom: -4px; margin-left: -4px; border: 4px solid transparent; border-bottom: 0; border-top-color: #101828; }
+    .prx-lab small { margin-left: 0.3rem; opacity: .7; font-weight: 500; }
+
+    /* inspector */
+    .prx-insp { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 0.5rem 1rem; margin-top: 0.7rem; padding: 0.6rem 0.8rem;
+    }
+    .prx-ig { display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1 1 auto; }
+    .prx-ig:last-child { flex: 0 0 auto; margin-left: auto; justify-content: flex-end; }
+    .prx-ig .prx-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prx-ig > * { flex-shrink: 0; }
+    .prx-ig > .prx-note { flex-shrink: 1; }
+    .prx-insp .prx-seg, .prx-insp input[type=datetime-local], .prx-insp .prx-btn { height: 32px; }
+    .prx-insp .prx-seg { align-items: stretch; }
+    .prx-insp .prx-seg button { height: 100%; }
+    .prx-insp .prx-pill { padding: 0.15rem 0.55rem; border-radius: 999px; background: #f2f4f7; color: #667085; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
+    .prx-insp .prx-pill.added { background: #eff8ff; color: #175cd3; }
+    .prx-insp { border: 1px solid #eaecf0; border-radius: 12px; background: #fff; min-height: 52px; }
+    .prx-insp-empty { color: #98a2b3; font-size: 0.78rem; }
+    .prx-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: #f2f4f7; }
+    .prx-seg button { padding: 0.25rem 0.7rem; border: 0; border-radius: 6px !important; background: transparent; font-size: 0.75rem; font-weight: 600; color: #667085; cursor: pointer; }
+    .prx-seg button.on { background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .12); }
+    .prx-seg button.on[data-code="0"] { color: #067647; }
+    .prx-seg button.on[data-code="1"] { color: #b93815; }
+    .prx-insp input[type=datetime-local] { padding: 0 0.5rem; border: 1px solid #d0d5dd; border-radius: 6px; font-size: 0.8rem; background: #fff; }
+    .prx-sp { flex: 1; }
+    .prx-note { font-size: 0.74rem; font-weight: 600; }
+    .prx-note[data-st="conflict"] { color: #b42318; }
+    .prx-note[data-st="unpaired"] { color: #b54708; }
+    .prx-note[data-st="open"] { color: #175cd3; }
+    .prx-note[data-st="paired"] { color: #067647; }
+    .prx-btn { display: inline-flex; align-items: center; gap: 0.3rem; height: 32px; padding: 0 0.7rem; border: 1px solid #d0d5dd; border-radius: 7px !important; background: #fff; color: #344054; font-size: 0.75rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .prx-btn:hover { background: #f9fafb; }
+    .prx-btn ion-icon { font-size: 14px; }
+    .prx-btn--fix { background: color-mix(in srgb, var(--primary-600, #e54f38) 10%, #fff); border-color: color-mix(in srgb, var(--primary-600, #e54f38) 35%, #fff); color: var(--primary-600, #e54f38); }
+    .prx-btn--danger { color: #b42318; border-color: #fecdca; }
+    .prx-btn--danger:hover { background: #fef3f2; }
+    .prx-meta { font-size: 0.72rem; color: #98a2b3; }
+
+    /* list */
+    .prx-list { margin-top: 0.7rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .prx-cols, .prx-row { display: grid; grid-template-columns: 12px minmax(150px, 1fr) 18px minmax(150px, 1fr) 84px 92px; align-items: center; column-gap: 0.5rem; padding: 0 1rem; }
+    .prx-cols { height: 32px; background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: 0.66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; }
+    .prx-cols span:nth-child(2), .prx-cols span:nth-child(4) { padding-left: 0.6rem; }
+    .prx-row { min-height: 46px; border-bottom: 1px solid #f2f4f7; transition: background .12s; }
+    .prx-row:last-child { border-bottom: 0; }
+    .prx-row:hover { background: #f9fafb; }
+    .prx-row .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--pc, #98a2b3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc, #98a2b3) 18%, #fff); }
+    .prx-row[data-st="paired"] { --pc: #12b76a; }
+    .prx-row[data-st="conflict"] { --pc: #f04438; background: #fffbfa; }
+    .prx-row[data-st="unpaired"] { --pc: #f79009; background: #fffcf5; }
+    .prx-row[data-st="open"] { --pc: #2e90fa; }
+    .prx-tok { display: inline-flex; align-items: center; gap: 0.4rem; justify-self: start; max-width: 100%; padding: 0.22rem 0.6rem; border: 1px solid transparent; border-radius: 8px !important; background: transparent; font-size: 0.84rem; font-weight: 600; color: #101828; cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .prx-tok:hover { background: #f2f4f7; }
+    .prx-tok.sel { border-color: #84caff; background: #eff8ff; }
+    .prx-tok i { font-style: normal; font-size: 0.62rem; font-weight: 800; padding: 0.05rem 0.4rem; border-radius: 4px; letter-spacing: .03em; }
+    .prx-tok i.in { background: #ecfdf3; color: #067647; }
+    .prx-tok i.out { background: #fff4ed; color: #b93815; }
+    .prx-tok.del { text-decoration: line-through; opacity: .55; }
+    .prx-day { padding: 0.02rem 0.4rem; border-radius: 4px; background: #f4f3ff; color: #5925dc; font-size: 0.62rem; font-weight: 700; white-space: nowrap; }
+    .prx-arrow { color: #98a2b3; text-align: center; font-size: 0.9rem; }
+    .prx-dur { font-size: 0.78rem; font-weight: 700; color: #067647; font-variant-numeric: tabular-nums; text-align: right; }
+    .prx-why { grid-column: 3 / 6; font-size: 0.76rem; color: #667085; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .prx-why.left { grid-column: 2 / 4; text-align: right; font-style: italic; color: #98a2b3; }
+    .prx-chip { justify-self: end; padding: 0.15rem 0.65rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; background: color-mix(in srgb, var(--pc) 12%, #fff); color: var(--pc); border: 1px solid color-mix(in srgb, var(--pc) 28%, #fff); }
+    .prx-removed { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.55rem 1rem; font-size: 0.74rem; color: #98a2b3; background: #f9fafb; border-top: 1px solid #eaecf0; }
+
+    /* sticky footer */
+    .prx-foot { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; padding: 0.6rem 1.1rem; border-top: 1px solid #eaecf0; background: #fff; box-shadow: 0 -4px 12px rgba(16, 24, 40, .04); }
+    .prx-dirty { font-size: 0.78rem; color: #667085; }
+    .prx-dirty b { color: #7a5af8; }
+    .prx-foot .sp { flex: 1; }
+    .prx-foot .oh-btn { height: 34px; min-height: 34px; padding: 0 1rem; font-size: 0.82rem; line-height: 1; }
+    .prx-foot .oh-btn[disabled] { opacity: .45; cursor: not-allowed; }
+</style>
+<div class="prx" id="prx">
+    {% csrf_token %}
+    <div class="prx-head">
+        <span class="prx-ico"><ion-icon name="git-compare-outline"></ion-icon></span>
+        <div>
+            <h2 class="prx-title">{% trans "Resolve Punch" %}</h2>
+            <p class="prx-sub">{{ employee }} &middot; {{ day|date:"Y-m-d" }}</p>
+        </div>
+        <div class="prx-stats">
+            <span class="prx-stat prx-stat--good">{% trans "Worked" %} <b id="prx-worked">00:00:00</b></span>
+            <span class="prx-stat">{% trans "Pairs" %} <b id="prx-pairs">0</b></span>
+            <span class="prx-stat" id="prx-bad-box">{% trans "Need Attention" %} <b id="prx-bad">0</b></span>
+        </div>
+        <button class="oh-modal__close" type="button" aria-label="{% trans 'Close' %}" onclick="$('#genericModal').removeClass('oh-modal--show')"><ion-icon name="close-outline"></ion-icon></button>
+    </div>
+    <div class="prx-scroll">
+        <div class="prx-hint">
+            <ion-icon name="move-outline"></ion-icon>
+            <span>{% trans "Drag A Handle To Change Its Time, Drag A Green Bar To Move Both, Double-Click The Track To Add A Punch." %}</span>
+            <span class="prx-legend">
+                <span><i style="background:#12b76a"></i>{% trans "Check In" %}</span>
+                <span><i style="background:#f79009"></i>{% trans "Check Out" %}</span>
+                <span><i style="background:#f04438"></i>{% trans "Conflict" %}</span>
+                <span><i style="background:#2e90fa"></i>{% trans "Open" %}</span>
+            </span>
+        </div>
+        <div class="prx-trackbox"><div class="prx-track" id="prx-track"></div></div>
+        <div class="prx-insp" id="prx-insp"></div>
+        <div class="prx-list" id="prx-list"></div>
+    </div>
+    <div class="prx-foot">
+        <span class="prx-dirty" id="prx-dirty">{% trans "No Changes" %}</span>
+        <button type="button" class="prx-btn" id="prx-reset" style="display:none"><ion-icon name="refresh-outline"></ion-icon>{% trans "Reset All" %}</button>
+        <span class="sp"></span>
+        {% if data.can_add %}<button type="button" class="prx-btn" id="prx-add"><ion-icon name="add-outline"></ion-icon>{% trans "Add Punch" %}</button>{% endif %}
+        <button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Close" %}</button>
+        <button type="button" class="oh-btn oh-btn--secondary oh-btn--shadow" id="prx-save" disabled>{% trans "Save And Pair Again" %}</button>
+    </div>
+</div>
+{{ data|json_script:"pr-data" }}
+<script>
+(function () {
+    var D = JSON.parse(document.getElementById("pr-data").textContent);
+    var T = {
+        checkIn: "{% trans 'Check In' %}", checkOut: "{% trans 'Check Out' %}", paired: "{% trans 'Paired' %}",
+        conflict: "{% trans 'Conflict' %}", unpaired: "{% trans 'No Pair' %}", open: "{% trans 'Open' %}",
+        remove: "{% trans 'Remove' %}", undo: "{% trans 'Undo' %}", discard: "{% trans 'Discard' %}", revert: "{% trans 'Revert' %}",
+        removed: "{% trans 'Removed' %}", duration: "{% trans 'Duration' %}", status: "{% trans 'Status' %}", none: "{% trans 'No Changes' %}", changes: "{% trans 'Unsaved Changes' %}",
+        select: "{% trans 'Select A Punch On The Track Or In The List' %}", added: "{% trans 'Added' %}",
+        addOut: "{% trans 'Add Check Out' %}", addIn: "{% trans 'Add Check In' %}", newPunch: "{% trans 'New Punch' %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch' %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch' %}",
+        whyConflict: "{% trans 'Another Punch Follows With No Check Out' %}", whyNoIn: "{% trans 'No Check In Before This Check Out' %}",
+        whyOpen: "{% trans 'Still Open, No Check Out Yet' %}", whyPaired: "{% trans 'Paired' %}", empty: "{% trans 'No Punches On This Day' %}"
+    };
+    var root = document.getElementById("prx"), track = document.getElementById("prx-track");
+    var p2 = function (n) { return String(n).padStart(2, "0"); };
+    var parse = function (s) { var m = s.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); };
+    var iso = function (t) { var d = new Date(t); return d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1) + "-" + p2(d.getUTCDate()) + "T" + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds()); };
+    var hms = function (t) { var d = new Date(t); return p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds()); };
+    var dayOf = function (t) { return iso(t).slice(0, 10); };
+    var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var dayTag = function (t) { var d = new Date(t); return p2(d.getUTCDate()) + " " + MONTHS[d.getUTCMonth()]; };
+    var dur = function (ms) { var s = Math.max(0, Math.round(ms / 1000)); return p2(Math.floor(s / 3600)) + ":" + p2(Math.floor(s % 3600 / 60)) + ":" + p2(s % 60); };
+    var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); };
+    var viewDay = "{{ day|date:'Y-m-d' }}";
+
+    var seq = 0;
+    var items = D.punches.map(function (p) {
+        var t = parse(p.time);
+        return {key: "p" + p.id, id: p.id, code: p.code, t: t, o: {code: p.code, t: t}, del: false, isNew: false,
+                source: p.source, device: p.device, added: p.added, canRemove: p.can_remove};
+    });
+    var sel = null;
+    var lo = 0, hi = 1;
+
+    function live() { return items.filter(function (i) { return !i.del; }); }
+    // The axis is not linear: every gap between two punches gets a width that grows with the log of its length,
+    // so punches seconds apart stay apart and a gap of hours is folded into a short stretch.
+    var knots = [], total = 1;
+    function weight(ms) { return 1.2 + Math.log2(1 + ms / 1000); }
+    function fit(force) {
+        var ts = live().map(function (i) { return i.t; }).sort(function (a, b) { return a - b; });
+        if (!ts.length) ts = [parse(viewDay + "T09:00:00")];
+        if (!force && knots.length && ts[0] > knots[0].t && ts[ts.length - 1] < knots[knots.length - 1].t) return;
+        var pad = 30 * 60000;
+        var pts = [ts[0] - pad].concat(ts, [ts[ts.length - 1] + pad]), c = 0;
+        knots = pts.map(function (t, i) { if (i) c += weight(t - pts[i - 1]) * (i === 1 || i === pts.length - 1 ? 0.6 : 1); return {t: t, c: c}; });
+        total = c; lo = knots[0].t; hi = knots[knots.length - 1].t;
+    }
+    function frac(t) {
+        if (t <= knots[0].t) return 0;
+        for (var i = 1; i < knots.length; i++) {
+            if (t <= knots[i].t) { var a = knots[i - 1], b = knots[i]; return (a.c + (b.c - a.c) * (b.t === a.t ? 0 : (t - a.t) / (b.t - a.t))) / total; }
+        }
+        return 1;
+    }
+    function unfrac(f) {
+        var c = f * total;
+        for (var i = 1; i < knots.length; i++) {
+            if (c <= knots[i].c) { var a = knots[i - 1], b = knots[i]; return {t: a.t + (b.t - a.t) * (b.c === a.c ? 0 : (c - a.c) / (b.c - a.c)), gap: b.t - a.t}; }
+        }
+        return {t: hi, gap: 0};
+    }
+    function pct(t) { return frac(t) * 100; }
+    function unit() { return 1000; }
+    function gapText(ms) {
+        var s = Math.round(ms / 1000);
+        if (s < 60) return "+" + s + "s";
+        if (s < 3600) return "+" + Math.floor(s / 60) + "m" + (s % 60 ? " " + (s % 60) + "s" : "");
+        return "+" + Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m";
+    }
+    function analyze() {
+        var L = live().slice().sort(function (a, b) { return a.t - b.t || (a.id || 9e15) - (b.id || 9e15); });
+        var st = {}, pairs = [], open = null;
+        L.forEach(function (p, idx) {
+            var later = idx < L.length - 1;
+            if (p.code === 0) { if (open) st[open.key] = "conflict"; open = p; }
+            else if (open) { st[open.key] = "paired"; st[p.key] = "paired"; pairs.push([open, p]); open = null; }
+            else st[p.key] = later ? "conflict" : "unpaired";
+        });
+        if (open) st[open.key] = "open";
+        return {L: L, st: st, pairs: pairs};
+    }
+    function edited(i) { return i.isNew || i.code !== i.o.code || i.t !== i.o.t; }
+    function dirtyCount() { return items.filter(function (i) { return i.del ? !i.isNew : edited(i); }).length; }
+    function get(key) { return items.filter(function (i) { return i.key === key; })[0]; }
+
+    function render() {
+        var A = analyze(), html = '<div class="prx-axisline"></div>';
+        for (var k = 1; k < A.L.length; k++) {
+            var g = A.L[k].t - A.L[k - 1].t, mid = (frac(A.L[k].t) + frac(A.L[k - 1].t)) / 2 * 100;
+            html += '<div class="prx-gaplab' + (g > 1200000 ? " long" : "") + '" style="left:' + mid + '%">' + (g > 1200000 ? "⋯ " : "") + gapText(g) + "</div>";
+        }
+        A.L.forEach(function (p) { html += '<div class="prx-tick" style="left:' + pct(p.t) + '%"></div>'; });
+        var bars = "", handles = "", labels = "";
+        A.pairs.forEach(function (pr) {
+            var a = pr[0], b = pr[1], w = pct(b.t) - pct(a.t);
+            bars += '<div class="prx-bar' + ((sel === a.key || sel === b.key) ? " sel" : "") + '" data-a="' + a.key + '" data-b="' + b.key + '" style="left:' + pct(a.t) + "%;width:" + w + '%">' + (w > 9 ? dur(b.t - a.t) : "") + "</div>";
+        });
+        A.L.forEach(function (p, idx) {
+            var st = A.st[p.key];
+            if (st === "open") bars += '<div class="prx-openline" style="left:' + pct(p.t) + '%;right:0"></div>';
+            handles += '<div class="prx-h' + (sel === p.key ? " sel" : "") + (edited(p) ? " edited" : "") + '" data-key="' + p.key + '" data-code="' + p.code + '" data-st="' + st + '" style="left:' + pct(p.t) + '%"></div>';
+            labels += '<div class="prx-lab" style="left:' + pct(p.t) + "%;top:" + (idx % 3) * 20 + 'px">' + hms(p.t) + (dayOf(p.t) !== viewDay ? "<small>" + dayTag(p.t) + "</small>" : "") + "</div>";
+        });
+        track.innerHTML = html + bars + handles + labels;
+        renderStats(A); renderInspector(A); renderList(A); renderFoot();
+    }
+
+    function renderStats(A) {
+        var worked = 0; A.pairs.forEach(function (p) { worked += p[1].t - p[0].t; });
+        var bad = 0; Object.keys(A.st).forEach(function (k) { if (A.st[k] === "conflict" || A.st[k] === "unpaired") bad++; });
+        document.getElementById("prx-worked").textContent = dur(worked);
+        document.getElementById("prx-pairs").textContent = A.pairs.length;
+        document.getElementById("prx-bad").textContent = bad;
+        document.getElementById("prx-bad-box").className = "prx-stat" + (bad ? " prx-stat--bad" : "");
+    }
+
+    function why(st, p) {
+        if (st === "paired") return T.whyPaired;
+        if (st === "open") return T.whyOpen;
+        return p.code === 0 ? T.whyConflict : T.whyNoIn;
+    }
+
+    function renderInspector(A) {
+        var box = document.getElementById("prx-insp"), p = sel && get(sel);
+        if (!p) { box.innerHTML = '<span class="prx-insp-empty">' + (items.length ? T.select : T.empty) + "</span>"; return; }
+        var h = "";
+        if (p.del) {
+            h = '<div class="prx-ig"><b>' + hms(p.t) + '</b><span class="prx-pill">' + T.removed + '</span></div><div class="prx-ig"><button class="prx-btn" data-act="undo"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.undo + "</button></div>";
+        } else {
+            var st = A.st[p.key];
+            h += '<div class="prx-ig"><span class="prx-seg"><button data-act="code" data-code="0" class="' + (p.code === 0 ? "on" : "") + '">' + T.checkIn + '</button><button data-act="code" data-code="1" class="' + (p.code === 1 ? "on" : "") + '">' + T.checkOut + "</button></span>";
+            h += '<input type="datetime-local" step="1" id="prx-time" value="' + iso(p.t) + '">';
+            h += '<span class="prx-note" data-st="' + st + '">' + esc(why(st, p)) + "</span>";
+            h += '<span class="prx-pill' + (p.added ? " added" : "") + '">' + esc(p.isNew ? T.newPunch : (p.added ? T.added : p.source) + (p.device ? " · " + p.device : "")) + "</span></div>";
+            h += '<div class="prx-ig">';
+            if (D.can_add && (st === "conflict" || st === "unpaired" || st === "open")) {
+                h += p.code === 0
+                    ? '<button class="prx-btn prx-btn--fix" data-act="fix" title="' + (p.code === 0 ? T.addOutTip : T.addInTip) + '"><ion-icon name="log-out-outline"></ion-icon>' + T.addOut + "</button>"
+                    : '<button class="prx-btn prx-btn--fix" data-act="fix" title="' + (p.code === 0 ? T.addOutTip : T.addInTip) + '"><ion-icon name="log-in-outline"></ion-icon>' + T.addIn + "</button>";
+            }
+            if (!p.isNew && edited(p)) h += '<button class="prx-btn" data-act="revert"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.revert + "</button>";
+            if (p.isNew) h += '<button class="prx-btn prx-btn--danger" data-act="drop"><ion-icon name="close-outline"></ion-icon>' + T.discard + "</button>";
+            else if (p.canRemove) h += '<button class="prx-btn prx-btn--danger" data-act="del"><ion-icon name="trash-outline"></ion-icon>' + T.remove + "</button>";
+            h += "</div>";
+        }
+        box.innerHTML = h;
+    }
+
+    function tok(p) {
+        return '<button type="button" class="prx-tok' + (sel === p.key ? " sel" : "") + '" data-pick="' + p.key + '"><i class="' + (p.code === 0 ? "in" : "out") + '">' + (p.code === 0 ? "IN" : "OUT") + "</i>" + hms(p.t) + (dayOf(p.t) !== viewDay ? '<span class="prx-day">' + dayTag(p.t) + "</span>" : "") + "</button>";
+    }
+    function renderList(A) {
+        var seen = {}, h = '<div class="prx-cols"><span></span><span>' + T.checkIn + "</span><span></span><span>" + T.checkOut + "</span><span style=\"text-align:right\">" + T.duration + "</span><span style=\"text-align:right\">" + T.status + "</span></div>";
+        A.L.forEach(function (p) {
+            if (seen[p.key]) return;
+            var st = A.st[p.key];
+            if (st === "paired") {
+                var pr = A.pairs.filter(function (x) { return x[0] === p; })[0];
+                if (!pr) return;
+                seen[pr[1].key] = 1;
+                h += '<div class="prx-row" data-st="paired"><span class="pip"></span>' + tok(pr[0]) + '<span class="prx-arrow">→</span>' + tok(pr[1]) + '<span class="prx-dur">' + dur(pr[1].t - pr[0].t) + '</span><span class="prx-chip">' + T.paired + "</span></div>";
+            } else if (p.code === 0) {
+                h += '<div class="prx-row" data-st="' + st + '"><span class="pip"></span>' + tok(p) + '<span class="prx-why">' + esc(why(st, p)) + '</span><span class="prx-chip">' + T[st] + "</span></div>";
+            } else {
+                h += '<div class="prx-row" data-st="' + st + '"><span class="pip"></span><span class="prx-why left">' + esc(why(st, p)) + "</span>" + tok(p) + '<span></span><span class="prx-chip">' + T[st] + "</span></div>";
+            }
+        });
+        var gone = items.filter(function (i) { return i.del; });
+        if (gone.length) {
+            h += '<div class="prx-removed">' + T.removed + ": " + gone.map(function (i) { return '<button type="button" class="prx-tok del" data-pick="' + i.key + '">' + hms(i.t) + "</button>"; }).join(" ") + "</div>";
+        }
+        document.getElementById("prx-list").innerHTML = items.length ? h : '<div class="prx-removed">' + T.empty + "</div>";
+    }
+    function renderFoot() {
+        var n = dirtyCount();
+        document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
+        document.getElementById("prx-save").disabled = !n;
+        document.getElementById("prx-reset").style.display = n ? "" : "none";
+    }
+
+    // ---- dragging -------------------------------------------------------------------------
+    var drag = null;
+    function timeAt(clientX) {
+        var r = track.getBoundingClientRect();
+        var x = Math.min(Math.max(clientX - r.left, 0), r.width);
+        return Math.round(unfrac(x / r.width).t / 1000) * 1000;  // always to the second
+    }
+    track.addEventListener("pointerdown", function (e) {
+        var h = e.target.closest(".prx-h"), bar = e.target.closest(".prx-bar");
+        if (h) {
+            var p = get(h.dataset.key); sel = p.key;
+            drag = {mode: "one", p: p, min: room(p.t, [p]).min, max: room(p.t, [p]).max};
+        } else if (bar) {
+            var a = get(bar.dataset.a), b = get(bar.dataset.b); sel = a.key;
+            drag = {mode: "bar", a: a, b: b, start: timeAt(e.clientX), at: a.t, bt: b.t, min: room(a.t, [a, b]).min, max: room(b.t, [a, b]).max};
+        } else { sel = null; render(); return; }
+        e.preventDefault(); render();
+    });
+    window.addEventListener("pointermove", function (e) {
+        if (!drag) return;
+        var t = timeAt(e.clientX);
+        if (drag.mode === "one") drag.p.t = Math.min(Math.max(t, drag.min), drag.max);
+        else {
+            // a pair moves as one piece and stops against its neighbours
+            var d = Math.min(Math.max(t - drag.start, drag.min - drag.at), drag.max - drag.bt);
+            drag.a.t = drag.at + d; drag.b.t = drag.bt + d;
+        }
+        render();
+    });
+    window.addEventListener("pointerup", function () { if (drag) { drag = null; fit(true); render(); } });
+    track.addEventListener("dblclick", function (e) {
+        if (!D.can_add || e.target.closest(".prx-h") || e.target.closest(".prx-bar")) return;
+        addAt(timeAt(e.clientX));
+    });
+
+    // How far a punch (or a pair) can move before it would touch the next punch: neighbours keep a second between them.
+    function room(t, own) {
+        var min = lo, max = hi;
+        live().forEach(function (i) {
+            if (own.indexOf(i) >= 0) return;
+            if (i.t < t) min = Math.max(min, i.t + 1000); else max = Math.min(max, i.t - 1000);
+        });
+        return {min: min, max: max};
+    }
+    function free(t, skip, back) {
+        var taken = function (x) { return live().some(function (i) { return i !== skip && i.t === x; }); };
+        while (taken(t)) t += back ? -1000 : 1000;
+        return t;
+    }
+    function addAt(t, code, back) {
+        t = free(t, null, back);
+        var prev = live().filter(function (i) { return i.t <= t; }).sort(function (a, b) { return b.t - a.t; })[0];
+        var p = {key: "n" + (++seq), id: null, code: code === undefined ? (prev ? 1 - prev.code : 0) : code, t: t, o: {code: 0, t: 0}, del: false, isNew: true, source: "", device: "", added: true, canRemove: true};
+        items.push(p); sel = p.key; fit(true); render();
+    }
+
+    // ---- inspector / list / footer actions -------------------------------------------------
+    root.addEventListener("click", function (e) {
+        var pick = e.target.closest("[data-pick]");
+        if (pick) { sel = pick.dataset.pick; render(); return; }
+        var b = e.target.closest("[data-act]");
+        if (!b) return;
+        var p = sel && get(sel); if (!p) return;
+        var act = b.dataset.act;
+        if (act === "code") p.code = +b.dataset.code;
+        else if (act === "del") p.del = true;
+        else if (act === "drop") { items.splice(items.indexOf(p), 1); sel = null; }
+        else if (act === "undo") p.del = false;
+        else if (act === "revert") { p.code = p.o.code; p.t = p.o.t; }
+        else if (act === "fix") { if (p.code === 0) addAt(p.t + 1000, 1); else addAt(p.t - 1000, 0, true); return; }
+        fit(true); render();
+    });
+    root.addEventListener("change", function (e) {
+        if (e.target.id !== "prx-time") return;
+        var p = sel && get(sel); if (!p || !e.target.value) return;
+        var v = e.target.value; if (v.length === 16) v += ":00";
+        p.t = free(parse(v), p); fit(true); render();
+    });
+    document.addEventListener("keydown", function nav(e) {
+        if (!document.getElementById("prx")) { document.removeEventListener("keydown", nav); return; }
+        var p = sel && get(sel);
+        if (!p || p.del || e.target.tagName === "INPUT") return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            var r = room(p.t, [p]), to = p.t + (e.key === "ArrowLeft" ? -1 : 1) * unit() * (e.shiftKey ? 10 : 1);
+            p.t = Math.min(Math.max(to, r.min), r.max); fit(true); render(); e.preventDefault();
+        }
+        else if (e.key === "Delete" && p.canRemove) { if (p.isNew) { items.splice(items.indexOf(p), 1); sel = null; } else p.del = true; render(); }
+    });
+    var addBtn = document.getElementById("prx-add");
+    if (addBtn) addBtn.addEventListener("click", function () {
+        var L = analyze().L, last = L[L.length - 1];
+        addAt(last ? last.t + 1000 : parse(viewDay + "T09:00:00"));
+    });
+    document.getElementById("prx-reset").addEventListener("click", function () {
+        items = items.filter(function (i) { return !i.isNew; });
+        items.forEach(function (i) { i.del = false; i.code = i.o.code; i.t = i.o.t; });
+        fit(true); render();
+    });
+    document.getElementById("prx-save").addEventListener("click", function () {
+        var ops = [];
+        items.forEach(function (i) {
+            if (i.isNew) { if (!i.del) ops.push({op: "add", code: i.code, time: iso(i.t)}); }
+            else if (i.del) ops.push({op: "delete", id: i.id});
+            else if (edited(i)) ops.push({op: "update", id: i.id, code: i.code, time: iso(i.t)});
+        });
+        if (!ops.length) return;
+        this.disabled = true;
+        htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML",
+            values: {action: "batch", ops: JSON.stringify(ops), focus: D.focus,
+                     csrfmiddlewaretoken: root.querySelector("input[name=csrfmiddlewaretoken]").value}});
+    });
+
+    fit(true);
+    var A0 = analyze();
+    var start = items.filter(function (i) { return i.id === D.focus; })[0] || A0.L.filter(function (p) { return A0.st[p.key] !== "paired"; })[0] || items[0];
+    sel = start ? start.key : null;
+    render();
+})();
+</script>
+{% if changed %}
+    <script>
+        $('#reloadMessagesButton').click();
+        $('.reload-record').click();
+    </script>
+{% endif %}

@@ -396,6 +396,8 @@ class PunchLogListView(HorillaListView):
         self.search_url = reverse("punch-log-search")
         # a new filter each time, so its date fields open on today (see PunchLogFilter)
         self.filter_instance = PunchLogFilter()
+        if self.request.user.has_perm("attendance.change_punchlog"):
+            self.action_method = "resolve_action"
 
     def get_queryset(self):
         queryset = super().get_queryset()

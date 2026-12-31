@@ -38,10 +38,10 @@ from django.contrib import messages
 from django.core.paginator import Paginator
 from django.core.validators import validate_ipv46_address
 from django.db import connection, transaction
-from django.db.models import ProtectedError
+from django.db.models import ProtectedError, Q
 from django.forms import ValidationError
 from django.http import HttpResponse, HttpResponseBadRequest, JsonResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone as django_timezone
@@ -1055,6 +1055,212 @@ def punch_log_bulk_delete(request):
             request, _("{count} Punch Logs Deleted Successfully.").format(count=count)
         )
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
+
+
+def _punch_timeline(request, employee, day, focus, changed=False):
+    """Render the day's punches of one employee in the draggable timeline editor."""
+    of_day = PunchLog.objects.filter(employee_id=employee, punch_time__date=day)
+    # a pair that crosses midnight has its other half on the neighbouring day: bring it in
+    mates = {a for a in of_day.values_list("activity_id", flat=True) if a}
+    punches = list(
+        PunchLog.objects.filter(
+            Q(pk__in=of_day.values("pk"))
+            | Q(employee_id=employee, activity_id__in=mates)
+        )
+        .distinct()
+        .select_related("device")
+        .order_by("punch_time", "id")
+    )
+    can_delete = request.user.has_perm("attendance.delete_punchlog")
+    anchor = next(
+        (p for p in punches if django_timezone.localtime(p.punch_time).date() == day),
+        None,
+    )
+    data = {
+        "url": reverse("punch-log-resolve", args=[anchor.pk]) if anchor else "",
+        "focus": focus,
+        "can_add": request.user.has_perm("attendance.add_punchlog"),
+        "punches": [
+            {
+                "id": p.pk,
+                "code": p.punch_code,
+                "time": django_timezone.localtime(p.punch_time).strftime(
+                    "%Y-%m-%dT%H:%M:%S"
+                ),
+                "source": p.get_source_display(),
+                "device": p.device.name if p.device_id else "",
+                "added": p.source == "import",
+                "can_remove": can_delete or p.source == "import",
+                "status": p.pair_status,
+            }
+            for p in punches
+        ],
+    }
+    context = {"employee": employee, "day": day, "data": data, "changed": changed}
+    return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
+
+
+def _apply_punch_batch(request, employee, ops):
+    """Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied."""
+    from django.db import transaction
+
+    ids = [int(o["id"]) for o in ops if o.get("id")]
+    existing = {
+        p.pk: p for p in PunchLog.objects.filter(pk__in=ids, employee_id=employee)
+    }
+    applied = 0
+    with transaction.atomic():
+        for op in ops:
+            kind = op.get("op")
+            if kind == "delete":
+                punch = existing.get(int(op.get("id") or 0))
+                if punch is None:
+                    continue
+                if not (
+                    request.user.has_perm("attendance.delete_punchlog")
+                    or punch.source == "import"
+                ):
+                    raise PermissionError
+                row = punch.activity
+                punch.delete()
+                if row is not None and not row.punch_logs.exists():
+                    row.delete()
+                applied += 1
+                continue
+            code = int(op["code"])
+            when = django_timezone.make_aware(
+                datetime.strptime(op["time"], "%Y-%m-%dT%H:%M:%S")
+            )
+            if code not in (PunchLog.IN, PunchLog.OUT):
+                raise ValueError
+            if kind == "add":
+                if not request.user.has_perm("attendance.add_punchlog"):
+                    raise PermissionError
+                PunchLog.record(employee, when, code, source="import")
+            else:
+                punch = existing.get(int(op.get("id") or 0))
+                if punch is None:
+                    continue
+                punch.punch_code, punch.punch_time = code, when
+                punch.save()
+            applied += 1
+    return applied
+
+
+@login_required
+@permission_required("attendance.change_punchlog")
+@require_http_methods(["GET", "POST"])
+def punch_log_resolve(request, pk):
+    """
+    Show the day of a punch that has no pair as a timeline, and correct any punch on it: switch its direction,
+    change its time or remove it. The employee's punches are paired again after each change.
+    """
+    from attendance.methods.punch_pairing import pair_employee
+
+    own = PunchLog.objects.filter(employee_id__employee_user_id=request.user)
+    team = filtersubordinates(
+        request, PunchLog.objects.all(), "attendance.view_attendanceactivity"
+    )
+    punch = get_object_or_404((team | own).distinct(), pk=pk)
+    employee = punch.employee_id
+    day = django_timezone.localtime(punch.punch_time).date()
+    focus = punch.pk
+    if request.method == "GET":
+        return _punch_timeline(request, employee, day, focus)
+
+    try:
+        focus = int(request.POST.get("focus") or focus)
+    except ValueError:
+        pass
+    action = request.POST.get("action")
+    if action == "batch":
+        try:
+            ops = json.loads(request.POST.get("ops", "[]"))
+            applied = _apply_punch_batch(request, employee, ops)
+        except PermissionError:
+            return HttpResponse(status=403)
+        except (ValueError, KeyError, TypeError):
+            messages.error(request, _("Enter A Valid Punch And Time."))
+            return _punch_timeline(request, employee, day, focus, changed=True)
+        counts = pair_employee(employee)
+        text = _("{n} Changes Saved.").format(n=applied)
+        if counts["conflict"] or counts["unpaired"]:
+            messages.warning(
+                request,
+                _("{text} {n} Punches Still Need Attention.").format(
+                    text=text, n=counts["conflict"] + counts["unpaired"]
+                ),
+            )
+        else:
+            messages.success(
+                request, _("{text} The Punches Are Paired.").format(text=text)
+            )
+        return _punch_timeline(request, employee, day, focus, changed=True)
+    if action == "delete":
+        # a punch added by hand (source Import) can be taken back by anyone who may edit punches
+        if not (
+            request.user.has_perm("attendance.delete_punchlog")
+            or punch.source == "import"
+        ):
+            return HttpResponse(status=403)
+        row = (
+            punch.activity
+        )  # the stray punch's own activity row would be left behind otherwise
+        punch.delete()
+        if row is not None and not row.punch_logs.exists():
+            row.delete()
+        text = _("Punch Removed.")
+    elif action == "add":
+        if not request.user.has_perm("attendance.add_punchlog"):
+            return HttpResponse(status=403)
+        try:
+            code = int(request.POST.get("punch_code"))
+            when = datetime.strptime(
+                request.POST.get("punch_time", ""), "%Y-%m-%dT%H:%M:%S"
+            )
+        except (TypeError, ValueError):
+            messages.error(request, _("Enter A Valid Punch And Time."))
+            return _punch_timeline(request, employee, day, focus, changed=True)
+        if code not in (PunchLog.IN, PunchLog.OUT):
+            return HttpResponseBadRequest()
+        PunchLog.record(
+            employee, django_timezone.make_aware(when), code, source="import"
+        )
+        text = _("Punch Added.")
+    elif action == "flip":
+        punch.punch_code = (
+            PunchLog.OUT if punch.punch_code == PunchLog.IN else PunchLog.IN
+        )
+        punch.save()
+        text = _("Punch Changed To {name}.").format(name=punch.get_punch_code_display())
+    elif action != "save":
+        return HttpResponseBadRequest()
+    else:
+        try:
+            code = int(request.POST.get("punch_code", punch.punch_code))
+            when = datetime.strptime(
+                request.POST.get("punch_time", ""), "%Y-%m-%dT%H:%M:%S"
+            )
+        except (TypeError, ValueError):
+            messages.error(request, _("Enter A Valid Punch And Time."))
+            return _punch_timeline(request, employee, day, focus, changed=True)
+        if code not in (PunchLog.IN, PunchLog.OUT):
+            return HttpResponseBadRequest()
+        punch.punch_code = code
+        punch.punch_time = django_timezone.make_aware(when)
+        punch.save()
+        text = _("Punch Updated.")
+    counts = pair_employee(employee)
+    if counts["conflict"] or counts["unpaired"]:
+        messages.warning(
+            request,
+            _("{text} {n} Punches Still Need Attention.").format(
+                text=text, n=counts["conflict"] + counts["unpaired"]
+            ),
+        )
+    else:
+        messages.success(request, _("{text} The Punches Are Paired.").format(text=text))
+    return _punch_timeline(request, employee, day, focus, changed=True)
 
 
 @login_required

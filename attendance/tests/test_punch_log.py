@@ -541,6 +541,151 @@ class ComputeActivityTests(LegacyBase):
         )
         self.assertContains(page, "Conflict")
 
+    def test_a_conflict_can_be_fixed_by_changing_the_direction(self):
+        self.put(9, PunchLog.IN)
+        bad = self.put(10, PunchLog.IN)
+        self.compute()
+        first = PunchLog.objects.get(pair_status="conflict")
+        page = self.client.get(
+            reverse("punch-log-resolve", args=[first.pk]), HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(page, "Resolve Punch")
+        local = timezone.localtime(first.punch_time).strftime("%Y-%m-%dT%H:%M:%S")
+        self.client.post(
+            reverse("punch-log-resolve", args=[first.pk]),
+            {"action": "save", "punch_code": PunchLog.IN, "punch_time": local},
+        )
+        self.assertEqual(sorted(self.statuses()), ["conflict", "open"])
+        self.client.post(
+            reverse("punch-log-resolve", args=[bad.pk]),
+            {
+                "action": "save",
+                "punch_code": PunchLog.OUT,
+                "punch_time": timezone.localtime(bad.punch_time).strftime(
+                    "%Y-%m-%dT%H:%M:%S"
+                ),
+            },
+        )
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+
+    def test_the_timeline_lists_the_day_and_a_switch_pairs_it(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.compute()
+        first = PunchLog.objects.get(pair_status="conflict")
+        page = self.client.get(
+            reverse("punch-log-resolve", args=[first.pk]), HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(len(page.context["data"]["punches"]), 2)
+        self.assertContains(page, "Another Punch Follows With No Check Out")
+        second = PunchLog.objects.exclude(pk=first.pk).get()
+        again = self.client.post(
+            reverse("punch-log-resolve", args=[second.pk]),
+            {"action": "flip", "focus": first.pk},
+        )
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+        self.assertEqual(
+            [p["status"] for p in again.context["data"]["punches"]],
+            ["paired", "paired"],
+        )
+
+    def test_the_timeline_saves_staged_edits_in_one_go(self):
+        self.put(9, PunchLog.IN)
+        self.put(11, PunchLog.IN)
+        self.compute()
+        first = PunchLog.objects.order_by("punch_time").first()
+        out = (
+            timezone.localtime(first.punch_time)
+            .replace(hour=10)
+            .strftime("%Y-%m-%dT%H:%M:%S")
+        )
+        ops = [{"op": "add", "code": PunchLog.OUT, "time": out}]
+        page = self.client.post(
+            reverse("punch-log-resolve", args=[first.pk]),
+            {"action": "batch", "ops": json.dumps(ops)},
+        )
+        self.assertEqual(self.statuses(), ["paired", "paired", "open"])
+        self.assertEqual(len(page.context["data"]["punches"]), 3)
+
+    def test_the_timeline_batch_can_move_switch_and_remove(self):
+        a = self.put(9, PunchLog.IN)
+        b = self.put(10, PunchLog.IN)
+        c = self.put(11, PunchLog.OUT)
+        self.compute()
+        ops = [
+            {"op": "delete", "id": a.pk},
+            {
+                "op": "update",
+                "id": b.pk,
+                "code": PunchLog.IN,
+                "time": timezone.localtime(b.punch_time).strftime("%Y-%m-%dT%H:%M:%S"),
+            },
+        ]
+        self.client.post(
+            reverse("punch-log-resolve", args=[b.pk]),
+            {"action": "batch", "ops": json.dumps(ops)},
+        )
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+        self.assertFalse(PunchLog.objects.filter(pk=a.pk).exists())
+
+    def test_a_bad_batch_changes_nothing(self):
+        a = self.put(9, PunchLog.IN)
+        ops = [{"op": "update", "id": a.pk, "code": 5, "time": "2020-01-01T00:00:00"}]
+        self.client.post(
+            reverse("punch-log-resolve", args=[a.pk]),
+            {"action": "batch", "ops": json.dumps(ops)},
+        )
+        a.refresh_from_db()
+        self.assertEqual(a.punch_code, PunchLog.IN)
+
+    def test_an_added_punch_can_be_removed_without_delete_permission(self):
+        self.put(9, PunchLog.IN)
+        added = PunchLog.record(self.employee, stamp(10), PunchLog.OUT, source="import")
+        url = reverse("punch-log-resolve", args=[added.pk])
+        with patch(
+            "django.contrib.auth.models.PermissionsMixin.has_perm",
+            lambda u, p, obj=None: p != "attendance.delete_punchlog",
+        ):
+            self.client.post(url, {"action": "delete"})
+        self.assertFalse(PunchLog.objects.filter(pk=added.pk).exists())
+
+    def test_a_pair_across_midnight_shows_both_halves(self):
+        PunchLog.record(
+            self.employee, stamp(23, 50) - timedelta(days=1), PunchLog.IN, source="web"
+        )
+        out = PunchLog.record(self.employee, stamp(0, 10), PunchLog.OUT, source="web")
+        self.compute()
+        page = self.client.get(
+            reverse("punch-log-resolve", args=[out.pk]), HTTP_HX_REQUEST="true"
+        )
+        self.assertEqual(len(page.context["data"]["punches"]), 2)
+        self.assertEqual(
+            [p["status"] for p in page.context["data"]["punches"]], ["paired", "paired"]
+        )
+
+    def test_a_conflicting_punch_can_be_removed(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.put(11, PunchLog.OUT)
+        self.compute()
+        stray = PunchLog.objects.get(pair_status="conflict")
+        self.client.post(
+            reverse("punch-log-resolve", args=[stray.pk]), {"action": "delete"}
+        )
+        self.assertEqual(self.statuses(), ["paired", "paired"])
+        self.assertEqual(AttendanceActivity.objects.count(), 1)
+
+    def test_only_a_punch_without_a_pair_shows_the_resolve_button(self):
+        self.put(9, PunchLog.IN)
+        self.put(10, PunchLog.IN)
+        self.put(11, PunchLog.OUT)
+        self.compute()
+        page = self.client.get(
+            reverse("punch-log-search") + "?date_from=&date_till=",
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(page.content.decode().count("punch-log-resolve"), 1)
+
 
 class ActivityPairingShownTests(ComputeActivityTests):
     """The Attendance Activity tab shows the pairing of each activity and the punches still waiting."""

@@ -1,0 +1,16 @@
+{% load i18n %}
+{% if instance.pair_status == "conflict" or instance.pair_status == "unpaired" %}
+    <button
+        type="button"
+        class="oh-btn oh-btn--secondary oh-btn--sq-sm"
+        title="{% trans 'Resolve' %}"
+        hx-get="{% url 'punch-log-resolve' instance.id %}"
+        hx-target="#genericModalBody"
+        hx-swap="innerHTML"
+        data-toggle="oh-modal-toggle"
+        data-target="#genericModal"
+        onclick="event.stopPropagation()"
+    >
+        <ion-icon name="create-outline"></ion-icon>
+    </button>
+{% endif %}
