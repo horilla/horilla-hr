@@ -111,6 +111,7 @@ BREADCRUMB_URL_NAMES = {
     "face-detection-settings": _("Face Detection"),
     "face-registrations": _("Face Registrations"),
     "grace-time-view": _("Grace Time"),
+    "attendance-activity-view": _("Check-in / Check-out Log"),
     "my-dashboard": _("My Dashboard"),
     "candidate-tasks-view": _("Candidate Tasks View"),
     "ess": "Employee",

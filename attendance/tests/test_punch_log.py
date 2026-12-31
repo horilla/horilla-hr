@@ -12,6 +12,7 @@ from attendance.models import AttendanceActivity, PunchLog
 from attendance.scheduler import auto_punch_out
 from attendance.views.clock_in_out import clock_in, clock_out
 from geofencing.tests.test_legacy_contract import LegacyBase
+from horilla.testkit import make_employee, make_user
 
 TODAY = date.today()
 
@@ -127,3 +128,80 @@ class PunchLogTests(LegacyBase):
             self.employee, datetime.combine(TODAY, time(8, 0)), PunchLog.IN, "api"
         )
         self.assertFalse(timezone.is_naive(log.punch_time))
+
+
+class PunchLogPageTests(LegacyBase):
+    """The Check-in / Check-out Log page, in Horilla's tab view: a tab for the individual punches and one for the paired activity."""
+
+    def setUp(self):
+        super().setUp()
+        self.other = make_employee(
+            company=self.acme, email="other@test.horilla", user=make_user("log-other")
+        )
+        PunchLog.record(self.employee, stamp(9), PunchLog.IN, source="api")
+        PunchLog.record(self.employee, stamp(17), PunchLog.OUT, source="web")
+        PunchLog.record(self.other, stamp(10), PunchLog.IN, source="biometric")
+
+    def select_company(self):
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+
+    def test_the_page_opens_horillas_tab_view_with_the_two_tabs(self):
+        self.select_company()
+        page = self.client.get(reverse("attendance-activity-view"))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, reverse("attendance-log-tabs"))
+        tabs = self.client.get(reverse("attendance-log-tabs"), HTTP_HX_REQUEST="true")
+        self.assertEqual(tabs.status_code, 200)
+        self.assertContains(tabs, "Punch Logs")
+        self.assertContains(tabs, "Attendance Activity")
+        self.assertLess(
+            tabs.content.decode().index("Attendance Activity"),
+            tabs.content.decode().index("Punch Logs"),
+        )
+        self.assertContains(tabs, reverse("punch-log-tab-shell"))
+        self.assertContains(tabs, reverse("attendance-activity-tab-shell"))
+
+    def test_each_tab_has_its_own_nav_and_list_container(self):
+        shell = self.client.get(reverse("punch-log-tab-shell"), HTTP_HX_REQUEST="true")
+        self.assertContains(shell, reverse("punch-log-nav-view"))
+        self.assertContains(shell, 'id="punchLogListContainer"')
+        shell = self.client.get(
+            reverse("attendance-activity-tab-shell"), HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(shell, reverse("attendance-nav-view"))
+        self.assertContains(shell, 'id="listContainer"')
+
+    def test_the_log_lists_each_punch_with_its_source(self):
+        self.select_company()
+        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
+        self.assertEqual(page.status_code, 200)
+        for text in ("Check In", "Check Out", "Mobile API", "Web", "Biometric"):
+            self.assertContains(page, text)
+
+    def test_the_log_rows_can_be_bulk_selected(self):
+        self.select_company()
+        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
+        self.assertContains(page, "bulk-list-table-row")
+
+    def test_search_and_filters_narrow_the_log(self):
+        self.select_company()
+        url = reverse("punch-log-search")
+        only_web = self.client.get(url, {"source": "web"}, HTTP_HX_REQUEST="true")
+        self.assertContains(only_web, "Web")
+        self.assertNotContains(only_web, "Mobile API")
+        none = self.client.get(
+            url, {"search": "nobody-by-this-name"}, HTTP_HX_REQUEST="true"
+        )
+        self.assertNotContains(none, "Mobile API")
+
+    def test_an_employee_sees_only_their_own_punches(self):
+        self.select_company()
+        self.client.force_login(self.other.employee_user_id)
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
+        self.assertContains(page, "Biometric")
+        self.assertNotContains(page, "Mobile API")

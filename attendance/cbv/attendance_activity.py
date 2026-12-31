@@ -8,9 +8,9 @@ from django.urls import reverse, reverse_lazy
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
-from attendance.filters import AttendanceActivityFilter
+from attendance.filters import AttendanceActivityFilter, PunchLogFilter
 from attendance.forms import AttendanceActivityExportForm
-from attendance.models import AttendanceActivity
+from attendance.models import AttendanceActivity, PunchLog
 from base.methods import filtersubordinates, has_export_access, is_reportingmanager
 from horilla_views.cbv_methods import (
     RecordAccessMixin,
@@ -22,6 +22,8 @@ from horilla_views.generic.cbv.views import (
     HorillaDetailedView,
     HorillaListView,
     HorillaNavView,
+    HorillaTabContentShell,
+    HorillaTabView,
     TemplateView,
 )
 
@@ -180,6 +182,8 @@ class AttendanceActivityNavView(HorillaNavView):
             )
         self.actions = actions or None
 
+    # the grey bar used by navs that sit inside a tab
+    template_name = "generic/inline_nav.html"
     nav_title = _("Check-in / Check-out Log")
     filter_body_template = "cbv/attendance_activity/filter.html"
     filter_instance = AttendanceActivityFilter()
@@ -291,3 +295,109 @@ class AttendanceBulkExport(TemplateView):
         context["export_form"] = export_form
         context["export"] = export
         return context
+
+
+@method_decorator(login_required, name="dispatch")
+class AttendanceLogTabs(HorillaTabView):
+    """The two tabs of the Check-in / Check-out Log page: the individual punches and the paired activity."""
+
+    # the two tabs list different records, so a filter saved on one must not apply to the other
+    share_saved_filters_across_tabs = False
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.view_id = "attendanceLogTabs"
+        if not self.request or not self.request.user.is_authenticated:
+            return
+        punches = filtersubordinates(
+            self.request, PunchLog.objects.all(), "attendance.view_attendanceactivity"
+        ) | PunchLog.objects.filter(employee_id__employee_user_id=self.request.user)
+        activities = filtersubordinates(
+            self.request,
+            AttendanceActivity.objects.all(),
+            "attendance.view_attendanceactivity",
+        ) | AttendanceActivity.objects.filter(
+            employee_id__employee_user_id=self.request.user
+        )
+        self.tabs = [
+            {
+                "title": _("Attendance Activity"),
+                "url": reverse("attendance-activity-tab-shell"),
+                "badge": activities.distinct().count(),
+                "badge_label": _("Records"),
+            },
+            {
+                "title": _("Punch Logs"),
+                "url": reverse("punch-log-tab-shell"),
+                "badge": punches.distinct().count(),
+                "badge_label": _("Punches"),
+            },
+        ]
+
+
+class PunchLogTabShell(HorillaTabContentShell):
+    """Nav and list container of the Punch Logs tab."""
+
+    nav_url_name = "punch-log-nav-view"
+    container_id = "punchLogListContainer"
+    tabs_root_id = "attendanceLogTabs"
+
+
+class AttendanceActivityTabShell(HorillaTabContentShell):
+    """Nav and list container of the Attendance Activity tab."""
+
+    nav_url_name = "attendance-nav-view"
+    container_id = "listContainer"
+    tabs_root_id = "attendanceLogTabs"
+
+
+@method_decorator(login_required, name="dispatch")
+class PunchLogListView(HorillaListView):
+    """List of individual punches the user may see: their own and their team's."""
+
+    quick_export = False
+    model = PunchLog
+    filter_class = PunchLogFilter
+    history_tracking = False
+    action_method = None
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.search_url = reverse("punch-log-search")
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        own = queryset.filter(employee_id__employee_user_id=self.request.user)
+        team = filtersubordinates(
+            self.request, queryset, "attendance.view_attendanceactivity"
+        )
+        return (team | own).distinct()
+
+    columns = [
+        (_("Employee"), "employee_id", "employee_id__get_avatar"),
+        (_("Punch"), "get_punch_code_display"),
+        (_("Timestamp"), "punch_time"),
+        (_("Source"), "get_source_display"),
+    ]
+    sortby_mapping = [
+        (_("Employee"), "employee_id__get_full_name", "employee_id__get_avatar"),
+        (_("Timestamp"), "punch_time"),
+        (_("Source"), "source"),
+    ]
+
+
+@method_decorator(login_required, name="dispatch")
+class PunchLogNavView(HorillaNavView):
+    """Search and filter bar of the Punch Logs tab."""
+
+    template_name = "generic/inline_nav.html"
+    nav_title = _("Punch Logs")
+    filter_body_template = "cbv/attendance_activity/punch_log_filter.html"
+    filter_instance = PunchLogFilter()
+    filter_form_context_name = "form"
+    search_swap_target = "#punchLogListContainer"
+    modern_filter = True
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.search_url = reverse("punch-log-search")

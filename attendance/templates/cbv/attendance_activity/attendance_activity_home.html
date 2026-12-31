@@ -19,19 +19,14 @@
             border-radius: 4px 0 0 4px;
         }
     </style>
-    <div hx-get='{% url "attendance-nav-view" %}' hx-trigger="load"></div>
-
     {% include "generic/components.html" %}
     <div
-        class="oh-checkpoint-badge mb-2"
-        id="selectedInstances"
-        data-ids="[]"
-        data-clicked=""
-        style="display: none"
+        class="oh-wrapper"
+        id="attendanceLogTabsContainer"
+        hx-get="{% url 'attendance-log-tabs' %}?{{ request.GET.urlencode }}"
+        hx-trigger="load"
     >
-    </div>
-
-    <div class="oh-wrapper" id="listContainer">
+        <div class="animated-background"></div>
     </div>
 
     <div id="delete-table-data"></div>

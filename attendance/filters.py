@@ -23,6 +23,7 @@ from attendance.models import (
     AttendanceOverTime,
     AttendanceValidationCondition,
     GraceTime,
+    PunchLog,
     strtime_seconds,
 )
 from base.filters import FilterSet
@@ -1522,3 +1523,40 @@ def online_init(self, *args, **kwargs):
 
 
 EmployeeFilter.__init__ = online_init
+
+
+class PunchLogFilter(HorillaFilterSet):
+    """Filter set for the individual punch log: who, which kind of punch, where it came from, and when."""
+
+    search = django_filters.CharFilter(method="filter_name_or_badge", label=_("Search"))
+    name_or_badge = django_filters.CharFilter(
+        method="filter_name_or_badge", label=_("Name or Badge ID")
+    )
+    date_from = django_filters.DateFilter(
+        field_name="punch_time__date",
+        lookup_expr="gte",
+        label=_("From"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    date_till = django_filters.DateFilter(
+        field_name="punch_time__date",
+        lookup_expr="lte",
+        label=_("Till"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    class Meta:
+        """Meta class to add additional options"""
+
+        model = PunchLog
+        fields = ["employee_id", "punch_code", "source"]
+
+    def filter_name_or_badge(self, queryset, name, value):
+        """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""
+        return filter_name_or_badge_terms(
+            queryset,
+            value,
+            "employee_id__employee_first_name",
+            "employee_id__employee_last_name",
+            "employee_id__badge_id",
+        )

@@ -58,6 +58,31 @@ urlpatterns = [
         name="attendance-activity-search",
     ),
     path(
+        "attendance-log-tabs/",
+        attendance_activity.AttendanceLogTabs.as_view(),
+        name="attendance-log-tabs",
+    ),
+    path(
+        "punch-log-tab-shell/",
+        attendance_activity.PunchLogTabShell.as_view(),
+        name="punch-log-tab-shell",
+    ),
+    path(
+        "attendance-activity-tab-shell/",
+        attendance_activity.AttendanceActivityTabShell.as_view(),
+        name="attendance-activity-tab-shell",
+    ),
+    path(
+        "punch-log-search/",
+        attendance_activity.PunchLogListView.as_view(),
+        name="punch-log-search",
+    ),
+    path(
+        "punch-log-nav-view/",
+        attendance_activity.PunchLogNavView.as_view(),
+        name="punch-log-nav-view",
+    ),
+    path(
         "attendance-nav-view/",
         attendance_activity.AttendanceActivityNavView.as_view(),
         name="attendance-nav-view",
