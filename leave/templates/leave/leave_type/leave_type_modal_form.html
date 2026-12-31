@@ -212,8 +212,12 @@ between steps.
 
 <script>
 (function () {
-    var $form = $("#leaveTypeForm");
+    // The create and update modals both render this form, and a closed modal
+    // keeps its content, so take the form that arrived with this script.
+    var $form = $(document.currentScript).closest(".oh-modal__dialog").find("#leaveTypeForm");
     if (!$form.length) return;
+    // Drop the other modal's leftover copy: its duplicate ids would capture label clicks.
+    $('form[id="leaveTypeForm"]').not($form).closest(".oh-modal__dialog").empty();
     var f = function (sel) { return $form.find(sel); };
 
     // ── Icon upload / remove ──
