@@ -227,6 +227,10 @@
     .prx-removed { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.55rem 1rem; font-size: 0.74rem; color: #98a2b3; background: #f9fafb; border-top: 1px solid #eaecf0; }
 
     /* sticky footer */
+    .prx-multi { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; margin: 0.5rem 1.1rem 0; padding: 0.45rem 0.8rem; border: 1px solid #d9d6fe; border-radius: 10px; background: #f4f3ff; color: #5925dc; font-size: 0.82rem; }
+    .prx-multi ion-icon { font-size: 1.05rem; flex-shrink: 0; }
+    .prx-multi .pill { padding: 0.05rem 0.55rem; border-radius: 999px; background: #fff; border: 1px solid #d9d6fe; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+    .prx-multi small { margin-left: auto; color: #7a5af8; font-size: 0.72rem; text-align: right; }
     .prx-foot { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; padding: 0.6rem 1.1rem; border-top: 1px solid #eaecf0; background: #fff; box-shadow: 0 -4px 12px rgba(16, 24, 40, .04); }
     .prx-dirty { font-size: 0.78rem; color: #667085; }
     .prx-dirty b { color: #7a5af8; }
@@ -260,6 +264,7 @@
     </div>
     <div class="prx-ribbon" id="prx-ribbon"></div>
     {% if data.locked %}<div class="prx-req"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Approved" %}</b><small>{% trans "This Attendance Is Approved, Corrections Go Through A Fix Request" %}</small></div></div>{% endif %}
+    {% if data.multi %}<div class="prx-multi"><ion-icon name="calendar-outline"></ion-icon><b>{% trans "Request For Multiple Dates" %}</b><span class="pill">{{ data.multi.days|length }} {% trans "Days" %}</span><span class="pill"><span id="prx-multi-done">0</span> {% trans "Edited" %}</span><small>{% trans "Edit Each Date, Or Tick Apply To All Selected Dates To Copy Your Added Punches To The Days You Leave Alone" %}</small></div>{% endif %}
     {% if data.fix %}<div class="prx-req"><ion-icon name="chatbubble-ellipses-outline"></ion-icon><div><b>{% if review_mode %}{{ data.fix.who }} &middot; {% endif %}{% trans "Reason" %}</b><span>{{ data.fix.reason }}</span><small>{% if review_mode %}{% trans "The Requested Changes Are Drawn On The Timeline, Adjust Them If Needed And Approve" %}{% else %}{% trans "You Can Change This Request Until A Manager Answers It" %}{% endif %}</small></div></div>{% endif %}
     <div class="prx-scroll">
         <div class="prx-hint">
@@ -297,6 +302,8 @@
         <button type="button" class="prx-btn prx-btn--icon" id="prx-redo" title="{% trans 'Redo' %} (Ctrl+Shift+Z)" disabled><ion-icon name="arrow-redo-outline"></ion-icon></button>
         <button type="button" class="prx-btn" id="prx-reset" style="display:none"><ion-icon name="refresh-outline"></ion-icon>{% trans "Reset All" %}</button>
         <span class="sp"></span>
+        {% if data.multi %}<label class="prx-btn" style="cursor:pointer;gap:.4rem" title="{% trans 'The Punches You Add On This Day Are Copied To Every Selected Day You Did Not Edit' %}"><input type="checkbox" id="prx-all" checked> {% trans "Apply To All Selected Dates" %}</label>
+        <label class="prx-btn" style="cursor:pointer;gap:.4rem" title="{% trans 'Days That Already Have Punches Are Left Alone Unless This Is Ticked, Then Their Punches Are Replaced By The Copied Ones' %}"><input type="checkbox" id="prx-over"> {% trans "Override Existing" %}</label>{% endif %}
         {% if data.can_add %}<button type="button" class="prx-btn" id="prx-add"><ion-icon name="add-outline"></ion-icon>{% trans "Add Punch" %}</button>{% endif %}
         {% if review_mode %}<button type="button" class="oh-btn oh-btn--light" id="prx-reject">{% trans "Reject" %}</button>
         {% elif request_mode and data.fix %}<button type="button" class="oh-btn oh-btn--light" id="prx-cancelreq">{% trans "Cancel Request" %}</button>
@@ -340,6 +347,30 @@
     var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); };
     var viewDay = "{{ day|date:'Y-m-d' }}";
 
+    // a multi-date request keeps what was edited on each day while the editor moves between them
+    var M = null;
+    if (D.multi) {
+        var mkey = D.multi.days[0] + "|" + D.multi.days[D.multi.days.length - 1];
+        if (!window.__prxMulti || window.__prxMulti.key !== mkey) window.__prxMulti = {key: mkey, days: {}};
+        M = window.__prxMulti;
+        if (M.days[viewDay]) D.staged = M.days[viewDay].ops;
+        else {
+            // a day left alone shows the punches the day edited for all would copy to it, as they will be requested
+            var src = null;
+            Object.keys(M.days).forEach(function (k) {
+                var v = M.days[k];
+                if (k !== viewDay && v.all && v.ops.some(function (o) { return o.op === "add"; }) && (!src || v.at > M.days[src].at)) src = k;
+            });
+            if (src && D.punches.length && !M.over) src = null;  // a day with punches of its own is left alone unless the copy may replace them
+            if (src) {
+                var gap = Date.parse(viewDay + "T00:00:00Z") - Date.parse(src + "T00:00:00Z");
+                D.staged = D.punches.map(function (p) { return {op: "delete", id: p.id}; }).concat(M.days[src].ops.filter(function (o) { return o.op === "add"; }).map(function (o) {
+                    return {op: "add", code: o.code, time: new Date(Date.parse(o.time + "Z") + gap).toISOString().slice(0, 19)};
+                }));
+                D.preview = JSON.stringify(D.staged);
+            }
+        }
+    }
     var seq = 0;
     var items = D.punches.map(function (p) {
         var t = parse(p.time);
@@ -894,7 +925,10 @@
         var n = dirtyCount();
         document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
         var sv = document.getElementById("prx-save");
-        sv.disabled = (!n && D.mode !== "review") || !!D.locked;
+        var elsewhere = M ? Object.keys(M.days).filter(function (d) { return d !== viewDay; }).length : 0;
+        sv.disabled = (!n && !elsewhere && D.mode !== "review") || !!D.locked;
+        var done = document.getElementById("prx-multi-done");
+        if (done) done.textContent = elsewhere + (n ? 1 : 0);
         if (D.mode) {  // a day with a conflict is neither approved nor asked for
             var A0 = analyze(), clash = Object.keys(A0.st).some(function (k) { return A0.st[k] === "conflict" || A0.st[k] === "unpaired"; });
             if (clash) sv.disabled = true;
@@ -1279,7 +1313,7 @@
             confirmButtonText: o.confirm, cancelButtonText: o.cancelText || T.cancel,
             inputValidator: o.required ? function (v) { return v && v.trim() ? null : o.required; } : undefined});
     }
-    function save(then) {
+    function buildOps() {
         var ops = [];
         items.forEach(function (i) {
             if (i.joined) ops.push({op: "assign", id: i.id, day: i.joined});
@@ -1287,6 +1321,19 @@
             else if (i.del) ops.push(i.move ? {op: "assign", id: i.id, day: i.move} : {op: "delete", id: i.id});
             else if (edited(i)) ops.push({op: "update", id: i.id, code: i.code, time: iso(i.t)});
         });
+        return ops;
+    }
+    function opOrder(a, b) { return JSON.stringify(a) < JSON.stringify(b) ? -1 : 1; }
+    // multi-date: what this day holds now, kept for the days that follow
+    function keepDay() {
+        if (!M) return;
+        var ops = buildOps();
+        if (D.preview && JSON.stringify(ops.slice().sort(opOrder)) === JSON.stringify(JSON.parse(D.preview).sort(opOrder))) ops = [];  // still what the other day gives it, so it follows that day
+        if (ops.length) M.days[viewDay] = {ops: ops, all: document.getElementById("prx-all").checked, at: Date.now()};
+        else delete M.days[viewDay];
+    }
+    function save(then) {
+        var ops = buildOps();
         var csrf = root.querySelector("input[name=csrfmiddlewaretoken]").value;
         var send = function (values) {
             document.getElementById("prx-save").disabled = true;
@@ -1296,6 +1343,14 @@
         if (D.mode === "review") {
             ask({title: T.approveTitle, text: T.approveText, label: T.noteOpt, confirm: T.approve}).then(function (r) {
                 if (r.isConfirmed) send({action: "approve", ops: JSON.stringify(ops), note: r.value || ""});
+            });
+            return;
+        }
+        if (M) {
+            keepDay();
+            if (!Object.keys(M.days).length) return;
+            ask({title: T.reasonTitle, label: T.reasonLabel, required: T.reasonNeeded, confirm: T.send}).then(function (r) {
+                if (r.isConfirmed) send({action: "submit", days: JSON.stringify(M.days), reason: r.value, override: M.over ? "1" : ""});
             });
             return;
         }
@@ -1444,6 +1499,7 @@
             if (!slid && track.animate) track.animate([{transform: "none", opacity: 1}, {transform: "translateX(" + (-dir * 70) + "px)", opacity: 0}], {duration: 160, fill: "forwards"});
             swapDay(url);
         };
+        if (M) { keepDay(); go(); return; }
         if (!dirtyCount()) { go(); return; }
         Swal.fire({title: T.discardTitle, text: T.discardText, icon: "warning", showCancelButton: true, confirmButtonColor: "#d92d20", cancelButtonColor: "#6c757d",
                    confirmButtonText: T.discard2, cancelButtonText: T.stay}).then(function (r) { if (r.isConfirmed) go(); else { markDay(viewDay); if (cancel) cancel(); } });
@@ -1476,6 +1532,15 @@
         else glide(dir);
     });
     renderRibbon(); shiftLine();
+    var overBox = document.getElementById("prx-over");
+    if (overBox && M) {
+        overBox.checked = !!M.over;
+        overBox.addEventListener("change", function () {
+            keepDay(); M.over = overBox.checked;
+            var here = R.days.filter(function (d) { return d.current; })[0];
+            if (here && here.url && !M.days[viewDay]) swapDay(here.url);  // a day showing a copy is redrawn with or without the replacement
+        });
+    }
 
     var A0 = analyze();
     var start = items.filter(function (i) { return i.id === D.focus; })[0] || A0.L.filter(function (p) { return A0.st[p.key] !== "paired"; })[0] || items[0];

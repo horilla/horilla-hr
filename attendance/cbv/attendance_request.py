@@ -3,6 +3,7 @@ Attendance requests
 """
 
 import json
+from datetime import datetime, timezone
 from typing import Any
 
 from django.contrib import messages
@@ -331,12 +332,20 @@ def _request_tab_badge_count(request, view_cls):
     return view.get_queryset().count()
 
 
+def _fix_badge_count(request):
+    """The punch fix requests listed with the requested attendances."""
+    from attendance.cbv.attendance_activity import PunchFixListView
+
+    return _listing(PunchFixListView, request).count()
+
+
 def attendance_request_tabs_badge_counts(request):
     """
     Order matches AttendancesRequestTabView.tabs: requested, all attendances.
     """
     return [
-        _request_tab_badge_count(request, AttendanceRequestListTab),
+        _request_tab_badge_count(request, AttendanceRequestListTab)
+        + _fix_badge_count(request),
         _request_tab_badge_count(request, AttendanceListTab),
     ]
 
@@ -413,13 +422,33 @@ class RequestedAttendanceNav(_AttendanceRequestTabNavBase):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.search_url = reverse("attendance-request-list-tab")
+        self.search_url = reverse("attendance-requested-merged")
         self.search_swap_target = "#requestedAttendanceListContainer"
         self.actions = _attendance_request_common_actions(self.request)
+        self.actions.insert(
+            0,
+            {
+                "action": _("Request For Multiple Dates"),
+                "attrs": f"""
+                    data-toggle="oh-modal-toggle"
+                    data-target="#genericModal"
+                    hx-get="{reverse('punch-fix-multiple')}"
+                    hx-target="#genericModalBody"
+                    style="cursor: pointer;"
+                """,
+            },
+        )
         if self.request.user.has_perm(
             "attendance.add_attendanceovertime"
         ) or is_reportingmanager(self.request):
             self.actions += [
+                {
+                    "action": _("Approve Fix Requests"),
+                    "attrs": """
+                        onclick="punchFixBulk();"
+                        style="cursor: pointer;"
+                    """,
+                },
                 {
                     "action": _("Bulk Approve"),
                     "attrs": """
@@ -452,7 +481,84 @@ class AllAttendanceRequestNav(_AttendanceRequestTabNavBase):
         self.actions = _attendance_request_common_actions(self.request)
 
 
+def _listing(view_cls, request):
+    """The rows a list view would show for this request, filters and visibility included."""
+    view = view_cls()
+    view.request = request
+    view.args = ()
+    view.kwargs = {}
+    view.queryset = None
+    return view.get_queryset()
+
+
+EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+FIX_RANK = {"requested": 0, "approved": 1, "rejected": 2, "cancelled": 3}
+
+
+@method_decorator(login_required, name="dispatch")
+class RequestedAttendanceMergedView(TemplateView):
+    """The old requests and the punch fix requests in one list, newest day first."""
+
+    template_name = "cbv/attendance_request/requested_merged.html"
+
+    def get_context_data(self, **kwargs: Any):
+        from attendance.cbv.attendance_activity import PunchFixListView
+
+        context = super().get_context_data(**kwargs)
+        pill = self.request.GET.get("pill", "")
+        olds = _listing(AttendanceRequestListTab, self.request)
+        fixes = fixes_all = _listing(PunchFixListView, self.request)
+        if pill:
+            olds = (
+                olds.filter(attendance_validated=pill == "approved")
+                if pill in ("requested", "approved")
+                else olds.none()
+            )
+            fixes = fixes.filter(status=pill)
+        rows = []
+        for item in olds[:300]:
+            rows.append(
+                {
+                    "day": item.attendance_date,
+                    "pk": item.pk,
+                    "old": item,
+                    "rank": 1 if item.attendance_validated else 0,
+                    "made": item.created_at or EPOCH,
+                }
+            )
+        for item in fixes[:300]:
+            rows.append(
+                {
+                    "day": item.day,
+                    "pk": item.pk,
+                    "fix": item,
+                    "rank": FIX_RANK.get(item.status, 4),
+                    "made": item.created_at or EPOCH,
+                }
+            )
+        # waiting requests first, then approved, rejected and cancelled; newest request first within each
+        rows.sort(key=lambda r: (r["made"], r["day"], r["pk"]), reverse=True)
+        rows.sort(key=lambda r: r["rank"])
+        context["rows"] = rows
+        context["total"] = (
+            len(_listing(AttendanceRequestListTab, self.request)) + fixes_all.count()
+        )
+        context["pill"] = pill
+        query = self.request.GET.copy()
+        query.pop("pill", None)
+        context["base_query"] = query.urlencode()
+        context["pills"] = [
+            ("requested", _("Requested"), "fix-requested--dot"),
+            ("approved", _("Approved"), "fix-approved--dot"),
+            ("rejected", _("Rejected"), "fix-rejected--dot"),
+            ("cancelled", _("Cancelled"), "fix-cancelled--dot"),
+        ]
+        return context
+
+
 class RequestedAttendanceTabShell(HorillaTabContentShell):
+    """The requested attendances and the punch fix requests, in one list."""
+
     nav_url_name = "requested-attendance-nav"
     container_id = "requestedAttendanceListContainer"
     tabs_root_id = "attendance-container"

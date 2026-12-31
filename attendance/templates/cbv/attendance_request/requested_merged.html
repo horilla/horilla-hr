@@ -1,0 +1,124 @@
+{% load i18n %}
+<div id="requestedAttendanceMerged" class="hlv-container">
+<div class="flex flex-wrap justify-between items-center gap-2 mb-1.5 ml-2 mr-2">
+  <div class="flex flex-nowrap gap-1 items-center flex-shrink-0">
+    <button type="button" id="mergedUnselect" style="display:none"
+      class="quick-bulk-action px-4 py-2 bg-transparent border border-primary-600 text-primary-600 rounded-md text-xs hover:bg-primary-600 hover:text-white transition duration-300"
+      onclick="mergedPick(false)">{% trans "Unselect" %} (<span id="mergedCount">0</span>)</button>
+    <button type="button" id="mergedSelect"
+      class="quick-bulk-action px-4 py-2 bg-transparent border border-primary-600 text-primary-600 rounded-md text-xs hover:bg-primary-600 hover:text-white transition duration-300"
+      onclick="mergedPick(true)">{% trans "Select" %} ({{ rows|length }})</button>
+  </div>
+  <div class="flex flex-wrap justify-end items-center gap-2">
+  {% for key, label, dot in pills %}
+    <button type="button"
+      class="oh-row-status-indication px-4 py-2 bg-[white] border {% if pill == key %}border-primary-600 bg-primary-100{% else %}border-primary-500{% endif %} hover:border-primary-600 rounded-md text-xs flex gap-2 items-center flex-shrink-0 whitespace-nowrap transition duration-300"
+      hx-get="{% url 'attendance-requested-merged' %}?{{ base_query }}{% if pill != key %}&pill={{ key }}{% endif %}"
+      hx-target="#requestedAttendanceMerged" hx-swap="outerHTML">
+      <span class="h-3 w-3 rounded-full flex {{ dot }}"></span>{{ label }}
+    </button>
+  {% endfor %}
+  </div>
+</div>
+{% if rows %}
+<div class="bg-white p-2 rounded-md shadow-card relative">
+  <div class="max-h-[calc(100vh_-_260px)] overflow-hidden overflow-y-auto overflow-x-auto heightContainer">
+    <table class="fixed-table w-full border-separate" data-bulk-select-option="true">
+      <thead class="sticky top-0 bg-[white] z-[1]">
+        <tr class="border-b border-[#ececec]">
+          <th class="text-sm font-medium text-left p-1.5 w-[30px]" onclick="if (event.target.tagName !== 'INPUT') $(this).find('input').first().click();"><div class="flex items-center justify-center"><input type="checkbox" class="custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer" title="{% trans 'Select All' %}" onchange="var on = $(this).is(':checked'); $(this).closest('table').find('.list-table-row, .fix-pick').each(function () { if ($(this).is(':checked') !== on) $(this).prop('checked', on).change(); });" /></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Employee" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Date" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Type" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Check-In" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Check-Out" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Shift" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "At Work" %}</span></div></th>
+<th class="text-sm font-medium text-left min-w-[85px]"><div class="flex w-full gap-1.5 px-1.5 py-1.5 items-center"><span class="flex w-max">{% trans "Status" %}</span></div></th>
+          <th class="stickyright action-col-header text-sm font-medium min-w-[85px]" style="width:120px !important"><div class="p-1.5 flex items-center justify-center gap-1"><span class="flex-1 text-center">{% trans "Actions" %}</span></div></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+          {% if r.old %}
+            {% with a=r.old %}
+            <tr id="requestedattendanceTr{{ a.pk }}" data-instance-id="{{ a.pk }}" data-toggle="oh-modal-toggle" data-target="#validateAttendanceRequest"
+                hx-get="{% url 'validate-attendance-request' a.pk %}" hx-trigger="click" hx-target="#validateAttendanceRequestModalBody">
+<td class="text-sm text-left px-1 py-1 text-[#666] rounded-lg h-[30px] validated-{{ a.attendance_validated }}" prevent-dblclick="true" onclick="event.stopPropagation(); if (event.target.tagName !== 'INPUT') $(this).find('input.list-table-row').first().click();"><div class="flex items-center justify-center"><input type="checkbox" class="list-table-row custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer" data-view-id="requestedAttendanceMerged" title="{% trans 'Select Row' %}" value="{{ a.pk }}" onclick="event.stopPropagation();" onchange="element = $(this); highlightRow(element); if (element.is(':checked')) { addId(element, 'selectedInstances'); } else { removeId(element, 'selectedInstances'); }" /></div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0">
+                  <div class="oh-profile oh-profile--md w-full justify-normal">
+                    <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
+                      <img src="{{ a.employee_id.get_avatar }}" alt="" class="oh-profile__image oh-table-img avatar-thumb" width="22" />
+                    </div>
+                    <span class="truncate flex-1 min-w-0">{{ a.employee_id.get_full_name }}</span>
+                  </div>
+                </td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ a.attendance_date }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{% trans "Attendance Request" %}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ a.attendance_clock_in|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ a.attendance_clock_out|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ a.shift_id|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ a.attendance_worked_hour|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{% if a.attendance_validated %}{% trans "Validated" %}{% else %}{% trans "Requested" %}{% endif %}</div></td>
+<td class="stickyright action-col-cell text-sm text-center px-1 py-1 text-[#666] h-[30px]" onclick="event.stopPropagation()">{{ a.request_actions|safe }}</td>
+            </tr>
+            {% endwith %}
+          {% else %}
+            {% with f=r.fix %}
+            <tr id="punchFixTr{{ f.pk }}" data-instance-id="{{ f.pk }}" data-toggle="oh-modal-toggle" data-target="#genericModal"
+                hx-get="{{ f.review_url }}" hx-trigger="click" hx-target="#genericModalBody">
+<td class="text-sm text-left px-1 py-1 text-[#666] rounded-lg h-[30px]" prevent-dblclick="true" onclick="event.stopPropagation(); if (event.target.tagName !== 'INPUT') $(this).find('input').first().click();"><div class="flex items-center justify-center"><input type="checkbox" class="fix-pick custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer" title="{% trans 'Select Row' %}" value="{{ f.pk }}" onclick="event.stopPropagation();" /></div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0">
+                  <div class="oh-profile oh-profile--md w-full justify-normal">
+                    <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
+                      <img src="{{ f.employee_id.get_avatar }}" alt="" class="oh-profile__image oh-table-img avatar-thumb" width="22" />
+                    </div>
+                    <span class="truncate flex-1 min-w-0">{{ f.employee_id.get_full_name }}</span>
+                  </div>
+                </td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ f.day }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{% trans "Fix Request" %}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ f.first_in|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ f.last_out|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ f.shift_name|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ f.worked_time|default:"-" }}</div></td>
+<td class="text-sm text-left px-1 py-1 text-[#666] h-[30px] max-w-0"><div class="truncate">{{ f.status_badge }}</div></td>
+<td class="stickyright action-col-cell text-sm text-center px-1 py-1 text-[#666] h-[30px]" onclick="event.stopPropagation()">{{ f.fix_actions|safe }}</td>
+            </tr>
+            {% endwith %}
+          {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% else %}
+<div class="oh-wrapper h-full" align="center">
+  <div class="bg-white p-6 rounded-md shadow-card">
+    <div class="flex flex-col items-center justify-center">
+      <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="300" class="mb-4">
+      <p class="text-[#666] mb-5">{% trans "No records available at the moment" %}</p>
+    </div>
+  </div>
+</div>
+{% endif %}
+</div>
+<script>
+    (function () {
+        // the tab badge counts everything listed here, whichever pill is on
+        var tab = $("#requestedAttendanceMerged").closest(".oh-tabs__content").attr("id");
+        $("#badge-" + tab).html("{{ total }}").attr("title", "{{ total }}");
+    })();
+    function mergedPick(on) {
+        $("#requestedAttendanceMerged").find(".list-table-row, .fix-pick").each(function () {
+            if ($(this).is(":checked") !== on) $(this).prop("checked", on).change();
+        });
+        mergedCount();
+    }
+    function mergedCount() {
+        var n = $("#requestedAttendanceMerged").find(".list-table-row:checked, .fix-pick:checked").length;
+        $("#mergedCount").text(n);
+        $("#mergedUnselect").toggle(n > 0);
+    }
+    $("#requestedAttendanceMerged").on("change", ".list-table-row, .fix-pick", mergedCount);
+</script>

@@ -1,0 +1,41 @@
+{% load i18n %}
+<div class="oh-modal__dialog-header" style="padding:1.1rem 1.5rem .6rem">
+    <h2 class="oh-modal__dialog-title" style="font-size:1.1rem;font-weight:600">{% trans "Request For Multiple Dates" %}</h2>
+    <button class="oh-modal__close" aria-label="{% trans 'Close' %}"><ion-icon name="close-outline"></ion-icon></button>
+</div>
+<div class="oh-modal__dialog-body" style="padding:.4rem 1.5rem 1.4rem">
+    <form onsubmit="
+        event.preventDefault();
+        var f = $(this), a = f.find('[name=date_from]').val(), b = f.find('[name=date_till]').val(), who = f.find('[name=employee]').val();
+        if (b < a) { f.find('[name=date_till]')[0].setCustomValidity('{% trans 'Till Must Not Be Before From' %}'); f[0].reportValidity(); return; }
+        window.__prxMulti = null;
+        htmx.ajax('GET', '{% url 'punch-fix-request' %}?date=' + a + '&from=' + a + '&till=' + b + '&employee=' + who, {target: '#genericModalBody', swap: 'innerHTML'});
+    " oninput="this.date_till.setCustomValidity('')">
+        <div class="oh-input-group mb-3">
+            <label class="oh-label">{% trans "Employee" %} *</label>
+            <select name="employee" class="oh-select oh-select--lg w-100" required>
+                {% for person in people %}
+                    <option value="{{ person.pk }}"{% if person.pk == me.pk %} selected{% endif %}>{{ person.get_full_name }}{% if person.pk == me.pk %} ({% trans "Me" %}){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="row">
+            <div class="col-sm-12 col-md-6">
+                <div class="oh-input-group"><label class="oh-label">{% trans "From" %} *</label>
+                    <input type="date" name="date_from" class="oh-input w-100" max="{{ today|date:'Y-m-d' }}" required></div>
+            </div>
+            <div class="col-sm-12 col-md-6">
+                <div class="oh-input-group"><label class="oh-label">{% trans "Till" %} *</label>
+                    <input type="date" name="date_till" class="oh-input w-100" max="{{ today|date:'Y-m-d' }}" required></div>
+            </div>
+        </div>
+        <div class="mt-3" style="display:flex;gap:.5rem;align-items:flex-start;padding:.6rem .8rem;border-radius:8px;background:#f4f3ff;color:#5925dc;font-size:.8rem;line-height:1.4">
+            <ion-icon name="information-circle-outline" style="font-size:1.1rem;flex-shrink:0;margin-top:1px"></ion-icon>
+            <span>{% trans "Up To 31 Days. The Log Editor Opens With Only These Dates, Edit Them All Together Or One By One." %}</span>
+        </div>
+        <div class="mt-4" style="display:flex;justify-content:flex-end;gap:.5rem">
+            <button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Cancel" %}</button>
+            <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow"><ion-icon name="analytics-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon>{% trans "Open Editor" %}</button>
+        </div>
+    </form>
+</div>

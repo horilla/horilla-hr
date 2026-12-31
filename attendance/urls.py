@@ -89,6 +89,14 @@ urlpatterns = [
         name="punch-fix-tab-shell",
     ),
     path(
+        "requested-attendance-merged/",
+        attendance_request.RequestedAttendanceMergedView.as_view(),
+        name="attendance-requested-merged",
+    ),
+    path(
+        "punch-fix-multiple/", punch_fix.punch_fix_multiple, name="punch-fix-multiple"
+    ),
+    path(
         "punch-fix-search/",
         attendance_activity.PunchFixListView.as_view(),
         name="punch-fix-search",

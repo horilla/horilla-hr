@@ -1066,13 +1066,14 @@ def request_day_link(day):
     return reverse("punch-fix-request") + "?date=" + day.isoformat()
 
 
-def _day_ribbon(employee, end, current, link=None):
+def _day_ribbon(employee, end, current, link=None, count=None):
     """
     The strip of days the editor shows to jump between dates: the ``RIBBON_DAYS`` days up to ``end``, each with
     what the day holds (validated, waiting to be validated, open, conflict, punches without attendance, nothing),
     and the address that opens it.
     """
-    start = end - timedelta(days=RIBBON_DAYS - 1)
+    count = count or RIBBON_DAYS
+    start = end - timedelta(days=count - 1)
     records = {
         a.attendance_date: a
         for a in Attendance.objects.filter(
@@ -1106,7 +1107,7 @@ def _day_ribbon(employee, end, current, link=None):
         )
         row["punches"] += 1
     days = []
-    for offset in range(RIBBON_DAYS):
+    for offset in range(count):
         day = start + timedelta(days=offset)
         record, stat, free = records.get(day), stats.get(day), loose.get(day)
         punches = (stat["punches"] if stat else 0) + (free["punches"] if free else 0)
@@ -1333,12 +1334,39 @@ def _punch_timeline(
         )
     except Exception:
         anchors = {}
+    from attendance.views.punch_fix import multi_range
+
+    span = multi_range(request) if request_mode and fix is None else None
+    for_other = request_mode and employee.pk != request.user.employee_get.pk
+    if span:
+        tail = f"&from={span[0].isoformat()}&till={span[-1].isoformat()}" + (
+            f"&employee={employee.pk}" if for_other else ""
+        )
+        ribbon = _day_ribbon(
+            employee,
+            span[-1],
+            day,
+            link=lambda d: request_day_link(d) + tail,
+            count=len(span),
+        )
+        ribbon["days"] = [
+            d for d in ribbon["days"] if d["date"] in {x.isoformat() for x in span}
+        ]
+        ribbon["older"] = ribbon["newer"] = False
+    else:
+        ribbon = _day_ribbon(
+            employee,
+            max(day, min(day + timedelta(days=3), django_timezone.localdate())),
+            day,
+            link=request_day_link if request_mode else None,
+        )
     data = {
         "url": (
             (
                 reverse("punch-fix-review", args=[fix.pk])
                 if fix is not None
                 else reverse("punch-fix-request")
+                + (f"?employee={employee.pk}" if for_other else "")
             )
             if (request_mode or reviewer)
             else (
@@ -1366,6 +1394,7 @@ def _punch_timeline(
         ),
         "staged": list(fix.changes) if fix is not None else [],
         "day": day.isoformat(),
+        "multi": {"days": [d.isoformat() for d in span]} if span else None,
         "focus": focus,
         "locked": locked,
         "can_add": not locked
@@ -1389,12 +1418,7 @@ def _punch_timeline(
         "problems": attendance.punch_problems() if attendance is not None else 0,
         "cuts": cuts,
         "groups": groups,
-        "ribbon": _day_ribbon(
-            employee,
-            max(day, min(day + timedelta(days=3), django_timezone.localdate())),
-            day,
-            link=request_day_link if request_mode else None,
-        ),
+        "ribbon": ribbon,
         "ribbon_url": (
             reverse("punch-fix-days")
             if request_mode

@@ -246,6 +246,152 @@ class ReviewTests(PunchFixBase):
             "Forgot to punch",
         )
 
+    def test_the_requested_tab_lists_old_requests_and_fix_requests_by_date(self):
+        from attendance.models import Attendance
+
+        old = Attendance.objects.create(
+            employee_id=self.worker,
+            attendance_date=DAY - timedelta(days=3),
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+            is_validate_request=True,
+        )
+        fix = self.ask()
+        page = self.client.get(
+            reverse("attendance-requested-merged"), HTTP_HX_REQUEST="true"
+        )
+        rows = page.context["rows"]
+        self.assertEqual([r["pk"] for r in rows if "fix" in r], [fix.pk])
+        self.assertEqual([r["pk"] for r in rows if "old" in r], [old.pk])
+        self.assertEqual(rows[0]["pk"], fix.pk)
+        self.assertEqual(page.context["total"], 2)
+        from attendance.cbv.attendance_request import (
+            attendance_request_tabs_badge_counts,
+        )
+
+        self.assertEqual(attendance_request_tabs_badge_counts(page.wsgi_request)[0], 2)
+        only = self.client.get(
+            reverse("attendance-requested-merged"),
+            {"pill": "rejected"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(only.context["rows"], [])
+        only = self.client.get(
+            reverse("attendance-requested-merged"),
+            {"pill": "requested"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(len(only.context["rows"]), 2)
+
+    def test_the_multi_date_editor_shows_only_the_range_and_sends_each_day(self):
+        self.login(self.worker_user)
+        first = DAY - timedelta(days=5)
+        last = first + timedelta(days=2)
+        page = self.client.get(
+            reverse("punch-fix-request"),
+            {
+                "date": first.isoformat(),
+                "from": first.isoformat(),
+                "till": last.isoformat(),
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        data = page.context["data"]
+        self.assertEqual(len(data["multi"]["days"]), 3)
+        self.assertEqual(
+            [d["date"] for d in data["ribbon"]["days"]], data["multi"]["days"]
+        )
+        stamp = lambda d, h: datetime.combine(d, time(h, 0)).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )  # noqa: E731
+        own = [
+            {"op": "add", "code": PunchLog.IN, "time": stamp(first, 9)},
+            {"op": "add", "code": PunchLog.OUT, "time": stamp(first, 17)},
+        ]
+        alone = [
+            {"op": "add", "code": PunchLog.IN, "time": stamp(last, 10)},
+            {"op": "add", "code": PunchLog.OUT, "time": stamp(last, 18)},
+        ]
+        days = {
+            first.isoformat(): {"ops": own, "all": True, "at": 1},
+            last.isoformat(): {"ops": alone, "all": False, "at": 2},
+            (first + timedelta(days=1)).isoformat(): {"ops": [], "all": True, "at": 0},
+        }
+        self.client.post(
+            reverse("punch-fix-request"),
+            {"days": json.dumps(days), "reason": "Away"},
+            HTTP_HX_REQUEST="true",
+        )
+        made = {f.day: f for f in PunchFixRequest.objects.filter(reason="Away")}
+        self.assertEqual(sorted(made), [first, first + timedelta(days=1), last])
+        self.assertTrue(
+            made[first + timedelta(days=1)]
+            .changes[0]["time"]
+            .startswith((first + timedelta(days=1)).isoformat())
+        )
+        self.assertIn("T10:00", made[last].changes[0]["time"])
+
+    def test_a_day_with_punches_is_left_alone_unless_the_copy_may_override(self):
+        self.login(self.worker_user)
+        source = DAY - timedelta(days=2)
+        stamp = lambda d, h: datetime.combine(d, time(h, 0)).strftime(
+            "%Y-%m-%dT%H:%M:%S"
+        )  # noqa: E731
+        ops = [
+            {"op": "add", "code": PunchLog.IN, "time": stamp(source, 10)},
+            {"op": "add", "code": PunchLog.OUT, "time": stamp(source, 18)},
+        ]
+        days = {
+            source.isoformat(): {"ops": ops, "all": True, "at": 1},
+            DAY.isoformat(): {"ops": [], "all": True, "at": 0},
+        }
+        self.client.post(
+            reverse("punch-fix-request"),
+            {"days": json.dumps(days), "reason": "Away"},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(
+            list(
+                PunchFixRequest.objects.filter(reason="Away").values_list(
+                    "day", flat=True
+                )
+            ),
+            [source],
+        )
+        self.client.post(
+            reverse("punch-fix-request"),
+            {"days": json.dumps(days), "reason": "Again", "override": "1"},
+            HTTP_HX_REQUEST="true",
+        )
+        again = PunchFixRequest.objects.get(reason="Again", day=DAY)
+        self.assertEqual(
+            sorted(c["op"] for c in again.changes), ["add", "add", "delete", "delete"]
+        )
+
+    def test_a_manager_can_request_for_a_team_member_but_not_a_stranger(self):
+        self.login(self.manager_user)
+        form = self.client.get(reverse("punch-fix-multiple"), HTTP_HX_REQUEST="true")
+        self.assertIn(self.worker, list(form.context["people"]))
+        first = DAY - timedelta(days=5)
+        page = self.client.get(
+            reverse("punch-fix-request"),
+            {
+                "date": first.isoformat(),
+                "from": first.isoformat(),
+                "till": first.isoformat(),
+                "employee": self.worker.pk,
+            },
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(page.context["employee"], self.worker)
+        self.assertIn(f"employee={self.worker.pk}", page.context["data"]["url"])
+        stranger = self.client.get(
+            reverse("punch-fix-request"),
+            {"date": first.isoformat(), "employee": self.stranger_user.employee_get.pk},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertEqual(stranger.context["employee"], self.manager)
+
     def test_the_edit_of_your_own_attendance_opens_the_request_editor(self):
         from attendance.models import Attendance
 

@@ -45,6 +45,18 @@ def can_review(user, employee):
     return getattr(work_info, "reporting_manager_id_id", None) == me.pk
 
 
+def target_employee(request):
+    """Whom a request is made for: the user, or someone they may answer for (``employee`` in the address or form)."""
+    from employee.models import Employee
+
+    me = request.user.employee_get
+    raw = request.GET.get("employee") or request.POST.get("employee")
+    if not raw or str(raw) == str(me.pk):
+        return me
+    other = Employee.objects.filter(pk=raw if str(raw).isdigit() else 0).first()
+    return other if other is not None and can_review(request.user, other) else me
+
+
 def requests_visible_to(request):
     """The requests a user may see: their own, their team's, and everyone's for an admin."""
     queryset = PunchFixRequest.objects.all()
@@ -181,21 +193,36 @@ def punch_fix_request(request):
     """
     from attendance.views.views import _punch_timeline
 
-    employee = request.user.employee_get
+    employee = target_employee(request)
     if request.method == "GET":
         try:
             day = datetime.strptime(request.GET.get("date", ""), "%Y-%m-%d").date()
         except ValueError:
             day = django_timezone.localdate()
         day = min(day, django_timezone.localdate())
-        waiting = PunchFixRequest.objects.filter(
-            employee_id=employee, day=day, status=PunchFixRequest.REQUESTED
-        ).first()  # one request is active for a day, so it is opened for editing
+        span = multi_range(request)
+        if span and day not in span:
+            day = span[0]
+        waiting = (
+            None
+            if span
+            else PunchFixRequest.objects.filter(
+                employee_id=employee, day=day, status=PunchFixRequest.REQUESTED
+            ).first()
+        )  # one request is active for a day, so it is opened for editing
         if waiting is not None:
             return _punch_timeline(
                 request, employee, day, 0, request_mode=True, fix=waiting
             )
         return _punch_timeline(request, employee, day, 0, request_mode=True)
+    if request.POST.get("days"):
+        reason = (request.POST.get("reason") or "").strip()[:1000]
+        if not reason:
+            messages.error(request, _("Give A Reason For The Request."))
+            return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+        return _submit_many(
+            request, employee, reason, bool(request.POST.get("override"))
+        )
     try:
         ops = json.loads(request.POST.get("ops", "[]"))
         day = datetime.strptime(request.POST.get("day", ""), "%Y-%m-%d").date()
@@ -231,6 +258,117 @@ def punch_fix_request(request):
         reverse("attendance-activity-view") + "?tab=fix",
     )
     messages.success(request, _("Your Request Was Sent For Approval."))
+    return HttpResponse(CLOSE)
+
+
+def multi_range(request):
+    """The days of a multi-date request (``from`` and ``till`` in the address), up to 31 past days; None for one day."""
+    try:
+        first = datetime.strptime(request.GET.get("from", ""), "%Y-%m-%d").date()
+        last = datetime.strptime(request.GET.get("till", ""), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    last = min(last, django_timezone.localdate())
+    if last < first:
+        return None
+    last = min(last, first + timedelta(days=30))
+    return [first + timedelta(days=i) for i in range((last - first).days + 1)]
+
+
+def _submit_many(request, employee, reason, override=False):
+    """
+    One request for each day of a multi-date request. ``days`` holds what was edited on each day and whether it was
+    meant for every day: a day edited for itself keeps its own edits, a day left alone takes the added punches of
+    the day last edited for all.
+    """
+    try:
+        sent = json.loads(request.POST.get("days", "{}"))
+        edits = {datetime.strptime(k, "%Y-%m-%d").date(): v for k, v in sent.items()}
+        if not edits or len(edits) > 31:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError):
+        messages.error(request, _("The Changes Could Not Be Read, Try Again."))
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    sources = sorted(
+        (
+            v
+            for v in edits.values()
+            if v.get("all") and any(o.get("op") == "add" for o in v.get("ops", []))
+        ),
+        key=lambda v: v.get("at", 0),
+    )
+    source_day = None
+    for day, v in edits.items():
+        if sources and v is sources[-1]:
+            source_day = day
+    done, skipped = [], []
+    for day in sorted(edits):
+        ops = list(edits[day].get("ops") or [])
+        if not ops and source_day and day != source_day:
+            shift = day - source_day
+            own = list(
+                PunchLog.objects.filter(
+                    employee_id=employee, punch_time__date=day
+                ).values_list("pk", flat=True)
+            )
+            if own and not override:
+                continue  # a day with punches of its own is left alone unless the copy may replace them
+            ops = [{"op": "delete", "id": pk} for pk in own] + [
+                {
+                    "op": "add",
+                    "code": o["code"],
+                    "time": (_moment(o["time"]) + shift).strftime(TIME_FORMAT),
+                }
+                for o in edits[source_day]["ops"]
+                if o.get("op") == "add"
+            ]
+        if not ops:
+            continue
+        try:
+            changes = build_changes(employee, ops)
+            clash = summarize(employee, day, ops)["conflicts"]
+        except (ValueError, KeyError, TypeError):
+            changes, clash = None, True
+        if clash:
+            skipped.append(day)
+            continue
+        with transaction.atomic():
+            PunchFixRequest.objects.filter(
+                employee_id=employee, day=day, status=PunchFixRequest.REQUESTED
+            ).update(
+                status=PunchFixRequest.CANCELLED,
+                review_note=_("Replaced By A Newer Request"),
+            )
+            PunchFixRequest.objects.create(
+                employee_id=employee, day=day, reason=reason, changes=changes
+            )
+        done.append(day)
+    if done:
+        _notify(
+            request,
+            _reviewers(employee),
+            gettext_noop("%(employee_name)s has asked to fix the punches of %(day)s"),
+            {
+                "employee_name": str(employee.get_full_name()),
+                "day": f"{done[0]} - {done[-1]}",
+            },
+            reverse("attendance-activity-view") + "?tab=fix",
+        )
+        messages.success(
+            request,
+            _("%(count)s Requests Were Sent For Approval.") % {"count": len(done)},
+        )
+    if skipped:
+        messages.warning(
+            request,
+            _("Skipped Days With Conflicting Punches: %(days)s")
+            % {"days": ", ".join(d.strftime("%d %b") for d in skipped)},
+        )
+    if not done:
+        messages.error(
+            request, _("Nothing Was Sent, Add Punches Or Resolve The Conflicts.")
+        )
+        return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
     return HttpResponse(CLOSE)
 
 
@@ -499,3 +637,26 @@ def punch_fix_review(request, pk):
         )
         return HttpResponse(CLOSE)
     return HttpResponseBadRequest()
+
+
+@login_required
+@require_http_methods(["GET"])
+def punch_fix_multiple(request):
+    """Asks whom the request is for and the range of days, then opens the log editor over them."""
+    from employee.models import Employee
+
+    me = request.user.employee_get
+    if request.user.is_superuser or request.user.has_perm(
+        "attendance.change_attendance"
+    ):
+        people = Employee.objects.filter(is_active=True)
+    else:
+        people = Employee.objects.filter(
+            employee_work_info__reporting_manager_id=me, is_active=True
+        ) | Employee.objects.filter(pk=me.pk)
+    people = people.distinct().order_by("employee_first_name", "employee_last_name")
+    return render(
+        request,
+        "cbv/attendance_activity/punch_fix_multiple.html",
+        {"today": django_timezone.localdate(), "people": people, "me": me},
+    )

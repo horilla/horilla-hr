@@ -561,7 +561,9 @@ function punchFixAnswer(id, action) {
 }
 
 function punchFixBulk() {
-    var ids = JSON.parse($("#selectedInstances").attr("data-ids") || "[]");
+    var ids = $(".fix-pick").length
+        ? $(".fix-pick:checked").map(function () { return this.value; }).get()
+        : JSON.parse($("#selectedInstances").attr("data-ids") || "[]");
     if (!ids.length) {
         Swal.fire({ text: i18nMessages.noRowsSelected, icon: "warning", confirmButtonText: i18nMessages.close });
         return;

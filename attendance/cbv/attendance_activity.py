@@ -355,14 +355,6 @@ class AttendanceLogTabs(HorillaTabView):
                 "badge": punches.distinct().count(),
                 "badge_label": _("Punches"),
             },
-            {
-                "title": _("Fix Requests"),
-                "url": reverse("punch-fix-tab-shell"),
-                "badge": requests_visible_to(self.request)
-                .filter(status=PunchFixRequest.REQUESTED)
-                .count(),
-                "badge_label": _("Waiting"),
-            },
         ]
 
 
