@@ -79,12 +79,15 @@
     .prx-band { position: absolute; top: 64px; height: 72px; pointer-events: none; border-radius: 12px !important; }
     .prx-band.a { background: rgba(122, 90, 248, .04); }
     .prx-band.b { background: rgba(46, 144, 250, .045); }
-    .prx-band.n { display: none; }
-    .prx-shiftfill { --dc: rgba(98, 114, 140, .5); position: absolute; top: 64px; height: 72px; pointer-events: none; border-radius: 12px !important;
-        background-image: radial-gradient(circle, var(--dc) 0.9px, transparent 1.2px), radial-gradient(circle, var(--dc) 0.9px, transparent 1.2px), radial-gradient(circle, var(--dc) 0.9px, transparent 1.2px), radial-gradient(circle, var(--dc) 0.9px, transparent 1.2px);
-        background-size: 11px 4px, 11px 4px, 4px 11px, 4px 11px; background-repeat: repeat-x, repeat-x, repeat-y, repeat-y; background-position: 0 0, 0 100%, 0 0, 100% 0; }
-    .prx-shiftfill.a { --dc: rgba(122, 90, 248, .7); background-color: rgba(122, 90, 248, .05); }
-    .prx-shiftfill.b { --dc: rgba(46, 144, 250, .7); background-color: rgba(46, 144, 250, .055); }
+    /* the shift window itself: a thin outline round the whole stretch the day's punches are paired in, open on a side the view cuts off */
+    .prx-band { box-sizing: border-box; }
+    .prx-band.n { background: #f6f7f9; }
+    .prx-band.n.b, .prx-band.b { background: #f1f4f8; }
+    .prx-bandtag { position: absolute; top: -13px; left: 6px; right: 6px; overflow: hidden; text-overflow: ellipsis; font-size: .58rem; font-weight: 700; color: #667085; white-space: nowrap; letter-spacing: .02em; }
+    /* the shift's hours sit just inside the window's outline, edged with a dashed line */
+    .prx-shiftfill { --dc: rgba(98, 114, 140, .6); position: absolute; top: 64px; height: 72px; box-sizing: border-box; pointer-events: none; border: 0 dashed var(--dc); border-left-width: 1.5px; border-right-width: 1.5px; border-radius: 0 !important; }
+    .prx-shiftfill.a { --dc: rgba(122, 90, 248, .75); background-color: rgba(122, 90, 248, .09); }
+    .prx-shiftfill.b { --dc: rgba(46, 144, 250, .75); background-color: rgba(46, 144, 250, .1); }
     .prx-shiftbar { position: absolute; bottom: 8px; height: 22px; border-radius: 7px !important; border: 1px solid transparent; }
     .prx-shiftbar.a { background: #ebe9fe; border-color: #d9d6fe; }
     .prx-shiftbar.b { background: #d1e9ff; border-color: #b2ddff; }
@@ -100,9 +103,8 @@
     .prx-band.cr, .prx-shiftfill.cr, .prx-shiftbar.cr { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
     .prx-shiftbar.cl { border-left-width: 0; }
     .prx-shiftbar.cr { border-right-width: 0; }
-    .prx-shiftfill.cl { background-position: 0 0, 0 100%, -10px 0, 100% 0; }
-    .prx-shiftfill.cr { background-position: 0 0, 0 100%, 0 0, calc(100% + 10px) 0; }
-    .prx-shiftfill.cl.cr { background-position: 0 0, 0 100%, -10px 0, calc(100% + 10px) 0; }
+    .prx-shiftfill.cl { border-left-width: 0; }
+    .prx-shiftfill.cr { border-right-width: 0; }
     .prx-rule { position: absolute; left: 0; right: 0; top: 142px; height: 22px; pointer-events: none; }
     .prx-hr { position: absolute; top: 0; height: 6px; border-left: 1px solid #d0d5dd; }
     .prx-hr b { position: absolute; top: 8px; left: 0; transform: translateX(-50%); font-size: 0.58rem; font-weight: 600; color: #98a2b3; white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -683,10 +685,16 @@
             if (to <= from) { if (w.m && w.m.start && w.m.end) out += shiftBar(w.m, w.n, i % 2 ? "b" : "a", 0, 0, c, false, false, w.a, w.b); return; }
             var l = fracK(c.K, from) * 100, r = fracK(c.K, to) * 100, cls = i % 2 ? "b" : "a", m = w.m, cl = w.a < c.K.lo, cr = w.b > c.K.hi;
             // the window is a plain lane; the colour sits only on the hours of the shift (a week off or holiday colours its whole window)
-            out += '<div class="prx-band ' + (m && m.start && m.end ? "n" : cls) + edgeCls(cl, cr) + '" style="' + inset(l, r, cl, cr) + '"></div>';
+            out += '<div class="prx-band ' + (m && m.start && m.end ? "n" : cls) + edgeCls(cl, cr) + '" style="' + inset(l, r, cl, cr) + '">' + bandTag(m, (r - l) / 100 * (c.W || 900)) + "</div>";
             if (m) out += shiftBar(m, w.n, cls, l, r, c, cl, cr, w.a, w.b);
         });
         return out;
+    }
+    // the window's name sits in its corner: in full where there is room, the day alone where there is less, nothing in a sliver
+    function bandTag(m, px) {
+        if (!m || px < 44) return "";
+        var day = dayTag(parse(m.day + "T00:00:00"));
+        return '<span class="prx-bandtag">' + (px < 120 ? day : esc(T.windowWord) + " \u00b7 " + day) + "</span>";
     }
     // the shift itself, drawn between its real start and end hours inside its window
     // a shift or window cut by the edge of the track carries on in the page beside it, so that side has no inset, corner or outline
@@ -1108,10 +1116,8 @@
     });
 
     // ---- zoom: the track shows the whole window, or a part of it blown up; Ctrl + scroll zooms at the pointer, a drag on the empty track slides the view ----
-    // the level is kept in the browser, so the next editor, or the next day, opens as zoomed as the last one was left
-    var ZOOM_KEY = "prx-zoom-span";
-    function loadZoom() { try { var v = parseFloat(localStorage.getItem(ZOOM_KEY)); return v >= 1000 && v < 4 * 86400000 ? v : 0; } catch (err) { return 0; } }
-    function saveZoom() { try { if (zoom.span) localStorage.setItem(ZOOM_KEY, String(Math.round(zoom.span))); else localStorage.removeItem(ZOOM_KEY); } catch (err) {} }
+    // a new editor always opens on the shift section (Fit); an older stored zoom is dropped so a night shift is never cut off
+    try { localStorage.removeItem("prx-zoom-span"); } catch (err) {}
     function zoomUi() {
         var z = zoom.z, ms = vhi - vlo;  // the label is how much time the track shows
         document.getElementById("prx-zlvl").textContent = ms >= 3600000 ? (Math.round(ms / 360000) / 10) + "h" : ms >= 60000 ? Math.round(ms / 60000) + "m" : Math.round(ms / 1000) + "s";
@@ -1125,7 +1131,7 @@
         var oldW = vhi - vlo, f = oldW ? (at - vlo) / oldW : 0.5, nw = (bHi - bLo) / z;
         zoom.z = z; zoom.span = z === 1 ? 0 : nw; zoom.c = z === 1 ? null : at - f * nw + nw / 2; if (z === 1) zoom.moved = false;
         if (!smooth) axisGlide = null;
-        fit(true, smooth); drawTrack(); zoomUi(); saveZoom();
+        fit(true, smooth); drawTrack(); zoomUi();
         if (panX) { fillPage(panL, -1); fillPage(panR, 1); }  // a page resting beside the track follows the new scale
     }
     function viewTo(c) { zoom.c = Math.min(c, maxCentre()); zoom.moved = true; axisGlide = null; fit(true, false); drawTrack(); }
@@ -1664,9 +1670,7 @@
     var A0 = analyze();
     var start = items.filter(function (i) { return i.id === D.focus; })[0] || A0.L.filter(function (p) { return A0.st[p.key] !== "paired"; })[0] || items[0];
     sel = start ? start.key : null;
-    var lastZoom = loadZoom();  // the zoom of the last time the editor was used, opened on the punch it starts with
     if (S && S.view) { zoom.span = S.view.span; zoom.c = S.view.c; zoom.moved = true; }  // a slide from the day before or after keeps the stretch of the clock on screen
-    else if (lastZoom) { zoom.span = lastZoom; if (start) zoom.c = start.t; }
     fit(true); zoomUi();
     render();
     loadPack(calDay(-1)); loadPack(calDay(1));
