@@ -856,8 +856,10 @@ class Request:
         source="biometric",
         device=None,
         place=None,
+        record_id="",
     ) -> None:
         self.user = user
+        self.record_id = str(record_id or "")
         self.punch_source = source
         if place is None and device is not None:
             place = {

@@ -6,8 +6,11 @@ as well as scheduling attendance capture. Also provides views for managing emplo
 registered on biometric devices.
 """
 
+import functools
 import json
 import logging
+import threading
+import time
 from datetime import datetime, timedelta
 from threading import Event, Thread
 from urllib.parse import parse_qs, unquote
@@ -66,18 +69,62 @@ from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArgumen
 logger = logging.getLogger(__name__)
 
 
+_collected = threading.local()
+
+
+def keeps_device_punches(read):
+    """
+    Wraps a device fetch that hands its punches over one at a time: they are kept the way the ZKTeco fetch keeps
+    them, and the employees that received new ones are paired once at the end, not after every punch.
+    """
+
+    @functools.wraps(read)
+    def wrapper(*args, **kwargs):
+        _collected.written = written = []
+        try:
+            return read(*args, **kwargs)
+        finally:
+            _collected.written = None
+            if written:
+                earliest = {}
+                for punch in written:
+                    earliest[punch.employee_id_id] = min(
+                        punch.punch_time,
+                        earliest.get(punch.employee_id_id, punch.punch_time),
+                    )
+                try:
+                    pair_batch(earliest)
+                except Exception:
+                    logger.exception("Could not pair the device punches")
+
+    return wrapper
+
+
 def _log_device_punch(request, punch_code):
-    """Keep every punch read from a device as its own Punch Log row, whether or not it pairs."""
+    """
+    Keep a punch read from a device as its own Punch Log row. As in a ZKTeco fetch, a punch already held, an
+    archived one, and a second tap of the same finger within a minute are not written again.
+    """
     try:
         employee = request.user.employee_get
-        log_punch(
-            employee,
-            request.datetime,
-            punch_code,
-            request.punch_source,
-            request.punch_place,
-            getattr(request, "device", None),
+        moment = request.datetime
+        if django_timezone.is_naive(moment):
+            moment = django_timezone.make_aware(moment)
+        written = PunchLog.record_batch(
+            [
+                (
+                    employee.pk,
+                    moment,
+                    punch_code,
+                    getattr(request, "device", None),
+                    request.punch_place,
+                    getattr(request, "record_id", ""),
+                )
+            ],
+            source=request.punch_source,
         )
+        if written and getattr(_collected, "written", None) is not None:
+            _collected.written.extend(written)  # paired once, when the fetch ends
     except Exception:
         logger.exception("Could not log the device punch")
 
@@ -191,62 +238,89 @@ class ZKBioAttendance(Thread):
                     machine_ip=self.machine_ip, port=self.port_no
                 ).first()
                 if device and device.is_live:
+                    self.catch_up(device)
+                    employees, loaded = self.employee_map(device), time.monotonic()
                     while not self._stop_event.is_set():
-                        attendances = conn.live_capture()
-                        for attendance in attendances:
-                            if attendance:
-                                user_id = attendance.user_id
-                                punch_code = attendance.punch
-                                date_time = django_timezone.make_aware(
-                                    attendance.timestamp
-                                )
-                                # date_time = attendance.timestamp
-                                date = date_time.date()
-                                time = date_time.time()
-                                device.last_fetch_date = date
-                                device.last_fetch_time = time
-                                device.save()
-                                bio_id = BiometricEmployees.objects.filter(
-                                    user_id=user_id, device_id=device
-                                ).first()
-                                if bio_id:
-                                    if punch_code in {0, 3, 4}:
-                                        try:
-                                            clock_in(
-                                                Request(
-                                                    user=bio_id.employee_id.employee_user_id,
-                                                    date=date,
-                                                    time=time,
-                                                    datetime=date_time,
-                                                    device=device,
-                                                )
-                                            )
-                                        except Exception as error:
-                                            logger.error(
-                                                "Got an error in clock_in %s", error
-                                            )
-
-                                            continue
-                                    else:
-                                        try:
-                                            clock_out(
-                                                Request(
-                                                    user=bio_id.employee_id.employee_user_id,
-                                                    date=date,
-                                                    time=time,
-                                                    datetime=date_time,
-                                                    device=device,
-                                                )
-                                            )
-                                        except Exception as error:
-                                            logger.error(
-                                                "Got an error in clock_out", error
-                                            )
-                                            continue
-                            else:
+                        for attendance in conn.live_capture():
+                            if not attendance:
                                 continue
-        except ConnectionResetError as error:
+                            if (
+                                attendance.user_id not in employees
+                                and time.monotonic() - loaded > 60
+                            ):
+                                employees, loaded = (
+                                    self.employee_map(device),
+                                    time.monotonic(),
+                                )  # someone enrolled since
+                            self.keep(
+                                device, employees.get(attendance.user_id), attendance
+                            )
+        except ConnectionResetError:
             ZKBioAttendance(self.machine_ip, self.port_no, self.password).start()
+
+    @staticmethod
+    def employee_map(device):
+        """The employee each device user id belongs to, read once and kept in memory."""
+        return dict(
+            BiometricEmployees.objects.filter(device_id=device).values_list(
+                "user_id", "employee_id_id"
+            )
+        )
+
+    @staticmethod
+    def catch_up(device):
+        """Reads what the device holds since the last fetch, as a fetch does, so a gap before this start is filled."""
+        try:
+            zk_biometric_attendance_logs(device)
+        except Exception:
+            logger.error(
+                "Live capture could not catch up on %s", device.name, exc_info=True
+            )
+
+    @staticmethod
+    def keep(device, employee_id, attendance):
+        """
+        Keeps one live punch the way a fetch keeps it: a punch already held, or a second tap of the same finger
+        within a minute, is not written again. The last-fetched marker only ever moves forward.
+        """
+        try:
+            moment = attendance.timestamp
+            if device.device_direction in {"in": 0, "out": 1}:
+                punch = {"in": 0, "out": 1}[device.device_direction]
+            else:
+                punch = attendance.punch
+            code = (
+                PunchLog.IN
+                if punch in {0, 3, 4}
+                else PunchLog.OUT if punch in {1, 2, 5} else None
+            )
+            if employee_id is not None and code is not None:
+                place = {"location": device.location or device.name or ""}
+                written = PunchLog.record_batch(
+                    [
+                        (
+                            employee_id,
+                            django_timezone.make_aware(moment),
+                            code,
+                            device,
+                            place,
+                        )
+                    ]
+                )
+                if written:
+                    pair_batch({employee_id: written[0].punch_time})
+            stored = (device.last_fetch_date, device.last_fetch_time)
+            if not all(stored) or (moment.date(), moment.time()) > stored:
+                device.last_fetch_date, device.last_fetch_time = (
+                    moment.date(),
+                    moment.time(),
+                )
+                BiometricDevices.objects.filter(pk=device.pk).update(
+                    last_fetch_date=device.last_fetch_date,
+                    last_fetch_time=device.last_fetch_time,
+                )
+        except Exception:
+            logger.error("Live capture could not keep a punch", exc_info=True)
 
     def stop(self):
         """To stop the ZK live capture mode"""
@@ -330,6 +404,8 @@ class COSECBioAttendanceThread(Thread):
                         time=attendance_time,
                         datetime=django_timezone.make_aware(attendance_datetime),
                         device=device,
+                        record_id="%s-%s"
+                        % (attendance.get("roll-over-count"), attendance.get("seq-No")),
                     )
                     try:
                         if punch_code in ["1", "3", "5", "7", "9", "0"]:
@@ -2637,6 +2713,7 @@ def zk_biometric_attendance_scheduler(device_id):
         zk_biometric_attendance_logs(device)
 
 
+@keeps_device_punches
 def anviz_biometric_attendance_logs(device):
     """
     Retrieves attendance records from an Anviz biometric device
@@ -2753,6 +2830,7 @@ def anviz_biometric_attendance_scheduler(device_id):
         BiometricDevices.mark_fetched([device])
 
 
+@keeps_device_punches
 def cosec_biometric_attendance_logs(device):
     """
     Retrieves and processes attendance logs from a COSEC biometric device.
@@ -2796,6 +2874,8 @@ def cosec_biometric_attendance_logs(device):
             time=attendance_time,
             datetime=django_timezone.make_aware(attendance_datetime),
             device=device,
+            record_id="%s-%s"
+            % (attendance.get("roll-over-count"), attendance.get("seq-No")),
         )
 
         try:
@@ -2836,6 +2916,7 @@ def cosec_biometric_attendance_scheduler(device_id):
         BiometricDevices.mark_fetched([device])
 
 
+@keeps_device_punches
 def dahua_biometric_attendance_logs(device):
     """
     Retrieves logs from a Dahua biometric device and marks attendance in Horilla.
@@ -2893,6 +2974,7 @@ def dahua_biometric_attendance_logs(device):
                 time=attendance_datetime.time(),
                 datetime=attendance_datetime,
                 device=device,
+                record_id=log.get("rec_no") or "",
             )
 
             if last_none_activity:
@@ -2920,6 +3002,7 @@ def dahua_biometric_attendance_scheduler(device_id):
         BiometricDevices.mark_fetched([device])
 
 
+@keeps_device_punches
 def etimeoffice_biometric_attendance_logs(device):
     """
     Retrieves and processes attendance logs from an eTimeOffice biometric device.

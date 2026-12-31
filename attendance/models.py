@@ -448,6 +448,17 @@ class PunchLog(HorillaModel):
             "The attendance day chosen by hand for this punch; it overrides the shift window."
         ),
     )
+    device_record = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        editable=False,
+        db_index=True,
+        verbose_name=_("Device Record"),
+        help_text=_(
+            "The id the device gave this record, for devices that number their records; a record is kept once per id."
+        ),
+    )
     archived_at = models.DateTimeField(
         null=True,
         blank=True,
@@ -594,7 +605,7 @@ class PunchLog(HorillaModel):
         direction just before it within ``BOUNCE_SECONDS``: a second tap of the same finger, not a new punch.
 
         Parameters:
-            entries: (employee id, aware time, punch code, device or None, place dict or None) tuples.
+            entries: (employee id, aware time, punch code, device or None, place dict or None[, device record id]) tuples.
             source: one of the SOURCES keys.
 
         Returns:
@@ -605,6 +616,18 @@ class PunchLog(HorillaModel):
         if not entries:
             return []
         entries = sorted(entries, key=lambda e: (e[0], e[1]))
+        # a device that numbers its records gives each one an id: a record already kept under that id is never kept again
+        ids = {
+            (e[3].pk, e[5]) for e in entries if len(e) > 5 and e[5] and e[3] is not None
+        }
+        known = set()
+        if ids:
+            known = set(
+                cls.with_archived.filter(
+                    device_id__in={d for d, _ in ids},
+                    device_record__in={r for _, r in ids},
+                ).values_list("device_id", "device_record")
+            )
         bounce = timedelta(seconds=cls.BOUNCE_SECONDS)
         employees = {e[0] for e in entries}
         low, high = min(e[1] for e in entries) - bounce, max(e[1] for e in entries)
@@ -627,7 +650,11 @@ class PunchLog(HorillaModel):
         for rows in timeline.values():
             rows.sort()
         fresh = []
-        for employee, moment, code, device, place in entries:
+        for entry in entries:
+            employee, moment, code, device, place = entry[:5]
+            record = entry[5] if len(entry) > 5 else ""
+            if record and device is not None and (device.pk, record) in known:
+                continue
             if (employee, moment, code) in held:
                 continue
             rows = timeline.setdefault(employee, [])
@@ -636,6 +663,8 @@ class PunchLog(HorillaModel):
                 continue
             insort(rows, (moment, code))
             held.add((employee, moment, code))
+            if record and device is not None:
+                known.add((device.pk, record))
             place = place or {}
             fresh.append(
                 cls(
@@ -647,6 +676,7 @@ class PunchLog(HorillaModel):
                     latitude=place.get("latitude"),
                     longitude=place.get("longitude"),
                     device=device,
+                    device_record=record or "",
                 )
             )
         return cls.objects.bulk_create(fresh, batch_size=1000)
