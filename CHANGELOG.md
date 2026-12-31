@@ -32,6 +32,35 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Added
+
+- **Punch Logs.** Every check-in and check-out from the web, the mobile app or a biometric device is
+  kept as its own punch, with its source, device and place. Attendance > Logs & Activity lists them.
+- **Punch editor.** A day's punches are shown on a timeline, where conflicts and missed punches can
+  be corrected with a live preview, undo and a history of manual changes.
+- **Punch fix requests.** Employees can ask for a correction of one day or of many days; managers
+  approve or reject them from Requested Attendances. The mobile app has the same through the API.
+- **Bulk Resolve** corrects the conflicts and missed punches of many days in one run, with a preview
+  and undo.
+- **Biometric devices:** Fetch Logs from a chosen date, a device location, an online or offline badge,
+  the health of live capture and scheduled fetches, and a redesigned ZKTeco employee list.
+- **Require Side Face Check For Punch** in the Face Detection settings, on by default. When it is off,
+  one straight photo is enough to punch.
+- **API:** the signed-in employee's monthly attendance summary.
+
+### Changed
+
+- **Attendance is worked out from the punches, by shift window.** Attendance activity, worked hours,
+  late come and early out are updated from the Punch Logs after each punch. Attendance recorded before
+  the upgrade stays, and an open check-in from before the upgrade can still be checked out. Set
+  `PAIR_PUNCHES=True` in the environment to keep the earlier way of recording a check-in and check-out.
+- **A validated or approved attendance is locked.** Corrections to it go through a request.
+- **Days before the date of joining are no longer counted or paid** in the monthly attendance summary,
+  the payroll batch run, the payslip form and the contract periods. Check the date of joining of new
+  employees before the first payroll run after upgrading.
+- **Live capture and scheduled biometric fetches run in processes of their own**, started by the
+  server, instead of inside the web workers.
+
 ### Fixed
 
 - **Registration page when registration is off.** With `HORILLA_REGISTRATION=False` the page still
@@ -39,6 +68,14 @@ date and open a fresh Unreleased above it.
   registration is not active, and a submitted form is refused.
 - **The new-employee form, the payslip form and the dashboard's incomplete work information list
   load faster.** Each ran extra queries for every employee, so they slowed down as the company grew.
+- **Notifications in the mobile app** show the day, date and names instead of placeholders.
+- **The hours shown on the clock button, the dashboard and the mobile home** belong to the shift that is
+  running now, so a day that has not begun no longer shows yesterday's hours.
+- **Invalid IDs and values** in asset, onboarding, recruitment, payroll, project and feedback requests
+  are answered with a message instead of a server error.
+- **Attendance dashboard charts are no longer drawn twice**, and long recruitment names are readable on
+  the recruitment dashboard.
+- **The default year of an hours balance** is right on a server that has been running since last year.
 
 ## [2.6.4] — 2026-12-22
 
