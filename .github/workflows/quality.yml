@@ -102,12 +102,19 @@ jobs:
         run: python -m pip install --upgrade pip pip-audit
 
       - name: Audit pinned dependencies
-        # Blocking: a vulnerable pin fails the build.
+        # Blocking: a vulnerable pin fails the build. Two findings have no fixed
+        # version yet and sit in functions Horilla does not call. They are left
+        # out by ID, so anything new still fails. Take the fix and drop the line
+        # when there is one:
+        #   bleach GHSA-g75f-g53v-794x: linkify(parse_email=True) only; we use clean()
+        #   pillow CVE-2026-137940: ImageMath only, which nothing here imports
         # The spaCy model is a GitHub release asset, not a PyPI package, so it
         # is left out of the audited list (pip-audit would have to download it).
         run: |
           bash .github/scripts/install-requirements.sh --filter-only
-          pip-audit --requirement "$RUNNER_TEMP/requirements-no-model.txt" --desc
+          pip-audit --requirement "$RUNNER_TEMP/requirements-no-model.txt" --desc \
+            --ignore-vuln GHSA-g75f-g53v-794x \
+            --ignore-vuln CVE-2026-137940
 
   secret-scan:
     # AWS and WhatsApp credentials have reached this repo's git history before,
