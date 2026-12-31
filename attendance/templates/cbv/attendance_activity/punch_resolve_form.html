@@ -235,6 +235,16 @@
     .prx-dirty { font-size: 0.78rem; color: #667085; }
     .prx-dirty b { color: #7a5af8; }
     .prx-foot .sp { flex: 1; }
+    .prx-seal { display: flex; gap: .7rem; align-items: center; margin: .6rem 1.1rem 0; padding: .6rem .85rem; border: 1px solid #abefc6; background: #ecfdf3; border-radius: 10px; flex-shrink: 0; }
+    .prx-seal > ion-icon { font-size: 1.3rem; color: #067647; flex-shrink: 0; }
+    .prx-seal > div { flex: 1; min-width: 0; }
+    .prx-seal b { display: block; font-size: .82rem; color: #054f31; }
+    .prx-seal span { display: block; font-size: .74rem; color: #344054; }
+    .prx-seal small { display: block; margin-top: .1rem; font-size: .72rem; color: #067647; }
+    .prx-seal em { font-style: normal; font-size: .68rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #fff; border: 1px solid #abefc6; color: #067647; flex-shrink: 0; }
+    .prx-seal--approved, .prx-seal--bulk { border-color: #b2ddff; background: #eff8ff; }
+    .prx-seal--approved > ion-icon, .prx-seal--bulk > ion-icon, .prx-seal--approved b, .prx-seal--bulk b, .prx-seal--approved small, .prx-seal--bulk small { color: #175cd3; }
+    .prx-seal--approved em, .prx-seal--bulk em { border-color: #b2ddff; color: #175cd3; }
     .prx-req { display: flex; gap: .7rem; align-items: flex-start; margin: .6rem 1.1rem 0; padding: .65rem .85rem; border: 1px solid #fedf89; background: #fffaeb; border-radius: 10px; flex-shrink: 0; }
     .prx-req > ion-icon { font-size: 1.25rem; color: #dc6803; margin-top: 2px; }
     .prx-req b { display: block; font-size: .78rem; color: #93370d; }
@@ -309,7 +319,8 @@
         <button class="oh-modal__close" type="button" aria-label="{% trans 'Close' %}" onclick="$('#genericModal').removeClass('oh-modal--show')"><ion-icon name="close-outline"></ion-icon></button>
     </div>
     <div class="prx-ribbon" id="prx-ribbon"></div>
-    {% if data.locked %}<div class="prx-req"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Approved" %}</b><small>{% trans "This Attendance Is Approved, Corrections Go Through A Fix Request" %}</small></div></div>{% endif %}
+    {% if data.seal %}<div class="prx-seal prx-seal--{{ data.seal.state }}"><ion-icon name="{% if data.seal.locked %}lock-closed{% else %}shield-checkmark{% endif %}-outline"></ion-icon><div><b>{{ data.seal.title }}</b>{% if data.seal.by %}<span>{% trans "By" %} {{ data.seal.by }}{% if data.seal.at %} &middot; {{ data.seal.at }}{% endif %}</span>{% endif %}<small>{{ data.seal.text }}</small></div><em>{% if data.seal.locked %}{% trans "Locked" %}{% else %}{% trans "Validated" %}{% endif %}</em></div>{% elif data.locked %}<div class="prx-req"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Approved" %}</b><small>{% trans "This Attendance Is Approved, Corrections Go Through A Fix Request" %}</small></div></div>{% endif %}
+    {% if data.mode == "review" or data.validate and not data.locked and not data.seal.locked %}<div class="prx-req prx-lockwarn"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Saving A Correction Locks This Day" %}</b><small>{% trans "Once It Is Corrected And Validated The Biometric Devices Can No Longer Change It, Later Changes Need A Fix Request Or An Edit By A Manager" %}</small></div></div>{% endif %}
     {% if data.override.any %}<div class="prx-ovr">
         <div class="prx-ovr-head">
             <span class="prx-ovr-ico"><ion-icon name="hand-left-outline"></ion-icon></span>

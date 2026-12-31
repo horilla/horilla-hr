@@ -71,6 +71,12 @@ class ResolveConflictTabTests(LegacyBase):
         self.assertContains(page, "Resolve The Conflict")
         self.assertContains(page, "warning-outline")
 
+    def test_validate_is_disabled_for_an_open_day(self):
+        page = self.tab()
+        self.assertContains(
+            page, "Still Open, Nothing To Validate Until It Has A Check Out", count=1
+        )  # only the open day, not the finished one
+
     def test_the_filter_dates_open_on_the_last_seven_days(self):
         nav = self.client.get(
             reverse("validate-attendance-nav"), HTTP_HX_REQUEST="true"

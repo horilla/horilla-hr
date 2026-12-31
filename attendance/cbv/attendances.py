@@ -305,6 +305,18 @@ def _attendance_validate_bulk_action():
     }
 
 
+def _attendance_bulk_resolve_action():
+    return {
+        "action": _("Bulk Resolve"),
+        "attrs": """
+            onclick="
+            bulkResolveTabAttendance();
+            "
+            style="cursor: pointer;"
+        """,
+    }
+
+
 def _attendance_ot_bulk_action():
     return {
         "action": _("Approve OT"),
@@ -419,6 +431,11 @@ class ValidateAttendanceNav(_AttendanceTabNavBase):
         self.actions = _attendance_nav_common_actions(
             self.request, _attendance_validate_bulk_action()
         )
+        if (
+            self.request.user.has_perm("attendance.change_attendance")
+            or self.request.user.is_superuser
+        ):
+            self.actions.insert(0, _attendance_bulk_resolve_action())
 
 
 @method_decorator(login_required, name="dispatch")

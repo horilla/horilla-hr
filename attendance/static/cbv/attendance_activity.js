@@ -358,6 +358,77 @@ function bulkValidateTabAttendance(dataReqValue) {
     }
 }
 
+function bulkResolveTabAttendance() {
+    var ids = JSON.parse($("#validateselectedInstances").attr("data-ids") || "[]");
+    if (ids.length === 0) {
+        Swal.fire({
+            text: i18nMessages.noRowsSelected,
+            icon: "warning",
+            confirmButtonText: i18nMessages.close,
+        });
+        return;
+    }
+    // show the dialog at once with a filling bar, the analysis of a big selection takes a while
+    if (!document.getElementById("brzShellStyle")) {
+        $("head").append(
+            '<style id="brzShellStyle">' +
+                ".brz-shell{padding:3rem 2rem;text-align:center}" +
+                ".brz-shell-title{font-size:1.05rem;font-weight:700;color:#101828;margin-bottom:1rem}" +
+                ".brz-shell-track{position:relative;width:min(440px,80%);height:12px;margin:0 auto;border-radius:999px;background:#eceef2;overflow:hidden}" +
+                ".brz-shell-fill{position:absolute;inset:0 auto 0 0;width:2%;border-radius:999px;background:linear-gradient(90deg,#e54f38,#f79009);transition:width .4s ease}" +
+                ".brz-shell-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgba(255,255,255,.55),transparent);transform:translateX(-100%);animation:brzshell 1.1s linear infinite}" +
+                "@keyframes brzshell{to{transform:translateX(100%)}}" +
+                ".brz-shell-pct{margin-top:.7rem;font-size:1.6rem;font-weight:700;color:#101828;font-variant-numeric:tabular-nums}" +
+                ".brz-shell-note{margin-top:.2rem;color:#667085;font-size:.85rem}" +
+                "</style>"
+        );
+    }
+    $("#genericModalBody").html(
+        '<div class="brz-shell"><div class="brz-shell-title">' +
+            gettext("Reading The Punches Of The Selected Days") +
+            '</div><div class="brz-shell-track"><div class="brz-shell-fill" id="brzShellFill"></div></div><div class="brz-shell-pct" id="brzShellPct">0%</div><div class="brz-shell-note" id="brzShellNote">' +
+            gettext("A large selection can take a little while.") +
+            "</div></div>"
+    );
+    $("#genericModal").addClass("oh-modal--show");
+    // the server cannot report how far the reading is, so the bar eases toward 95% at the pace of about 8 ms a day
+    var shellStarted = Date.now();
+    var shellTotal = Math.max(1.5, ids.length * 0.008 + 1);
+    var shellTimer = setInterval(function () {
+        var fill = document.getElementById("brzShellFill");
+        if (!fill) {
+            clearInterval(shellTimer);
+            return;
+        }
+        var seconds = (Date.now() - shellStarted) / 1000;
+        var percent = Math.min(95, Math.round(95 * (1 - Math.exp((-3 * seconds) / shellTotal))));
+        fill.style.width = Math.max(2, percent) + "%";
+        document.getElementById("brzShellPct").textContent = percent + "%";
+    }, 250);
+    $.ajax({
+        type: "POST",
+        url: "/attendance/bulk-resolve/",
+        data: {
+            csrfmiddlewaretoken: getCookie("csrftoken"),
+            step: "review",
+            ids: JSON.stringify(ids),
+        },
+        success: function (response) {
+            clearInterval(shellTimer);
+            $("#genericModalBody").html(response);
+            if (window.htmx) {
+                htmx.process(document.getElementById("genericModalBody"));
+            }
+            $("#genericModal").addClass("oh-modal--show");
+        },
+        error: function () {
+            clearInterval(shellTimer);
+            $("#genericModal").removeClass("oh-modal--show");
+            Swal.fire({ text: gettext("Something went wrong. Please try again."), icon: "error" });
+        },
+    });
+}
+
 function otBulkValidateTabAttendance(dataReqValue) {
     ids = [];
     ids.push($("#overtimeselectedInstances").attr("data-ids"));

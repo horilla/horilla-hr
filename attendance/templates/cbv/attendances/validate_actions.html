@@ -47,10 +47,11 @@
                     </button>
                 {% else %}
                     {% with problems=instance.punch_problems %}
+                    {% with waiting=instance.attendance_clock_out|default_if_none:"" %}
                     <button
                         type="button"
                         class="oh-btn {% if not problems %}oh-btn--success {% endif %}oh-btn--sq-sm"
-                        {% if problems %}style="background:#f79009;border:1px solid #f79009;color:#fff" title="{% trans 'Resolve The Conflict' %}"{% else %}title="{% trans 'Validate' %}"{% endif %}
+                        {% if problems %}style="background:#f79009;border:1px solid #f79009;color:#fff" title="{% trans 'Resolve The Conflict' %}"{% elif not waiting %}disabled style="opacity:.45;cursor:not-allowed" title="{% trans 'Still Open, Nothing To Validate Until It Has A Check Out' %}"{% else %}title="{% trans 'Validate' %}"{% endif %}
                         hx-get="{% url 'attendance-regularize' instance.id %}"
                         hx-target="#genericModalBody"
                         hx-swap="innerHTML"
@@ -60,6 +61,7 @@
                     >
                         <ion-icon name="{% if problems %}warning-outline{% else %}checkmark-outline{% endif %}"></ion-icon>
                     </button>
+                    {% endwith %}
                     {% endwith %}
                 {% endif %}
             {% endif %}

@@ -93,6 +93,7 @@ from attendance.methods.utils import (
 from attendance.models import (
     Attendance,
     AttendanceActivity,
+    AttendanceConflictResolution,
     AttendanceGeneralSetting,
     AttendanceLateComeEarlyOut,
     AttendanceOverTime,
@@ -1265,6 +1266,63 @@ def _person(user):
         return str(user)
 
 
+def day_seal(employee, day):
+    """How a validated or locked day was settled (approved request, bulk resolve, by hand, plain validation), else None."""
+    record = Attendance._base_manager.filter(
+        employee_id=employee, attendance_date=day
+    ).first()
+    if record is None or not (record.attendance_validated or record.punch_locked):
+        return None
+    start = django_timezone.make_aware(datetime.combine(day, datetime.min.time()))
+    span = (start, start + timedelta(days=1))
+    last = (
+        PunchChange.objects.filter(employee_id=employee)
+        .filter(
+            Q(time__gte=span[0], time__lt=span[1])
+            | Q(old_time__gte=span[0], old_time__lt=span[1])
+        )
+        .select_related("created_by")
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    bulk = (
+        last is not None and last.via == "bulk"
+    ) or AttendanceConflictResolution._base_manager.filter(
+        employee_id=employee, date=day, conflict_type="bulk_resolve"
+    ).exists()
+    if last is not None and (last.via == "request" or last.request_id):
+        state, title = "approved", _("Approved Through A Fix Request")
+    elif bulk:
+        state, title = "bulk", _("Resolved In Bulk")
+    elif last is not None:
+        state, title = "resolved", _("Resolved By Hand")
+    elif record.is_validate_request_approved:
+        state, title = "approved", _("Approved")
+    else:
+        state, title = "validated", _("Validated")
+    if record.punch_locked:
+        text = _(
+            "The Devices Cannot Change It, Corrections Go Through A Request Or An Edit By A Manager"
+        )
+    else:
+        text = _("A New Punch From A Device Can Still Pair Into This Day")
+    return {
+        "state": state,
+        "title": title,
+        "text": text,
+        "locked": record.punch_locked,
+        "validated": record.attendance_validated,
+        "by": (
+            _person(last.created_by) if last is not None and last.created_by_id else ""
+        ),
+        "at": (
+            django_timezone.localtime(last.created_at).strftime("%d %b %Y %H:%M")
+            if last is not None and last.created_at
+            else ""
+        ),
+    }
+
+
 def _manual_override(employee, day, punches):
     """
     What was done by hand to a day before, newest last: the logged edits (added, changed, removed, with who and when and
@@ -1308,7 +1366,11 @@ def _manual_override(employee, day, punches):
                 "via": (
                     f"{_('Approved Request')} #{c.request_id}"
                     if c.request_id
-                    else (_("Approved Request") if c.via == "request" else "")
+                    else (
+                        _("Approved Request")
+                        if c.via == "request"
+                        else (_("Bulk Resolve") if c.via == "bulk" else "")
+                    )
                 ),
             }
         )
@@ -1503,6 +1565,7 @@ def _punch_timeline(
         "multi": {"days": [d.isoformat() for d in span]} if span else None,
         "focus": focus,
         "locked": locked,
+        "seal": day_seal(employee, day),
         "can_add": not locked
         and (
             attendance is not None
@@ -1570,7 +1633,9 @@ def _punch_timeline(
     return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
 
 
-def _apply_punch_batch(request, employee, ops, trusted=False, approved=False, fix=None):
+def _apply_punch_batch(
+    request, employee, ops, trusted=False, approved=False, fix=None, batch=""
+):
     """
     Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied.
     ``trusted`` lets whoever may change the attendance add a punch to regularize it; ``approved`` marks edits a
@@ -1578,7 +1643,7 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False, fi
     """
     from django.db import transaction
 
-    via = "request" if approved else "editor"
+    via = "request" if approved else ("bulk" if batch else "editor")
     ids = [int(o["id"]) for o in ops if o.get("id")]
     existing = {
         p.pk: p for p in PunchLog.objects.filter(pk__in=ids, employee_id=employee)
@@ -1600,7 +1665,12 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False, fi
                 row = punch.activity
                 punch.archive(request.user)
                 PunchChange.note(
-                    employee, PunchChange.REMOVED, punch, via=via, request=fix
+                    employee,
+                    PunchChange.REMOVED,
+                    punch,
+                    via=via,
+                    request=fix,
+                    batch=batch,
                 )
                 if row is not None and not row.punch_logs.exists():
                     row.delete()
@@ -1637,7 +1707,7 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False, fi
                     raise PermissionError
                 made = PunchLog.record(employee, when, code, source="import")
                 PunchChange.note(
-                    employee, PunchChange.ADDED, made, via=via, request=fix
+                    employee, PunchChange.ADDED, made, via=via, request=fix, batch=batch
                 )
             else:
                 punch = existing.get(int(op.get("id") or 0))
@@ -1665,6 +1735,7 @@ def _apply_punch_batch(request, employee, ops, trusted=False, approved=False, fi
                         was=was,
                         via=via,
                         request=fix,
+                        batch=batch,
                     )
             applied += 1
     return applied
@@ -1861,6 +1932,10 @@ def attendance_regularize(request, pk):
     reach = min([day - timedelta(days=1)] + given) if given else day
     start = django_timezone.make_aware(datetime.combine(reach, datetime.min.time()))
     counts = pair_employee(employee, since=start, attendance=True)
+    # a day settled by hand and validated is kept from the devices: only a request or another edit changes it again
+    Attendance.objects.filter(pk=attendance.pk, attendance_validated=True).update(
+        punch_locked=True
+    )
     attendance.refresh_from_db()
     text = _("{n} Changes Saved.").format(n=applied)
     if counts["conflict"] or counts["unpaired"]:

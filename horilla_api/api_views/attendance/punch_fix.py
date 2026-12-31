@@ -16,6 +16,7 @@ from rest_framework.views import APIView
 from attendance.methods.punch_fix_summary import hms, summarize
 from attendance.models import Attendance, PunchFixRequest, PunchLog
 from attendance.views import punch_fix as core
+from attendance.views.views import day_seal
 from employee.models import Employee
 
 DAY_FORMAT = "%Y-%m-%d"
@@ -149,6 +150,7 @@ class PunchFixDayView(APIView):
                 "date": day.isoformat(),
                 "employee": _who(employee),
                 "locked": locked,
+                "seal": day_seal(employee, day),
                 "future": day > timezone.localdate(),
                 "punches": [_punch(p) for p in _day_punches(employee, day)],
                 "figures": _figures(summarize(employee, day)),

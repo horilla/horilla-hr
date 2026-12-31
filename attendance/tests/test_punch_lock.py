@@ -67,6 +67,45 @@ class LockTests(PunchFixBase):
         self.assertEqual(record.attendance_clock_out.hour, 18)
         self.assertTrue(record.punch_locked)
 
+    def test_the_editor_shows_how_a_validated_day_was_settled(self):
+        from attendance.views.views import day_seal
+
+        record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(
+            attendance_validated=False, punch_locked=False
+        )
+        self.assertIsNone(day_seal(self.worker, DAY))
+        Attendance.objects.filter(pk=record.pk).update(attendance_validated=True)
+        self.assertEqual(day_seal(self.worker, DAY)["state"], "validated")
+        Attendance.objects.filter(pk=record.pk).update(punch_locked=True)
+        self.login(self.manager_user)
+        page = self.client.get(
+            reverse("attendance-regularize", args=[record.pk]), HTTP_HX_REQUEST="true"
+        )
+        self.assertTrue(page.context["data"]["seal"]["locked"])
+        self.assertContains(page, "prx-seal")
+
+    def test_a_manager_who_resolves_a_day_in_the_editor_locks_it_once_it_is_validated(
+        self,
+    ):
+        record = self.day_attendance()
+        self.login(self.manager_user)
+        ops = [
+            {
+                "op": "update",
+                "id": self.left.pk,
+                "code": PunchLog.OUT,
+                "time": iso(17, 30),
+            }
+        ]
+        self.client.post(
+            reverse("attendance-regularize", args=[record.pk]),
+            {"action": "batch", "ops": json.dumps(ops)},
+            HTTP_HX_REQUEST="true",
+        )
+        record.refresh_from_db()
+        self.assertEqual(record.punch_locked, record.attendance_validated)
+
     def test_validating_locks_the_attendance(self):
         record = self.day_attendance()
         self.login(self.manager_user)

@@ -40,7 +40,7 @@ from base.forms import AttendanceAllowedIPForm
 from base.models import AttendanceAllowedIP
 from base.views import add_remove_dynamic_fields
 
-from .views import daywise_import, regularisation_import, summary, views
+from .views import bulk_resolve, daywise_import, regularisation_import, summary, views
 
 urlpatterns = [
     path(
@@ -471,6 +471,11 @@ urlpatterns = [
         "validation-condition-delete/<int:obj_id>/",
         views.validation_condition_delete,
         name="validation-condition-delete",
+    ),
+    path(
+        "bulk-resolve/",
+        bulk_resolve.bulk_resolve,
+        name="bulk-resolve-attendance",
     ),
     path(
         "validate-bulk-attendance/",

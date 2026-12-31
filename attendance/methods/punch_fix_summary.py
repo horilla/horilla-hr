@@ -110,30 +110,32 @@ def canvas(employee, day):
     }
 
 
+def shift_from(resolved):
+    """(shift name, start, end, minimum hours) of a resolved day; blanks when it is not a working day."""
+    if resolved.kind != "working" or not resolved.start or not resolved.end:
+        return "", None, None, ""
+    return (
+        getattr(resolved.shift, "employee_shift", ""),
+        resolved.start,
+        resolved.end,
+        resolved.min_hours or "",
+    )
+
+
 def shift_of(employee, day):
     """(shift name, start, end, minimum hours) in force on the day; blanks when it is not a working day."""
     try:
         from base.methods import resolve_days
 
-        resolved = resolve_days([employee], day, day).day(employee.pk, day)
-        if resolved.kind != "working" or not resolved.start or not resolved.end:
-            return "", None, None, ""
-        return (
-            getattr(resolved.shift, "employee_shift", ""),
-            resolved.start,
-            resolved.end,
-            resolved.min_hours or "",
-        )
+        return shift_from(resolve_days([employee], day, day).day(employee.pk, day))
     except Exception:
         return "", None, None, ""
 
 
-def summarize(employee, day, ops=None):
-    """The figures the Fix Requests list and the approval check use."""
-    out = totals(punches_with(employee, day, ops), day)
-    name, start, end, minimum = shift_of(employee, day)
+def required_hours(minimum, start, end, day):
+    """What a day asks of the employee: the minimum hours, or the whole shift when it has none (zero without either)."""
     need = timedelta()
-    try:  # pending is what is left of the minimum hours, or of the whole shift when it has none
+    try:
         hours, minutes = (int(x) for x in (minimum or "0:0").split(":")[:2])
         need = timedelta(hours=hours, minutes=minutes)
     except ValueError:
@@ -142,6 +144,14 @@ def summarize(employee, day, ops=None):
         need = datetime.combine(day, end) - datetime.combine(day, start)
         if need <= timedelta():
             need += timedelta(days=1)
+    return need
+
+
+def summarize(employee, day, ops=None):
+    """The figures the Fix Requests list and the approval check use."""
+    out = totals(punches_with(employee, day, ops), day)
+    name, start, end, minimum = shift_of(employee, day)
+    need = required_hours(minimum, start, end, day)  # pending is what is left of it
     out.update(
         shift=name,
         start=start,

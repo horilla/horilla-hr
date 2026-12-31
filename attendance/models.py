@@ -953,7 +953,11 @@ class PunchChange(HorillaModel):
 
     ADDED, CHANGED, REMOVED = "added", "changed", "removed"
     KINDS = [(ADDED, _("Added")), (CHANGED, _("Changed")), (REMOVED, _("Removed"))]
-    VIAS = [("editor", _("Editor")), ("request", _("Approved Request"))]
+    VIAS = [
+        ("editor", _("Editor")),
+        ("request", _("Approved Request")),
+        ("bulk", _("Bulk Resolve")),
+    ]
 
     employee_id = models.ForeignKey(
         Employee,
@@ -991,6 +995,9 @@ class PunchChange(HorillaModel):
         related_name="punch_changes",
         verbose_name=_("Request"),
     )
+    batch = models.CharField(
+        max_length=40, blank=True, default="", db_index=True, verbose_name=_("Bulk Run")
+    )
 
     objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
 
@@ -1013,6 +1020,7 @@ class PunchChange(HorillaModel):
         was=None,
         via="editor",
         request=None,
+        batch="",
     ):
         """Write the entry for one edit; ``was`` is the (code, time) a changed punch had. Never stops the edit itself."""
         try:
@@ -1026,6 +1034,7 @@ class PunchChange(HorillaModel):
                 old_time=was[1] if was else None,
                 via=via,
                 request=request,
+                batch=batch,
             )
         except Exception:
             import logging
@@ -1035,6 +1044,34 @@ class PunchChange(HorillaModel):
                 getattr(employee, "pk", employee),
             )
             return None
+
+
+class PunchBulkRun(HorillaModel):
+    """
+    One run of Bulk Resolve: the options chosen and, per day, the status the summary had before, so the run can be undone.
+    Its punch edits are the ``PunchChange`` rows that carry its ``token``.
+    """
+
+    token = models.CharField(max_length=32, unique=True, verbose_name=_("Token"))
+    options = models.JSONField(default=dict, blank=True, verbose_name=_("Options"))
+    rows = models.JSONField(default=list, blank=True, verbose_name=_("Days"))
+    skipped = models.JSONField(
+        default=list, blank=True, verbose_name=_("Left As They Were")
+    )
+    state = models.CharField(
+        max_length=10, default="done", verbose_name=_("State")
+    )  # running, done or failed
+    total = models.PositiveIntegerField(default=0, verbose_name=_("Days To Do"))
+    processed = models.PositiveIntegerField(default=0, verbose_name=_("Days Done"))
+    undone = models.BooleanField(default=False, verbose_name=_("Undone"))
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = _("Bulk Resolve Run")
+        verbose_name_plural = _("Bulk Resolve Runs")
+
+    def __str__(self):
+        return f"{self.token} ({len(self.rows)})"
 
 
 class BatchAttendance(HorillaModel):
