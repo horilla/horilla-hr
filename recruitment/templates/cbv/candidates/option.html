@@ -55,18 +55,16 @@
         {% endif %}
         {% if instance.email in emp_list %}
             <button type="button"
-                    class="oh-btn oh-btn--danger oh-btn--sq-sm"
+                    class="oh-btn oh-btn--danger oh-btn--sq-sm oh-btn--disabled"
                     title="{% trans 'Candidate Is Converted' %}"
-                    style="opacity: 50%; cursor: not-allowed;"
                     disabled>
                 <ion-icon name="thumbs-down-outline"></ion-icon>
             </button>
         {% else %}
             {% if perms.recruitment.add_rejectedcandidate or request.user|is_stagemanager %}
-                {% if instance.is_offer_rejected %}
+                {% if instance.is_offer_rejected or instance.canceled %}
                     <button type="button"
-                            class="oh-btn oh-btn--danger oh-btn--sq-sm"
-                            style="opacity: 50%; cursor: not-allowed;"
+                            class="oh-btn oh-btn--danger oh-btn--sq-sm oh-btn--disabled"
                             title="{% trans 'Added In Rejected Candidates' %}"
                             disabled>
                         <ion-icon name="thumbs-down-outline"></ion-icon>
