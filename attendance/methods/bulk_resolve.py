@@ -35,18 +35,19 @@ from attendance.models import (
     PunchLog,
 )
 
-DUPLICATE, DIRECTION, MISSED_OUT, MISSED_IN, COMPLEX, LIVE, CLEAN = (
+DUPLICATE, DIRECTION, MISSED_OUT, MISSED_IN, COMPLEX, LIVE, WAITING, CLEAN = (
     "duplicate",
     "direction",
     "missed_out",
     "missed_in",
     "complex",
     "live",
+    "waiting",
     "clean",
 )
 
 # the order the cases are listed in
-CASES = [DUPLICATE, DIRECTION, MISSED_OUT, MISSED_IN, COMPLEX, LIVE]
+CASES = [DUPLICATE, DIRECTION, MISSED_OUT, MISSED_IN, COMPLEX, LIVE, WAITING]
 
 LABELS = {
     DUPLICATE: _("Double Taps"),
@@ -55,6 +56,7 @@ LABELS = {
     MISSED_IN: _("Forgot To Check In"),
     COMPLEX: _("Messy Punches"),
     LIVE: _("Still Working"),
+    WAITING: _("Rules Not Met"),
     CLEAN: _("Nothing To Resolve"),
 }
 
@@ -73,6 +75,9 @@ HELP = {
     LIVE: _(
         "The person may still be at work, or the shift is not over yet. These days are protected and never touched here."
     ),
+    WAITING: _(
+        "The punches are fine, but the day is still not validated. Each day says what it is waiting on. Validating keeps the punches as they are."
+    ),
 }
 
 # what each fix does, in a sentence
@@ -90,6 +95,7 @@ STRATEGY_HELP = {
     "custom": _("Removes the punches in between."),
     "edge": _("Then removes the punches in between, such as a break."),
     "skip": _("Does nothing, the day stays as it is."),
+    "validate": _("Keeps the punches as they are and validates the day."),
 }
 
 CUSTOM_LABEL = _("Set The Times Yourself")
@@ -125,6 +131,7 @@ STRATEGIES = {
         ("custom", CUSTOM_LABEL),
         ("skip", _("Leave It As It Is")),
     ],
+    WAITING: [("validate", _("Validate The Day As It Is")), ("custom", CUSTOM_LABEL)],
 }
 
 # what the day becomes in the attendance summary; "rule" works it out from the hours
@@ -178,6 +185,9 @@ class Options:
             if case != LIVE
         }
         self.strategy, self.status = {}, {}
+        self.own = (
+            {}
+        )  # attendance id -> (check in, check out, break) typed for that one day in the review, set by the caller
         self.custom = {
             case: (
                 self._clock(data.get(f"custom_in_{case}")),
@@ -312,6 +322,46 @@ def _shift(employee, day):
     return found if found is not None else shift_of(employee, day)
 
 
+def _waits(attendance):
+    """A day with a check out and nothing wrong with its punches that is still not validated."""
+    return (
+        attendance.attendance_clock_out is not None
+        and not attendance.attendance_validated
+    )
+
+
+def _why_waiting(attendance, worked, need):
+    """What a clean day is waiting on, in a sentence: the auto validate rule, the minimum hours, or a fix that left it for review."""
+    from attendance.models import AttendanceValidationCondition
+    from attendance.views.views import attendance_validate
+
+    rule = AttendanceValidationCondition.for_shift(attendance.shift_id)
+    if rule is not None and not attendance_validate(attendance):
+        low = rule.minimum_at_work_to_validate or "00:00"
+        return _(
+            "Outside The Auto Validate Rule, Worked %(worked)s Of %(low)s To %(high)s"
+        ) % {"worked": hms(worked)[:5], "low": low, "high": rule.validation_at_work}
+    if need and worked < need:
+        return _("Worked %(worked)s Of The %(need)s Minimum Hours") % {
+            "worked": hms(worked)[:5],
+            "need": hms(need)[:5],
+        }
+    if attendance.punch_locked:
+        return _("A Fix Left This Day Waiting For Review")
+    return _("Waiting To Be Validated")
+
+
+def shift_name(attendance):
+    """The name of the shift template the day belongs to, or "" when there is none."""
+    try:
+        found = (
+            attendance.shift_id or attendance.employee_id.employee_work_info.shift_id
+        )
+        return found.employee_shift if found else ""
+    except Exception:
+        return ""
+
+
 def _day_state(attendance, options, now):
     """The day's punches sorted into a case, with what the fix would need (shift, repeated taps, the odd punch)."""
     employee, day = attendance.employee_id, attendance.attendance_date
@@ -364,7 +414,11 @@ def _day_state(attendance, options, now):
             state["case"] = (
                 LIVE
                 if state["drops"] and running
-                else DUPLICATE if state["drops"] else CLEAN
+                else (
+                    DUPLICATE
+                    if state["drops"]
+                    else WAITING if _waits(attendance) else CLEAN
+                )
             )
         else:
             later = PunchLog.objects.filter(
@@ -822,7 +876,44 @@ def plan(attendance, options, now=None, edit=None):
         "grip": None,
         "mode": options.status.get(case, ""),
         "need": None,
+        "validate": False,
+        "why": "",
+        "shift_name": shift_name(attendance),
     }
+    if case == WAITING:
+        row["why"] = _why_waiting(attendance, before_figures["worked"], state["need"])
+        if not options.use.get(WAITING):
+            row["reason"] = _("This Case Was Not Chosen")
+            return row
+        row["validate"] = (
+            True  # a day waiting for validation is validated once the run has dealt with it
+        )
+        if options.strategy[WAITING] == "validate":
+            status, note = judge(
+                options,
+                WAITING,
+                before_figures["worked"],
+                before_figures["first_in"],
+                before_figures["last_out"],
+                state["need"],
+            )
+            row.update(
+                ok=True,
+                strategy="validate",
+                strategy_label=dict(STRATEGIES[WAITING])["validate"],
+                worked=hms(before_figures["worked"]),
+                after=row["before"],
+                need=state["need"],
+                status=status,
+                status_label=STATUS_LABELS.get(status, ""),
+            )
+            if note:
+                row["warnings"].append(note)
+            row["figs"]["after"] = before_figures
+            row["count"] = _count(
+                status, before_figures["worked"], state["need"], False
+            )
+            return row
     if case in (CLEAN, LIVE):
         row["reason"] = (
             _("Nothing To Resolve")
@@ -834,10 +925,24 @@ def plan(attendance, options, now=None, edit=None):
         row["reason"] = _("This Case Was Not Chosen")
         return row
     strategy = options.strategy[case]
+    mine = options.own.get(attendance.pk)
+    if mine:  # times the reviewer typed for this one day take the place of the fix
+        strategy = "own"
+        row["validate"] = (
+            True  # the typed times are the person's own call, so the day is validated with them
+        )
     row["strategy"] = strategy
-    row["strategy_label"] = dict(STRATEGIES[case]).get(strategy, "")
-    ops, assumed, why = _ops(
-        state, case, strategy, options.custom[case], options.custom_break[case]
+    row["strategy_label"] = (
+        _("Times Typed For This Day")
+        if mine
+        else dict(STRATEGIES[case]).get(strategy, "")
+    )
+    ops, assumed, why = (
+        _custom_ops(state, mine[:2], mine[2])
+        if mine
+        else _ops(
+            state, case, strategy, options.custom[case], options.custom_break[case]
+        )
     )
     if why or not ops:
         row["reason"] = why or _("Left As It Is")
@@ -891,6 +996,23 @@ def plan(attendance, options, now=None, edit=None):
     )
     row["ok"] = True
     return row
+
+
+def _validate(attendance):
+    """Validate a day and lock it from the devices, the way the Validate action does it."""
+    from attendance.methods.utils import format_time
+    from attendance.models import Attendance
+
+    found = Attendance.objects.get(pk=attendance.pk)
+    found.attendance_validated = True
+    found.punch_locked = True
+    if (
+        not found.attendance_worked_hour or found.attendance_worked_hour == "00:00"
+    ):  # the hours account reads this
+        seconds = found.get_at_work_from_activities()
+        if seconds > 0:
+            found.attendance_worked_hour = format_time(seconds)
+    found.save()
 
 
 def _count(status, worked, need, waits):
@@ -959,21 +1081,29 @@ def _grip(found, figures, bars, day):
 
 
 def apply_row(request, attendance, row, options, token):
-    """Carry out a planned row: the punch edits, pairing, review hold for assumed times, and the summary status."""
+    """Carry out a planned row: the punch edits and pairing, review hold for assumed times, validation of a day waiting for it, and the summary status."""
     from attendance.methods.punch_pairing import pair_employee
     from attendance.models import Attendance
     from attendance.views.views import _apply_punch_batch
 
     employee, day = attendance.employee_id, attendance.attendance_date
+    was_locked = bool(attendance.punch_locked)
     with transaction.atomic():
-        _apply_punch_batch(request, employee, row["ops"], trusted=True, batch=token)
-        start = timezone.make_aware(datetime.combine(day - timedelta(days=1), time.min))
-        pair_employee(employee, since=start, attendance=True)
+        if row["ops"]:
+            _apply_punch_batch(request, employee, row["ops"], trusted=True, batch=token)
+            start = timezone.make_aware(
+                datetime.combine(day - timedelta(days=1), time.min)
+            )
+            pair_employee(
+                employee, since=start, attendance=True, override=was_locked
+            )  # a locked day is paired again only on purpose
         settled = Attendance.objects.filter(employee_id=employee, attendance_date=day)
         if row[
             "assumed"
         ]:  # a time nobody punched is looked at before the day is validated
             settled.update(attendance_validated=False)
+        if row["validate"]:
+            _validate(attendance)
         settled.update(
             punch_locked=True
         )  # a resolved day is kept from the devices, only a request or an edit changes it again
@@ -994,6 +1124,11 @@ def apply_row(request, attendance, row, options, token):
         "status": row["status"],
         "previous": previous,
         "assumed": bool(row["assumed"]),
+        "locked": was_locked,
+        "validated": bool(
+            row["validate"] and not row["ops"]
+        ),  # only validated, its punches untouched
+        "waited": bool(row["validate"] and row["ops"]),  # its times were set first
     }
 
 
@@ -1185,14 +1320,27 @@ def undo(request, token):
 
             Attendance.objects.filter(employee_id=employee, attendance_date=day).update(
                 punch_locked=False
-            )  # the run locked it
-            pair_employee(
-                employee,
-                since=timezone.make_aware(
-                    datetime.combine(day - timedelta(days=1), time.min)
-                ),
-                attendance=True,
-            )
+            )  # the run locked it; the pairing below needs it open
+            if not item.get(
+                "validated"
+            ):  # a day only validated has no punches to put back, and pairing would validate it again
+                pair_employee(
+                    employee,
+                    since=timezone.make_aware(
+                        datetime.combine(day - timedelta(days=1), time.min)
+                    ),
+                    attendance=True,
+                )
+            if item.get("validated") or item.get(
+                "waited"
+            ):  # it was waiting for validation before the run
+                Attendance.objects.filter(
+                    employee_id=employee, attendance_date=day
+                ).update(attendance_validated=False)
+            if item.get("locked"):  # the day was locked before the run
+                Attendance.objects.filter(
+                    employee_id=employee, attendance_date=day
+                ).update(punch_locked=True)
         restored += 1
     run_row.undone = True
     run_row.save(update_fields=["undone"])

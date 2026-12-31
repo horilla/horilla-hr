@@ -29,8 +29,13 @@ def day_punches(employee, day):
     linked = PunchLog.objects.filter(
         employee_id=employee, activity__attendance_date=day
     )
-    if linked.exists():
-        of_day = linked
+    if (
+        linked.exists()
+    ):  # a punch no day has claimed yet still belongs to the day it was made on
+        of_day = PunchLog.objects.filter(
+            Q(pk__in=linked.values("pk"))
+            | Q(pk__in=of_day.filter(activity__isnull=True).values("pk"))
+        )
     mates = {a for a in of_day.values_list("activity_id", flat=True) if a}
     return (
         PunchLog.objects.filter(

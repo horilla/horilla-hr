@@ -55,6 +55,7 @@ ICONS = {
     engine.MISSED_IN: "log-in",
     engine.COMPLEX: "shuffle",
     engine.LIVE: "time",
+    engine.WAITING: "shield-checkmark",
 }
 STATUS_ORDER = ["full_present", "half_present", "half_absent", "absent", ""]
 
@@ -68,7 +69,6 @@ REFUSAL_SHORT = [
         _("Already Validated, Corrections Go Through A Fix Request"),
         _("Already Validated"),
     ),
-    (_("Locked, Corrections Go Through A Fix Request"), _("Locked After A Fix")),
     (_("A Validation Request Is Pending"), _("Request Pending")),
 ]
 
@@ -86,7 +86,10 @@ def _breakdown(refused):
 def _rows(request, ids):
     """(allowed attendances, refused as (attendance, reason)): the ones this person may act on and may still change."""
     found = Attendance.objects.filter(pk__in=ids[: engine.MAX_ROWS]).select_related(
-        "employee_id", "employee_id__employee_work_info"
+        "employee_id",
+        "employee_id__employee_work_info",
+        "employee_id__employee_work_info__shift_id",
+        "shift_id",
     )
     me = request.user.employee_get
     allowed, refused = [], []
@@ -111,15 +114,25 @@ def _rows(request, ids):
                     _("Already Validated, Corrections Go Through A Fix Request"),
                 )
             )
-        elif attendance.punch_locked:
-            refused.append(
-                (attendance, _("Locked, Corrections Go Through A Fix Request"))
-            )
         elif attendance.is_validate_request:
             refused.append((attendance, _("A Validation Request Is Pending")))
         else:
             allowed.append(attendance)
     return allowed, refused
+
+
+def _by_shift(rows):
+    """The days that cannot be fixed, grouped by the shift they belong to (the biggest first, those with no shift last): [{"name", "index", "rows"}]."""
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row["shift_name"]].append(row)
+    found = sorted(
+        groups.items(), key=lambda item: (item[0] == "", -len(item[1]), item[0])
+    )
+    return [
+        {"name": name or _("Not Set"), "index": n, "rows": items}
+        for n, (name, items) in enumerate(found)
+    ]
 
 
 def _clock(delta):
@@ -158,6 +171,8 @@ def _run_context(run):
         "failed": run.state == "failed",
         "done": run.rows,
         "assumed": sum(1 for item in run.rows if item.get("assumed")),
+        "validated": sum(1 for item in run.rows if item.get("validated")),
+        "fixed": sum(1 for item in run.rows if not item.get("validated")),
         "skipped": skipped,
         "undone": run.undone,
     }
@@ -286,7 +301,11 @@ def bulk_resolve(request):
 
         def groups():
             for case in engine.CASES:
-                if case not in present or not options.use.get(case):
+                if (
+                    case not in present
+                    or not options.use.get(case)
+                    or case not in engine.STRATEGIES
+                ):
                     continue
                 chosen = (
                     options.strategy[case]
@@ -415,6 +434,7 @@ def bulk_resolve(request):
                 ),
             },
         )
+        context["unfixed"] = _by_shift(context["counts"]["skipped"])
     elif step == "apply":
         by_id = {a.pk: a for a in allowed}
         chosen, prints = set(), {}
@@ -425,6 +445,24 @@ def bulk_resolve(request):
             if pk.isdigit() and int(pk) in by_id:
                 chosen.add(int(pk))
                 prints[int(pk)] = fp or request.POST.get(f"fp_{pk}")
+        own = {}
+        for value in request.POST.getlist(
+            "own"
+        ):  # "<id>-<fingerprint>-<group>": a day that could not be fixed, given the times typed for its shift group
+            pk, _dash, rest = value.partition("-")
+            fp, _dash, group = rest.partition("-")
+            given = (
+                engine.Options._clock(request.POST.get(f"ownin_{group}")),
+                engine.Options._clock(request.POST.get(f"ownout_{group}")),
+            )
+            if pk.isdigit() and int(pk) in by_id and any(given):
+                chosen.add(int(pk))
+                prints[int(pk)] = fp
+                own[int(pk)] = (
+                    *given,
+                    request.POST.get(f"ownbreak_{group}") in ("1", "on", "true"),
+                )
+        options.own = own
         edits = {}
         for (
             name,

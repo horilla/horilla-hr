@@ -19,6 +19,14 @@ from attendance.tests.test_punch_fix import DAY, PunchFixBase, at
 from horilla.testkit import make_employee, make_user
 
 SHIFT = ("Day", time(9), time(18), "08:00")
+TANGLE = (
+    (0, 9, 0),
+    (0, 12, 0),
+    (0, 13, 0),
+    (1, 14, 0),
+    (0, 15, 0),
+    (0, 17, 0),
+)  # punches no single change fixes
 
 
 class BulkBase(PunchFixBase):
@@ -305,6 +313,128 @@ class ApplyTests(BulkBase):
         late.archive(self.admin)
         engine.undo(mock.Mock(user=self.admin), token)
         self.assertFalse(Attendance.objects.get(pk=attendance.pk).punch_locked)
+
+    def test_a_clean_day_that_is_still_not_validated_is_a_rules_not_met_day_and_names_why(
+        self,
+    ):
+        short = self.day((0, 9, 0), (1, 10, 0))  # one hour against a minimum of eight
+        Attendance.objects.filter(pk=short.pk).update(
+            minimum_hour="08:00", attendance_validated=False
+        )
+        row = self.row(Attendance.objects.get(pk=short.pk), use_waiting="0")
+        self.assertEqual(
+            (row["case"], row["ok"], row["reason"]),
+            ("waiting", False, "This Case Was Not Chosen"),
+        )
+        self.assertEqual(row["why"], "Worked 01:00 Of The 08:00 Minimum Hours")
+        row = self.row(Attendance.objects.get(pk=short.pk))
+        self.assertEqual((row["ok"], row["validate"], row["ops"]), (True, True, []))
+
+    def test_a_rules_not_met_day_is_validated_as_it_is_and_undo_puts_it_back(self):
+        attendance = self.day((0, 9, 0), (1, 10, 0))
+        Attendance.objects.filter(pk=attendance.pk).update(
+            attendance_validated=False, punch_locked=True
+        )
+        attendance.refresh_from_db()
+        token, done, skipped = self.run_rows(attendance)
+        record = Attendance.objects.get(pk=attendance.pk)
+        self.assertEqual(
+            (len(done), skipped, record.attendance_validated, record.punch_locked),
+            (1, [], True, True),
+        )
+        self.assertEqual(
+            PunchLog.objects.filter(employee_id=self.worker).count(), 2
+        )  # not a punch was changed
+        restored, _skipped = engine.undo(mock.Mock(user=self.admin), token)
+        record.refresh_from_db()
+        self.assertEqual(
+            (restored, record.attendance_validated, record.punch_locked),
+            (1, False, True),
+        )  # it was locked before the run
+
+    def test_a_rules_not_met_day_can_take_typed_times_and_is_validated_with_them(self):
+        attendance = self.day((0, 9, 0), (1, 10, 0))
+        Attendance.objects.filter(pk=attendance.pk).update(attendance_validated=False)
+        attendance.refresh_from_db()
+        row = self.row(
+            attendance,
+            strategy_waiting="custom",
+            custom_in_waiting="09:00",
+            custom_out_waiting="17:00",
+        )
+        self.assertEqual(
+            (row["ok"], row["validate"], row["after"]),
+            (True, True, "09:00 In · 17:00 Out"),
+        )
+        token, done, skipped = self.run_rows(
+            attendance,
+            strategy_waiting="custom",
+            custom_in_waiting="09:00",
+            custom_out_waiting="17:00",
+        )
+        record = Attendance.objects.get(pk=attendance.pk)
+        self.assertEqual(
+            (
+                len(done),
+                skipped,
+                record.attendance_validated,
+                record.attendance_clock_out.hour,
+            ),
+            (1, [], True, 17),
+        )
+        engine.undo(mock.Mock(user=self.admin), token)
+        record.refresh_from_db()
+        self.assertEqual(
+            (record.attendance_validated, record.attendance_clock_out.hour), (False, 10)
+        )
+        self.assertEqual(
+            sorted(
+                PunchLog.objects.filter(employee_id=self.worker).values_list(
+                    "punch_time__hour", flat=True
+                )
+            ),
+            [9, 10],
+        )
+
+    def test_rules_not_met_days_are_left_alone_unless_the_case_is_switched_on(self):
+        attendance = self.day((0, 9, 0), (1, 10, 0))
+        Attendance.objects.filter(pk=attendance.pk).update(attendance_validated=False)
+        attendance.refresh_from_db()
+        _token, done, skipped = self.run_rows(attendance, use_waiting="0")
+        self.assertEqual((done, len(skipped)), ([], 1))
+        self.assertFalse(Attendance.objects.get(pk=attendance.pk).attendance_validated)
+
+    def test_a_locked_day_with_a_conflict_is_a_case_like_any_other_and_keeps_its_lock(
+        self,
+    ):
+        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
+        Attendance.objects.filter(pk=attendance.pk).update(punch_locked=True)
+        attendance.refresh_from_db()
+        request = mock.Mock(
+            user=self.admin,
+            **{
+                "user.employee_get": make_employee(
+                    company=self.acme, email="bulkme@test.horilla"
+                )
+            },
+        )
+        from attendance.views.bulk_resolve import _rows
+
+        allowed, refused = _rows(request, [attendance.pk])
+        self.assertEqual(([a.pk for a in allowed], refused), ([attendance.pk], []))
+        token, done, skipped = self.run_rows(attendance)
+        record = Attendance.objects.get(pk=attendance.pk)
+        self.assertEqual((len(done), skipped), (1, []))
+        self.assertEqual(
+            PunchLog.objects.filter(employee_id=self.worker).count(), 2
+        )  # the repeated tap is gone
+        self.assertEqual(
+            (record.punch_locked, record.attendance_clock_out.hour), (True, 17)
+        )
+        engine.undo(mock.Mock(user=self.admin), token)
+        self.assertTrue(
+            Attendance.objects.get(pk=attendance.pk).punch_locked
+        )  # it was locked before the run
 
     def test_a_row_whose_punches_moved_since_the_preview_is_skipped(self):
         attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
@@ -712,6 +842,83 @@ class DialogTests(BulkBase):
         self.assertEqual(len(page.context["done"]), 1)
         self.assertContains(page, "Undo This Run")
 
+    def test_the_review_groups_the_days_whose_rules_are_not_met_and_the_run_validates_them(
+        self,
+    ):
+        attendance = self.day((0, 9, 0), (1, 17, 0))
+        Attendance.objects.filter(pk=attendance.pk).update(
+            attendance_validated=False, punch_locked=True
+        )
+        page = self.post("review", attendance)
+        self.assertContains(page, "Rules Not Met")
+        self.assertNotContains(page, "Left Out Of This Run")
+        page = self.post("rules", attendance, use_touched="1", use_waiting="1")
+        self.assertEqual([g["case"] for g in page.context["groups"]], ["waiting"])
+        self.assertEqual(
+            [t["value"] for t in page.context["groups"][0]["tiles"]],
+            ["validate", "custom"],
+        )
+        page = self.post("preview", attendance, use_touched="1", use_waiting="1")
+        self.assertEqual([r["case"] for r in page.context["ready"]], ["waiting"])
+        self.assertContains(page, "A Fix Left This Day Waiting For Review")
+        fp = page.context["ready"][0]["fp"]
+        page = self.post(
+            "apply",
+            attendance,
+            use_touched="1",
+            use_waiting="1",
+            row=f"{attendance.pk}-{fp}",
+        )
+        self.assertEqual((page.context["validated"], page.context["fixed"]), (1, 0))
+        self.assertContains(page, "Validated As It Was")
+        self.assertTrue(Attendance.objects.get(pk=attendance.pk).attendance_validated)
+
+    def test_a_day_that_cannot_be_fixed_is_grouped_by_shift_and_takes_the_typed_times(
+        self,
+    ):
+        attendance = self.day(
+            (1, 8, 0), (0, 12, 0), (1, 17, 0)
+        )  # a check out before the shift starts: no check in can be assumed
+        page = self.post("preview", attendance, use_touched="1", use_missed_in="1")
+        self.assertEqual(
+            [(g["name"], len(g["rows"])) for g in page.context["unfixed"]],
+            [("Not Set", 1)],
+        )
+        self.assertContains(page, "Cannot Be Fixed This Way")
+        self.assertContains(page, 'name="ownin_0"')
+        fp = page.context["unfixed"][0]["rows"][0]["fp"]
+        page = self.post(
+            "apply",
+            attendance,
+            use_touched="1",
+            use_missed_in="1",
+            ownin_0="07:00",
+            own=f"{attendance.pk}-{fp}-0",
+        )
+        self.assertEqual((len(page.context["done"]), page.context["skipped"]), (1, []))
+        record = Attendance.objects.get(pk=attendance.pk)
+        self.assertEqual(
+            (
+                record.attendance_validated,
+                record.attendance_clock_in.hour,
+                record.attendance_clock_out.hour,
+            ),
+            (True, 7, 17),
+        )
+
+    def test_a_ticked_day_with_no_times_typed_is_left_as_it_is(self):
+        attendance = self.day((1, 8, 0), (0, 12, 0), (1, 17, 0))
+        page = self.post("preview", attendance, use_touched="1", use_missed_in="1")
+        fp = page.context["unfixed"][0]["rows"][0]["fp"]
+        page = self.post(
+            "apply",
+            attendance,
+            use_touched="1",
+            use_missed_in="1",
+            own=f"{attendance.pk}-{fp}-0",
+        )
+        self.assertEqual(page.context["done"], [])
+
     def test_the_totals_account_for_the_days_one_run_does_not_take(self):
         attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
         self.login(self.admin)
@@ -783,3 +990,20 @@ class DialogTests(BulkBase):
             reverse("validate-attendance-nav"), HTTP_HX_REQUEST="true"
         )
         self.assertContains(page, "bulkResolveTabAttendance")
+
+
+class UnclaimedPunchTests(BulkBase):
+    def test_a_punch_no_day_has_claimed_still_belongs_to_the_day_it_was_made_on(self):
+        from attendance.methods.punch_fix_summary import day_punches
+
+        attendance = self.day((0, 9, 0), (1, 17, 0))
+        PunchLog.objects.filter(employee_id=self.worker, punch_code=0).update(
+            activity=None
+        )  # the check in was never linked to the day
+        self.assertEqual(
+            [
+                p.punch_code
+                for p in day_punches(self.worker, attendance.attendance_date)
+            ],
+            [0, 1],
+        )
