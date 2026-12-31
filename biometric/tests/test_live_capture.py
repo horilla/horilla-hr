@@ -152,6 +152,46 @@ class LiveWorkerTests(FetchBase):
             self.assertFalse(live_worker.ensure_worker(self.entry.pk))
         spawn.assert_called_once()
 
+    def test_one_process_listens_to_a_live_device_and_lets_go_when_it_is_switched_off(
+        self,
+    ):
+        import os
+        import threading
+        import time
+
+        from biometric import live_worker
+
+        self.live()
+        seen = {}
+
+        def listen(device_id, stop):
+            seen["thread"] = threading.current_thread().name
+            stop.wait(5)
+
+        real_sleep = time.sleep
+
+        def sleep(_seconds):
+            real_sleep(0.3)
+            if "slept" not in seen:
+                seen["slept"] = True
+                seen["pid"] = BiometricDevices.objects.get(
+                    pk=self.entry.pk
+                ).live_pid  # claimed by this process
+                BiometricDevices.objects.filter(pk=self.entry.pk).update(is_live=False)
+
+        with mock.patch.object(live_worker, "_listen", listen), mock.patch.object(
+            live_worker.time, "sleep", sleep
+        ), mock.patch.object(live_worker, "IDLE_EXIT", -1), mock.patch.object(
+            live_worker, "BEAT", live_worker.BEAT + ".test"
+        ), mock.patch.object(
+            live_worker, "close_old_connections"
+        ):
+            live_worker.run_host()
+        self.assertEqual(
+            (seen["pid"], seen["thread"]), (os.getpid(), f"live-{self.entry.pk}")
+        )
+        self.assertFalse(os.path.exists(live_worker.BEAT + ".test"))
+
     def test_a_worker_that_stopped_beating_is_started_again(self):
         from datetime import timedelta
 
@@ -202,3 +242,122 @@ class LiveWorkerTests(FetchBase):
             live_state="listening",
         )
         self.assertEqual(worker_info(stalled)["state"], "stalled")
+
+
+class ScheduledFetchTests(FetchBase):
+    """A scheduled device is fetched once per interval, never together with live capture, and the interval survives a restart."""
+
+    def schedule(self, device=None, duration="00:05", **fields):
+        device = device or self.entry
+        BiometricDevices.objects.filter(pk=device.pk).update(
+            is_scheduler=True, scheduler_duration=duration, **fields
+        )
+        return BiometricDevices.objects.get(pk=device.pk)
+
+    def test_a_scheduled_device_is_due_at_once_then_after_its_interval(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from biometric.fetch_scheduler import claim_due
+
+        self.schedule()
+        self.assertEqual([d.pk for d in claim_due()], [self.entry.pk])
+        self.assertEqual(
+            claim_due(), []
+        )  # claimed: another scheduler running now gets nothing
+        BiometricDevices.objects.filter(pk=self.entry.pk).update(
+            schedule_claimed_at=timezone.now() - timedelta(minutes=6)
+        )
+        self.assertEqual([d.pk for d in claim_due()], [self.entry.pk])
+
+    def test_a_live_device_is_never_scheduled(self):
+        from biometric.fetch_scheduler import claim_due
+
+        self.schedule(is_live=True)
+        self.assertEqual(claim_due(), [])
+
+    def test_a_device_that_is_not_scheduled_is_left_alone(self):
+        from biometric.fetch_scheduler import claim_due
+
+        self.assertEqual(claim_due(), [])
+
+    def test_run_due_fetches_each_due_device_once(self):
+        from biometric import views
+        from biometric.fetch_scheduler import run_due
+
+        self.schedule()
+        self.schedule(self.exit)
+        with mock.patch.dict(
+            views._BIOMETRIC_SCHEDULERS, {"zk": mock.Mock()}
+        ) as handlers:
+            self.assertEqual(run_due(), (2, 0))
+            self.assertEqual(run_due(), (0, 0))
+            self.assertEqual(handlers["zk"].call_count, 2)
+
+
+class HealthPopoverTests(FetchBase):
+    """The popovers show the memory of the process, and the schedule popover shows the interval and the next fetch."""
+
+    def test_memory_of_this_process_is_read(self):
+        from biometric.memory import label, rss_kb
+
+        self.assertGreater(rss_kb(), 0)
+        self.assertEqual(label(2048), "2.0 MB")
+        self.assertEqual(label(0), "Unknown")
+
+    def test_live_popover_shows_memory_only_while_the_worker_is_alive(self):
+        from django.utils import timezone
+
+        from biometric.live_worker import worker_info
+
+        BiometricDevices.objects.filter(pk=self.entry.pk).update(
+            is_live=True,
+            live_pid=1,
+            live_heartbeat=timezone.now(),
+            live_state="listening",
+            live_memory_kb=51200,
+        )
+        rows = dict(worker_info(BiometricDevices.objects.get(pk=self.entry.pk))["rows"])
+        self.assertEqual(rows["Memory (Shared)"], "50.0 MB")
+
+    def test_schedule_popover_shows_interval_and_next_fetch(self):
+        from datetime import timedelta
+        from unittest import mock
+
+        from django.utils import timezone
+
+        from biometric.fetch_scheduler import schedule_info
+
+        BiometricDevices.objects.filter(pk=self.entry.pk).update(
+            is_scheduler=True,
+            scheduler_duration="00:05",
+            schedule_claimed_at=timezone.now() - timedelta(minutes=1),
+        )
+        device = BiometricDevices.objects.get(pk=self.entry.pk)
+        state = {
+            "pid": 1,
+            "memory_kb": 30720,
+            "started": timezone.now().timestamp(),
+            "fetched": 3,
+            "failed": 1,
+        }
+        with mock.patch(
+            "biometric.fetch_scheduler.scheduler_alive", return_value=True
+        ), mock.patch("biometric.fetch_scheduler._state", return_value=state):
+            info = schedule_info(device)
+        rows = dict(info["rows"])
+        self.assertEqual(
+            (info["state"], rows["Memory"], rows["Interval"], rows["Failed Fetches"]),
+            ("running", "30.0 MB", "00:05", "1"),
+        )
+        self.assertTrue(rows["Next Fetch"].startswith("In "))
+        with mock.patch(
+            "biometric.fetch_scheduler.scheduler_alive", return_value=False
+        ):
+            self.assertEqual(schedule_info(device)["state"], "stalled")
+        BiometricDevices.objects.filter(pk=self.entry.pk).update(is_live=True)
+        self.assertEqual(
+            schedule_info(BiometricDevices.objects.get(pk=self.entry.pk))["state"],
+            "off",
+        )

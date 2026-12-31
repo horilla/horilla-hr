@@ -50,7 +50,7 @@ SUBMENUS = [
         "match_prefixes": ["/attendance/attendances-tab-detail-view/"],
     },
     {
-        "menu": _("Check-in / Check-out Log"),
+        "menu": _("Logs & Activity"),
         "redirect": reverse_lazy("attendance-activity-view"),
         # attendance-activity-single-view/<pk>/ is a sibling URL (not a
         # sub-path of attendance-activity-view/), so it needs an explicit

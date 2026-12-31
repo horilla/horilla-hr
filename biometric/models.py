@@ -125,6 +125,14 @@ class BiometricDevices(HorillaModel):
             "When logs were last read from the device, by a fetch or the scheduler."
         ),
     )
+    schedule_claimed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_(
+            "When the scheduler last took this device for a fetch; the next one is one interval later."
+        ),
+    )
     # the state of this device's live capture worker, written by the worker itself
     live_pid = models.PositiveIntegerField(null=True, blank=True, editable=False)
     live_heartbeat = models.DateTimeField(null=True, blank=True, editable=False)
@@ -132,6 +140,7 @@ class BiometricDevices(HorillaModel):
     live_last_punch_at = models.DateTimeField(null=True, blank=True, editable=False)
     live_punches = models.PositiveIntegerField(default=0, editable=False)
     live_restarts = models.PositiveIntegerField(default=0, editable=False)
+    live_memory_kb = models.PositiveIntegerField(default=0, editable=False)
     live_state = models.CharField(max_length=20, blank=True, default="", editable=False)
     live_error = models.CharField(
         max_length=255, blank=True, default="", editable=False
@@ -197,7 +206,11 @@ class BiometricDevices(HorillaModel):
                 '<span class="bio-health" data-device="{}" data-state="checking">{}</span>'
                 '</span><span class="bio-card__rows">{}</span>',
                 self.card_state[0],
-                format_html(' data-live="{}"', self.pk) if self.is_live else "",
+                (
+                    format_html(' data-live="{}"', self.pk)
+                    if self.is_live or self.is_scheduler
+                    else ""
+                ),
                 self.card_state[1],
                 self.pk,
                 _("Checking"),

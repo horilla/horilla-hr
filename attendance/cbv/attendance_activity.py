@@ -202,7 +202,7 @@ class AttendanceActivityNavView(HorillaNavView):
 
     # the grey bar used by navs that sit inside a tab
     template_name = "generic/inline_nav.html"
-    nav_title = _("Check-in / Check-out Log")
+    nav_title = _("Logs & Activity")
     filter_body_template = "cbv/attendance_activity/filter.html"
     filter_instance = AttendanceActivityFilter()
     filter_form_context_name = "form"

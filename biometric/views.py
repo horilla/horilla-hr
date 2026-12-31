@@ -16,7 +16,6 @@ from threading import Event, Thread
 from urllib.parse import parse_qs, unquote
 
 import pytz
-from apscheduler.schedulers.background import BackgroundScheduler
 from django.conf import settings
 from django.contrib import messages
 from django.core.exceptions import ValidationError
@@ -54,6 +53,7 @@ from .anviz import CrossChexCloudAPI
 from .cosec import COSECBiometric
 from .dahua import DahuaAPI
 from .etimeoffice import ETimeOfficeAPI
+from .fetch_scheduler import ensure_scheduler, run_due, schedule_info
 from .filters import BiometricDeviceFilter
 from .forms import (
     BiometricDeviceForm,
@@ -126,6 +126,10 @@ def _log_device_punch(request, punch_code):
         )
         if written and getattr(_collected, "written", None) is not None:
             _collected.written.extend(written)  # paired once, when the fetch ends
+        elif written:
+            pair_batch(
+                {employee.pk: written[0].punch_time}
+            )  # a live punch: paired at once
     except Exception:
         logger.exception("Could not log the device punch")
 
@@ -573,13 +577,9 @@ def biometric_device_schedule(request, device_id):
                     device.is_scheduler = True
                     device.is_live = False
                     device.save()
-                    scheduler = BackgroundScheduler()
-                    scheduler.add_job(
-                        lambda: zk_biometric_attendance_scheduler(device.id),
-                        "interval",
-                        seconds=str_time_seconds(device.scheduler_duration),
-                    )
-                    scheduler.start()
+                    device.schedule_claimed_at = None  # the first fetch is at once
+                    device.save(update_fields=["schedule_claimed_at"])
+                    ensure_scheduler()
                     return HttpResponse(
                         render_connection_response(
                             _("Device Scheduled"),
@@ -608,56 +608,36 @@ def biometric_device_schedule(request, device_id):
                 device.is_scheduler = True
                 device.scheduler_duration = duration
                 device.save()
-                scheduler = BackgroundScheduler()
-                scheduler.add_job(
-                    lambda: anviz_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
+                device.schedule_claimed_at = None  # the first fetch is at once
+                device.save(update_fields=["schedule_claimed_at"])
+                ensure_scheduler()
                 return _scheduled_response()
             elif device.machine_type == "dahua":
                 device.is_scheduler = True
                 device.is_live = False
                 device.scheduler_duration = duration
                 device.save()
-                scheduler = BackgroundScheduler()
-                scheduler.add_job(
-                    lambda: dahua_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
+                device.schedule_claimed_at = None  # the first fetch is at once
+                device.save(update_fields=["schedule_claimed_at"])
+                ensure_scheduler()
                 return _scheduled_response()
             elif device.machine_type == "cosec":
                 device.is_scheduler = True
                 device.is_live = False
                 device.scheduler_duration = duration
                 device.save()
-                scheduler = BackgroundScheduler()
-                existing_thread = settings.BIO_DEVICE_THREADS.get(device.id)
-                if existing_thread:
-                    existing_thread.stop()
-                    del settings.BIO_DEVICE_THREADS[device.id]
-                scheduler.add_job(
-                    lambda: cosec_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
+                device.schedule_claimed_at = None  # the first fetch is at once
+                device.save(update_fields=["schedule_claimed_at"])
+                ensure_scheduler()
                 return _scheduled_response()
             elif device.machine_type == "etimeoffice":
                 device.is_scheduler = True
                 device.is_live = False
                 device.scheduler_duration = duration
                 device.save()
-                scheduler = BackgroundScheduler()
-                scheduler.add_job(
-                    lambda: etimeoffice_biometric_attendance_scheduler(device.id),
-                    "interval",
-                    seconds=str_time_seconds(device.scheduler_duration),
-                )
-                scheduler.start()
+                device.schedule_claimed_at = None  # the first fetch is at once
+                device.save(update_fields=["schedule_claimed_at"])
+                ensure_scheduler()
                 return _scheduled_response()
             else:
                 return _scheduled_response()
@@ -2348,11 +2328,15 @@ def delete_etimeoffice_user(request, obj_id=None):
 def biometric_devices_live(request):
     """The health of the live capture workers, for the popover on the device cards; a worker found gone is started again."""
     ensure_workers()
+    ensure_scheduler()
+    devices = BiometricDevices.objects.filter(is_active=True).filter(
+        Q(is_live=True) | Q(is_scheduler=True)
+    )
     return JsonResponse(
         {
             "devices": {
-                str(d.pk): worker_info(d)
-                for d in BiometricDevices.objects.filter(is_active=True, is_live=True)
+                str(d.pk): (worker_info(d) if d.is_live else schedule_info(d))
+                for d in devices
             }
         }
     )
@@ -3042,16 +3026,9 @@ def etimeoffice_biometric_attendance_scheduler(device_id):
         BiometricDevices.mark_fetched([device])
 
 
-# Device polling runs as one registered job in the scheduler process rather
-# than a BackgroundScheduler started at import. Import happens once per
-# gunicorn worker, so the old form started a scheduler per worker per device
-# and polled each device N times over. It also queried the database at import
-# time and swallowed every failure with a bare `except: pass`.
-#
-# Devices are read on each tick instead of at registration, so adding or
-# reconfiguring a device takes effect without a restart. Interval is the
-# shortest configured duration; each device is polled only when its own
-# interval has elapsed.
+# What each device type is fetched with when it is due. The fetches themselves run in the process of
+# ``biometric.fetch_scheduler`` (started when a device is scheduled); this job is the same thing for an installation that
+# runs ``run_scheduler`` as well, and the claim made in the database before a device is fetched keeps it once per interval.
 _BIOMETRIC_SCHEDULERS = {
     "anviz": anviz_biometric_attendance_scheduler,
     "zk": zk_biometric_attendance_scheduler,
@@ -3060,42 +3037,10 @@ _BIOMETRIC_SCHEDULERS = {
     "etimeoffice": etimeoffice_biometric_attendance_scheduler,
 }
 
-_biometric_last_run: dict[int, float] = {}
-
 
 def poll_biometric_devices():
-    """Poll each scheduler-enabled device when its interval has elapsed."""
-    import time
-
-    now = time.monotonic()
-    for device in BiometricDevices.objects.filter(is_scheduler=True):
-        handler = _BIOMETRIC_SCHEDULERS.get(device.machine_type)
-        if handler is None:
-            continue
-        try:
-            interval = str_time_seconds(device.scheduler_duration)
-        except Exception:
-            logger.exception(
-                "Biometric device %s has an unreadable scheduler_duration",
-                device.pk,
-            )
-            continue
-        if interval <= 0:
-            continue
-        last = _biometric_last_run.get(device.pk)
-        if last is not None and (now - last) < interval:
-            continue
-        _biometric_last_run[device.pk] = now
-        try:
-            # Bind the id per iteration: the previous lambdas closed over the
-            # loop variable, so every device could poll the last one's id.
-            handler(device.pk)
-        except Exception:
-            logger.exception(
-                "Biometric polling failed for device %s (%s)",
-                device.pk,
-                device.machine_type,
-            )
+    """Fetch each scheduled device whose interval has passed."""
+    run_due()
 
 
 register_job(

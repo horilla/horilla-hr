@@ -374,7 +374,7 @@
                 if (!info) return;
                 var rows = info.rows.map(function (r) { return "<dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
                 livePop.attr("data-worker", info.state).data("for", id)
-                    .html("<h6><i></i>{% trans 'Live Capture Worker' %}</h6><dl>" + rows + "</dl>").css("display", "block");
+                    .html("<h6><i></i>" + (info.kind === "schedule" ? "{% trans 'Scheduled Fetch' %}" : "{% trans 'Live Capture Worker' %}") + "</h6><dl>" + rows + "</dl>").css("display", "block");
                 if (anchor) {
                     var box = anchor.getBoundingClientRect();
                     livePop.css({left: Math.min(box.left, window.innerWidth - livePop.outerWidth() - 12), top: box.bottom + 8});
