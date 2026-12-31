@@ -18,7 +18,14 @@ from django.core import signing
 from django.core.cache import cache as CACHE
 from django.core.exceptions import FieldDoesNotExist
 from django.db import transaction
-from django.db.models import Case, CharField, F, QuerySet, When
+from django.db.models import (
+    Case,
+    CharField,
+    F,
+    QuerySet,
+    When,
+    prefetch_related_objects,
+)
 from django.db.models.functions import Cast
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse, QueryDict
 from django.shortcuts import redirect, render
@@ -75,6 +82,14 @@ from horilla_views.related_link_registry import RELATED_VIEW_PARAM, register_det
 from horilla_views.templatetags.generic_template_filters import getattribute
 
 logger = logging.getLogger(__name__)
+
+
+def _prefetch_group_page(groups, *lookups):
+    """Prefetch only displayed rows in bounded batches."""
+    rows = [row for group in groups for row in group["list"]]
+    for offset in range(0, len(rows), 200):
+        prefetch_related_objects(rows[offset : offset + 200], *lookups)
+
 
 _dynamic_url_routes_registered: set = set()
 
@@ -307,6 +322,8 @@ class HorillaListView(ListView):
     sortby_mapping: list = []
     nested_group_by_fields: list = []
     group_by_template_name: str = ""
+    paginated_group_fields: tuple = ()
+    group_prefetch_related: tuple = ()
 
     # --- Filtering & search ---
     search_url: str = ""
@@ -741,6 +758,12 @@ class HorillaListView(ListView):
             else:
                 queryset = self.model.objects.none()
 
+        selected_group_field = (
+            nested_fields[0]
+            if len(nested_fields) == 1
+            else group_field if not nested_fields else None
+        )
+        use_group_pagination = selected_group_field in self.paginated_group_fields
         if request and len(nested_fields) >= 1:
             self.template_name = "generic/nested_group_by_table.html"
             # Skip flat list pagination; the nested engine paginates top-level groupers itself.
@@ -748,13 +771,16 @@ class HorillaListView(ListView):
             context["grouped_select_total"] = queryset.count()
             context["queryset"] = queryset[:1]
             try:
-                context["nested_groups"] = nested_group_by_queryset(
+                nested_groups = nested_group_by_queryset(
                     queryset,
                     nested_fields,
                     self._saved_filters.get("page"),
                     "page",
-                    records_per_page=10,
+                    records_per_page=None if use_group_pagination else 10,
                 )
+                if use_group_pagination:
+                    _prefetch_group_page(nested_groups, *self.group_prefetch_related)
+                context["nested_groups"] = nested_groups
                 context["nested_fields_active"] = HorillaNavView._resolve_field_labels(
                     nested_fields, self.model, self.model._meta.get_field
                 )
@@ -779,13 +805,21 @@ class HorillaListView(ListView):
             context["grouped_select_total"] = queryset.count()
             context["queryset"] = queryset[:1]
             try:
-                context["groups"] = group_by_queryset(
-                    queryset,
+                grouped_queryset = (
+                    queryset.prefetch_related(field)
+                    if use_group_pagination
+                    else queryset
+                )
+                groups = group_by_queryset(
+                    grouped_queryset,
                     field,
                     self._saved_filters.get("page"),
                     "page",
-                    records_per_page=10,
+                    records_per_page=None if use_group_pagination else 10,
                 )
+                if use_group_pagination:
+                    _prefetch_group_page(groups, *self.group_prefetch_related)
+                context["groups"] = groups
             except Exception:
                 self.template_name = "generic/horilla_list_table.html"
                 context["queryset"] = paginator_qry(

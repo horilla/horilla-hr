@@ -275,6 +275,12 @@ class TimeSheetList(HorillaListView):
     """
 
     model = TimeSheet
+    paginated_group_fields = ("employee_id", "project_id")
+    group_prefetch_related = (
+        "employee_id",
+        "task_id__task_managers",
+        "project_id__managers",
+    )
     filter_class = TimeSheetFilter
     view_id = "timeSheetListContainer"
 
@@ -282,11 +288,18 @@ class TimeSheetList(HorillaListView):
         queryset = super().get_queryset()
         if not self.request.user.has_perm("project.view_timesheet"):
             employee = self.request.user.employee_get
-            queryset = queryset.filter(
-                Q(task_id__task_managers=employee)
-                | Q(project_id__managers=employee)
-                | Q(employee_id=employee)
-            ).distinct()
+            # Keep M2M joins inside the subquery so grouping and window
+            # functions operate on one outer row per timesheet.
+            allowed_ids = (
+                TimeSheet.objects.filter(
+                    Q(task_id__task_managers=employee)
+                    | Q(project_id__managers=employee)
+                    | Q(employee_id=employee)
+                )
+                .order_by()
+                .values("pk")
+            )
+            queryset = queryset.filter(pk__in=allowed_ids).distinct()
         return queryset
 
     def __init__(self, **kwargs: Any) -> None:
@@ -478,6 +491,7 @@ class MyTimeSheetList(HorillaListView):
     is_projectmanager_or_member_or_perms("project.view_timesheet"), name="dispatch"
 )
 class TaskTimeSheet(RecordAccessMixin, TimeSheetList):
+    paginated_group_fields = ()
 
     record_model = Task
     record_kwarg = "task_id"
