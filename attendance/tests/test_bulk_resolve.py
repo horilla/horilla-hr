@@ -455,6 +455,38 @@ class CustomTests(BulkBase):
         )
         self.assertEqual(page.context["step"], "preview")
 
+    def test_the_break_box_does_not_count_as_a_typed_time_and_the_missing_fix_is_scrolled_to(
+        self,
+    ):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        self.login(self.admin)
+        data = {
+            "step": "preview",
+            "ids": json.dumps([attendance.pk]),
+            "use_touched": "1",
+            "use_missed_out": "1",
+            "strategy_missed_out": "custom",
+        }
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"), data, HTTP_HX_REQUEST="true"
+        )
+        self.assertContains(
+            page, """.brz-times input[type="time"]"""
+        )  # the break checkbox always carries a value
+        self.assertContains(page, "scrollIntoView")
+
+    def test_the_dialog_lifts_the_page_wide_request_timeout(self):
+        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
+        self.login(self.admin)
+        page = self.client.post(
+            reverse("bulk-resolve-attendance"),
+            {"step": "rules", "ids": json.dumps([attendance.pk])},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(
+            page, """hx-request='{"timeout": 1800000}'"""
+        )  # a big selection outlasts the 15 second default
+
     def test_the_rules_step_offers_the_times(self):
         attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
         self.login(self.admin)
@@ -732,6 +764,18 @@ class DialogTests(BulkBase):
         )
         page = self.post("review", Attendance.objects.get(pk=attendance.pk))
         self.assertContains(page, "Cannot Be Changed Here")
+
+    def test_the_left_out_days_are_counted_by_reason(self):
+        validated = self.day((0, 9, 0), (1, 17, 0))
+        Attendance.objects.filter(pk=validated.pk).update(
+            attendance_validated=True, punch_locked=True
+        )
+        page = self.post("review", Attendance.objects.get(pk=validated.pk))
+        self.assertEqual(
+            [(r["count"], str(r["label"])) for r in page.context["refused_why"]],
+            [(1, "Already Validated")],
+        )
+        self.assertContains(page, "brz-why-chip")
 
     def test_the_tab_offers_the_action_to_an_admin(self):
         self.login(self.admin)

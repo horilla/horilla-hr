@@ -51,6 +51,10 @@
     .brz-total { padding: .7rem .9rem; border-radius: 12px; background: #f9fafb; border: 1px solid #eaecf0; }
     .brz-total b { display: block; font-size: 1.5rem; line-height: 1.1; color: #101828; font-variant-numeric: tabular-nums; }
     .brz-total span { font-size: .74rem; color: #667085; }
+    .brz-why { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; margin: -.4rem 0 1rem; }
+    .brz-why-t { font-size: .72rem; font-weight: 600; color: #667085; margin-right: .2rem; }
+    .brz-why-chip { display: inline-flex; align-items: center; gap: .35rem; padding: .15rem .6rem .15rem .2rem; border-radius: 999px; background: #fef3f2; border: 1px solid #fecdca; color: #b42318; font-size: .72rem; font-weight: 600; }
+    .brz-why-chip b { min-width: 20px; padding: 0 .35rem; border-radius: 999px; background: #fff; text-align: center; font-variant-numeric: tabular-nums; }
     .brz-total--ok b { color: #067647; } .brz-total--warn b { color: #b54708; } .brz-total--info b { color: #1d63b8; } .brz-total--bad b { color: #b42318; }
 
     /* a problem: a ticket with an accent edge, the days drawn inside */
@@ -484,7 +488,7 @@
         form.querySelectorAll('.brz-fix').forEach(function (fix) {
             var radio = fix.querySelector('input[type="radio"][value="custom"]');
             if (!radio) { return; }
-            var times = fix.querySelectorAll('.brz-times input'), empty = radio.checked && Array.prototype.every.call(times, function (t) { return !t.value; });
+            var times = fix.querySelectorAll('.brz-times input[type="time"]'), empty = radio.checked && Array.prototype.every.call(times, function (t) { return !t.value; });
             fix.classList.toggle('is-missing', empty);
             blocked = blocked || empty;
         });
@@ -535,7 +539,8 @@
     };
 </script>
 
-<div class="brz" id="bulkResolveBody">
+{% comment %}Reading a big selection takes longer than the page-wide 15 second htmx limit, which would drop the answer silently.{% endcomment %}
+<div class="brz" id="bulkResolveBody" hx-request='{"timeout": 1800000}'>
     <div class="brz-loading"><div class="brz-progress brz-progress--wait"><i></i></div><b>{% trans "Working On It" %}</b><span>{% blocktrans with n=total %}Reading The Punches Of {{ n }} Days. A Large Selection Can Take A Little While.{% endblocktrans %}</span></div>
     <div class="brz-head">
         <div class="brz-ico"><ion-icon name="build-outline"></ion-icon></div>
@@ -576,6 +581,12 @@
                     {% if refused %}<div class="brz-total brz-total--bad"><b>{{ refused|length }}</b><span>{% trans "Cannot Be Changed Here" %}</span></div>{% endif %}
                     {% if held %}<div class="brz-total brz-total--warn"><b>{{ held }}</b><span>{% trans "Left For The Next Run" %}</span></div>{% endif %}
                 </div>
+                {% if refused_why %}
+                    <div class="brz-why">
+                        <span class="brz-why-t">{% trans "Cannot Be Changed Here" %}</span>
+                        {% for r in refused_why %}<span class="brz-why-chip" title="{{ r.why }}"><b>{{ r.count }}</b>{{ r.label }}</span>{% endfor %}
+                    </div>
+                {% endif %}
                 <div class="brz-legend">
                     <span><i class="b"></i>{% trans "Shift" %}</span><span><i class="a"></i>{% trans "Time Worked" %}</span><span><i class="c"></i>{% trans "Checked In, Not Out" %}</span><span><i class="d"></i>{% trans "Punch In Conflict" %}</span>
                 </div>
@@ -715,7 +726,10 @@
             <div class="brz-foot">
                 <button type="button" class="oh-btn oh-btn--light" hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "review"}'>{% trans "Back" %}</button>
                 <button type="button" id="brzNext" class="oh-btn oh-btn--secondary brz-gap" {% if not groups %}disabled data-no-groups="1"{% endif %} hx-post="{% url 'bulk-resolve-attendance' %}" hx-include="#bulkResolveForm" hx-target="#bulkResolveBody" hx-swap="outerHTML" hx-vals='{"step": "preview"}'>{% trans "Next: Review The Changes" %}</button>
-                <script>brzCheckCustom(document.getElementById("bulkResolveForm"));</script>
+                <script>
+                    brzCheckCustom(document.getElementById("bulkResolveForm"));
+                    {% if missing %}(function () { var fix = document.querySelector(".brz-fix.is-missing"); if (fix) { fix.scrollIntoView({block: "center", behavior: "smooth"}); } })();{% endif %}
+                </script>
             </div>
 
         {% elif step == "preview" %}

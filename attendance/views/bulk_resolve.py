@@ -59,6 +59,30 @@ ICONS = {
 STATUS_ORDER = ["full_present", "half_present", "half_absent", "absent", ""]
 
 
+# why a day is left out, in short: the chip under the totals shows how many days each reason took
+REFUSAL_SHORT = [
+    (_("The Employee Is Not Active"), _("Inactive Employee")),
+    (_("Your Own Attendance"), _("Your Own Days")),
+    (_("Not Your Team"), _("Not Your Team")),
+    (
+        _("Already Validated, Corrections Go Through A Fix Request"),
+        _("Already Validated"),
+    ),
+    (_("Locked, Corrections Go Through A Fix Request"), _("Locked After A Fix")),
+    (_("A Validation Request Is Pending"), _("Request Pending")),
+]
+
+
+def _breakdown(refused):
+    """The refused days counted by reason, the largest first: [{"count", "label", "why"}]."""
+    short = {str(why): label for why, label in REFUSAL_SHORT}
+    counts = Counter(str(why) for _a, why in refused)
+    return [
+        {"count": n, "label": short.get(why, why), "why": why}
+        for why, n in counts.most_common()
+    ]
+
+
 def _rows(request, ids):
     """(allowed attendances, refused as (attendance, reason)): the ones this person may act on and may still change."""
     found = Attendance.objects.filter(pk__in=ids[: engine.MAX_ROWS]).select_related(
@@ -190,7 +214,10 @@ def bulk_resolve(request):
 
     allowed, refused = _rows(request, ids)
     context.update(
-        total=len(ids), refused=refused, held=max(0, len(ids) - engine.MAX_ROWS)
+        total=len(ids),
+        refused=refused,
+        refused_why=_breakdown(refused),
+        held=max(0, len(ids) - engine.MAX_ROWS),
     )
     engine.warm(allowed)  # the shifts of every day, asked once per date
 
