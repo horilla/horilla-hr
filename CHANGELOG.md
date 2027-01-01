@@ -96,6 +96,8 @@ optional GPS positions for check-in and check-out and a number of fixes.
   without a check-out, or with conflicting punches, is not validated until it is corrected. The upgrade
   locks the past days that were validated, or whose overtime was approved, so that a later punch does not
   change them.
+- **Fetching punches from a device needs the change permission of biometric devices**, no longer only the
+  view permission. Give it to the roles that fetch.
 - **Days before the date of joining are no longer counted or paid** in the monthly attendance summary, the
   payroll batch run, the payslip form and the contract periods.
 - **An import follows the permissions of each record.** Work information, pay, bank and login columns need
@@ -207,6 +209,9 @@ optional GPS positions for check-in and check-out and a number of fixes.
   server, instead of inside the web workers.
 - Only device users that were added from Horilla can be deleted from a ZKTeco device.
 - An open check-in from an earlier day no longer blocks a new one.
+- A device that does not say in or out (Dahua, eTimeOffice, and Anviz set to alternate) starts each shift
+  with a check-in. A forgotten check-out no longer turns the punches of the following days around, and a
+  check-out after midnight of a night shift is recognised on Anviz too.
 - Own punches are corrected through a fix request that somebody else answers, also by people who may edit
   punches. A superuser can edit them, and the log records it.
 
