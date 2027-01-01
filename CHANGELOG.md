@@ -55,7 +55,7 @@ optional GPS positions for check-in and check-out and a number of fixes.
 
 ### After the upgrade
 
-20 migrations run by themselves. Then:
+21 migrations run by themselves. Then:
 
 1. With the Docker files of this repository, run `docker compose restart nginx`. Ask people to reload
    Horilla pages that were open.
@@ -93,7 +93,9 @@ optional GPS positions for check-in and check-out and a number of fixes.
   check-in from before it can still be checked out. Set `PAIR_PUNCHES=True` in the environment to keep the
   earlier way of recording a check-in and check-out.
 - **A validated or approved attendance is locked.** Corrections to it go through a request. An attendance
-  without a check-out, or with conflicting punches, is not validated until it is corrected.
+  without a check-out, or with conflicting punches, is not validated until it is corrected. The upgrade
+  locks the past days that were validated, or whose overtime was approved, so that a later punch does not
+  change them.
 - **Days before the date of joining are no longer counted or paid** in the monthly attendance summary, the
   payroll batch run, the payslip form and the contract periods.
 - **An import follows the permissions of each record.** Work information, pay, bank and login columns need
@@ -119,7 +121,9 @@ optional GPS positions for check-in and check-out and a number of fixes.
 - **Punch editor.** A day's punches are shown on a timeline, where conflicts and missed punches can
   be corrected with a live preview, undo and a history of manual changes.
 - **Punch fix requests.** Employees can ask for a correction of one day or of many days; managers
-  approve or reject them from Requested Attendances. The mobile app has the same through the API.
+  approve or reject them from Requested Attendances. The mobile app has the same through the API. A
+  request changes the punches of its own day only, and it waits while an attendance request for that day
+  is open.
 - **Bulk Resolve** corrects the conflicts and missed punches of many days in one run, with a preview
   and undo.
 - **Biometric devices:** Fetch Logs from a chosen date, a device location, an online or offline badge,
@@ -129,7 +133,8 @@ optional GPS positions for check-in and check-out and a number of fixes.
 - **API:** the signed-in employee's monthly attendance summary.
 - **GPS positions for check-in and check-out**, off by default. Switch it on under Attendance settings.
   When it is on, the server sends the position to the OpenStreetMap service (Nominatim) to look up the
-  address: tell your employees. See also "Known limits".
+  address: tell your employees. When it is off, no coordinates are kept with a punch. See also "Known
+  limits".
 - **Login Email** on the Personal Info tab of the employee edit page, for those who may change it. The old
   address is told about a change.
 - The commands `list_login_address_conflicts` and `check_mail_placeholders`.
