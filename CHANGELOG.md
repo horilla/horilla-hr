@@ -58,7 +58,8 @@ optional GPS positions for check-in and check-out and a number of fixes.
 21 migrations run by themselves. Then:
 
 1. With the Docker files of this repository, run `docker compose restart nginx`. Ask people to reload
-   Horilla pages that were open.
+   Horilla pages that were open. Installations that let the container create the `SECRET_KEY` may sign
+   everybody out once.
 2. Run `python manage.py list_login_address_conflicts`. It lists accounts without a login address,
    addresses used by several accounts, and accounts with extra rights, so that you can check them.
 3. Run `python manage.py check_mail_placeholders`. It lists saved mail texts with a placeholder that is no
