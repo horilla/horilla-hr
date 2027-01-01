@@ -37,7 +37,7 @@ from employee.models import (
     EmployeeWorkInformation,
 )
 from horilla.testkit.factories import make_attendance, make_shift
-from horilla.tests.security.test_h3_sibling_routes import NAME, SiblingRouteBase
+from horilla.tests.security.test_accounts_and_profiles import NAME, SiblingRouteBase
 from recruitment.models import Recruitment
 
 TODAY = datetime.date.today()

@@ -213,7 +213,7 @@ class BaseStreamD(SecurityProofCase):
             description="d",
         )
 
-    # BASE-14 (shift deletion is covered in test_scoped_base_att_leave)
+    # BASE-14 (shift deletion is covered in test_access_control)
     def test_base_14_work_type_request_delete_is_scoped(self):
         from base.models import WorkTypeRequest
 
@@ -245,7 +245,7 @@ class BaseStreamD(SecurityProofCase):
         )
         self.assertFalse(WorkTypeRequest.objects.filter(pk=by_hr.pk).exists())
 
-    # BASE-15 (the approve/cancel rules are covered in test_scoped_base_att_leave)
+    # BASE-15 (the approve/cancel rules are covered in test_access_control)
 
     # BASE-16
     def _shift_comment(self, request, author, with_file=True):

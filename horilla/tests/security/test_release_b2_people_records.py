@@ -23,7 +23,7 @@ from base.models import (
 )
 from employee.models import EmployeeBankDetails, ProfileEditFeature
 from horilla.testkit.factories import make_shift
-from horilla.tests.security.test_h3_sibling_routes import TODAY, SiblingRouteBase
+from horilla.tests.security.test_accounts_and_profiles import TODAY, SiblingRouteBase
 from horilla_documents.models import Document, DocumentRequest
 
 

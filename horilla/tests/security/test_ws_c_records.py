@@ -26,8 +26,8 @@ from horilla.testkit.factories import (
     make_recruitment,
     make_stage,
 )
-from horilla.tests.security import test_pms_record_writes as pms_writes
 from horilla.tests.security.base import SecurityProofCase, grant_app_permissions
+from horilla.tests.security.test_records_and_api import PmsRecordWriteCase
 
 TODAY = datetime.date.today()
 
@@ -405,7 +405,7 @@ class LeaveTests(SecurityProofCase):
 # --------------------------------------------------------------------------
 
 
-class PmsRecordRules(pms_writes.PmsRecordWriteCase):
+class PmsRecordRules(PmsRecordWriteCase):
     def _foreign_feedback(self, status="Not Started"):
         """A review of an employee who reports to HR, managed by HR."""
         from employee.models import EmployeeWorkInformation
