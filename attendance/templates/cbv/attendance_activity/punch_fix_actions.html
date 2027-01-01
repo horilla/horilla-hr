@@ -8,7 +8,7 @@
     .pfa .no:hover:not([disabled]) { background: #d92d20; border-color: #d92d20; }
     .pfa button[disabled] { color: #98a2b3; border-color: #eaecf0; background: #f9fafb; cursor: not-allowed; }
 </style>
-<div class="pfa" onclick="event.stopPropagation()">
+<div class="pfa" data-fix-id="{{ instance.pk }}" data-fix-version="{{ instance.version }}" onclick="event.stopPropagation()">
     <button type="button" class="ok" {% if why or clash %}disabled title="{{ why|default:clash }}"{% else %}title="{% trans 'Approve' %}" onclick="punchFixAnswer({{ instance.pk }}, 'approve')"{% endif %}><ion-icon name="checkmark-outline"></ion-icon></button>
     <button type="button" class="no" {% if why %}disabled title="{{ why }}"{% else %}title="{% trans 'Reject' %}" onclick="punchFixAnswer({{ instance.pk }}, 'reject')"{% endif %}><ion-icon name="close-outline"></ion-icon></button>
 </div>

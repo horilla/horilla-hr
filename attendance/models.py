@@ -7,6 +7,7 @@ This module is used to register models for recruitment app
 
 import contextlib
 import datetime as dt
+import hashlib
 import json
 from datetime import date, datetime, timedelta
 
@@ -868,6 +869,12 @@ class PunchFixRequest(HorillaModel):
 
     def __str__(self):
         return f"{self.employee_id} {self.day}"
+
+    @property
+    def version(self):
+        """Stands for the changes asked for, so that an answer is for the ones the reviewer saw."""
+        text = json.dumps(self.changes, sort_keys=True, default=str)
+        return hashlib.sha256(text.encode()).hexdigest()[:16]
 
     @property
     def change_count(self):

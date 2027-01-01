@@ -236,6 +236,7 @@ def approve_overtime(user, attendance):
         _("You cannot approve your own overtime."),
     )
     attendance.attendance_overtime_approve = True
+    attendance.punch_locked = True  # the hours the overtime was approved for
     attendance.save()
     return attendance
 

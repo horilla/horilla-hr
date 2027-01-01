@@ -31,6 +31,7 @@ from attendance.methods.punch_fix_summary import (
     totals,
 )
 from attendance.models import (
+    Attendance,
     AttendanceConflictResolution,
     PunchBulkRun,
     PunchChange,
@@ -1004,7 +1005,6 @@ def plan(attendance, options, now=None, edit=None):
 def _validate(attendance):
     """Validate a day and lock it from the devices, the way the Validate action does it."""
     from attendance.methods.utils import format_time
-    from attendance.models import Attendance
 
     found = Attendance.objects.get(pk=attendance.pk)
     found.attendance_validated = True
@@ -1083,15 +1083,58 @@ def _grip(found, figures, bars, day):
     }
 
 
+class DecidedMeanwhile(Exception):
+    """Somebody decided on the day after the run read it."""
+
+
+def _decided(employee, day):
+    """What was decided on a day, to tell whether somebody decided again since."""
+    found = (
+        Attendance._base_manager.filter(employee_id=employee, attendance_date=day)
+        .values_list(
+            "attendance_validated",
+            "attendance_overtime_approve",
+            "punch_locked",
+            "is_validate_request",
+            "attendance_worked_hour",
+        )
+        .first()
+    )
+    return list(found) if found else None
+
+
 def apply_row(request, attendance, row, options, token):
     """Carry out a planned row: the punch edits and pairing, review hold for assumed times, validation of a day waiting for it, and the summary status."""
     from attendance.methods.punch_pairing import pair_employee
-    from attendance.models import Attendance
     from attendance.views.views import _apply_punch_batch
 
     employee, day = attendance.employee_id, attendance.attendance_date
     was_locked = bool(attendance.punch_locked)
     with transaction.atomic():
+        # with the employee locked first, as pairing does
+        list(
+            type(employee)
+            ._base_manager.select_for_update()
+            .filter(pk=employee.pk)
+            .order_by("pk")
+            .values_list("pk")
+        )
+        now = (
+            Attendance._base_manager.select_for_update()
+            .filter(pk=attendance.pk)
+            .order_by("pk")
+            .first()
+        )
+        if now is None or any(
+            getattr(now, name) != getattr(attendance, name)
+            for name in (
+                "attendance_validated",
+                "attendance_overtime_approve",
+                "punch_locked",
+                "is_validate_request",
+            )
+        ):
+            raise DecidedMeanwhile
         decisions.regularise(request.user, employee)
         if row["ops"]:
             _apply_punch_batch(
@@ -1139,6 +1182,7 @@ def apply_row(request, attendance, row, options, token):
         "previous": previous,
         "assumed": bool(row["assumed"]),
         "locked": was_locked,
+        "after": _decided(employee, day),
         "validated": bool(
             row["validate"] and not row["ops"]
         ),  # only validated, its punches untouched
@@ -1154,6 +1198,8 @@ def run(
     was made from. With a ``token`` the run already exists and ``progress(done, skipped, processed)`` is told after each
     row. Returns (token, done, skipped) where skipped lists (employee, day, reason).
     """
+    from attendance.views.views import LockedDay
+
     fresh = token is None
     token = token or uuid.uuid4().hex
     done, skipped, kept, seen = [], [], [], 0
@@ -1175,6 +1221,10 @@ def run(
             try:
                 kept.append(apply_row(request, attendance, row, options, token))
                 done.append((who, day, bool(row["assumed"])))
+            except DecidedMeanwhile:
+                skipped.append((who, day, _("Somebody Decided On It Meanwhile")))
+            except LockedDay:
+                skipped.append((who, day, _("The Day Beside It Is Approved")))
             except Exception:
                 import logging
 
@@ -1206,8 +1256,6 @@ def _work(token, user_pk, ids, chosen, prints, options, edits=None):
 
     from django.contrib.auth import get_user_model
     from django.db import close_old_connections
-
-    from attendance.models import Attendance
 
     runs = PunchBulkRun.objects.filter(token=token)
     try:
@@ -1286,7 +1334,14 @@ def undo(request, token):
     from employee.models import Employee
 
     run_row = run_of(request.user, token)
-    if run_row is None or run_row.undone:
+    # marked first, so that two clicks do not both put it back
+    if (
+        run_row is None
+        or run_row.state == "running"
+        or not PunchBulkRun.objects.filter(pk=run_row.pk, undone=False).update(
+            undone=True
+        )
+    ):
         return 0, [(None, None, _("This Run Was Already Undone Or Is Gone"))]
     restored, skipped = 0, []
     for item in run_row.rows:
@@ -1311,6 +1366,9 @@ def undo(request, token):
         )
         if spoiled:
             skipped.append((employee, day, _("Edited Again Since The Run")))
+            continue
+        if item.get("after") != _decided(employee, day):
+            skipped.append((employee, day, _("Decided Again Since The Run")))
             continue
         with transaction.atomic():
             for change in changes:
@@ -1345,8 +1403,6 @@ def undo(request, token):
                     AttendanceConflictResolution._base_manager.filter(
                         employee_id=employee, date=day
                     ).delete()
-            from attendance.models import Attendance
-
             Attendance.objects.filter(employee_id=employee, attendance_date=day).update(
                 punch_locked=False
             )  # the run locked it; the pairing below needs it open
@@ -1371,6 +1427,4 @@ def undo(request, token):
                     employee_id=employee, attendance_date=day
                 ).update(punch_locked=True)
         restored += 1
-    run_row.undone = True
-    run_row.save(update_fields=["undone"])
     return restored, skipped

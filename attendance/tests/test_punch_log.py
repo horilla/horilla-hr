@@ -10,13 +10,26 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from attendance.methods.utils import Request
-from attendance.models import Attendance, AttendanceActivity, PunchLog
+from attendance.models import (
+    Attendance,
+    AttendanceActivity,
+    AttendanceGeneralSetting,
+    PunchChange,
+    PunchLog,
+)
 from attendance.scheduler import auto_punch_out
 from attendance.views.clock_in_out import clock_in, clock_out
 from geofencing.tests.test_legacy_contract import LegacyBase
 from horilla.testkit import make_employee, make_user
 
 TODAY = date.today()
+
+
+def any_time_today(case):
+    """These tests use the hours of today, also the ones that are still to come."""
+    patcher = patch("attendance.views.views.has_happened", return_value=True)
+    patcher.start()
+    case.addCleanup(patcher.stop)
 
 
 def stamp(hour, minute=0):
@@ -212,6 +225,11 @@ class PunchLogPageTests(LegacyBase):
 class PunchPlaceTests(LegacyBase):
     """Where each punch was made: the geofence title, a biometric device's location, and the mobile geotag."""
 
+    def track_gps(self):
+        AttendanceGeneralSetting.objects.update_or_create(
+            company_id=self.acme, defaults={"enable_gps_tracking": True}
+        )
+
     def logs(self):
         return list(PunchLog.objects.order_by("punch_time", "id"))
 
@@ -219,6 +237,7 @@ class PunchPlaceTests(LegacyBase):
         from geofencing.tests.legacy_fixtures import INSIDE, fence
 
         fence(self.acme, start=True)
+        self.track_gps()
         self.punch(where=INSIDE)
         log = PunchLog.objects.get()
         self.assertEqual(log.location, "Default Location")
@@ -240,7 +259,17 @@ class PunchPlaceTests(LegacyBase):
         self.punch(where=(28.6, 77.2))
         self.assertEqual(PunchLog.objects.get().location, "Head Office")
 
+    def test_without_gps_tracking_the_place_is_kept_and_the_coordinates_are_not(self):
+        from geofencing.tests.legacy_fixtures import INSIDE, fence
+
+        fence(self.acme, start=True)
+        self.punch(where=INSIDE)
+        log = PunchLog.objects.get()
+        self.assertEqual(log.location, "Default Location")
+        self.assertEqual((log.latitude, log.longitude), (None, None))
+
     def test_without_geofencing_only_the_geotag_is_kept(self):
+        self.track_gps()
         self.punch(where=(10.0, 20.0))
         log = PunchLog.objects.get()
         self.assertEqual(log.location, "")
@@ -252,6 +281,7 @@ class PunchPlaceTests(LegacyBase):
         self.assertEqual((log.location, log.latitude, log.longitude), ("", None, None))
 
     def test_the_mobile_app_geotag_is_kept(self):
+        self.track_gps()
         api = APIClient()
         api.force_authenticate(self.user)
         api.post(
@@ -479,6 +509,7 @@ class ComputeActivityTests(LegacyBase):
 
     def setUp(self):
         super().setUp()
+        any_time_today(self)
         session = self.client.session
         session["selected_company"] = str(self.acme.pk)
         session.save()
@@ -645,6 +676,7 @@ class ComputeActivityTests(LegacyBase):
     def test_an_added_punch_can_be_removed_without_delete_permission(self):
         self.put(9, PunchLog.IN)
         added = PunchLog.record(self.employee, stamp(10), PunchLog.OUT, source="import")
+        PunchChange.note(self.employee, PunchChange.ADDED, added)
         url = reverse("punch-log-resolve", args=[added.pk])
         with patch(
             "django.contrib.auth.models.PermissionsMixin.has_perm",
@@ -811,6 +843,7 @@ class RegularizeTests(LegacyBase):
 
     def setUp(self):
         super().setUp()
+        any_time_today(self)
         session = self.client.session
         session["selected_company"] = str(self.acme.pk)
         session.save()
@@ -961,6 +994,7 @@ class ConflictNeverValidatedTests(LegacyBase):
 
     def setUp(self):
         super().setUp()
+        any_time_today(self)
         session = self.client.session
         session["selected_company"] = str(self.acme.pk)
         session.save()
@@ -1028,6 +1062,7 @@ class CombineAcrossTheWindowTests(LegacyBase):
 
     def setUp(self):
         super().setUp()
+        any_time_today(self)
         from base.tests.test_shift_resolver import make_shift
 
         session = self.client.session

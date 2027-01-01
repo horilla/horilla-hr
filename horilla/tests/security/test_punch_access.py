@@ -64,7 +64,7 @@ class PunchAccessCase(SecurityProofCase):
     def answer(self, persona, fix, action="approve", **data):
         return self.client_as(persona).post(
             reverse("punch-fix-review", args=[fix.pk]),
-            {"action": action, **data},
+            {"action": action, "version": fix.version, **data},
             **HTMX,
         )
 
@@ -161,7 +161,7 @@ class FixRequestTests(PunchAccessCase):
         for fix in (mine, theirs):
             client.post(
                 reverse("punch-fix-review", args=[fix.pk]),
-                {"action": "approve"},
+                {"action": "approve", "version": fix.version},
                 **HTMX,
             )
             fix.refresh_from_db()
@@ -443,3 +443,232 @@ class OneDayTests(PunchAccessCase):
         fix, _left = self.request_for(self.report)
         rows = punch_fix.describe(fix.changes)
         self.assertIn(str(self.day.year), rows[0][1])
+
+    def test_an_edit_of_an_unknown_kind_is_refused(self):
+        self.punches(self.report)
+        left = self.locked_next_day(self.report)
+        attendance = Attendance.objects.get(
+            employee_id=self.report, attendance_date=self.day
+        )
+        Attendance.objects.filter(pk=attendance.pk).update(punch_locked=False)
+        op = {"op": "x", "id": left.pk, "code": 1, "time": self.at(23).strftime(FORMAT)}
+        self.client_as("manager_of_one").post(
+            reverse("attendance-regularize", args=[attendance.pk]),
+            {"action": "batch", "ops": json.dumps([op])},
+            **HTMX,
+        )
+        self.assertEqual(self.hour(left), 17)
+
+    def test_an_approval_from_the_list_is_for_the_version_on_it(self):
+        fix, left = self.request_for(self.report)
+        shown = fix.version
+        fix.changes = [dict(fix.changes[0], time=self.at(22).strftime(FORMAT))]
+        fix.save()
+        for version in (shown, ""):
+            self.answer("manager_of_one", fix, version=version)
+        self.client_as("manager_of_one").post(
+            reverse("punch-fix-bulk"),
+            {"ids": json.dumps([fix.pk]), "versions": json.dumps({fix.pk: shown})},
+            **HTMX,
+        )
+        self.assertEqual(self.hour(left), 17)
+        self.answer("manager_of_one", fix)
+        self.assertEqual(self.hour(left), 22)
+
+    def test_an_editor_takes_no_time_that_is_still_to_come(self):
+        self.punches(self.report)
+        attendance = Attendance.objects.get(
+            employee_id=self.report, attendance_date=self.day
+        )
+        Attendance.objects.filter(pk=attendance.pk).update(punch_locked=False)
+        self.client_as("manager_of_one").post(
+            reverse("attendance-regularize", args=[attendance.pk]),
+            {"action": "batch", "ops": json.dumps(self.add(self.on(30, 9)))},
+            **HTMX,
+        )
+        self.assertEqual(PunchLog.objects.filter(employee_id=self.report).count(), 2)
+
+    def test_edits_of_the_wrong_shape_are_refused(self):
+        client = self.client_as("report")
+        for data in (
+            {"day": self.day.isoformat(), "reason": "x", "ops": "[1]"},
+            {"day": self.day.isoformat(), "reason": "x", "ops": "{}"},
+            {"days": json.dumps({self.day.isoformat(): 1}), "reason": "x"},
+            {"day": self.day.isoformat(), "reason": "x", "employee": "\u00b2"},
+        ):
+            with self.subTest(data=data):
+                page = client.post(reverse("punch-fix-request"), data, **HTMX)
+                self.assertEqual(page.status_code, 200)
+        self.assertFalse(PunchFixRequest.objects.exists())
+
+
+class ClosedDayTests(PunchAccessCase):
+    """A day a person validated is not changed by a punch, an old request or the undo of a run."""
+
+    def attendance(self, employee):
+        return Attendance.objects.get(employee_id=employee, attendance_date=self.day)
+
+    def test_a_punch_does_not_undo_a_correction_typed_in(self):
+        from attendance.forms import save_typed_in
+        from horilla.horilla_middlewares import _thread_locals
+
+        PunchLog.record(self.report, self.at(9), PunchLog.IN, source="biometric")
+        pair_employee(self.report, attendance=True)
+        record = self.attendance(self.report)
+        record.attendance_clock_out_date = self.day
+        record.attendance_clock_out = time(17)
+        record.attendance_worked_hour = "08:00"
+        record.attendance_validated = True
+        before = getattr(_thread_locals, "request", None)
+        _thread_locals.request = type("R", (), {"user": self.hr_user})()
+        try:
+            save_typed_in(record)
+        finally:
+            _thread_locals.request = before
+        PunchLog.record(
+            self.report,
+            self.at(9) + timedelta(days=1),
+            PunchLog.IN,
+            source="biometric",
+        )
+        pair_employee(
+            self.report, since=self.at(9) + timedelta(days=1), attendance=True
+        )
+        record = self.attendance(self.report)
+        self.assertTrue(record.attendance_validated)
+        self.assertEqual(record.attendance_worked_hour, "08:00")
+
+    def test_the_upgrade_closes_the_days_already_validated(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        for employee, values in (
+            (self.report, {"attendance_validated": True}),
+            (
+                self.colleague,
+                {"attendance_validated": False, "attendance_overtime_approve": True},
+            ),
+            (self.employee, {"attendance_validated": False}),
+        ):
+            self.punches(employee)
+            Attendance.objects.filter(employee_id=employee).update(
+                punch_locked=False, **values
+            )
+        import_module("attendance.migrations.0018_lock_validated_days").lock(apps, None)
+        self.assertEqual(
+            [
+                self.attendance(employee).punch_locked
+                for employee in (self.report, self.colleague, self.employee)
+            ],
+            [True, True, False],
+        )
+
+    def test_typed_hours_that_wait_are_not_validated_with_a_punch_request(self):
+        fix, left = self.request_for(self.report)
+        Attendance.objects.filter(employee_id=self.report).update(
+            attendance_worked_hour="16:00",
+            attendance_validated=False,
+            punch_locked=False,
+            is_validate_request=True,
+        )
+        self.answer("manager_of_one", fix)
+        fix.refresh_from_db()
+        self.assertEqual(fix.status, PunchFixRequest.REQUESTED)
+        self.assertFalse(self.attendance(self.report).attendance_validated)
+        self.assertEqual(self.hour(left), 17)
+
+    def test_an_imported_punch_needs_the_delete_permission(self):
+        came, _left = self.punches(self.report)
+        PunchLog.objects.filter(employee_id=self.report).update(source="import")
+        Attendance.objects.filter(employee_id=self.report).update(punch_locked=False)
+        self.client_as("manager_of_one").post(
+            reverse("attendance-regularize", args=[self.attendance(self.report).pk]),
+            {
+                "action": "batch",
+                "ops": json.dumps(
+                    [{"op": "delete", "id": p.pk} for p in (came, _left)]
+                ),
+            },
+            **HTMX,
+        )
+        self.assertEqual(PunchLog.objects.filter(employee_id=self.report).count(), 2)
+
+    def test_bulk_delete_keeps_the_punches_of_a_closed_day(self):
+        came, _left = self.punches(self.colleague)
+        Attendance.objects.filter(employee_id=self.colleague).update(punch_locked=True)
+        delete = lambda: self.client_as("hr_manager").post(  # noqa: E731
+            reverse("punch-log-bulk-delete"), {"ids": json.dumps([came.pk])}, **HTMX
+        )
+        delete()
+        self.assertFalse(PunchLog.with_archived.get(pk=came.pk).is_archived)
+        Attendance.objects.filter(employee_id=self.colleague).update(punch_locked=False)
+        delete()
+        self.assertTrue(PunchLog.with_archived.get(pk=came.pk).is_archived)
+        self.assertTrue(PunchChange.objects.filter(punch=came, kind="removed").exists())
+
+    def test_the_admin_site_keeps_the_own_punches_for_somebody_else(self):
+        from django.contrib import admin
+        from django.test import RequestFactory
+
+        page = admin.site._registry[PunchLog]
+        request = RequestFactory().get("/")
+        request.user = self.hr_user
+        self.hr_user.is_staff = True
+        own, _out = self.punches(self.hr)
+        other, _out = self.punches(self.colleague)
+        self.assertFalse(page.has_change_permission(request, own))
+        self.assertTrue(page.has_change_permission(request, other))
+        self.assertFalse(page.has_delete_permission(request, own))
+
+
+class UndoTests(PunchAccessCase):
+    """A bulk run is put back only where nobody decided since, and the page says how many."""
+
+    def run_on(self, employee):
+        PunchLog.record(employee, self.at(9), PunchLog.IN, source="biometric")
+        pair_employee(employee, attendance=True)
+        day = Attendance.objects.get(employee_id=employee, attendance_date=self.day)
+        options = engine.Options(
+            {
+                "use_touched": "1",
+                f"use_{engine.MISSED_OUT}": "1",
+                f"strategy_{engine.MISSED_OUT}": "custom",
+                f"custom_in_{engine.MISSED_OUT}": "09:00",
+                f"custom_out_{engine.MISSED_OUT}": "17:00",
+            }
+        )
+        row = engine.plan(day, options)
+        request = self.client_as("hr_manager").get("/").wsgi_request
+        token, done, skipped = engine.run(
+            request, [day], {day.pk}, {day.pk: row["fp"]}, options
+        )
+        self.assertEqual((len(done), skipped), (1, []))
+        PunchBulkRun.objects.filter(token=token).update(created_by=self.hr_user)
+        return token
+
+    def undo(self, token):
+        return self.client_as("hr_manager").post(
+            reverse("bulk-resolve-attendance"), {"step": "undo", "token": token}, **HTMX
+        )
+
+    def outs(self, employee):
+        return PunchLog.objects.filter(employee_id=employee, punch_code=PunchLog.OUT)
+
+    def test_control_a_run_is_put_back_once(self):
+        token = self.run_on(self.colleague)
+        self.assertTrue(self.outs(self.colleague).exists())
+        page = self.undo(token)
+        self.assertEqual(page.status_code, 200)
+        self.assertFalse(self.outs(self.colleague).exists())
+        self.assertEqual(engine.undo(page.wsgi_request, token)[0], 0)
+
+    def test_a_day_decided_since_the_run_stays(self):
+        token = self.run_on(self.colleague)
+        Attendance.objects.filter(employee_id=self.colleague).update(
+            attendance_validated=True, attendance_overtime_approve=True
+        )
+        self.assertEqual(self.undo(token).status_code, 200)
+        self.assertTrue(self.outs(self.colleague).exists())
+        day = Attendance.objects.get(employee_id=self.colleague)
+        self.assertTrue(day.attendance_validated and day.attendance_overtime_approve)

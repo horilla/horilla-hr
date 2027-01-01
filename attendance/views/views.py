@@ -1060,6 +1060,32 @@ def attendance_activity_bulk_delete(request):
     return HttpResponse("<script>$('.filterButton')[0].click()</script>")
 
 
+def _archive_open(user, punches):
+    """Archive the punches that are not of an approved day and write each down. Returns (archived, kept)."""
+    people = defaultdict(list)
+    for punch in punches.select_related("employee_id"):
+        people[punch.employee_id].append(punch)
+    archived = kept = 0
+    with transaction.atomic():
+        for employee, rows in people.items():
+            locked = set(
+                Attendance._base_manager.filter(
+                    employee_id=employee, punch_locked=True
+                ).values_list("attendance_date", flat=True)
+            )
+            day = days_of(
+                employee, PunchLog.objects.filter(pk__in=[row.pk for row in rows])
+            )
+            for punch in rows:
+                if day[punch.pk] in locked:
+                    kept += 1
+                    continue
+                punch.archive(user)
+                PunchChange.note(employee, PunchChange.REMOVED, punch)
+                archived += 1
+    return archived, kept
+
+
 @login_required
 @permission_required("attendance.delete_punchlog")
 @require_http_methods(["POST"])
@@ -1078,10 +1104,19 @@ def punch_log_bulk_delete(request):
             PunchLog.objects.filter(id__in=ids),
             "attendance.delete_punchlog",
         )
-        count = PunchLog.archive_many(without_own(request.user, punches), request.user)
-        messages.success(
-            request, _("{count} Punch Logs Deleted Successfully.").format(count=count)
-        )
+        count, kept = _archive_open(request.user, without_own(request.user, punches))
+        if count or not kept:
+            messages.success(
+                request,
+                _("{count} Punch Logs Deleted Successfully.").format(count=count),
+            )
+        if kept:
+            messages.warning(
+                request,
+                _(
+                    "{count} Punch Logs Belong To An Approved Day And Were Kept, Corrections Go Through A Fix Request."
+                ).format(count=kept),
+            )
     return HttpResponse("<script>$('#reloadMessagesButton').click()</script>")
 
 
@@ -1617,7 +1652,7 @@ def _punch_timeline(
                 "added": p.source == "import",
                 "manual": p.pk in manual_ids,
                 "can_remove": can_delete
-                or p.source == "import"
+                or added_by_hand(p)
                 or request_mode
                 or reviewer,
                 "status": p.pair_status,
@@ -1641,8 +1676,21 @@ def _punch_timeline(
     return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
 
 
+def added_by_hand(punch):
+    """Whether somebody added the punch in an editor; an imported or an earlier record has the same source."""
+    return (
+        punch.source == "import"
+        and PunchChange.objects.filter(punch=punch, kind=PunchChange.ADDED).exists()
+    )
+
+
 class LockedDay(ValueError):
     """The edit changes the punches of a day that was approved; only a fix request does that."""
+
+
+def has_happened(when):
+    """Whether a time typed in an editor (naive wall clock) is not in the future."""
+    return django_timezone.make_aware(when) <= django_timezone.now()
 
 
 def days_of(employee, punches):
@@ -1678,7 +1726,7 @@ def locked_days_of(employee, ops):
     for op in ops:
         if op.get("day"):
             touched.add(datetime.strptime(op["day"], "%Y-%m-%d").date())
-        if op.get("op") in ("add", "update"):
+        if op.get("op") not in ("delete", "assign") and op.get("time"):
             when = datetime.strptime(op["time"], "%Y-%m-%dT%H:%M:%S")
             touched.add(attendance_day(employee, when))
     return touched & locked
@@ -1702,6 +1750,8 @@ def _apply_punch_batch(
     """
     from django.db import transaction
 
+    if any(op.get("op") not in {"add", "update", "delete", "assign"} for op in ops):
+        raise ValueError
     via = "request" if approved else ("bulk" if batch else "editor")
     ids = [int(o["id"]) for o in ops if o.get("id")]
     existing = {
@@ -1722,7 +1772,7 @@ def _apply_punch_batch(
                     or holds_permission_on(
                         request.user, "attendance.delete_punchlog", employee
                     )
-                    or punch.source == "import"
+                    or added_by_hand(punch)
                 ):
                     raise PermissionError
                 row = punch.activity
@@ -1760,11 +1810,12 @@ def _apply_punch_batch(
                 applied += 1
                 continue
             code = int(op["code"])
-            when = django_timezone.make_aware(
-                datetime.strptime(op["time"], "%Y-%m-%dT%H:%M:%S")
-            )
+            typed = datetime.strptime(op["time"], "%Y-%m-%dT%H:%M:%S")
+            when = django_timezone.make_aware(typed)
             if code not in (PunchLog.IN, PunchLog.OUT):
                 raise ValueError
+            if not has_happened(typed):
+                raise ValueError  # nobody was there yet
             if kind == "add":
                 if not (
                     trusted
@@ -1901,10 +1952,10 @@ def punch_log_resolve(request, pk):
             )
         return _punch_timeline(request, employee, day, focus, changed=True)
     if action == "delete":
-        # a punch added by hand (source Import) can be taken back by anyone who may edit punches
+        # a punch added by hand can be taken back by anyone who may edit punches
         if not (
             holds_permission_on(request.user, "attendance.delete_punchlog", employee)
-            or punch.source == "import"
+            or added_by_hand(punch)
         ):
             return HttpResponse(status=403)
         row = (
@@ -1926,7 +1977,7 @@ def punch_log_resolve(request, pk):
         except (TypeError, ValueError):
             messages.error(request, _("Enter A Valid Punch And Time."))
             return _punch_timeline(request, employee, day, focus, changed=True)
-        if code not in (PunchLog.IN, PunchLog.OUT):
+        if code not in (PunchLog.IN, PunchLog.OUT) or not has_happened(when):
             return HttpResponseBadRequest()
         made = PunchLog.record(
             employee, django_timezone.make_aware(when), code, source="import"
@@ -1952,7 +2003,7 @@ def punch_log_resolve(request, pk):
         except (TypeError, ValueError):
             messages.error(request, _("Enter A Valid Punch And Time."))
             return _punch_timeline(request, employee, day, focus, changed=True)
-        if code not in (PunchLog.IN, PunchLog.OUT):
+        if code not in (PunchLog.IN, PunchLog.OUT) or not has_happened(when):
             return HttpResponseBadRequest()
         was = (punch.punch_code, punch.punch_time)
         punch.punch_code = code

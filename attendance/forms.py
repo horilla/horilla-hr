@@ -243,6 +243,8 @@ def save_typed_in(attendance, *employees):
         user, attendance.employee_id, *employees
     ).items():
         setattr(attendance, name, value)
+    if attendance.attendance_validated:
+        attendance.punch_locked = True  # the next punch does not undo what was typed in
     attendance.save()
     decisions.note_own_entry(user, attendance)
 

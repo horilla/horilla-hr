@@ -63,7 +63,9 @@ def target_employee(request):
     raw = request.GET.get("employee") or request.POST.get("employee")
     if not raw or str(raw) == str(me.pk):
         return me
-    other = Employee.objects.filter(pk=raw if str(raw).isdigit() else 0).first()
+    other = Employee.objects.filter(
+        pk=raw if str(raw).isdecimal() and len(str(raw)) < 10 else 0
+    ).first()
     return other if other is not None and can_review(request.user, other) else me
 
 
@@ -138,6 +140,12 @@ def _editable(employee, day):
     )
 
 
+def _check_shape(ops):
+    """Raises ValueError unless the edits are a list of objects."""
+    if not isinstance(ops, list) or not all(isinstance(op, dict) for op in ops):
+        raise ValueError
+
+
 def _other_locked_days(employee, ops, day):
     """
     The approved days besides ``day`` whose punches these edits change or add to. A punch handed from one day to
@@ -155,6 +163,7 @@ def build_changes(employee, ops, day):
     reviewer sees before and after. Raises ValueError for anything that is not an edit of this employee's punches
     of ``day``: a request says which day it is for, and the reviewer decides on that day.
     """
+    _check_shape(ops)
     if not ops or len(ops) > MAX_CHANGES:
         raise ValueError
     ids = [int(o["id"]) for o in ops if o.get("id")]
@@ -315,7 +324,7 @@ def punch_fix_request(request):
     if not reason:
         messages.error(request, _("Give A Reason For The Request."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
-    if summarize(employee, day, ops)["conflicts"]:
+    if summarize(employee, day, changes)["conflicts"]:
         messages.error(
             request,
             _("The Punches Still Conflict, Resolve Them Before Sending The Request."),
@@ -429,7 +438,7 @@ def submit_many(request, employee, reason, edits, override=False, span=()):
             continue
         try:
             changes = build_changes(employee, ops, day)
-            clash = summarize(employee, day, ops)["conflicts"]
+            clash = summarize(employee, day, changes)["conflicts"]
         except (ValueError, KeyError, TypeError):
             changes, clash = None, True
         if clash:
@@ -468,6 +477,7 @@ def _submit_many(request, employee, reason, override=False):
         span = read_span(json.loads(request.POST.get("span", "[]")))
         if not (edits or span) or len(edits) > 31:
             raise ValueError
+        _check_shape(list(edits.values()))
     except (ValueError, TypeError, AttributeError):
         messages.error(request, _("The Changes Could Not Be Read, Try Again."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
@@ -550,13 +560,15 @@ def _changes_of(employee, ops, day):
     return build_changes(employee, ops, day) if ops else []
 
 
-def _approve(request, fix, sent=None, note=""):
+def _approve(request, fix, sent=None, note="", seen=None):
     """
     Approve a waiting request: the punches are saved as the reviewer left them (``sent``, or the requested changes),
-    paired again with the attendance brought in line. Returns (done, text); a day left with a conflict is refused.
+    paired again with the attendance brought in line. Returns (done, text); a day left with a conflict is refused,
+    and so is a request that is not the one the reviewer saw (``seen``, its version) any more.
     """
     from attendance.methods.punch_pairing import pair_employee
     from attendance.views.views import _apply_punch_batch, days_of
+    from employee.models import Employee
 
     employee = fix.employee_id
     keys = {"op", "id", "code", "time", "day"}
@@ -565,6 +577,7 @@ def _approve(request, fix, sent=None, note=""):
         if sent is not None
         else [{k: v for k, v in change.items() if k in keys} for change in fix.changes]
     )
+    _check_shape(ops)
     if summarize(employee, fix.day, ops)["conflicts"]:
         return False, _("The Punches Still Conflict, Resolve Them Before Approving.")
     if _other_locked_days(employee, ops, fix.day):
@@ -578,8 +591,33 @@ def _approve(request, fix, sent=None, note=""):
         waiting = still_waiting(fix)
         if waiting is None:
             return False, _("This Request Was Already Answered.")
-        if waiting.changes != fix.changes:
+        if waiting.changes != fix.changes or (seen and seen != waiting.version):
             return False, _("This Request Was Changed Meanwhile, Open It Again.")
+        # with the employee locked first, as pairing does
+        list(
+            Employee._base_manager.select_for_update()
+            .filter(pk=employee.pk)
+            .order_by("pk")
+            .values_list("pk")
+        )
+        named = [fix.day] + [
+            datetime.strptime(o["day"], "%Y-%m-%d").date()
+            for o in ops
+            if o.get("op") == "assign" and o.get("day")
+        ]
+        if (
+            Attendance._base_manager.select_for_update()
+            .filter(
+                employee_id=employee,
+                attendance_date__in=named,
+                is_validate_request=True,
+            )
+            .order_by("pk")
+            .first()
+        ):  # its hours are typed in and not looked at: they would be validated with the punches
+            return False, _(
+                "An Attendance Request For This Day Is Still Waiting, Answer It First."
+            )
         if not decide(request.user, fix, "punch fix request approved"):
             return False, OWN_REQUEST
         taken = set(
@@ -646,6 +684,9 @@ def punch_fix_bulk(request):
     """Approve the ticked requests as they were asked for; the ones that conflict, or that are not yours to answer, are left."""
     try:
         ids = [int(i) for i in json.loads(request.POST.get("ids", "[]"))]
+        versions = json.loads(request.POST.get("versions") or "{}")
+        if not isinstance(versions, dict):
+            raise ValueError
     except (ValueError, TypeError):
         return HttpResponseBadRequest()
     done = left = 0
@@ -658,7 +699,7 @@ def punch_fix_bulk(request):
             left += 1
             continue
         try:
-            ok, _text = _approve(request, fix)
+            ok, _text = _approve(request, fix, seen=versions.get(str(fix.pk)))
         except (ValueError, KeyError, TypeError, PermissionError):
             ok = False
         done += ok
@@ -757,7 +798,10 @@ def punch_fix_review(request, pk):
     if action == "approve":
         try:
             sent = _editor_ops(request)
-            ok, text = _approve(request, fix, sent, note)
+            seen = request.POST.get("version", "")
+            if sent is None and not seen:
+                raise ValueError  # approved from the list: say which version was on it
+            ok, text = _approve(request, fix, sent, note, seen)
         except PermissionError:
             return HttpResponseForbidden()
         except (ValueError, KeyError, TypeError):

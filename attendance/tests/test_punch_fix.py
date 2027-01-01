@@ -148,7 +148,7 @@ class ReviewTests(PunchFixBase):
     def decide(self, fix, action, note=""):
         return self.client.post(
             reverse("punch-fix-review", args=[fix.pk]),
-            {"action": action, "note": note},
+            {"action": action, "note": note, "version": fix.version},
             HTTP_HX_REQUEST="true",
         )
 

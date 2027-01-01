@@ -135,7 +135,7 @@ class LockTests(PunchFixBase):
         self.login(self.manager_user)
         self.client.post(
             reverse("punch-fix-review", args=[fix.pk]),
-            {"action": "approve"},
+            {"action": "approve", "version": fix.version},
             HTTP_HX_REQUEST="true",
         )
         record.refresh_from_db()

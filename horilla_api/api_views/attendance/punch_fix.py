@@ -92,6 +92,7 @@ def _request_json(fix, request, detail=False):
         "status_display": fix.get_status_display(),
         "reason": fix.reason,
         "change_count": fix.change_count,
+        "version": fix.version,
         "created_at": fix.created_at.isoformat() if fix.created_at else None,
         "reviewed_by": str(fix.reviewed_by) if fix.reviewed_by_id else None,
         "reviewed_at": fix.reviewed_at.isoformat() if fix.reviewed_at else None,
@@ -125,7 +126,9 @@ def _employee(request, raw):
     me = request.user.employee_get
     if not raw or str(raw) == str(me.pk):
         return me
-    other = Employee.objects.filter(pk=raw if str(raw).isdigit() else 0).first()
+    other = Employee.objects.filter(
+        pk=raw if str(raw).isdecimal() and len(str(raw)) < 10 else 0
+    ).first()
     return other if other is not None and core.can_review(request.user, other) else me
 
 
@@ -175,8 +178,8 @@ class PunchFixPreviewView(APIView):
         employee = _employee(request, request.data.get("employee_id"))
         ops = request.data.get("ops") or []
         try:
-            core.build_changes(employee, ops, day) if ops else None
-            found = summarize(employee, day, ops)
+            changes = core.build_changes(employee, ops, day) if ops else []
+            found = summarize(employee, day, changes)
         except (ValueError, KeyError, TypeError):
             return _error(_("The Changes Could Not Be Read."))
         return Response(_figures(found))
@@ -231,8 +234,11 @@ class PunchFixRequestsView(APIView):
         elif request.GET.get("scope") == "team":
             queryset = queryset.exclude(employee_id__employee_user_id=request.user)
         total = queryset.count()
-        page = max(int(request.GET.get("page", 1) or 1), 1)
-        size = min(max(int(request.GET.get("page_size", 20) or 20), 1), 100)
+        try:
+            page = max(int(request.GET.get("page", 1) or 1), 1)
+            size = min(max(int(request.GET.get("page_size", 20) or 20), 1), 100)
+        except ValueError:
+            return _error(_("The Page Could Not Be Read."))
         rows = list(queryset.order_by("-created_at")[(page - 1) * size : page * size])
         return Response(
             {"count": total, "results": [_request_json(f, request) for f in rows]}
@@ -253,6 +259,7 @@ class PunchFixRequestsView(APIView):
                 span = core.read_span(request.data.get("span") or [])
                 if not (edits or span) or len(edits) > 31:
                     raise ValueError
+                core._check_shape(list(edits.values()))
             except (ValueError, TypeError, AttributeError):
                 return _error(_("The Changes Could Not Be Read."))
             done, skipped, kept = core.submit_many(
@@ -283,7 +290,7 @@ class PunchFixRequestsView(APIView):
             changes = core.build_changes(employee, ops, day)
         except (ValueError, KeyError, TypeError):
             return _error(_("The Changes Could Not Be Read."))
-        if summarize(employee, day, ops)["conflicts"]:
+        if summarize(employee, day, changes)["conflicts"]:
             return _error(
                 _(
                     "The Punches Still Conflict, Resolve Them Before Sending The Request."
@@ -366,7 +373,13 @@ class PunchFixRequestDetailView(APIView):
         if action == "approve":
             sent = request.data.get("ops")
             try:
-                ok, text = core._approve(request, fix, sent if sent else None, note)
+                ok, text = core._approve(
+                    request,
+                    fix,
+                    sent if sent else None,
+                    note,
+                    request.data.get("version"),
+                )
             except PermissionError:
                 return _error(
                     _("Only A Manager Or Admin Can Answer This Request."), 403
@@ -409,6 +422,8 @@ class PunchFixBulkApproveView(APIView):
             ids = [int(i) for i in (request.data.get("ids") or [])]
         except (ValueError, TypeError):
             return _error(_("The Selection Could Not Be Read."))
+        versions = request.data.get("versions")
+        versions = versions if isinstance(versions, dict) else {}
         done, left = [], []
         for fix in (
             core.requests_visible_to(request)
@@ -418,7 +433,7 @@ class PunchFixBulkApproveView(APIView):
             try:
                 ok = (
                     core.can_review(request.user, fix.employee_id)
-                    and core._approve(request, fix)[0]
+                    and core._approve(request, fix, seen=versions.get(str(fix.pk)))[0]
                 )
             except (ValueError, KeyError, TypeError, PermissionError):
                 ok = False

@@ -644,11 +644,21 @@ function punchFixSend(url, data) {
     });
 }
 
+// The version of a request as the list shows it: one changed since is not approved unseen.
+function punchFixVersions(ids) {
+    var found = {};
+    ids.forEach(function (id) {
+        var row = document.querySelector('[data-fix-id="' + parseInt(id, 10) + '"]');
+        if (row) found[id] = row.getAttribute("data-fix-version");
+    });
+    return found;
+}
+
 function punchFixAnswer(id, action) {
     var url = "/attendance/punch-fix-review/" + id + "/";
     if (action === "approve") {
         punchFixDialog({ title: punchFixText.fixApproveTitle, text: punchFixText.fixApproveText, confirm: punchFixText.fixApprove, cancel: i18nMessages.cancel }).then(function (r) {
-            if (r.isConfirmed) punchFixSend(url, { action: "approve" });
+            if (r.isConfirmed) punchFixSend(url, { action: "approve", version: punchFixVersions([id])[id] || "" });
         });
         return;
     }
@@ -666,6 +676,6 @@ function punchFixBulk() {
         return;
     }
     punchFixDialog({ title: punchFixText.fixBulkTitle, text: punchFixText.fixBulkText, confirm: punchFixText.fixApprove, cancel: i18nMessages.cancel }).then(function (r) {
-        if (r.isConfirmed) punchFixSend("/attendance/punch-fix-bulk/", { ids: JSON.stringify(ids) });
+        if (r.isConfirmed) punchFixSend("/attendance/punch-fix-bulk/", { ids: JSON.stringify(ids), versions: JSON.stringify(punchFixVersions(ids)) });
     });
 }

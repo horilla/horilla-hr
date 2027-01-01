@@ -200,6 +200,7 @@ def bulk_resolve(request):
             step_index=4,
             locked=True,
             undone=True,
+            total=restored,
             restored=restored,
             skipped=skipped,
         )

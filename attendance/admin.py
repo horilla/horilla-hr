@@ -45,8 +45,8 @@ admin.site.register(AttendanceActivity)
 
 
 @admin.register(PunchLog)
-class PunchLogAdmin(admin.ModelAdmin):
-    """Shows archived punches too, and can bring them back."""
+class PunchLogAdmin(DecisionAdmin):
+    """Shows archived punches too, and can bring them back; the own punches are for somebody else."""
 
     list_display = (
         "employee_id",
@@ -62,10 +62,11 @@ class PunchLogAdmin(admin.ModelAdmin):
     def get_queryset(self, request):
         return PunchLog.with_archived.all()
 
-    @admin.action(description="Restore Archived Punches")
+    @admin.action(description="Restore Archived Punches", permissions=["change"])
     def restore_punches(self, request, queryset):
         for punch in queryset.filter(archived_at__isnull=False):
-            punch.restore()
+            if self.has_change_permission(request, punch):
+                punch.restore()
 
 
 admin.site.register(AttendanceLateComeEarlyOut)
