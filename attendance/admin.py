@@ -67,6 +67,7 @@ class PunchLogAdmin(admin.ModelAdmin):
         for punch in queryset.filter(archived_at__isnull=False):
             punch.restore()
 
+
 admin.site.register(AttendanceLateComeEarlyOut)
 admin.site.register(AttendanceValidationCondition)
 admin.site.register(GraceTime)

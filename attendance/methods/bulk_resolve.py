@@ -7,6 +7,7 @@ A day is never changed on a guess alone: a check in that may still be running is
 is applied, against the punches it was planned from.
 """
 
+import contextvars
 import hashlib
 import json
 import math
@@ -18,6 +19,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
+from attendance.methods import decisions
 from attendance.methods.punch_fix_summary import (
     FORMAT,
     day_punches,
@@ -34,6 +36,7 @@ from attendance.models import (
     PunchChange,
     PunchLog,
 )
+from horilla.company_scope import holds_permission_on
 
 DUPLICATE, DIRECTION, MISSED_OUT, MISSED_IN, COMPLEX, LIVE, WAITING, CLEAN = (
     "duplicate",
@@ -1089,6 +1092,7 @@ def apply_row(request, attendance, row, options, token):
     employee, day = attendance.employee_id, attendance.attendance_date
     was_locked = bool(attendance.punch_locked)
     with transaction.atomic():
+        decisions.regularise(request.user, employee)
         if row["ops"]:
             _apply_punch_batch(request, employee, row["ops"], trusted=True, batch=token)
             start = timezone.make_aware(
@@ -1153,9 +1157,9 @@ def run(
             skipped.append((who, day, _("The Punches Changed Since The Preview")))
         elif not row["ok"]:
             skipped.append((who, day, row["reason"] or _("Nothing To Do")))
-        elif any(
-            op["op"] == "delete" for op in row["ops"]
-        ) and not request.user.has_perm("attendance.delete_punchlog"):
+        elif any(op["op"] == "delete" for op in row["ops"]) and not holds_permission_on(
+            request.user, "attendance.delete_punchlog", who
+        ):
             skipped.append((who, day, _("You May Not Remove Punches")))
         else:
             try:
@@ -1232,11 +1236,13 @@ def _work(token, user_pk, ids, chosen, prints, options, edits=None):
 
 def start(user, ids, chosen, prints, options, edits=None):
     """Begin a run on the chosen rows and return its token; poll the run's row for how far it has got."""
-    import threading
-
     token = uuid.uuid4().hex
     PunchBulkRun.objects.create(
-        token=token, options=options.carry(), state="running", total=len(chosen)
+        token=token,
+        options=options.carry(),
+        state="running",
+        total=len(chosen),
+        created_by=user,
     )
     args = (
         token,
@@ -1248,25 +1254,38 @@ def start(user, ids, chosen, prints, options, edits=None):
         dict(edits or {}),
     )
     if BACKGROUND:
-        threading.Thread(target=_work, args=args, daemon=True).start()
+        # with the companies of this request, which decide what a role allows
+        threading.Thread(
+            target=contextvars.copy_context().run, args=(_work, *args), daemon=True
+        ).start()
     else:
         _work(*args)
     return token
 
 
+def run_of(user, token):
+    """A run of ``user`` by its token, or None; a superuser may look at every run."""
+    runs = PunchBulkRun.objects.filter(token=token)
+    return (runs if user.is_superuser else runs.filter(created_by=user)).first()
+
+
 def undo(request, token):
     """Put a run back: its punch edits reversed, the summary statuses restored. Returns (restored, skipped)."""
     from attendance.methods.punch_pairing import pair_employee
+    from attendance.views.punch_fix import can_review
     from employee.models import Employee
 
-    run_row = PunchBulkRun.objects.filter(token=token, undone=False).first()
-    if run_row is None:
+    run_row = run_of(request.user, token)
+    if run_row is None or run_row.undone:
         return 0, [(None, None, _("This Run Was Already Undone Or Is Gone"))]
     restored, skipped = 0, []
     for item in run_row.rows:
         employee = Employee.objects.filter(pk=item["employee"]).first()
         day = datetime.strptime(item["day"], "%Y-%m-%d").date()
         if employee is None:
+            continue
+        if not can_review(request.user, employee):
+            skipped.append((employee, day, _("Not Your Team")))
             continue
         changes = list(
             PunchChange.objects.filter(employee_id=employee, batch=token).order_by(

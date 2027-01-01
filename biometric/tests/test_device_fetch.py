@@ -3,7 +3,7 @@
 from datetime import datetime, time
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from zk.attendance import Attendance as DevicePunch
 
 from attendance.models import Attendance, AttendanceActivity, PunchLog
@@ -81,9 +81,13 @@ class FetchBase(TestCase):
 
     def setUp(self):
         freeze(self, at(MON, 22))
-        patcher = mock.patch("biometric.views.ZK", FakeDevice)
+        patcher = mock.patch("biometric.connections.ZK", FakeDevice)
         patcher.start()
         self.addCleanup(patcher.stop)
+        # the punches of these tests have a fixed date, which gets older every day
+        days = override_settings(BIOMETRIC_PUNCH_MAX_DAYS=36500)
+        days.enable()
+        self.addCleanup(days.disable)
 
     def fetch(self, entry_taps=(), exit_taps=()):
         """One fetch of both devices; a device answers with its own list of taps."""
@@ -93,7 +97,7 @@ class FetchBase(TestCase):
             def __init__(self, ip, *args, **kwargs):
                 self.punches = taps[ip]
 
-        with mock.patch("biometric.views.ZK", Device):
+        with mock.patch("biometric.connections.ZK", Device):
             return zk_biometric_attendance_logs(
                 list(BiometricDevices.objects.order_by("name"))
             )
@@ -205,7 +209,7 @@ class LastFetchTests(FetchBase):
             def connect(self):
                 raise OSError("unreachable")
 
-        with mock.patch("biometric.views.ZK", Down):
+        with mock.patch("biometric.connections.ZK", Down):
             _read, error = zk_biometric_attendance_logs([self.entry])
         self.assertIn("unreachable", error)
         self.entry.refresh_from_db()
@@ -281,8 +285,8 @@ class ReviewBeforeKeepingTests(FetchBase):
         class Device(FakeDevice):
             punches = taps
 
-        with mock.patch("biometric.views.ZK", Device):
-            return self.client.get(self.url, HTTP_HX_REQUEST="true")
+        with mock.patch("biometric.connections.ZK", Device):
+            return self.client.post(self.url, HTTP_HX_REQUEST="true")
 
     def test_the_first_answer_is_a_summary_and_nothing_is_kept(self):
         page = self.start([tap("11", MON, 9, 0)])
@@ -349,7 +353,7 @@ class ReviewBeforeKeepingTests(FetchBase):
             def connect(self):
                 raise OSError("timed out")
 
-        with mock.patch("biometric.views.ZK", Down):
-            page = self.client.get(self.url, HTTP_HX_REQUEST="true")
+        with mock.patch("biometric.connections.ZK", Down):
+            page = self.client.post(self.url, HTTP_HX_REQUEST="true")
         self.assertContains(page, "Connection Unsuccessful")
         self.assertNotContains(page, "Review Before Keeping The Logs")

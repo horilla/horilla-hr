@@ -2654,9 +2654,11 @@ def etimeoffice_biometric_attendance_logs(device):
         emp.user_id: emp for emp in BiometricEmployees.objects.filter(device_id=device)
     }
 
-    for log in reversed(punch_data):
+    # Oldest first, because the punch before decides whether one is a check in or out.
+    dated = [log for log in punch_data if isinstance(log.get("PunchDate"), datetime)]
+    for log in sorted(dated, key=lambda log: log["PunchDate"]):
         user_id = log.get("Empcode")
-        if not user_id or not isinstance(log.get("PunchDate"), datetime):
+        if not user_id:
             continue
         when = log["PunchDate"].astimezone(django_timezone.get_default_timezone())
         if not is_possible(device, user_id, when, since):

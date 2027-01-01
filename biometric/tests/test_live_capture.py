@@ -78,8 +78,9 @@ class OtherDeviceFetchTests(FetchBase):
                 for t in clock_times
             ]
         }
-        with mock.patch("biometric.views.CrossChexCloudAPI") as api:
-            api.return_value.get_attendance_records.return_value = rows
+        with mock.patch("biometric.views.anviz_client") as client:
+            client.return_value.get_token.return_value = ("t", None)
+            client.return_value.get_attendance_records.return_value = rows
             return anviz_biometric_attendance_logs(device)
 
     def test_the_same_punch_fetched_twice_is_kept_once(self):

@@ -12,8 +12,8 @@ from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods
 
 from attendance.methods import bulk_resolve as engine
-from attendance.methods.utils import is_reportingmanger
-from attendance.models import Attendance, PunchBulkRun
+from attendance.models import Attendance
+from attendance.views.punch_fix import can_review
 from base.methods import parse_id_list
 from horilla.decorators import login_required, manager_can_enter
 
@@ -98,11 +98,7 @@ def _rows(request, ids):
             refused.append((attendance, _("The Employee Is Not Active")))
         elif attendance.employee_id_id == me.pk and not request.user.is_superuser:
             refused.append((attendance, _("Your Own Attendance")))
-        elif not (
-            request.user.is_superuser
-            or request.user.has_perm("attendance.change_attendance")
-            or is_reportingmanger(request, attendance)
-        ):
+        elif not can_review(request.user, attendance.employee_id):
             refused.append((attendance, _("Not Your Team")))
         elif (
             attendance.attendance_validated
@@ -209,7 +205,7 @@ def bulk_resolve(request):
         )
         return render(request, "cbv/attendances/bulk_resolve.html", context)
     if step == "progress":
-        run = PunchBulkRun.objects.filter(token=request.POST.get("token", "")).first()
+        run = engine.run_of(request.user, request.POST.get("token", ""))
         if run is None:
             return render(
                 request,
@@ -484,7 +480,7 @@ def bulk_resolve(request):
         token = engine.start(
             request.user, [a.pk for a in allowed], chosen, prints, options, edits
         )
-        context.update(_run_context(PunchBulkRun.objects.get(token=token)))
+        context.update(_run_context(engine.run_of(request.user, token)))
     shown = {
         "review": {"dup_minutes", "buffer_hours", "use_touched"}
         | {f"use_{case}" for case in engine.CASES},

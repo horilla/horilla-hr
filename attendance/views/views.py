@@ -19,6 +19,7 @@ from horilla.company_scope import (
     holds_permission_on,
     may_write_record,
     rows_or_own,
+    rows_with_permission,
 )
 from horilla.date_range import chart_period, clamp_date_range
 from horilla.error_sheets import keep_error_sheet
@@ -26,6 +27,7 @@ from horilla.error_text import error_text
 from horilla.export_safety import safe_frame
 from horilla.http.response import HorillaRedirect, with_bulk_result
 from horilla.methods import handle_no_permission
+from horilla.own_request import without_own
 from horilla.posted_ids import posted_ids
 from horilla.upload_limits import UploadRefused, read_sheet
 
@@ -118,6 +120,7 @@ from attendance.models import (
 )
 from attendance.views.handle_attendance_errors import handle_attendance_errors
 from attendance.views.process_attendance_data import process_attendance_data
+from attendance.views.punch_fix import can_review
 from base.forms import AttendanceAllowedIPForm, TrackLateComeEarlyOutForm
 from base.methods import (
     choosesubordinates,
@@ -1070,7 +1073,12 @@ def punch_log_bulk_delete(request):
     if not ids:
         messages.warning(request, _("No Punch Logs Selected For Deletion."))
     else:
-        count = PunchLog.archive_many(PunchLog.objects.filter(id__in=ids), request.user)
+        punches = rows_with_permission(
+            request.user,
+            PunchLog.objects.filter(id__in=ids),
+            "attendance.delete_punchlog",
+        )
+        count = PunchLog.archive_many(without_own(request.user, punches), request.user)
         messages.success(
             request, _("{count} Punch Logs Deleted Successfully.").format(count=count)
         )
@@ -1182,16 +1190,8 @@ def _day_ribbon(employee, end, current, link=None, count=None):
 def attendance_regularize_days(request, employee_pk):
     """The day ribbon of one employee ending at ``end``: the editor pages through older and newer dates with it."""
     employee = get_object_or_404(Employee, pk=employee_pk)
-    if not request.user.is_superuser:
-        if employee.pk == request.user.employee_get.pk:
-            return HttpResponse(status=403)
-        if not request.user.has_perm("attendance.change_attendance"):
-            work_info = getattr(employee, "employee_work_info", None)
-            if (
-                getattr(work_info, "reporting_manager_id_id", None)
-                != request.user.employee_get.pk
-            ):
-                return HttpResponse(status=403)
+    if not can_review(request.user, employee):
+        return HttpResponse(status=403)
     try:
         end = datetime.strptime(request.GET.get("end", ""), "%Y-%m-%d").date()
         current = datetime.strptime(request.GET.get("current", ""), "%Y-%m-%d").date()
@@ -1473,7 +1473,9 @@ def _punch_timeline(
     )  # the same punches Bulk Resolve, the details and the request figures read
     from attendance.methods.shift_window import window_anchors, window_layout
 
-    can_delete = request.user.has_perm("attendance.delete_punchlog")
+    can_delete = holds_permission_on(
+        request.user, "attendance.delete_punchlog", employee
+    )
     shown = [p.punch_time for p in punches] + [
         django_timezone.make_aware(datetime.combine(day, datetime.min.time())),
         django_timezone.make_aware(
@@ -1576,7 +1578,7 @@ def _punch_timeline(
         "can_add": attendance is not None
         or request_mode
         or reviewer
-        or request.user.has_perm("attendance.add_punchlog"),
+        or holds_permission_on(request.user, "attendance.add_punchlog", employee),
         "fix_url": reverse("punch-fix-request")
         + f"?employee={employee.pk}",  # where the edits of a locked day are sent as a request
         "validate": (
@@ -1664,7 +1666,9 @@ def _apply_punch_batch(
                     continue
                 if not (
                     approved
-                    or request.user.has_perm("attendance.delete_punchlog")
+                    or holds_permission_on(
+                        request.user, "attendance.delete_punchlog", employee
+                    )
                     or punch.source == "import"
                 ):
                     raise PermissionError
@@ -1709,7 +1713,12 @@ def _apply_punch_batch(
             if code not in (PunchLog.IN, PunchLog.OUT):
                 raise ValueError
             if kind == "add":
-                if not (trusted or request.user.has_perm("attendance.add_punchlog")):
+                if not (
+                    trusted
+                    or holds_permission_on(
+                        request.user, "attendance.add_punchlog", employee
+                    )
+                ):
                     raise PermissionError
                 made = PunchLog.record(employee, when, code, source="import")
                 PunchChange.note(
@@ -1765,8 +1774,24 @@ def punch_log_resolve(request, pk):
     employee = punch.employee_id
     day = django_timezone.localtime(punch.punch_time).date()
     focus = punch.pk
+    if decisions.own_record(request.user, employee) or not holds_permission_on(
+        request.user, "attendance.change_punchlog", employee
+    ):
+        # the own punches are corrected through a request that somebody else answers
+        messages.error(
+            request,
+            (
+                _("Send A Fix Request To Correct Your Own Punches.")
+                if decisions.own_record(request.user, employee)
+                else _("You don't have permission to change these punches.")
+            ),
+        )
+        return HttpResponse(
+            "<script>$('#genericModal').removeClass('oh-modal--show'); $('#reloadMessagesButton').click();</script>"
+        )
     if request.method == "GET":
         return _punch_timeline(request, employee, day, focus)
+    decisions.regularise(request.user, employee)
 
     try:
         focus = int(request.POST.get("focus") or focus)
@@ -1807,7 +1832,7 @@ def punch_log_resolve(request, pk):
     if action == "delete":
         # a punch added by hand (source Import) can be taken back by anyone who may edit punches
         if not (
-            request.user.has_perm("attendance.delete_punchlog")
+            holds_permission_on(request.user, "attendance.delete_punchlog", employee)
             or punch.source == "import"
         ):
             return HttpResponse(status=403)
@@ -1820,7 +1845,7 @@ def punch_log_resolve(request, pk):
             row.delete()
         text = _("Punch Removed.")
     elif action == "add":
-        if not request.user.has_perm("attendance.add_punchlog"):
+        if not holds_permission_on(request.user, "attendance.add_punchlog", employee):
             return HttpResponse(status=403)
         try:
             code = int(request.POST.get("punch_code"))
@@ -1892,16 +1917,10 @@ def attendance_regularize(request, pk):
     attendance = get_object_or_404(Attendance, pk=pk)
     employee = attendance.employee_id
     refused = None
-    if not request.user.is_superuser:
-        if employee.pk == request.user.employee_get.pk:
-            refused = _("You cannot validate your own attendance.")
-        elif not request.user.has_perm("attendance.change_attendance"):
-            work_info = getattr(employee, "employee_work_info", None)
-            if (
-                getattr(work_info, "reporting_manager_id_id", None)
-                != request.user.employee_get.pk
-            ):
-                refused = _("You don't have permission to validate this attendance.")
+    if decisions.own_record(request.user, employee):
+        refused = _("You cannot validate your own attendance.")
+    elif not can_review(request.user, employee):
+        refused = _("You don't have permission to validate this attendance.")
     if refused:
         messages.error(request, refused)
         return HttpResponse(
@@ -1933,8 +1952,9 @@ def attendance_regularize(request, pk):
                 request, _("The Punches Still Conflict, Resolve Them Before Saving.")
             )
             return _punch_timeline(request, employee, day, 0, attendance=attendance)
+        decisions.regularise(request.user, employee)
         applied = _apply_punch_batch(request, employee, ops, trusted=True)
-    except PermissionError:
+    except (PermissionError, decisions.Refused):
         return HttpResponse(status=403)
     except (ValueError, KeyError, TypeError):
         messages.error(request, _("Enter A Valid Punch And Time."))

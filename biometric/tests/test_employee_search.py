@@ -64,10 +64,9 @@ class DeviceEmployeeSearchTests(LegacyBase):
         session["selected_company"] = str(self.acme.pk)
         session.save()
         FakeZK.read.reset_mock()
-        for target in ("biometric.views.ZK", "biometric.cbv.biometric.ZK"):
-            patch = mock.patch(target, FakeZK)
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch("biometric.connections.ZK", FakeZK)
+        patch.start()
+        self.addCleanup(patch.stop)
         BiometricAttendance.objects.update_or_create(
             company_id=self.acme, defaults={"is_installed": True}
         )
@@ -175,7 +174,7 @@ class DeviceEmployeeSearchTests(LegacyBase):
         self.assertContains(response, 'removeClass("oh-modal--show")')
         self.assertEqual(mine.count(), 2)
 
-        self.client.get(f"/biometric/delete-biometric-user/2/{self.device.pk}/")
+        self.client.post(f"/biometric/delete-biometric-user/2/{self.device.pk}/")
         self.assertEqual(mine.count(), 2)
 
         new = make_employee(
@@ -184,7 +183,7 @@ class DeviceEmployeeSearchTests(LegacyBase):
         self.client.post(add, {"employee_ids": [new.pk]}, HTTP_HX_REQUEST="true")
         created = mine.get(employee_id=new)
         self.assertTrue(created.added_from_horilla)
-        self.client.get(
+        self.client.post(
             f"/biometric/delete-biometric-user/{created.uid}/{self.device.pk}/"
         )
         self.assertEqual(mine.count(), 2)

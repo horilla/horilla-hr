@@ -22,9 +22,7 @@ STILL_WAITING = _(
 ALREADY_VALIDATED = _("This attendance is already validated.")
 ALREADY_APPROVED = _("This overtime is already approved.")
 STILL_OPEN = _("Check-Out Is Missing, Validate The Attendance After It Is Paired.")
-CONFLICT = _(
-    "This Attendance Has Conflicting Punches, Resolve Them Before Validating."
-)
+CONFLICT = _("This Attendance Has Conflicting Punches, Resolve Them Before Validating.")
 OWN_ACCOUNT = _("You cannot change your own hour account.")
 OWN_DAY = _("You cannot decide on the status or the hours of your own days.")
 DATE_TAKEN = _("Attendance for this employee on the current date already exists.")

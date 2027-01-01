@@ -730,7 +730,9 @@ def clock_out(request):
             )
             pair_after(request, employee, punch)
         employee.refresh_from_db()
-        return render(request, "attendance/components/in_out_component.html", {"run": 1})
+        return render(
+            request, "attendance/components/in_out_component.html", {"run": 1}
+        )
     date_today = date.today()
     if request.__dict__.get("date"):
         date_today = request.date

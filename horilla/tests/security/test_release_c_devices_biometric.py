@@ -1,16 +1,17 @@
 """Attendance devices: where the server connects to, and which punches it saves."""
 
 import datetime
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
-from django.conf import settings
+from django.contrib.messages import get_messages
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from attendance.models import AttendanceActivity
-from biometric import connections, punches, views
+from attendance.models import Attendance, AttendanceActivity, PunchLog
+from biometric import connections, health, live_worker, punches, views
 from biometric.connections import DeviceConnectionError
 from biometric.cosec import COSECBiometric
 from biometric.dahua import DahuaAPI
@@ -216,6 +217,11 @@ class DeviceCase(SecurityProofCase):
         punches._reported.clear()
         for patch in (
             mock.patch("biometric.connections._is_this_server", return_value=False),
+            # the processes that read scheduled and live devices are not started here
+            mock.patch("biometric.live_worker._spawn"),
+            mock.patch("biometric.views.ensure_scheduler"),
+            # the job runs in the transaction of the test
+            mock.patch("biometric.fetch_scheduler.close_old_connections"),
             mock.patch("biometric.connections.ZK"),
         ):
             started = patch.start()
@@ -251,11 +257,12 @@ class DeviceCase(SecurityProofCase):
         )
 
     def times(self, employee):
+        """The punches that were saved for an employee."""
         return sorted(
             timezone.localtime(value).replace(microsecond=0)
-            for value in AttendanceActivity.objects.filter(
-                employee_id=employee
-            ).values_list("in_datetime", flat=True)
+            for value in PunchLog.objects.filter(employee_id=employee).values_list(
+                "punch_time", flat=True
+            )
         )
 
     # one line of the list of each type of device, at the time ``when``
@@ -329,7 +336,9 @@ KINDS = ("zk", "anviz", "cosec", "dahua", "etimeoffice")
 
 class PunchTimeTests(DeviceCase):
     def ready(self, kind, **values):
+        PunchLog.objects.all().delete()
         AttendanceActivity.objects.all().delete()
+        Attendance.objects.all().delete()
         BiometricDevices.objects.all().delete()
         Employee.objects.filter(pk=self.colleague.pk).update(badge_id="1000")
         device = self.new_device(kind, **values)
@@ -410,11 +419,34 @@ class PunchTimeTests(DeviceCase):
 
     def test_one_failing_punch_does_not_stop_the_others(self):
         device, fetch = self.ready("dahua")
-        with mock.patch(
-            "biometric.punches.clock_in", side_effect=[ValueError("x"), None]
-        ) as clock_in, self.assertLogs("biometric.punches", "ERROR"):
+        keep = PunchLog.record_batch
+        with mock.patch.object(
+            PunchLog, "record_batch", side_effect=[ValueError("x"), mock.DEFAULT]
+        ) as record, self.assertLogs("biometric.punches", "ERROR"):
+            record.return_value = []
             fetch(device, self.now - datetime.timedelta(minutes=2), self.now)
-        self.assertEqual(clock_in.call_count, 2)
+        self.assertEqual(record.call_count, 2)
+        self.assertEqual(PunchLog.record_batch, keep)
+
+    def test_a_device_without_directions_alternates_within_one_fetch(self):
+        """Check in and check out read together are not both a check in."""
+        for kind in ("dahua", "etimeoffice", "anviz"):
+            with self.subTest(type=kind):
+                device, fetch = self.ready(kind, device_direction="alternate")
+                hours = [self.now - datetime.timedelta(hours=h) for h in (3, 2, 1)]
+                fetch(device, *hours)
+                codes = PunchLog.objects.filter(employee_id=self.colleague)
+                self.assertEqual(
+                    list(
+                        codes.order_by("punch_time").values_list(
+                            "punch_code", flat=True
+                        )
+                    ),
+                    [PunchLog.IN, PunchLog.OUT, PunchLog.IN],
+                )
+                # a second tap within a minute is the same punch again
+                fetch(device, hours[-1] + datetime.timedelta(seconds=30))
+                self.assertEqual(codes.count(), 3)
 
 
 class PunchPersonTests(DeviceCase):
@@ -441,11 +473,6 @@ class PunchPersonTests(DeviceCase):
 
 
 class ScheduleAndLiveTests(DeviceCase):
-    def tearDown(self):
-        for key in list(settings.BIO_DEVICE_THREADS):
-            views.stop_live_capture(key)
-        super().tearDown()
-
     def post(self, name, device, **data):
         return self.client_as("superuser").post(
             reverse(name, args=[device.pk]), data, HTTP_HX_REQUEST="true"
@@ -469,7 +496,6 @@ class ScheduleAndLiveTests(DeviceCase):
 
     def test_the_poll_job_reads_a_scheduled_device(self):
         device = self.new_device("dahua", is_scheduler=True, scheduler_duration="00:30")
-        views._biometric_last_run.clear()
         handler = mock.Mock()
         with mock.patch.dict(views._BIOMETRIC_SCHEDULERS, {"dahua": handler}):
             views.poll_biometric_devices()
@@ -493,40 +519,107 @@ class ScheduleAndLiveTests(DeviceCase):
             HTTP_HX_REQUEST="true",
         )
 
-    def test_a_device_has_one_live_thread_and_it_ends(self):
-        with mock.patch("threading.Thread.start"), mock.patch(
+    def test_live_capture_is_switched_in_the_row_of_the_device(self):
+        """The worker process follows the row; the web server holds no thread."""
+        before = threading.active_count()
+        with mock.patch(
             "biometric.cosec.COSECBiometric.basic_config", return_value={"app": "1"}
-        ):
+        ), mock.patch.object(live_worker, "host_alive", return_value=False):
             for kind in ("zk", "cosec"):
                 with self.subTest(type=kind):
-                    device = self.new_device(kind)
+                    device = self.new_device(kind, is_scheduler=True)
+                    live_worker._spawn.reset_mock()
                     self.live(device)
-                    first = settings.BIO_DEVICE_THREADS[device.pk]
-                    self.assertTrue(first.is_wanted())
                     self.live(device)
-                    second = settings.BIO_DEVICE_THREADS[device.pk]
-                    self.assertIsNot(first, second)
-                    self.assertFalse(first.is_wanted())
+                    device.refresh_from_db()
+                    self.assertTrue(device.is_live)
+                    self.assertFalse(device.is_scheduler)
+                    self.assertEqual(live_worker._spawn.call_count, 1)
                     self.live(device, on=False)
-                    self.assertFalse(second.is_wanted())
-                    self.assertNotIn(device.pk, settings.BIO_DEVICE_THREADS)
+                    device.refresh_from_db()
+                    self.assertFalse(device.is_live)
+        self.assertEqual(threading.active_count(), before)
 
-    def test_a_live_thread_ends_when_the_switch_is_turned_off_elsewhere(self):
-        device = self.new_device("zk", is_live=True)
-        thread = views.ZKBioAttendance(device.pk)
-        self.assertTrue(thread.is_wanted())
-        BiometricDevices.objects.filter(pk=device.pk).update(is_live=False)
-        self.assertTrue(thread.is_wanted())  # not asked at every turn
-        thread._checked -= thread.CHECK_SECONDS
-        self.assertFalse(thread.is_wanted())
-
-    def test_a_device_that_never_answered_ends_the_live_thread(self):
-        device = self.new_device("zk", is_live=True)
-        self.zk.return_value.connect.side_effect = OSError("no route")
-        with mock.patch("biometric.views.connection.close"):
-            views.ZKBioAttendance(device.pk).run()
+    def test_live_capture_of_a_refused_address_is_told_and_not_started(self):
+        device = self.new_device("zk", machine_ip="127.0.0.1")
+        answer = self.live(device)
+        told = [str(message) for message in get_messages(answer.wsgi_request)]
+        self.assertIn("BIOMETRIC_ALLOWED_HOSTS", " ".join(told))
         device.refresh_from_db()
         self.assertFalse(device.is_live)
+        self.assertEqual((live_worker._spawn.call_count, self.zk.call_count), (0, 0))
+
+    def test_the_worker_connects_to_no_refused_address(self):
+        """The address of a live device can be changed after it was switched on."""
+        device = self.new_device("zk", machine_ip="127.0.0.1", is_live=True)
+        stop = mock.Mock()
+        stop.is_set.side_effect = [False, True]
+        with self.assertLogs("biometric.live_worker", "WARNING"):
+            live_worker._run_zk(device.pk, stop)
+        device.refresh_from_db()
+        self.assertEqual(self.zk.call_count, 0)
+        self.assertEqual(device.live_state, "reconnecting")
+
+    def test_the_health_check_connects_to_no_refused_address(self):
+        device = self.new_device("zk", machine_ip="127.0.0.1")
+        with mock.patch("biometric.health.socket.create_connection") as connect:
+            found = health.devices_health([device], refresh=True)
+            self.assertEqual(connect.call_count, 0)
+            device.machine_ip = "10.0.0.5"
+            health.devices_health([device], refresh=True)
+            self.assertEqual(connect.call_args.args[0], ("10.0.0.5", 80))
+        self.assertEqual(found[str(device.pk)]["status"], "offline")
+
+    def host(self, change):
+        """One run of the worker process; ``change`` happens after its first look."""
+        started, turns = [], []
+
+        def listen(device_id, stop):
+            started.append((device_id, stop))
+            stop.wait(5)
+
+        def sleep(_seconds):
+            turns.append(1)
+            if len(turns) == 1:
+                change()
+            elif len(turns) > 3:
+                raise KeyboardInterrupt
+            else:
+                for thread in threading.enumerate():
+                    if thread.name.startswith("live-") and started[0][1].is_set():
+                        thread.join(0.2)
+
+        with mock.patch.object(live_worker, "_listen", listen), mock.patch.object(
+            live_worker.time, "sleep", sleep
+        ), mock.patch.object(
+            live_worker, "BEAT", f"{live_worker.BEAT}.{self.id()}"
+        ), mock.patch.object(
+            live_worker, "close_old_connections"
+        ):
+            with self.assertRaises(KeyboardInterrupt):
+                live_worker.run_host()
+        return started
+
+    def test_listening_ends_with_the_switch_the_type_or_the_device(self):
+        for change in ("switch", "type", "delete"):
+            device = self.new_device("zk", is_live=True)
+            rows = BiometricDevices.objects.filter(pk=device.pk)
+            with self.subTest(change=change):
+                started = self.host(
+                    {
+                        "switch": lambda: rows.update(is_live=False),
+                        "type": lambda: rows.update(machine_type="dahua"),
+                        "delete": rows.delete,
+                    }[change]
+                )
+                self.assertEqual([pk for pk, _stop in started], [device.pk])
+                self.assertTrue(started[0][1].is_set())
+
+    def test_listening_starts_again_at_a_new_address(self):
+        device = self.new_device("zk", is_live=True)
+        rows = BiometricDevices.objects.filter(pk=device.pk)
+        started = self.host(lambda: rows.update(machine_ip="10.0.0.6"))
+        self.assertEqual([pk for pk, _stop in started], [device.pk] * 2)
 
     def test_a_name_that_is_not_known_is_not_given_to_the_library(self):
         device = self.new_device("zk", machine_ip="door.example")
@@ -548,10 +641,10 @@ class ScheduleAndLiveTests(DeviceCase):
             views.zk_biometric_attendance_logs(device)
         self.assertIn("255", logs.output[0])
 
-    def test_the_live_thread_saves_possible_punches_of_its_device(self):
+    def test_the_worker_saves_possible_punches_of_its_device(self):
         device = self.new_device("zk", is_live=True)
         self.link(device, self.colleague)
-        thread = views.ZKBioAttendance(device.pk)
+        stop = threading.Event()
 
         def punch(when):
             return SimpleNamespace(
@@ -562,26 +655,23 @@ class ScheduleAndLiveTests(DeviceCase):
             yield None
             yield punch(self.now + datetime.timedelta(days=30))
             yield punch(self.now)
-            thread.stop()
+            stop.set()
             yield None
 
-        lost = mock.Mock()
-        lost.live_capture.side_effect = ConnectionResetError
-        # The device answers again after two attempts; one punch was made meanwhile.
+        # The device answers again after an attempt; one punch was made meanwhile.
         missed = self.now - datetime.timedelta(minutes=30)
         read = mock.Mock()
         read.get_attendance.return_value = [punch(missed)]
         good = mock.Mock()
         good.live_capture.side_effect = capture
-        self.zk.return_value.connect.side_effect = [lost, OSError(), read, good]
-        with mock.patch.object(views.LiveCapture, "RETRY_SECONDS", 0), mock.patch(
-            "biometric.views.connection.close"
-        ):
-            thread.run()
-        self.assertIn(missed, self.times(self.colleague))
-        self.assertEqual(self.zk.return_value.connect.call_count, 4)
+        self.zk.return_value.connect.side_effect = [OSError(), good, read]
+        with mock.patch.object(stop, "wait", side_effect=lambda _s: stop.is_set()):
+            live_worker._run_zk(device.pk, stop)
+        self.assertEqual(self.times(self.colleague), [missed, self.now])
         self.assertTrue(good.disconnect.called)
         self.assertTrue(good.end_live_capture)
+        device.refresh_from_db()
+        self.assertEqual((device.live_punches, device.live_restarts), (1, 1))
 
     def test_the_pages_tell_why_a_connection_was_not_made(self):
         for kind in ("zk", "cosec", "dahua"):
@@ -616,16 +706,6 @@ class DeviceTypeTests(DeviceCase):
                 fetch.reset_mock()
                 job(self.new_device(kind).pk)  # not scheduled
                 self.assertEqual(fetch.call_count, 0)
-
-    def test_a_live_thread_ends_with_the_type_or_the_device(self):
-        for change in ("type", "delete"):
-            device = self.new_device("cosec", is_live=True)
-            thread = views.COSECBioAttendanceThread(device.pk)
-            self.assertTrue(thread.is_wanted())
-            rows = BiometricDevices.objects.filter(pk=device.pk)
-            rows.update(machine_type="dahua") if change == "type" else rows.delete()
-            thread._checked = None
-            self.assertFalse(thread.is_wanted(), change)
 
 
 class DeviceFormTests(DeviceCase):

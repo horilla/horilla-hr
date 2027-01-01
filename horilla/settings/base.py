@@ -752,7 +752,6 @@ HORILLA_TIME_FORMATS = {
     "HH:mm:ss.SSSSSS": "%H:%M:%S.%f",  # 24-hour format with seconds and microseconds
 }
 
-BIO_DEVICE_THREADS = {}
 
 APP_URLS = [
     "base.urls",

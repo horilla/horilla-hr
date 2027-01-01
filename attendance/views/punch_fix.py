@@ -24,7 +24,14 @@ from django.views.decorators.http import require_http_methods
 from attendance.methods.punch_fix_summary import summarize
 from attendance.models import Attendance, PunchFixRequest, PunchLog
 from base.methods import filtersubordinates
+from horilla.company_scope import (
+    holds_permission_on,
+    joined_rows,
+    rows_or_own,
+    rows_with_permission,
+)
 from horilla.decorators import login_required
+from horilla.own_request import OWN_REQUEST, decide
 from notifications.signals import notify
 
 MAX_CHANGES = 60
@@ -33,13 +40,16 @@ CLOSE = "<script>$('#genericModal').removeClass('oh-modal--show'); $('.reload-re
 
 
 def can_review(user, employee):
-    """Admins (and superusers) review anyone's request; a manager their own team's; nobody their own."""
+    """
+    Who may settle the punches of ``employee``: whoever may change attendance in the company of the employee, and
+    the reporting manager; nobody their own. A superuser may, and a decision on the own request is recorded.
+    """
     if user.is_superuser:
         return True
     me = getattr(user, "employee_get", None)
     if me is None or me.pk == employee.pk:
         return False
-    if user.has_perm("attendance.change_attendance"):
+    if holds_permission_on(user, "attendance.change_attendance", employee):
         return True
     work_info = getattr(employee, "employee_work_info", None)
     return getattr(work_info, "reporting_manager_id_id", None) == me.pk
@@ -61,12 +71,53 @@ def requests_visible_to(request):
     """The requests a user may see: their own, their team's, and everyone's for an admin."""
     queryset = PunchFixRequest.objects.all()
     own = queryset.filter(employee_id__employee_user_id=request.user)
-    if request.user.is_superuser or request.user.has_perm(
-        "attendance.change_attendance"
-    ):
-        return queryset
     team = filtersubordinates(request, queryset, "attendance.view_attendance")
-    return (own | team).distinct()
+    return rows_or_own(
+        request.user,
+        queryset,
+        (own | team).distinct(),
+        "attendance.change_attendance",
+    )
+
+
+def still_waiting(fix):
+    """
+    The request read again under a lock, or None when somebody answered it meanwhile. Call it in the transaction
+    that saves the answer, so that a request is answered once.
+    """
+    return (
+        PunchFixRequest._base_manager.select_for_update()
+        .filter(pk=fix.pk, status=PunchFixRequest.REQUESTED)
+        .order_by("pk")
+        .first()
+    )
+
+
+@transaction.atomic
+def change_waiting(fix, **values):
+    """Save ``values`` on a request while it waits; False when it was answered meanwhile."""
+    if still_waiting(fix) is None:
+        return False
+    for name, value in values.items():
+        setattr(fix, name, value)
+    fix.save(update_fields=list(values))
+    return True
+
+
+@transaction.atomic
+def reject(user, fix, note):
+    """Reject a waiting request with a note; False when it was answered meanwhile."""
+    if still_waiting(fix) is None or not decide(
+        user, fix, "punch fix request rejected"
+    ):
+        return False
+    return change_waiting(
+        fix,
+        status=PunchFixRequest.REJECTED,
+        reviewed_by=user.employee_get,
+        reviewed_at=django_timezone.now(),
+        review_note=note,
+    )
 
 
 def _moment(text):
@@ -490,6 +541,10 @@ def _approve(request, fix, sent=None, note=""):
         _changes_of(employee, ops) if sent is not None else fix.changes
     )  # as they were before they are applied
     with transaction.atomic():
+        if still_waiting(fix) is None:
+            return False, _("This Request Was Already Answered.")
+        if not decide(request.user, fix, "punch fix request approved"):
+            return False, OWN_REQUEST
         applied = _apply_punch_batch(
             request, employee, ops, trusted=True, approved=True, fix=fix
         )
@@ -612,9 +667,10 @@ def punch_fix_review(request, pk):
         if not owner:
             return HttpResponseForbidden()
         if action == "cancel":
-            fix.status = PunchFixRequest.CANCELLED
-            fix.save(update_fields=["status"])
-            messages.success(request, _("The Request Was Cancelled."))
+            if change_waiting(fix, status=PunchFixRequest.CANCELLED):
+                messages.success(request, _("The Request Was Cancelled."))
+            else:
+                messages.error(request, _("This Request Was Already Answered."))
             return HttpResponse(CLOSE)
         reason = (request.POST.get("reason") or "").strip()[:1000]
         try:
@@ -633,8 +689,9 @@ def punch_fix_review(request, pk):
                 ),
             )
             return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
-        fix.reason, fix.changes = reason, changes
-        fix.save(update_fields=["reason", "changes"])
+        if not change_waiting(fix, reason=reason, changes=changes):
+            messages.error(request, _("This Request Was Already Answered."))
+            return HttpResponse(CLOSE)
         _notify(
             request,
             _reviewers(employee),
@@ -668,13 +725,9 @@ def punch_fix_review(request, pk):
         if not note:
             messages.error(request, _("Give A Note For Rejecting The Request."))
             return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
-        fix.status, fix.reviewed_by, fix.reviewed_at, fix.review_note = (
-            PunchFixRequest.REJECTED,
-            request.user.employee_get,
-            django_timezone.now(),
-            note,
-        )
-        fix.save()
+        if not reject(request.user, fix, note):
+            messages.error(request, _("This Request Was Already Answered."))
+            return HttpResponse(CLOSE)
         messages.success(request, _("The Request Was Rejected."))
         _notify(
             request,
@@ -694,16 +747,14 @@ def punch_fix_multiple(request):
     from employee.models import Employee
 
     me = request.user.employee_get
-    if request.user.is_superuser or request.user.has_perm(
-        "attendance.change_attendance"
-    ):
-        people = Employee.objects.filter(is_active=True)
-    else:
-        people = Employee.objects.filter(
-            employee_work_info__reporting_manager_id=me, is_active=True
-        ) | Employee.objects.filter(pk=me.pk)
-    people = people.distinct().order_by("employee_first_name", "employee_last_name")
-    people = list(people)
+    active = Employee.objects.filter(is_active=True)
+    people = joined_rows(
+        active,
+        rows_with_permission(request.user, active, "attendance.change_attendance"),
+        active.filter(employee_work_info__reporting_manager_id=me),
+        active.filter(pk=me.pk),
+    )
+    people = list(people.order_by("employee_first_name", "employee_last_name"))
     return render(
         request,
         "cbv/attendance_activity/punch_fix_multiple.html",

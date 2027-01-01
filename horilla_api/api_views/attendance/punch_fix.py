@@ -334,8 +334,8 @@ class PunchFixRequestDetailView(APIView):
                     _("Only The Employee Can Change Or Cancel The Request."), 403
                 )
             if action == "cancel":
-                fix.status = PunchFixRequest.CANCELLED
-                fix.save(update_fields=["status"])
+                if not core.change_waiting(fix, status=PunchFixRequest.CANCELLED):
+                    return _error(_("This Request Was Already Answered."))
                 return Response(_request_json(fix, request, detail=True))
             reason = (request.data.get("reason") or "").strip()[:1000]
             try:
@@ -351,8 +351,8 @@ class PunchFixRequestDetailView(APIView):
                         "The Punches Still Conflict, Resolve Them Before Updating The Request."
                     )
                 )
-            fix.reason, fix.changes = reason, changes
-            fix.save(update_fields=["reason", "changes"])
+            if not core.change_waiting(fix, reason=reason, changes=changes):
+                return _error(_("This Request Was Already Answered."))
             return Response(_request_json(fix, request, detail=True))
         if not core.can_review(request.user, employee):
             return _error(_("Only A Manager Or Admin Can Answer This Request."), 403)
@@ -379,13 +379,8 @@ class PunchFixRequestDetailView(APIView):
         if action == "reject":
             if not note:
                 return _error(_("Give A Note For Rejecting The Request."))
-            fix.status, fix.reviewed_by, fix.reviewed_at, fix.review_note = (
-                PunchFixRequest.REJECTED,
-                request.user.employee_get,
-                timezone.now(),
-                note,
-            )
-            fix.save()
+            if not core.reject(request.user, fix, note):
+                return _error(_("This Request Was Already Answered."))
             core._notify(
                 request,
                 employee.employee_user_id,
