@@ -337,7 +337,7 @@ def _waits(attendance):
 def _why_waiting(attendance, worked, need):
     """What a clean day is waiting on, in a sentence: the auto validate rule, the minimum hours, or a fix that left it for review."""
     from attendance.models import AttendanceValidationCondition
-    from attendance.views.views import attendance_validate
+    from attendance.views.views import NO_RULE_MAXIMUM, attendance_validate
 
     rule = AttendanceValidationCondition.for_shift(attendance.shift_id)
     if rule is not None and not attendance_validate(attendance):
@@ -345,6 +345,13 @@ def _why_waiting(attendance, worked, need):
         return _(
             "Outside The Auto Validate Rule, Worked %(worked)s Of %(low)s To %(high)s"
         ) % {"worked": hms(worked)[:5], "low": low, "high": rule.validation_at_work}
+    if rule is None and not attendance_validate(attendance):
+        return _(
+            "Worked %(worked)s, More Than %(high)s Without An Auto Validate Rule"
+        ) % {
+            "worked": hms(worked)[:5],
+            "high": NO_RULE_MAXIMUM,
+        }
     if need and worked < need:
         return _("Worked %(worked)s Of The %(need)s Minimum Hours") % {
             "worked": hms(worked)[:5],

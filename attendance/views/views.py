@@ -160,17 +160,24 @@ from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 
 
+# A longer day waits for a person when no auto validate rule says otherwise: a check out may have been forgotten.
+NO_RULE_MAXIMUM = "09:00"
+
+
 def attendance_validate(attendance):
     """
-    Return True when the attendance may be validated on its own: no auto validate rule applies to its shift, or the
-    at work lies within the range of the rule. Whether the day is clean is for the caller to decide.
+    Return True when the attendance may be validated on its own: the at work lies within the range of the auto
+    validate rule of its shift, or is at most NO_RULE_MAXIMUM when no rule applies. Whether the day is clean is for
+    the caller to decide.
     """
 
     condition = AttendanceValidationCondition.for_shift(attendance.shift_id)
-    if condition is None:
-        return True
-    minimum_at_work = strtime_seconds(condition.minimum_at_work_to_validate or "00:00")
-    maximum_at_work = strtime_seconds(condition.validation_at_work)
+    minimum_at_work, maximum_at_work = 0, strtime_seconds(NO_RULE_MAXIMUM)
+    if condition is not None:
+        minimum_at_work = strtime_seconds(
+            condition.minimum_at_work_to_validate or "00:00"
+        )
+        maximum_at_work = strtime_seconds(condition.validation_at_work)
     at_work = strtime_seconds(attendance.attendance_worked_hour)
     return at_work <= maximum_at_work and (
         minimum_at_work == 0 or at_work >= minimum_at_work
