@@ -11,6 +11,7 @@ import json
 import random
 from datetime import time, timedelta
 
+from django.conf import settings
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -147,7 +148,16 @@ def pdf_file(filename, text):
 class Command(BaseCommand):
     help = "Seed the recruitment app with demo data for testing."
 
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--force", action="store_true", help="Run it although DEBUG is off."
+        )
+
     def handle(self, *args, **options):
+        if not settings.DEBUG and not options["force"]:
+            raise CommandError(
+                "This adds demo recruitments to the data. Use --force to run it here."
+            )
         if Recruitment.default.filter(title__startswith="Demo - ").exists():
             self.stdout.write("Recruitment demo data already exists. Nothing to do.")
             return
