@@ -865,7 +865,10 @@ def form_shift_dynamic_data(request):
     today = datetime.now()
     attendance_date = date(day=today.day, month=today.month, year=today.year)
     if attendance_date_str is not None and attendance_date_str != "":
-        attendance_date = datetime.strptime(attendance_date_str, "%Y-%m-%d").date()
+        try:
+            attendance_date = datetime.strptime(attendance_date_str, "%Y-%m-%d").date()
+        except ValueError:
+            pass
     day = attendance_date.strftime("%A").lower()
     schedule_today = EmployeeShiftSchedule.objects.filter(
         shift_id__id=shift_id, day__day=day
