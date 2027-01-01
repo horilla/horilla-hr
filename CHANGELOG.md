@@ -32,13 +32,13 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
-## [2.7.0] — 2027-01-04
+## [2.7.0] — 2027-01-02
 
-**Security release. Please upgrade soon.** It tightens who may see, change and approve what, how an
-installation starts, and how files, imports and passwords are handled. Many of these changes are
-noticeable in daily work, so read "Before you upgrade" and "Breaking" first and tell your HR team what
-changes for them. It also works out attendance from single punches, with tools to correct them, and brings
-optional GPS positions for check-in and check-out and a number of fixes.
+**This release includes important security improvements. Please upgrade soon.** It tightens who may see,
+change and approve what, how an installation starts, and how files, imports and passwords are handled.
+Many of these changes are noticeable in daily work, so read "Before you upgrade" and "Breaking" first and
+tell your HR team what changes for them. It also works out attendance from single punches, with tools to
+correct them, and brings optional GPS positions for check-in and check-out and a number of fixes.
 
 ### Before you upgrade
 
@@ -322,8 +322,8 @@ optional GPS positions for check-in and check-out and a number of fixes.
 
 ### Security
 
-- This release fixes security problems that were found in an internal review, some of them serious.
-  Earlier versions are affected, and no setting replaces the upgrade.
+- This release includes important security improvements from an internal review. No setting in an earlier
+  version replaces the upgrade.
 
 `docker pull horilla/horilla-hr:2.7.0`
 
