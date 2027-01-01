@@ -96,3 +96,11 @@ class PostOnlyRoutesAreNotLinked(SimpleTestCase):
                         line = text.count("\n", 0, call.start()) + 1
                         problems.append(f"{path.relative_to(ROOT)}:{line} {call[1]}")
         self.assertEqual(problems, [], "\n" + "\n".join(problems))
+
+    def test_the_punch_editor_validates_with_post(self):
+        """Its addresses reach the script as data, which the scan above cannot follow."""
+        path = "attendance/templates/cbv/attendance_activity/punch_resolve_form.html"
+        text = (ROOT / path).read_text()
+        self.assertEqual(
+            re.findall(r'htmx\.ajax\("(\w+)", D\.validate', text), ["POST"]
+        )

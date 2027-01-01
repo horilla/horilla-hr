@@ -111,7 +111,6 @@
             <script>
             (function () {
                 var C = JSON.parse(document.getElementById("atd-data").textContent), box = document.getElementById("atd-box");
-                var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); };
                 var p2 = function (n) { return String(n).padStart(2, "0"); };
                 var parse = function (s) { var m = s.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); };
                 var hm = function (t, sec) { var d = new Date(t); return p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + (sec ? ":" + p2(d.getUTCSeconds()) : ""); };
@@ -126,17 +125,17 @@
                     clamp();
                     var vlo = c - span / 2, vhi = c + span / 2, W = box.clientWidth, h = "";
                     var X = function (t) { return (t - vlo) / span * 100; };
-                    if (sh) { var l = Math.max(0, X(sh.a)), r = Math.min(100, X(sh.b)); if (r > l) h += '<div class="atd-band" style="left:' + l + '%;width:' + (r - l) + '%" title="' + esc(C.shift.name) + '"></div>'; }
+                    if (sh) { var l = Math.max(0, X(sh.a)), r = Math.min(100, X(sh.b)); if (r > l) h += '<div class="atd-band" style="left:' + l + '%;width:' + (r - l) + '%" title="' + escHtml(C.shift.name) + '"></div>'; }
                     var step = span <= 2 * H ? 15 * 60000 : span <= 5 * H ? 30 * 60000 : span <= 11 * H ? H : 2 * H;
-                    for (var t = Math.ceil(vlo / step) * step; t <= vhi; t += step) { var x = X(t); if (x > 3 && x < 97) h += '<span class="atd-tick" style="left:' + x + '%">' + hm(t) + "</span>"; }
+                    for (var t = Math.ceil(vlo / step) * step; t <= vhi; t += step) { var x = X(t); if (x > 3 && x < 97) h += '<span class="atd-tick" style="left:' + escHtml(x) + '%">' + escHtml(hm(t)) + "</span>"; }
                     pairs.forEach(function (x) {
                         var l2 = Math.max(0, X(x[0])), r2 = Math.min(100, X(x[1])); if (r2 <= l2) return;
                         var px = (r2 - l2) / 100 * W, text = px > 150 ? hm(x[0]) + " - " + hm(x[1]) + " · " + dur(x[1] - x[0]) : px > 52 ? dur(x[1] - x[0]) : "";
-                        h += '<div class="atd-bar" style="left:' + l2 + '%;width:' + (r2 - l2) + '%" title="' + hm(x[0], true) + " - " + hm(x[1], true) + " (" + dur(x[1] - x[0]) + ')">' + text + "</div>";
+                        h += '<div class="atd-bar" style="left:' + l2 + '%;width:' + (r2 - l2) + '%" title="' + escHtml(hm(x[0], true)) + " - " + escHtml(hm(x[1], true)) + " (" + dur(x[1] - x[0]) + ')">' + escHtml(text) + "</div>";
                     });
                     opens.forEach(function (t) {
                         if (t < vhi) h += '<div class="atd-dash" style="left:' + Math.max(0, X(t)) + '%;right:0"></div>';
-                        if (t >= vlo && t <= vhi) h += '<div class="atd-open" style="left:' + X(t) + '%" title="' + hm(t, true) + ' (open)"></div>';
+                        if (t >= vlo && t <= vhi) h += '<div class="atd-open" style="left:' + X(t) + '%" title="' + escHtml(hm(t, true)) + ' (open)"></div>';
                     });
                     box.innerHTML = h;
                     document.getElementById("atd-zlvl").textContent = span >= H ? (Math.round(span / H * 10) / 10) + "h" : Math.round(span / 60000) + "m";

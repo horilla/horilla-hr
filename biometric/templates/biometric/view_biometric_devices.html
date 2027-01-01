@@ -324,7 +324,6 @@
             // Health of the live capture workers: read now and then, and shown in a popover on the badge.
             var live = {};
             var livePop = $('<div id="bioLivePop"></div>').appendTo("body");
-            function esc(text) { return $("<div>").text(text).html(); }
             function paintLive() {
                 $("[data-live]").each(function () {
                     var info = live[$(this).data("live")];
@@ -336,7 +335,7 @@
             function showLive(id, anchor) {
                 var info = live[id];
                 if (!info) return;
-                var rows = info.rows.map(function (r) { return "<dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
+                var rows = info.rows.map(function (r) { return "<dt>" + escHtml(r[0]) + "</dt><dd>" + escHtml(r[1]) + "</dd>"; }).join("");
                 livePop.attr("data-worker", info.state).data("for", id)
                     .html("<h6><i></i>" + (info.kind === "schedule" ? "{% trans 'Scheduled Fetch'|escapejs %}" : "{% trans 'Live Capture Worker'|escapejs %}") + "</h6><dl>" + rows + "</dl>").css("display", "block");
                 if (anchor) {

@@ -37,6 +37,10 @@ CARD_PART = "HTML the caller builds; every value in it is escaped there"
 MOVED = "HTML that is already in this page, moved to another place"
 # file -> (why, the exact expressions)
 FINISHED_HTML = {
+    "attendance/templates/cbv/attendance_activity/punch_resolve_form.html": (
+        CARD_PART,
+        ["out", "h"],
+    ),
     "base/templates/base/ess_dashboard.html": (CARD_PART, ["icon", "sub"]),
     "templates/dashboard.html": (CARD_PART, ["svg", "extra", "sub"]),
     "payroll/templates/cbv/salary_structure/example_detail_col.html": (
