@@ -202,6 +202,8 @@ optional GPS positions for check-in and check-out and a number of fixes.
   server, instead of inside the web workers.
 - Only device users that were added from Horilla can be deleted from a ZKTeco device.
 - An open check-in from an earlier day no longer blocks a new one.
+- Own punches are corrected through a fix request that somebody else answers, also by people who may edit
+  punches. A superuser can edit them, and the log records it.
 
 **Recruitment, onboarding and offboarding**
 
