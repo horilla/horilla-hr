@@ -13,6 +13,8 @@ from attendance.models import (
     AttendanceLateComeEarlyOut,
     AttendanceOverTime,
     AttendanceValidationCondition,
+    PunchFixRequest,
+    PunchLog,
 )
 from base.models import WorkType
 from employee.models import EmployeeWorkInformation
@@ -68,6 +70,7 @@ class TimeCase(SecurityProofCase):
         AttendanceLateComeEarlyOut.objects.filter(employee_id=person).delete()
         Attendance.objects.filter(employee_id=person).delete()
         AttendanceActivity.objects.filter(employee_id=person).delete()
+        PunchLog.objects.filter(employee_id=person).delete()
         AttendanceOverTime.objects.filter(employee_id=person).delete()
 
     def new_request(self, person, **fields):
@@ -399,43 +402,56 @@ class MinimumHourTests(RequestCase):
     def row(self, person):
         return Attendance.objects.get(employee_id=person, attendance_date=DAY)
 
-    def ask_page(self, persona, person):
-        return self.client_as(persona).post(
-            reverse("request-new-attendance"), self.data(person), **self.HTMX
-        )
-
     def ask_api(self, persona, person):
         return self.api(persona).post(
             "/api/attendance/attendance-request/", self.data(person), format="json"
         )
 
     def test_a_new_request_takes_the_hours_of_the_shift(self):
-        for ask in (self.ask_page, self.ask_api):
-            for persona, person in (
-                ("employee", self.employee),
-                ("manager_of_one", self.report),
-            ):
-                with self.subTest(ask.__name__, persona=persona):
-                    ask(persona, person)
-                    row = self.row(person)
-                    hours = row.minimum_hour
-                    row.delete()
-                    self.assertEqual(hours, "08:00")
+        for persona, person in (
+            ("employee", self.employee),
+            ("manager_of_one", self.report),
+        ):
+            with self.subTest(persona=persona):
+                self.ask_api(persona, person)
+                self.assertEqual(self.row(person).minimum_hour, "08:00")
+
+    def test_a_punch_request_takes_the_hours_of_the_shift(self):
+        """The page asks for punches; the day they make has the hours of the shift."""
+        ops = [
+            {"op": "add", "code": code, "time": f"{DAY.isoformat()}T{hour}:00:00"}
+            for code, hour in ((PunchLog.IN, "09"), (PunchLog.OUT, "18"))
+        ]
+        self.client_as("report").post(
+            reverse("request-new-attendance"),
+            {
+                **self.data(self.report),
+                "day": DAY.isoformat(),
+                "reason": "forgot",
+                "ops": json.dumps(ops),
+            },
+            **self.HTMX,
+        )
+        self.assertFalse(Attendance.objects.filter(employee_id=self.report).exists())
+        fix = PunchFixRequest.objects.get(employee_id=self.report)
+        self.client_as("manager_of_one").post(
+            reverse("punch-fix-review", args=[fix.pk]),
+            {"action": "approve"},
+            **self.HTMX,
+        )
+        row = self.row(self.report)
+        self.assertEqual(row.minimum_hour, "08:00")
+        self.assertTrue(row.punch_locked)
 
     def test_a_holder_of_the_permission_sets_them(self):
-        for ask in (self.ask_page, self.ask_api):
-            with self.subTest(ask.__name__):
-                ask("hr_manager", self.report)
-                self.assertEqual(self.row(self.report).minimum_hour, "00:00")
+        self.ask_api("hr_manager", self.report)
+        self.assertEqual(self.row(self.report).minimum_hour, "00:00")
 
     def test_a_request_for_an_existing_day_keeps_its_hours(self):
-        for ask in (self.ask_page, self.ask_api):
-            with self.subTest(ask.__name__):
-                row = self.day(self.employee, minimum_hour="06:00")
-                ask("employee", self.employee)
-                asked = json.loads(self.row(self.employee).requested_data)
-                row.delete()
-                self.assertEqual(asked["minimum_hour"], "06:00")
+        self.day(self.employee, minimum_hour="06:00")
+        self.ask_api("employee", self.employee)
+        asked = json.loads(self.row(self.employee).requested_data)
+        self.assertEqual(asked["minimum_hour"], "06:00")
 
     def test_a_changed_request_takes_the_hours_of_the_shift(self):
         def page(row):

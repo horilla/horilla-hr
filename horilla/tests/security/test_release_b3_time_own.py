@@ -451,11 +451,12 @@ class ButtonTests(TimeCase):
             with self.subTest(persona, person=str(person)):
                 row = self.day(person)
                 page = self.client_as(persona).get(
-                    reverse("validate-detail-view", args=[row.pk]), **self.HTMX
+                    reverse("validate-attendance-tab"), **self.HTMX
                 )
                 self.assertEqual(page.status_code, 200)
+                html = page.content.decode()
+                self.assertIn(reverse("attendance-update", args=[row.pk]), html)
+                # the button opens the punches of the day, where it is validated
                 self.assertEqual(
-                    reverse("validate-this-attendance", args=[row.pk])
-                    in page.content.decode(),
-                    shown,
+                    reverse("attendance-regularize", args=[row.pk]) in html, shown
                 )

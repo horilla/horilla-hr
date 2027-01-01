@@ -186,10 +186,14 @@ class LockTests(PunchFixBase):
 
     def test_validating_locks_the_attendance(self):
         record = self.day_attendance()
+        Attendance.objects.filter(pk=record.pk).update(
+            attendance_validated=False, punch_locked=False
+        )
         self.login(self.manager_user)
-        self.client.get(
+        self.client.post(
             reverse("validate-this-attendance", args=[record.pk]),
             HTTP_HX_REQUEST="true",
         )
         record.refresh_from_db()
+        self.assertTrue(record.attendance_validated)
         self.assertTrue(record.punch_locked)

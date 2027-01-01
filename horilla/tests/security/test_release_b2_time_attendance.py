@@ -254,17 +254,24 @@ class ShiftHelperTests(AttendanceCase):
         self.assertEqual(named("hr_manager"), {self.report, self.colleague})
 
     def test_the_request_form_names_only_people_in_scope(self):
-        url = "/attendance/request-new-attendance/"
+        def offered(persona):
+            return set(
+                self.page(persona, "/attendance/punch-fix-multiple/").context["people"]
+            )
 
-        def offered(persona, employee):
-            page = self.page(persona, url, emp_id=employee.pk)
-            field = page.context["form"].fields["employee_id"]
-            return set(field.queryset.values_list("pk", flat=True))
+        self.assertEqual(offered("employee"), {self.employee})
+        self.assertEqual(offered("manager_of_one"), {self.manager, self.report})
+        self.assertLessEqual({self.report, self.colleague}, offered("hr_manager"))
 
-        self.assertNotIn(self.colleague.pk, offered("employee", self.colleague))
-        self.assertNotIn(self.colleague.pk, offered("manager_of_one", self.colleague))
-        self.assertEqual(offered("manager_of_one", self.report), {self.report.pk})
-        self.assertEqual(offered("hr_manager", self.colleague), {self.colleague.pk})
+        def opened(persona, employee):
+            url = "/attendance/request-new-attendance/"
+            return self.page(persona, url, employee=employee.pk).context["employee"]
+
+        # somebody out of scope is not opened: the editor shows the own day instead
+        self.assertEqual(opened("employee", self.colleague), self.employee)
+        self.assertEqual(opened("manager_of_one", self.colleague), self.manager)
+        self.assertEqual(opened("manager_of_one", self.report), self.report)
+        self.assertEqual(opened("hr_manager", self.colleague), self.colleague)
 
 
 class AttendanceRulePageTests(AttendanceCase):
