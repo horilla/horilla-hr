@@ -97,6 +97,30 @@ class FaceSettingsTests(FaceSettingsBase):
         )
         self.assertTrue(FaceEvent.objects.filter(action="policy_changed").exists())
 
+    def test_the_side_face_check_is_offered_on_the_page_and_can_be_turned_off(self):
+        self.admin_registers()
+        page = self.client.get(reverse(PAGE)).content.decode()
+        self.assertIn("Require Side Face Check For Punch", page)
+        self.post(
+            "face-detection-policy-save",
+            start="on",
+            authorization_method="assisted",
+            max_failed_attempts=5,
+        )  # a switch left out is a switch off
+        self.assertFalse(
+            FaceDetection.objects.get(company_id=self.company).require_side_face
+        )
+        self.post(
+            "face-detection-policy-save",
+            start="on",
+            authorization_method="assisted",
+            require_side_face="on",
+            max_failed_attempts=5,
+        )
+        self.assertTrue(
+            FaceDetection.objects.get(company_id=self.company).require_side_face
+        )
+
     def test_admin_verification_cannot_be_forced_before_the_admin_has_registered(self):
         FaceDetection.objects.create(company_id=self.company, start=True)
         self.post(

@@ -17,6 +17,7 @@ except that the network is checked on mobile punches too, unless the company swi
 """
 
 import ipaddress
+import logging
 from dataclasses import dataclass
 
 from django.core.exceptions import ObjectDoesNotExist
@@ -32,6 +33,8 @@ from base.models import (
     PunchTreatment,
     split_networks,
 )
+
+logger = logging.getLogger(__name__)
 
 SWITCHED_OFF = "switched_off"
 SWITCHED_OFF_MESSAGE = gettext_lazy(
@@ -259,6 +262,37 @@ def _location_state(employee, company, latitude, longitude, clock_out=False):
         geodesic((lat, lon), here).meters <= radius for lat, lon, radius in sites
     )
     return inside, "" if inside else OUTSIDE
+
+
+def punch_place(employee, latitude=None, longitude=None, location=""):
+    """
+    Where a punch was made, for the punch log: ``{"location", "latitude", "longitude"}``. The coordinates are kept
+    as sent when they are real ones. With geofencing on and the punch inside a site, the site's title is the
+    location (the first one that holds it); a ``location`` given by the caller, such as a device's, is kept as it is.
+    """
+    place = {"location": location or "", "latitude": None, "longitude": None}
+    try:
+        here = (float(latitude), float(longitude))
+    except (TypeError, ValueError):
+        return place
+    if not (-90 <= here[0] <= 90 and -180 <= here[1] <= 180):
+        return place
+    place["latitude"], place["longitude"] = here
+    if not place["location"]:
+        try:
+            from geopy.distance import geodesic
+
+            company = employee.get_company() if employee is not None else None
+            for name, lat, lon, radius, _out in location_sites(employee, company):
+                if geodesic((lat, lon), here).meters <= radius:
+                    place["location"] = str(name)
+                    break
+        except Exception:
+            logger.exception(
+                "Could not name the site of a punch for employee %s",
+                getattr(employee, "pk", None),
+            )
+    return place
 
 
 def network_entries(employee, ip_company, company, clock_out=False):

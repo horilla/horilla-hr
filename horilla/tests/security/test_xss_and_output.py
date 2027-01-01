@@ -109,7 +109,7 @@ class ScriptContextTemplateTests(SecurityProofCase):
         shown = str(device.get_card_details())
         self.assertNotIn("<img", shown)
         self.assertIn("&lt;img", shown)
-        self.assertIn("<br>", shown)
+        self.assertIn('<span class="bio-card__row">', shown)
 
     def test_triage_recruitment_stage_order_attribute_is_escaped(self):
         from django.template.loader import get_template

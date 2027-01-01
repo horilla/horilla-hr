@@ -1,0 +1,6 @@
+{% load i18n %}{# One day as a bar: the shift behind it, work in green, a check in with no check out, a stray punch and an assumed time as dots. #}
+<div class="brz-bar{% if grip %} brz-bar--move{% endif %}">
+    {% if bars.shift %}<i class="brz-shift" style="left:{{ bars.shift.l }}%;width:{{ bars.shift.w }}%"></i>{% endif %}
+    {% for s in side.spans %}{% widthratio forloop.counter0 1 2 as edge %}<i class="brz-work" style="left:{{ s.l }}%;width:{{ s.w }}%">{% if grip %}<b class="brz-grip brz-grip--l" data-i="{{ edge }}"></b><b class="brz-grip brz-grip--r" data-i="{{ edge|add:1 }}"></b>{% else %}<b class="brz-node brz-node--l"></b><b class="brz-node brz-node--r"></b>{% endif %}{% if s.in %}<span class="brz-tip"><span class="brz-tip-row"><em>{% trans "In" %}</em><b data-tip="in">{{ s.in }}</b></span><span class="brz-tip-row"><em>{% trans "Out" %}</em><b data-tip="out">{{ s.out }}</b></span><span class="brz-tip-row"><em>{% trans "Duration" %}</em><b data-tip="dur">{{ s.dur }}</b></span></span>{% endif %}</i>{% endfor %}
+    {% for d in side.dots %}<i class="brz-dot brz-dot--{{ d.kind }}" style="left:{{ d.l }}%"></i>{% endfor %}
+</div>

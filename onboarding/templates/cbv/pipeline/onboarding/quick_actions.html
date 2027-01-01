@@ -81,7 +81,7 @@
                 <span class="label">{% trans 'Update' %}</span>
                 (<span class="count_{{ view_id }}">0</span>)
             </button>
-            <form hx-post="/{{ bulk_path }}" hx-target="#bulkUpdateModalBody{{ view_id }}">
+            <form hx-post="/{{ bulk_path }}?{{ request.GET.urlencode }}" hx-target="#bulkUpdateModalBody{{ view_id }}">
                 <input type="hidden" name="instance_ids">
                 <button type="submit" id="bulk_update_get_form{{ view_id }}" hidden></button>
             </form>

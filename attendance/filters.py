@@ -23,10 +23,13 @@ from attendance.models import (
     AttendanceOverTime,
     AttendanceValidationCondition,
     GraceTime,
+    PunchFixRequest,
+    PunchLog,
     strtime_seconds,
 )
 from base.filters import FilterSet
 from base.models import Company, Department, EmployeeShift, JobPosition, WorkType
+from biometric.models import BiometricDevices
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla.filters import HorillaFilterSet, filter_by_name, filter_name_or_badge_terms
@@ -652,6 +655,11 @@ class AttendanceActivityFilter(HorillaFilterSet):
         self.form.fields["name_or_badge"].widget.attrs["placeholder"] = _(
             "e.g. John, PEP01, PEP02"
         )
+        if not self.data:
+            # opened with nothing chosen, the list shows today's activity; clearing the dates shows it all
+            today = datetime.date.today()
+            self.form.fields["attendance_date_from"].initial = today
+            self.form.fields["attendance_date_till"].initial = today
 
 
 ATTENDANCE_STATUS_CHOICES = [
@@ -1117,6 +1125,19 @@ class AttendanceFilters(HorillaFilterSet):
         return queryset
 
 
+class AttendanceTabFilters(AttendanceFilters):
+    """The filter of the Attendances tabs, whose dates open on the last 7 days."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.data:
+            today = datetime.date.today()
+            self.form.fields["attendance_date__gte"].initial = (
+                today - datetime.timedelta(days=6)
+            )
+            self.form.fields["attendance_date__lte"].initial = today
+
+
 class LateComeEarlyOutReGroup:
     """
     Class to keep the field name for group by option
@@ -1522,3 +1543,99 @@ def online_init(self, *args, **kwargs):
 
 
 EmployeeFilter.__init__ = online_init
+
+
+class PunchLogFilter(HorillaFilterSet):
+    """Filter set for the individual punch log: who, which kind of punch, where it came from, and when."""
+
+    search = django_filters.CharFilter(method="filter_name_or_badge", label=_("Search"))
+    name_or_badge = django_filters.CharFilter(
+        method="filter_name_or_badge", label=_("Name or Badge ID")
+    )
+    location = django_filters.CharFilter(lookup_expr="icontains", label=_("Location"))
+    pair_status = django_filters.ChoiceFilter(
+        choices=PunchLog.PAIR_STATUSES, label=_("Pairing")
+    )
+    device = django_filters.ModelChoiceFilter(
+        queryset=BiometricDevices.objects.all(), label=_("Device")
+    )
+    date_from = django_filters.DateFilter(
+        field_name="punch_time__date",
+        lookup_expr="gte",
+        label=_("From"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    date_till = django_filters.DateFilter(
+        field_name="punch_time__date",
+        lookup_expr="lte",
+        label=_("Till"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not self.data:
+            # opened with nothing chosen, the log shows today's punches; clearing the dates shows them all
+            today = datetime.date.today()
+            self.form.fields["date_from"].initial = today
+            self.form.fields["date_till"].initial = today
+
+    class Meta:
+        """Meta class to add additional options"""
+
+        model = PunchLog
+        fields = [
+            "employee_id",
+            "punch_code",
+            "source",
+            "location",
+            "device",
+            "pair_status",
+        ]
+
+    def filter_name_or_badge(self, queryset, name, value):
+        """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""
+        return filter_name_or_badge_terms(
+            queryset,
+            value,
+            "employee_id__employee_first_name",
+            "employee_id__employee_last_name",
+            "employee_id__badge_id",
+        )
+
+
+class PunchFixRequestFilter(HorillaFilterSet):
+    """Filter set for the punch fix requests: who, the state of the request and the day it is about."""
+
+    search = django_filters.CharFilter(method="filter_name_or_badge", label=_("Search"))
+    name_or_badge = django_filters.CharFilter(
+        method="filter_name_or_badge", label=_("Name or Badge ID")
+    )
+    date_from = django_filters.DateFilter(
+        field_name="day",
+        lookup_expr="gte",
+        label=_("From"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    date_till = django_filters.DateFilter(
+        field_name="day",
+        lookup_expr="lte",
+        label=_("Till"),
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    class Meta:
+        """Meta class to add additional options"""
+
+        model = PunchFixRequest
+        fields = ["employee_id", "status"]
+
+    def filter_name_or_badge(self, queryset, name, value):
+        """The comma-separated "Name or Badge ID" search shared with the other attendance filters."""
+        return filter_name_or_badge_terms(
+            queryset,
+            value,
+            "employee_id__employee_first_name",
+            "employee_id__employee_last_name",
+            "employee_id__badge_id",
+        )

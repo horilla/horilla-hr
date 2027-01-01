@@ -3,7 +3,7 @@
 <div class="oh-general__tab-target{% if active_tab and active_tab != 'work' %} d-none{% endif %}" id="work">
     <!-- Dynamic create modals -->
     <div class="oh-modal" id="dynamicCreateModal" role="dialog" aria-hidden="true">
-        <div class="oh-modal__dialog" style="max-width: 550px" id="dynamicCreateModalBody"></div>
+        <div class="oh-modal__dialog" id="dynamicCreateModalBody"></div>
     </div>
     <span id="dynamicDept" style="display:none" data-toggle="oh-modal-toggle" data-target="#dynamicCreateModal"
           hx-get="{% url 'department-creation' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
@@ -12,11 +12,11 @@
     <span id="dynamicJobRole" style="display:none" data-toggle="oh-modal-toggle" data-target="#dynamicCreateModal"
           hx-get="{% url 'job-role-create' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
     <span id="dynamicWorkType" style="display:none" data-toggle="oh-modal-toggle" data-target="#dynamicCreateModal"
-          hx-get="{% url 'work-type-create' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
+          hx-get="{% url 'work-type-create-form' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
     <span id="dynamicEmployeeType" style="display:none" data-toggle="oh-modal-toggle" data-target="#dynamicCreateModal"
           hx-get="{% url 'employee-type-create' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
     <span id="dynamicShift" style="display:none" data-toggle="oh-modal-toggle" data-target="#dynamicCreateModal"
-          hx-get="{% url 'employee-shift-create' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
+          hx-get="{% url 'employee-shift-create-view' %}?dynamic=true" hx-target="#dynamicCreateModalBody"></span>
 
     <div class="bg-white rounded-2xl shadow-card px-6 py-5">
         <div id="workMessage"></div>

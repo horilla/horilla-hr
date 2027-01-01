@@ -22,6 +22,10 @@
             background-color: rgb(31 122 220 / 48%);
         }
 
+        .fix-requested--dot { background-color: #f79009; }
+        .fix-approved--dot { background-color: #12b76a; }
+        .fix-rejected--dot { background-color: #f04438; }
+        .fix-cancelled--dot { background-color: #98a2b3; }
         #attendance-container .heightContainer {
             height: calc(100vh - 320px);
         }
@@ -107,4 +111,12 @@
         </div>
     </div>
     <script src="{% static 'cbv/attendance/hour_account.js' %}"></script>
+    <script>
+        var punchFixText = {
+            fixApproveTitle: "{% trans 'Approve This Request?'|escapejs %}", fixApproveText: "{% trans 'The Requested Punches Are Saved And The Attendance Is Updated.'|escapejs %}", fixApprove: "{% trans 'Approve'|escapejs %}",
+            fixRejectTitle: "{% trans 'Reject This Request'|escapejs %}", fixRejectLabel: "{% trans 'Tell The Employee Why It Is Rejected'|escapejs %}", fixReject: "{% trans 'Reject'|escapejs %}", fixNoteNeeded: "{% trans 'A Note Is Required'|escapejs %}",
+            fixBulkTitle: "{% trans 'Approve The Selected Requests?'|escapejs %}", fixBulkText: "{% trans 'Requests With Conflicting Punches Are Left As They Are.'|escapejs %}"
+        };
+    </script>
+    <script src="{% static 'cbv/attendance_activity.js' %}?v=6"></script>
 {% endblock content %}

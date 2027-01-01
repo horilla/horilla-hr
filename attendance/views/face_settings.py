@@ -62,6 +62,7 @@ def policy_form_class():
                 "authorize_with_face",
                 "verify_privileged",
                 "block_web_checkin",
+                "require_side_face",
                 "max_failed_attempts",
             ]
 

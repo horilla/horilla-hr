@@ -10,7 +10,9 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator
 from django.db import models
 from django.urls import reverse, reverse_lazy
-from django.utils.html import format_html
+from django.utils import timezone
+from django.utils.formats import date_format
+from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
 from base.horilla_company_manager import CompanyRowsManager, HorillaCompanyManager
@@ -68,6 +70,15 @@ class BiometricDevices(HorillaModel):
     machine_type = models.CharField(
         max_length=18, choices=BIO_DEVICE_TYPE, null=True, verbose_name=_("Device Type")
     )
+    location = models.CharField(
+        max_length=100,
+        blank=True,
+        default="",
+        verbose_name=_("Location"),
+        help_text=_(
+            "Where the device is, kept with every punch it records. The device name is used when empty."
+        ),
+    )
     machine_ip = models.CharField(
         max_length=150, null=True, blank=True, default="", verbose_name=_("Machine IP")
     )
@@ -105,6 +116,35 @@ class BiometricDevices(HorillaModel):
     )
     last_fetch_date = models.DateField(null=True, blank=True)
     last_fetch_time = models.TimeField(null=True, blank=True)
+    last_fetched_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name=_("Last Fetched At"),
+        help_text=_(
+            "When logs were last read from the device, by a fetch or the scheduler."
+        ),
+    )
+    schedule_claimed_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        help_text=_(
+            "When the scheduler last took this device for a fetch; the next one is one interval later."
+        ),
+    )
+    # the state of this device's live capture worker, written by the worker itself
+    live_pid = models.PositiveIntegerField(null=True, blank=True, editable=False)
+    live_heartbeat = models.DateTimeField(null=True, blank=True, editable=False)
+    live_started_at = models.DateTimeField(null=True, blank=True, editable=False)
+    live_last_punch_at = models.DateTimeField(null=True, blank=True, editable=False)
+    live_punches = models.PositiveIntegerField(default=0, editable=False)
+    live_restarts = models.PositiveIntegerField(default=0, editable=False)
+    live_memory_kb = models.PositiveIntegerField(default=0, editable=False)
+    live_state = models.CharField(max_length=20, blank=True, default="", editable=False)
+    live_error = models.CharField(
+        max_length=255, blank=True, default="", editable=False
+    )
     device_direction = models.CharField(
         max_length=50,
         choices=BIO_DEVICE_DIRECTION,
@@ -124,18 +164,61 @@ class BiometricDevices(HorillaModel):
     def __str__(self):
         return f"{self.name} - {self.machine_type}"
 
+    @property
+    def card_state(self):
+        """The (key, label) shown on the device card, matching the colour legend."""
+        if self.is_live:
+            return "live", _("Live Capture")
+        if self.is_scheduler:
+            return "scheduled", _("Scheduled")
+        return "off", _("Not-Connected")
+
+    @classmethod
+    def mark_fetched(cls, devices):
+        """Record that logs were just read from these devices (instances or ids)."""
+        ids = [getattr(d, "pk", d) for d in devices]
+        if ids:
+            cls.objects.filter(pk__in=ids).update(last_fetched_at=timezone.now())
+
+    @property
+    def last_fetch_label(self):
+        """When logs were last read, in the user's time zone, or "Never"."""
+        if not self.last_fetched_at:
+            return _("Never")
+        return date_format(timezone.localtime(self.last_fetched_at), "d M Y, h:i A")
+
     def get_card_details(self):
         """
         return card details based on machine type
         """
 
         if self.machine_type in ["zk", "cosec"]:
+            rows = [
+                (_("Machine IP"), self.machine_ip),
+                (_("Port No"), self.port),
+                (_("Last Fetch"), self.last_fetch_label),
+            ]
+            if self.location:
+                rows.append((_("Location"), self.location))
             return format_html(
-                "{} : {}<br>{} : {}",
-                _("Machine IP"),
-                self.machine_ip,
-                _("Port No"),
-                self.port,
+                '<span class="bio-card__top">'
+                '<span class="bio-card__status bio-card__status--{}"{}>{}</span>'
+                '<span class="bio-health" data-device="{}" data-state="checking">{}</span>'
+                '</span><span class="bio-card__rows">{}</span>',
+                self.card_state[0],
+                (
+                    format_html(' data-live="{}"', self.pk)
+                    if self.is_live or self.is_scheduler
+                    else ""
+                ),
+                self.card_state[1],
+                self.pk,
+                _("Checking"),
+                format_html_join(
+                    "",
+                    '<span class="bio-card__row"><span>{}</span><b>{}</b></span>',
+                    rows,
+                ),
             )
         elif self.machine_type == "anviz":
             return format_html("{} : {}", _("API Url"), self.api_url)
@@ -198,6 +281,12 @@ class BiometricDevices(HorillaModel):
         """
         url = reverse_lazy("biometric-device-archive", kwargs={"device_id": self.pk})
         return url
+
+    def get_fetch_range_url(self):
+        """URL of the "fetch from a start date" form"""
+        return reverse_lazy(
+            "biometric-device-fetch-range", kwargs={"device_id": self.pk}
+        )
 
     def get_fetch_url(self):
         """
@@ -337,6 +426,8 @@ class BiometricEmployees(models.Model):
     device_id = models.ForeignKey(
         BiometricDevices, on_delete=models.CASCADE, null=True, blank=True
     )
+    # Only users Horilla created on the device may be deleted from it
+    added_from_horilla = models.BooleanField(default=False, editable=False)
     objects = CompanyRowsManager("device_id__company_id")
 
     def __str__(self):

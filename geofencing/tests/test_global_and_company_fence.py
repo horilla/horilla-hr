@@ -15,7 +15,7 @@ Nominatim is mocked - the model asks it to reverse-geocode on save.
 from unittest.mock import MagicMock, patch
 
 from django.core.exceptions import ValidationError
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 
 from geofencing.models import GeoFencing
@@ -292,6 +292,7 @@ class SetupPageTests(TestCase):
 
 
 @patch("geofencing.models.Nominatim")
+@override_settings(PAIR_PUNCHES=True)
 class WebPunchWithAllCompaniesTests(TestCase):
     """
     With "all companies" selected the clock-in view has no company of its own. It used to skip

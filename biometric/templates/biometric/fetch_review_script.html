@@ -1,0 +1,31 @@
+<script>
+    (function () {
+        var url = "{{ confirm_url|escapejs }}", token = "{{ token|escapejs }}", csrf = "{{ csrf_token|escapejs }}";
+        var finish = function () {
+            if (window.refreshBiometricDevices) refreshBiometricDevices(); else location.reload();
+        };
+        Swal.fire({
+            title: "{{ title|escapejs }}",
+            html: "{{ html|escapejs }}",
+            width: 640,
+            showCancelButton: true,
+            confirmButtonText: "{{ confirm|escapejs }}",
+            cancelButtonText: "{{ cancel|escapejs }}",
+            confirmButtonColor: "#008000",
+            cancelButtonColor: "#6c757d",
+            allowOutsideClick: false,
+            didOpen: function () { if (window.closeBiometricModals) closeBiometricModals(); },
+        }).then(function (result) {
+            if (!result.isConfirmed) { finish(); return; }
+            Swal.fire({ title: "{{ waiting|escapejs }}", allowOutsideClick: false, showConfirmButton: false, didOpen: function () { Swal.showLoading(); } });
+            $.ajax({
+                type: "POST",
+                url: url,
+                data: { csrfmiddlewaretoken: csrf, token: token },
+                headers: { "HX-Request": "true" },
+                success: function (page) { $("body").append(page); },
+                error: function () { Swal.fire({ icon: "error", title: "{{ failed|escapejs }}" }).then(finish); },
+            });
+        });
+    })();
+</script>

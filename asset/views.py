@@ -340,7 +340,9 @@ def get_asset_items_hx(request):
     asset_item_id = request.GET.get("asset_item_id")
     form = AssetAllocationForm()
     show_field = False
-    asset = Asset.objects.filter(id=asset_id).first() if asset_id else None
+    asset = None
+    if asset_id and asset_id.isdecimal():
+        asset = Asset.objects.filter(id=asset_id).first()
     if asset:
         available_items = asset.asset_items.filter(status="Available")
         form.fields["asset_item_id"].queryset = available_items

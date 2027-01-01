@@ -52,13 +52,12 @@ class BiometricNavBar(HorillaNavView):
                 "action": _("Fetch Logs"),
                 "attrs": f"""
                     hx-on:click="updateSelectedDevices()"
-                    hx-post="{reverse('biometric-device-bulk-fetch-logs')}"
+                    hx-get="{reverse('biometric-device-fetch-range-bulk')}"
                     hx-include="#selectedDevicesContainer"
-                    hx-trigger="click delay:1s"
-                    hx-target="#BiometricDeviceTestFormTarget"
-                    hx-request='{{"timeout": 60000}}'
+                    hx-trigger="click delay:200ms"
+                    hx-target="#BiometricDeviceFormTarget"
                     data-toggle="oh-modal-toggle"
-                    data-target="#BiometricDeviceTestModal"
+                    data-target="#BiometricDeviceModal"
                     style="cursor: pointer;"
                     """,
             },
@@ -109,11 +108,11 @@ class BiometricCardView(HorillaCardView):
             {
                 "action": _("Fetch Logs"),
                 "attrs": """
-                    hx-post="{get_fetch_url}"
+                    hx-get="{get_fetch_range_url}"
                     class="oh-dropdown__link"
                     data-toggle="oh-modal-toggle"
-                    data-target="#BiometricDeviceTestModal"
-                    hx-target="#BiometricDeviceTestFormTarget"
+                    data-target="#BiometricDeviceModal"
+                    hx-target="#BiometricDeviceFormTarget"
                     """,
             },
             {

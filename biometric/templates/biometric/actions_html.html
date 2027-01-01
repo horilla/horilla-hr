@@ -13,15 +13,15 @@
     style="display: flex !important; justify-content: space-between"
 >
     <div>
-        <!-- Test -->
+        <!-- Fetch -->
         <a
-            hx-get="{% url 'biometric-device-test' device.id %}"
+            hx-post="{% url 'biometric-device-fetch-logs' device.id %}"
             data-toggle="oh-modal-toggle"
             data-target="#BiometricDeviceTestModal"
             hx-target="#BiometricDeviceTestFormTarget"
             class="oh-checkpoint-badge text-success mr-2"
         >
-            {% trans "Test" %}
+            {% trans "Fetch" %}
         </a>
 
         <!-- Schedule / Unschedule -->
@@ -29,7 +29,8 @@
             <a
                 hx-confirm="{% trans 'Do you want to unschedule the device attendance fetching?' %}"
                 hx-post="{% url 'biometric-device-unschedule' device.id %}"
-                hx-target="#biometricDeviceList"
+                hx-target="#BiometricDeviceTestFormTarget"
+                hx-on::before-request="document.getElementById('BiometricDeviceTestModal').classList.add('oh-modal--show')"
                 class="oh-checkpoint-badge text-info"
             >
                 {% trans "Unschedule" %}

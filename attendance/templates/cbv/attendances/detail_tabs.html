@@ -1,0 +1,20 @@
+{% load i18n %}
+<div class="atd-tabs" id="atdTabs{{ uid }}">
+    <style>
+        .atd-tabs { width: 100%; }
+        .atd-tabs-bar { display: flex; gap: .3rem; border-bottom: 1px solid #eaecf0; margin-bottom: .8rem; }
+        .atd-tabs-bar button { display: inline-flex; align-items: center; gap: .35rem; padding: .5rem .9rem; border: 0; border-bottom: 2px solid transparent; background: none; color: #667085; font-size: .85rem; font-weight: 600; cursor: pointer; margin-bottom: -1px; }
+        .atd-tabs-bar button.is-on { color: var(--primary-600, #e54f38); border-bottom-color: var(--primary-600, #e54f38); }
+        .atd-tabs-pane[hidden] { display: none; }
+    </style>
+    <div class="atd-tabs-bar" role="tablist">
+        {% for tab in tabs %}
+            <button type="button" role="tab" class="{% if forloop.first %}is-on{% endif %}" data-tab="{{ tab.key }}" onclick="var box = this.closest('.atd-tabs'); box.querySelectorAll('.atd-tabs-bar button').forEach(function (b) { b.classList.toggle('is-on', b === event.currentTarget); }); box.querySelectorAll('.atd-tabs-pane').forEach(function (p) { p.hidden = p.dataset.tab !== event.currentTarget.dataset.tab; });">
+                <ion-icon name="{{ tab.icon }}"></ion-icon>{{ tab.label }}
+            </button>
+        {% endfor %}
+    </div>
+    {% for tab in tabs %}
+        <div class="atd-tabs-pane" data-tab="{{ tab.key }}" {% if not forloop.first %}hidden{% endif %}>{{ tab.html|safe }}</div>
+    {% endfor %}
+</div>

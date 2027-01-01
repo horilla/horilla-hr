@@ -1,0 +1,45 @@
+{% load i18n %}
+<style>
+    .ara { display: flex; gap: 6px; align-items: center; justify-content: center; }
+    .ara form { margin: 0; }
+    .ara button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid; font-size: 1.05rem; line-height: 1; padding: 0; transition: background .15s; }
+    .ara .warn { color: #fff; background: #f79009; border-color: #f79009; cursor: pointer; }
+    .ara .warn:hover { background: #dc6803; border-color: #dc6803; }
+    .ara .warn[disabled] { color: #fedf89; background: #fffaeb; border-color: #fef0c7; cursor: not-allowed; }
+    .ara .del { color: #fff; background: #f04438; border-color: #f04438; cursor: pointer; }
+    .ara .del:hover { background: #d92d20; border-color: #d92d20; }
+</style>
+<div class="ara" onclick="event.stopPropagation()">
+    {% if can_resolve %}
+        {% if resolve_punch %}
+            <button
+                type="button"
+                class="warn"
+                title="{% trans 'Resolve The Conflict' %}"
+                hx-get="{% url 'punch-log-resolve' resolve_punch.id %}"
+                hx-target="#genericModalBody"
+                hx-swap="innerHTML"
+                data-toggle="oh-modal-toggle"
+                data-target="#genericModal"
+            >
+                <ion-icon name="warning-outline"></ion-icon>
+            </button>
+        {% else %}
+            <button type="button" class="warn" disabled title="{% trans 'No Conflict To Resolve' %}">
+                <ion-icon name="warning-outline"></ion-icon>
+            </button>
+        {% endif %}
+    {% endif %}
+    {% if can_delete %}
+        <form
+            hx-confirm="{% trans 'Are you sure want to delete this attendance?' %}"
+            hx-post="{% url 'attendance-activity-delete' instance.id %}?instances_ids={{ request.GET.instance_ids }}"
+            hx-target="#deleteview"
+        >
+            {% csrf_token %}
+            <button type="submit" class="del" title="{% trans 'Remove' %}">
+                <ion-icon name="trash-outline"></ion-icon>
+            </button>
+        </form>
+    {% endif %}
+</div>

@@ -10,8 +10,10 @@ from datetime import date, datetime, timedelta
 from itertools import groupby
 
 from django import template
+from django.conf import settings
 from django.forms.widgets import SelectMultiple, Textarea
 from django.template import TemplateSyntaxError
+from django.utils.translation import gettext as _
 
 from attendance.models import Attendance, AttendanceValidationCondition
 from attendance.views.views import strtime_seconds
@@ -83,6 +85,10 @@ def is_clocked_in(user):
         employee = user.employee_get
     except:
         return False
+    if not getattr(settings, "PAIR_PUNCHES", False):
+        from attendance.models import PunchLog
+
+        return PunchLog.is_open(employee)
     today = date.today()
     yesterday = today - timedelta(days=1)
     last_attendance = (

@@ -114,7 +114,7 @@
                                 </label>
                                 {{feedback_form.cyclic_feedback.errors}}
                             </div>
-                            <div id="cyclic_feedback_period" style="display: none">
+                            <div id="cyclic_feedback_period" {% if not feedback_form.cyclic_feedback.value %}style="display: none"{% endif %}>
                                 <div class="flex gap-2">
                                     <div class="flex-1">
                                         <label class="text-xs font-medium" for="{{feedback_form.cyclic_feedback_days_count.id_for_label}}">{{feedback_form.cyclic_feedback_days_count.label}}</label>

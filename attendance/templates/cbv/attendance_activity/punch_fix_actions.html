@@ -1,0 +1,14 @@
+{% load i18n %}
+<style>
+    .pfa { display: inline-flex; gap: .4rem; align-items: center; }
+    .pfa button { width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid; font-size: 1.05rem; line-height: 1; cursor: pointer; transition: background .15s, color .15s; }
+    .pfa .ok { color: #fff; border-color: #12b76a; background: #12b76a; }
+    .pfa .ok:hover:not([disabled]) { background: #0e9f5c; border-color: #0e9f5c; }
+    .pfa .no { color: #fff; border-color: #f04438; background: #f04438; }
+    .pfa .no:hover:not([disabled]) { background: #d92d20; border-color: #d92d20; }
+    .pfa button[disabled] { color: #98a2b3; border-color: #eaecf0; background: #f9fafb; cursor: not-allowed; }
+</style>
+<div class="pfa" onclick="event.stopPropagation()">
+    <button type="button" class="ok" {% if why or clash %}disabled title="{{ why|default:clash }}"{% else %}title="{% trans 'Approve' %}" onclick="punchFixAnswer({{ instance.pk }}, 'approve')"{% endif %}><ion-icon name="checkmark-outline"></ion-icon></button>
+    <button type="button" class="no" {% if why %}disabled title="{{ why }}"{% else %}title="{% trans 'Reject' %}" onclick="punchFixAnswer({{ instance.pk }}, 'reject')"{% endif %}><ion-icon name="close-outline"></ion-icon></button>
+</div>

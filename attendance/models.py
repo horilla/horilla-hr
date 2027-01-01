@@ -12,13 +12,14 @@ from datetime import date, datetime, timedelta
 
 import pandas as pd
 from django.apps import apps
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models, transaction
 from django.db.models import F, Q, Sum
 from django.urls import reverse
 from django.utils import timezone
-from django.utils.html import escape
+from django.utils.html import escape, format_html
 from django.utils.translation import gettext_lazy as _
 
 from attendance.methods.utils import (
@@ -136,6 +137,41 @@ class AttendanceActivity(HorillaModel):
 
         ordering = ["-attendance_date", "employee_id__employee_first_name", "clock_in"]
 
+    @property
+    def check_in_shown(self):
+        """The check in, or None for a stray check out whose row only holds the punch time."""
+        stray = self.punch_logs.filter(
+            punch_code=PunchLog.OUT, pair_status__in=["conflict", "unpaired"]
+        ).exists()
+        return None if stray else self.clock_in
+
+    @property
+    def pairing(self):
+        """Paired, Open or Conflict from the punches Compute Activity linked here; Not Computed when there are none."""
+        statuses = set(self.punch_logs.values_list("pair_status", flat=True))
+        if not statuses:
+            key, label = "", _("Not Computed")
+        elif "conflict" in statuses:
+            key, label = "conflict", _("Conflict")
+        elif "unpaired" in statuses:
+            key, label = "unpaired", _("No Pair")
+        elif (
+            "open" in statuses
+        ):  # not clock_out: duration() fills that in on an open row
+            key, label = "open", _("Open")
+        else:
+            key, label = "paired", _("Paired")
+        colours = {
+            "paired": "#067647",
+            "open": "#1d63b8",
+            "conflict": "#b42318",
+            "unpaired": "#b54708",
+            "": "#667085",
+        }
+        return format_html(
+            '<span style="color:{};font-weight:600">{}</span>', colours[key], label
+        )
+
     def get_status(self):
         """
         Display status
@@ -151,6 +187,29 @@ class AttendanceActivity(HorillaModel):
             ("sunday", _("Sunday")),
         ]
         return dict(DAY).get(self.shift_day.day)
+
+    def row_actions(self):
+        """Resolve (when a punch here needs it) and Delete buttons for the activity list row."""
+        from horilla.horilla_middlewares import _thread_locals
+
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        can = user.has_perm if user else (lambda perm: False)
+        punch = None
+        if can("attendance.change_punchlog"):
+            punch = (
+                self.punch_logs.filter(pair_status__in=["conflict", "unpaired"])
+                .order_by("punch_time", "id")
+                .first()
+            )
+        return render_template(
+            path="cbv/attendance_activity/activity_row_actions.html",
+            context={
+                "instance": self,
+                "resolve_punch": punch,
+                "can_resolve": can("attendance.change_punchlog"),
+                "can_delete": can("attendance.delete_attendanceactivity"),
+            },
+        )
 
     def get_delete_attendance(self):
         """
@@ -253,8 +312,17 @@ class AttendanceActivity(HorillaModel):
             return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
         return "—"
 
+    def gps_tracking_enabled(self):
+        """Whether the employee's company tracks GPS, which is when the location is shown."""
+        from attendance.methods.location import get_gps_settings
+
+        employee = self.employee_id
+        return bool(employee and get_gps_settings(employee.get_company())[0])
+
     def locations_col(self):
-        """Render both check-in and check-out GPS locations side-by-side in one row."""
+        """Render both check-in and check-out GPS locations side-by-side in one row; nothing when GPS tracking is off."""
+        if not self.gps_tracking_enabled():
+            return ""
         return render_template(
             path="cbv/attendances/locations_pair_col.html",
             context={
@@ -305,6 +373,738 @@ class AttendanceActivity(HorillaModel):
 
     def __str__(self):
         return f"{self.employee_id} - {self.attendance_date} - {self.clock_in} - {self.clock_out}"
+
+
+class LivePunchManager(HorillaCompanyManager):
+    """Punch logs that have not been archived: what every list, pairing run and report works on."""
+
+    def get_queryset(self):
+        return super().get_queryset().filter(archived_at__isnull=True)
+
+
+class PunchLog(HorillaModel):
+    """
+    One row per punch, whatever recorded it: the browser, the mobile API, a biometric device,
+    an import or the automatic check out. A punch removed by hand is archived, not deleted, so the
+    next fetch from the device does not bring it back.
+    """
+
+    IN, OUT = 0, 1
+    PAIRED, OPEN, CONFLICT, UNPAIRED = "paired", "open", "conflict", "unpaired"
+    PAIR_STATUSES = [
+        (PAIRED, _("Paired")),
+        (OPEN, _("Open")),
+        (CONFLICT, _("Conflict")),
+        (UNPAIRED, _("No Pair")),
+    ]
+    PUNCH_CODES = [(IN, _("Check In")), (OUT, _("Check Out"))]
+    SOURCES = [
+        ("web", _("Web")),
+        ("api", _("Mobile API")),
+        ("biometric", _("Biometric")),
+        ("import", _("Import")),
+        ("auto", _("Automatic Check Out")),
+    ]
+
+    employee_id = models.ForeignKey(
+        Employee,
+        on_delete=models.PROTECT,
+        related_name="punch_logs",
+        verbose_name=_("Employee"),
+    )
+    punch_time = models.DateTimeField(db_index=True, verbose_name=_("Timestamp"))
+    punch_code = models.PositiveSmallIntegerField(
+        choices=PUNCH_CODES, verbose_name=_("Punch Code")
+    )
+    source = models.CharField(
+        max_length=20, choices=SOURCES, default="web", verbose_name=_("Source")
+    )
+    location = models.CharField(
+        max_length=255,
+        blank=True,
+        default="",
+        verbose_name=_("Location"),
+        help_text=_(
+            "The geofence, or the biometric device's location or name, the punch came from."
+        ),
+    )
+    latitude = models.FloatField(null=True, blank=True, verbose_name=_("Latitude"))
+    longitude = models.FloatField(null=True, blank=True, verbose_name=_("Longitude"))
+    address = models.TextField(
+        null=True,
+        blank=True,
+        verbose_name=_("Address"),
+        help_text=_("The address of the GPS fix, when GPS tracking is on."),
+    )
+    activity = models.ForeignKey(
+        AttendanceActivity,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="punch_logs",
+        verbose_name=_("Activity"),
+        help_text=_("The attendance activity Compute Activity paired this punch into."),
+    )
+    pair_status = models.CharField(
+        max_length=10,
+        blank=True,
+        default="",
+        choices=PAIR_STATUSES,
+        verbose_name=_("Pairing"),
+        help_text=_("Set by Compute Activity; empty until it has run."),
+    )
+    device = models.ForeignKey(
+        "biometric.BiometricDevices",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="punch_logs",
+        verbose_name=_("Device"),
+        help_text=_("The biometric device the punch was read from."),
+    )
+    assigned_day = models.DateField(
+        null=True,
+        blank=True,
+        verbose_name=_("Assigned Day"),
+        help_text=_(
+            "The attendance day chosen by hand for this punch; it overrides the shift window."
+        ),
+    )
+    device_record = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        editable=False,
+        db_index=True,
+        verbose_name=_("Device Record"),
+        help_text=_(
+            "The id the device gave this record, for devices that number their records; a record is kept once per id."
+        ),
+    )
+    archived_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        editable=False,
+        verbose_name=_("Archived At"),
+        help_text=_(
+            "Set when the punch was removed by hand; it is kept so a device fetch does not add it again."
+        ),
+    )
+    archived_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name="+",
+        verbose_name=_("Archived By"),
+    )
+    objects = LivePunchManager(
+        related_company_field="employee_id__employee_work_info__company_id"
+    )
+    with_archived = HorillaCompanyManager(
+        related_company_field="employee_id__employee_work_info__company_id"
+    )
+
+    class Meta:
+        """
+        Meta class to add some additional options
+        """
+
+        ordering = ["-punch_time", "-id"]
+        indexes = [models.Index(fields=["employee_id", "punch_time"])]
+
+    def __str__(self):
+        return f"{self.employee_id} {self.get_punch_code_display()} {self.punch_time:%Y-%m-%d %H:%M:%S}"
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
+
+    def archive(self, user=None):
+        """Take the punch out of pairing and every list, keeping the row so a device fetch skips it."""
+        self.archived_at, self.archived_by = timezone.now(), (
+            user if getattr(user, "pk", None) else None
+        )
+        self.activity, self.pair_status, self.assigned_day = None, "", None
+        self.save(
+            update_fields=[
+                "archived_at",
+                "archived_by",
+                "activity",
+                "pair_status",
+                "assigned_day",
+            ]
+        )
+
+    def restore(self):
+        """Bring an archived punch back; the next pairing run places it again."""
+        self.archived_at = self.archived_by = None
+        self.save(update_fields=["archived_at", "archived_by"])
+
+    def archive_original(self, user=None):
+        """Keep a copy of this punch as it was read from the device, archived, before it is edited."""
+        return type(self).with_archived.create(
+            employee_id=self.employee_id,
+            punch_time=self.punch_time,
+            punch_code=self.punch_code,
+            source=self.source,
+            location=self.location,
+            latitude=self.latitude,
+            longitude=self.longitude,
+            device=self.device,
+            archived_at=timezone.now(),
+            archived_by=user if getattr(user, "pk", None) else None,
+        )
+
+    @classmethod
+    def archive_many(cls, queryset, user=None):
+        """Archive many live punches at once; returns how many."""
+        return queryset.update(
+            archived_at=timezone.now(),
+            archived_by=user if getattr(user, "pk", None) else None,
+            activity=None,
+            pair_status="",
+            assigned_day=None,
+        )
+
+    @staticmethod
+    def fixed_codes(device_ids):
+        """The code a device with a fixed direction always gives (In is 0, Out is 1), read fresh from the database."""
+        from biometric.models import BiometricDevices
+
+        found = BiometricDevices.objects.entire().filter(
+            pk__in=set(device_ids), device_direction__in=["in", "out"]
+        )
+        way_code = {"in": 0, "out": 1}
+        return {
+            pk: way_code[way] for pk, way in found.values_list("pk", "device_direction")
+        }
+
+    @classmethod
+    def record(
+        cls, employee, punch_time, punch_code, source="web", place=None, device=None
+    ):
+        """
+        Write one punch. A naive time is read in the current time zone.
+
+        Parameters:
+            employee: the Employee who punched.
+            punch_time: when the punch happened.
+            punch_code: PunchLog.IN (0) or PunchLog.OUT (1).
+            source: one of the SOURCES keys.
+            place: where it came from, a dict with any of "location", "latitude" and "longitude".
+            device: the BiometricDevices a biometric punch was read from.
+
+        Returns:
+            the new PunchLog.
+        """
+        if timezone.is_naive(punch_time):
+            punch_time = timezone.make_aware(punch_time)
+        place = place or {}
+        if device is not None:  # a device with a fixed direction is taken as it is
+            punch_code = cls.fixed_codes([device.pk]).get(device.pk, punch_code)
+        if source == "biometric":
+            # a device is read again on every fetch: the same punch is kept once
+            same = cls.with_archived.filter(  # one archived by hand is not added again
+                employee_id=employee,
+                punch_time=punch_time,
+                punch_code=punch_code,
+                source=source,
+            ).first()
+            if same:
+                if device and not same.device_id:
+                    same.device = device
+                    same.save(update_fields=["device"])
+                return same
+        return cls.objects.create(
+            employee_id=employee,
+            punch_time=punch_time,
+            punch_code=punch_code,
+            source=source,
+            location=(place.get("location") or "")[:255],
+            latitude=place.get("latitude"),
+            longitude=place.get("longitude"),
+            address=place.get("address") or None,
+            device=device,
+        )
+
+    BOUNCE_SECONDS = (
+        60  # a device taps the same direction again within this: one punch, not two
+    )
+
+    @classmethod
+    def record_batch(cls, entries, source="biometric"):
+        """
+        Write many device punches at once, with a fixed number of queries.
+
+        A punch already held (same employee, time, direction and source) is skipped, and so is a repeat of the
+        direction just before it within ``BOUNCE_SECONDS``: a second tap of the same finger, not a new punch.
+
+        Parameters:
+            entries: (employee id, aware time, punch code, device or None, place dict or None[, device record id]) tuples.
+            source: one of the SOURCES keys.
+
+        Returns:
+            the PunchLog rows written, in time order per employee.
+        """
+        from bisect import bisect_right, insort
+
+        if not entries:
+            return []
+        fixed = cls.fixed_codes({e[3].pk for e in entries if e[3] is not None})
+        if (
+            fixed
+        ):  # a device with a fixed direction is taken as it is, whatever code the caller worked out
+            entries = [
+                (
+                    e[0],
+                    e[1],
+                    fixed.get(e[3].pk, e[2]) if e[3] is not None else e[2],
+                    *e[3:],
+                )
+                for e in entries
+            ]
+        entries = sorted(entries, key=lambda e: (e[0], e[1]))
+        # a device that numbers its records gives each one an id: a record already kept under that id is never kept again
+        ids = {
+            (e[3].pk, e[5]) for e in entries if len(e) > 5 and e[5] and e[3] is not None
+        }
+        known = set()
+        if ids:
+            known = set(
+                cls.with_archived.filter(
+                    device_id__in={d for d, _ in ids},
+                    device_record__in={r for _, r in ids},
+                ).values_list("device_id", "device_record")
+            )
+        bounce = timedelta(seconds=cls.BOUNCE_SECONDS)
+        employees = {e[0] for e in entries}
+        low, high = min(e[1] for e in entries) - bounce, max(e[1] for e in entries)
+        timeline, held = {}, set()
+        for employee, moment, code, kind, gone in (
+            cls.with_archived.filter(
+                employee_id__in=employees, punch_time__gte=low, punch_time__lte=high
+            )
+            .order_by()
+            .values_list(
+                "employee_id", "punch_time", "punch_code", "source", "archived_at"
+            )
+        ):
+            if (
+                gone is None
+            ):  # an archived punch is not a tap to bounce against, but it is still held
+                timeline.setdefault(employee, []).append((moment, code))
+            if kind == source:
+                held.add((employee, moment, code))
+        for rows in timeline.values():
+            rows.sort()
+        fresh = []
+        for entry in entries:
+            employee, moment, code, device, place = entry[:5]
+            record = entry[5] if len(entry) > 5 else ""
+            if record and device is not None and (device.pk, record) in known:
+                continue
+            if (employee, moment, code) in held:
+                continue
+            rows = timeline.setdefault(employee, [])
+            at = bisect_right(rows, (moment, 99))
+            if at and rows[at - 1][1] == code and moment - rows[at - 1][0] <= bounce:
+                continue
+            insort(rows, (moment, code))
+            held.add((employee, moment, code))
+            if record and device is not None:
+                known.add((device.pk, record))
+            place = place or {}
+            fresh.append(
+                cls(
+                    employee_id_id=employee,
+                    punch_time=moment,
+                    punch_code=code,
+                    source=source,
+                    location=(place.get("location") or "")[:255],
+                    latitude=place.get("latitude"),
+                    longitude=place.get("longitude"),
+                    device=device,
+                    device_record=record or "",
+                )
+            )
+        return cls.objects.bulk_create(fresh, batch_size=1000)
+
+    @classmethod
+    def repeated(cls, employee, punch_code, seconds=5):
+        """Whether the same punch was just made, so a double click is recorded once."""
+        since = timezone.now() - timedelta(seconds=seconds)
+        return cls.objects.filter(
+            employee_id=employee, punch_code=punch_code, punch_time__gte=since
+        ).exists()
+
+    @classmethod
+    def is_open(cls, employee, now=None):
+        """
+        Whether the next punch is a check out: the latest punch is a check in whose shift window is still running.
+        Once the window is over (the middle of the gap to the next shift) the check in was left open, and the next
+        punch is a check in again.
+        """
+        from attendance.methods.legacy_punches import adopt_legacy_activities
+
+        try:  # a check in made before punches were kept is brought across, so it can be checked out
+            adopt_legacy_activities([employee])
+        except Exception:  # the button must still draw
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Could not bring the earlier activity of employee_id=%s across",
+                getattr(employee, "pk", None),
+            )
+        last = (
+            cls.objects.filter(employee_id=employee).order_by("punch_time", "id").last()
+        )
+        if last is None or last.punch_code != cls.IN:
+            return False
+        from django.core.cache import cache
+
+        from attendance.methods.shift_window import group_end, local_naive
+
+        key = f"punch-window-end:{employee.pk}:{last.pk}:{int(last.punch_time.timestamp())}"
+        try:
+            end = cache.get(key)
+            if end is None:
+                end = group_end(employee, last.punch_time)
+                cache.set(key, end, 600)
+            return local_naive(now or timezone.now()) < end
+        except Exception:  # the button must still draw: assume the window is running
+            return True
+
+    def resolve_action(self):
+        """The Resolve button of a punch that has no pair; empty for the others."""
+        return render_template(
+            path="cbv/attendance_activity/punch_resolve_action.html",
+            context={"instance": self},
+        )
+
+    @property
+    def pairing(self):
+        """A coloured label of the pairing result, or "Not Computed" before Compute Activity has run."""
+        colours = {
+            "paired": "#067647",
+            "open": "#1d63b8",
+            "conflict": "#b42318",
+            "unpaired": "#b54708",
+        }
+        label = (
+            self.get_pair_status_display() if self.pair_status else _("Not Computed")
+        )
+        colour = colours.get(self.pair_status, "#667085")
+        return format_html(
+            '<span style="color:{};font-weight:600">{}</span>', colour, label
+        )
+
+    @property
+    def geotag(self):
+        """The coordinates the punch was made from, "12.971600, 77.594600", or empty when none were sent."""
+        if self.latitude is None or self.longitude is None:
+            return ""
+        return f"{self.latitude:.6f}, {self.longitude:.6f}"
+
+
+class PunchFixRequest(HorillaModel):
+    """
+    An employee's request to correct their punches, drawn in the timeline editor: the edits wait here, as changes,
+    until a manager or admin approves them, and only then are applied to the punches.
+    """
+
+    REQUESTED, APPROVED, REJECTED, CANCELLED = (
+        "requested",
+        "approved",
+        "rejected",
+        "cancelled",
+    )
+    STATUSES = [
+        (REQUESTED, _("Requested")),
+        (APPROVED, _("Approved")),
+        (REJECTED, _("Rejected")),
+        (CANCELLED, _("Cancelled")),
+    ]
+
+    employee_id = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name="punch_fix_requests",
+        verbose_name=_("Employee"),
+    )
+    day = models.DateField(db_index=True, verbose_name=_("Date"))
+    reason = models.TextField(verbose_name=_("Reason"))
+    changes = models.JSONField(default=list, verbose_name=_("Changes"))
+    status = models.CharField(
+        max_length=12,
+        choices=STATUSES,
+        default=REQUESTED,
+        db_index=True,
+        verbose_name=_("Status"),
+    )
+    reviewed_by = models.ForeignKey(
+        Employee,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="+",
+        verbose_name=_("Reviewed By"),
+    )
+    reviewed_at = models.DateTimeField(
+        null=True, blank=True, verbose_name=_("Reviewed On")
+    )
+    review_note = models.TextField(
+        blank=True, default="", verbose_name=_("Review Note")
+    )
+
+    objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = _("Punch Fix Request")
+        verbose_name_plural = _("Punch Fix Requests")
+
+    def __str__(self):
+        return f"{self.employee_id} {self.day}"
+
+    @property
+    def change_count(self):
+        return len(self.changes or [])
+
+    def change_summary(self):
+        """How many of each kind of change, for the list."""
+        names = {
+            "add": _("Added"),
+            "update": _("Changed"),
+            "delete": _("Removed"),
+            "assign": _("Moved"),
+        }
+        counts = {}
+        for change in self.changes or []:
+            counts[change.get("op")] = counts.get(change.get("op"), 0) + 1
+        return ", ".join(f"{n} {names.get(op, op)}" for op, n in counts.items()) or "-"
+
+    def status_badge(self):
+        colours = {
+            "requested": "#f79009",
+            "approved": "#12b76a",
+            "rejected": "#f04438",
+            "cancelled": "#98a2b3",
+        }
+        return format_html(
+            '<span style="color:{0};font-weight:600">{1}</span>',
+            colours.get(self.status, "#98a2b3"),
+            self.get_status_display(),
+        )
+
+    def review_url(self):
+        return reverse("punch-fix-review", args=[self.pk])
+
+    def reviewer_name(self):
+        return str(self.reviewed_by) if self.reviewed_by_id else "-"
+
+    def fix_actions(self):
+        """Approve and Reject buttons for a request the viewer may answer; empty otherwise."""
+        from attendance.views.punch_fix import can_review
+        from horilla.horilla_middlewares import _thread_locals
+
+        user = getattr(getattr(_thread_locals, "request", None), "user", None)
+        waiting = self.status == self.REQUESTED
+        can = bool(user) and waiting and can_review(user, self.employee_id)
+        why = ""  # why the buttons are off; a conflict only stops Approve, a request can still be rejected
+        if not waiting:
+            why = _("Already Answered")
+        elif not can:
+            why = _("Only A Manager Or Admin Can Answer")
+        clash = (
+            _("The Punches Conflict, Open The Request To Resolve Them")
+            if not why and self.figures()["conflicts"]
+            else ""
+        )
+        return render_template(
+            path="cbv/attendance_activity/punch_fix_actions.html",
+            context={"instance": self, "why": why, "clash": clash},
+        )
+
+    def figures(self):
+        """What the day adds up to with the requested changes (the punches as they are once approved)."""
+        if not hasattr(self, "_figures"):
+            from attendance.methods.punch_fix_summary import summarize
+
+            ops = None if self.status == self.APPROVED else self.changes
+            self._figures = summarize(self.employee_id, self.day, ops)
+        return self._figures
+
+    def first_in(self):
+        value = self.figures()["first_in"]
+        return value.strftime("%H:%M:%S") if value else "-"
+
+    def last_out(self):
+        value = self.figures()["last_out"]
+        return value.strftime("%H:%M:%S") if value else "-"
+
+    def worked_time(self):
+        from attendance.methods.punch_fix_summary import hms
+
+        return hms(self.figures()["worked"])
+
+    def break_time(self):
+        from attendance.methods.punch_fix_summary import hms
+
+        return hms(self.figures()["away"])
+
+    def pending_time(self):
+        from attendance.methods.punch_fix_summary import hms
+
+        return hms(self.figures()["pending"])
+
+    def shift_name(self):
+        f = self.figures()
+        return (
+            f"{f['shift']} {f['start']:%H:%M}-{f['end']:%H:%M}" if f["start"] else "-"
+        )
+
+    def minimum_hour(self):
+        return self.figures()["minimum"] or "-"
+
+    def day_status(self):
+        f = self.figures()
+        if f["conflicts"]:
+            return format_html(
+                '<span style="color:#f04438;font-weight:600">{}</span>', _("Conflict")
+            )
+        return _("Open") if f["open"] else (_("Complete") if f["pairs"] else "-")
+
+
+class PunchChange(HorillaModel):
+    """
+    One edit made by hand to a punch: added in the editor, retimed or flipped, or removed. The editor lists them for
+    the day, with who did it (``created_by``) and when (``created_at``), and a fix request that was approved links here.
+    """
+
+    ADDED, CHANGED, REMOVED = "added", "changed", "removed"
+    KINDS = [(ADDED, _("Added")), (CHANGED, _("Changed")), (REMOVED, _("Removed"))]
+    VIAS = [
+        ("editor", _("Editor")),
+        ("request", _("Approved Request")),
+        ("bulk", _("Bulk Resolve")),
+    ]
+
+    employee_id = models.ForeignKey(
+        Employee,
+        on_delete=models.CASCADE,
+        related_name="punch_changes",
+        verbose_name=_("Employee"),
+    )
+    punch = models.ForeignKey(
+        PunchLog,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="changes",
+        verbose_name=_("Punch"),
+    )
+    kind = models.CharField(
+        max_length=10, choices=KINDS, db_index=True, verbose_name=_("Change")
+    )
+    code = models.PositiveSmallIntegerField(
+        choices=PunchLog.PUNCH_CODES, verbose_name=_("Punch Code")
+    )
+    time = models.DateTimeField(db_index=True, verbose_name=_("Punch Time"))
+    old_code = models.PositiveSmallIntegerField(
+        null=True, blank=True, choices=PunchLog.PUNCH_CODES, verbose_name=_("Was Code")
+    )
+    old_time = models.DateTimeField(null=True, blank=True, verbose_name=_("Was Time"))
+    via = models.CharField(
+        max_length=10, choices=VIAS, default="editor", verbose_name=_("Made Through")
+    )
+    request = models.ForeignKey(
+        "attendance.PunchFixRequest",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="punch_changes",
+        verbose_name=_("Request"),
+    )
+    batch = models.CharField(
+        max_length=40, blank=True, default="", db_index=True, verbose_name=_("Bulk Run")
+    )
+
+    objects = HorillaCompanyManager("employee_id__employee_work_info__company_id")
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        verbose_name = _("Punch Change")
+        verbose_name_plural = _("Punch Changes")
+
+    def __str__(self):
+        return f"{self.employee_id} {self.kind} {self.time}"
+
+    @classmethod
+    def note(
+        cls,
+        employee,
+        kind,
+        punch=None,
+        code=None,
+        time=None,
+        was=None,
+        via="editor",
+        request=None,
+        batch="",
+    ):
+        """Write the entry for one edit; ``was`` is the (code, time) a changed punch had. Never stops the edit itself."""
+        try:
+            return cls.objects.create(
+                employee_id=employee,
+                punch=punch,
+                kind=kind,
+                code=punch.punch_code if code is None else code,
+                time=punch.punch_time if time is None else time,
+                old_code=was[0] if was else None,
+                old_time=was[1] if was else None,
+                via=via,
+                request=request,
+                batch=batch,
+            )
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Could not write the punch change for employee_id=%s",
+                getattr(employee, "pk", employee),
+            )
+            return None
+
+
+class PunchBulkRun(HorillaModel):
+    """
+    One run of Bulk Resolve: the options chosen and, per day, the status the summary had before, so the run can be undone.
+    Its punch edits are the ``PunchChange`` rows that carry its ``token``.
+    """
+
+    token = models.CharField(max_length=32, unique=True, verbose_name=_("Token"))
+    options = models.JSONField(default=dict, blank=True, verbose_name=_("Options"))
+    rows = models.JSONField(default=list, blank=True, verbose_name=_("Days"))
+    skipped = models.JSONField(
+        default=list, blank=True, verbose_name=_("Left As They Were")
+    )
+    state = models.CharField(
+        max_length=10, default="done", verbose_name=_("State")
+    )  # running, done or failed
+    total = models.PositiveIntegerField(default=0, verbose_name=_("Days To Do"))
+    processed = models.PositiveIntegerField(default=0, verbose_name=_("Days Done"))
+    undone = models.BooleanField(default=False, verbose_name=_("Undone"))
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = _("Bulk Resolve Run")
+        verbose_name_plural = _("Bulk Resolve Runs")
+
+    def __str__(self):
+        return f"{self.token} ({len(self.rows)})"
 
 
 class BatchAttendance(HorillaModel):
@@ -440,6 +1240,14 @@ class Attendance(HorillaModel):
     attendance_validated = models.BooleanField(
         default=False, verbose_name=_("Attendance Validate")
     )
+    punch_locked = models.BooleanField(
+        default=False,
+        editable=False,
+        verbose_name=_("Punches Locked"),
+        help_text=_(
+            "Set once the attendance is validated or approved: pairing leaves it alone, and corrections go through a request."
+        ),
+    )
     at_work_second = models.IntegerField(null=True, blank=True)
     overtime_second = models.IntegerField(
         null=True, blank=True, verbose_name=_("Overtime In Second")
@@ -549,6 +1357,58 @@ class Attendance(HorillaModel):
             context={"instance": self},
         )
 
+    def punch_problems(self):
+        """How many of the day's punches are a conflict or have no pair; a day with any is not validated."""
+        return PunchLog.objects.filter(
+            employee_id=self.employee_id_id,
+            activity__attendance_date=self.attendance_date,
+            pair_status__in=(PunchLog.CONFLICT, PunchLog.UNPAIRED),
+        ).count()
+
+    @property
+    def punch_pairing(self):
+        """How the day's punches paired: Conflict (with how many), No Pair, Open or Paired; a dash when it has none."""
+        from collections import Counter
+
+        counts = Counter(
+            PunchLog.objects.filter(
+                employee_id=self.employee_id_id,
+                activity__attendance_date=self.attendance_date,
+            ).values_list("pair_status", flat=True)
+        )
+        bad = counts["conflict"] + counts["unpaired"]
+        if bad:
+            key, label = (
+                ("conflict", _("Conflict"))
+                if counts["conflict"]
+                else ("unpaired", _("No Pair"))
+            )
+            label = format_html("{} ({})", label, bad)
+        elif counts["open"]:
+            key, label = "open", _("Open")
+        elif counts["paired"]:
+            key, label = "paired", _("Paired")
+        else:
+            return "-"
+        colours = {
+            "paired": "#067647",
+            "open": "#1d63b8",
+            "conflict": "#b42318",
+            "unpaired": "#b54708",
+        }
+        background = {
+            "paired": "#ecfdf3",
+            "open": "#eff8ff",
+            "conflict": "#fef3f2",
+            "unpaired": "#fffaeb",
+        }
+        return format_html(
+            '<span style="color:{};background:{};font-weight:600;font-size:.78rem;padding:2px 9px;border-radius:999px;white-space:nowrap">{}</span>',
+            colours[key],
+            background[key],
+            label,
+        )
+
     def attendance_status_col(self):
         """
         On Time or Late Arrival, and Early Departure, as the Attendance Status
@@ -647,7 +1507,13 @@ class Attendance(HorillaModel):
         """
         check is night shift or not
         """
-        return Roster.day_info(self.employee_id, self.attendance_date).is_night
+        return self.resolved_day().is_night
+
+    def resolved_day(self):
+        """The roster day of this attendance; a caller that has just resolved it can hand it over in ``_resolved``."""
+        return getattr(self, "_resolved", None) or Roster.day_info(
+            self.employee_id, self.attendance_date
+        )
 
     def __str__(self) -> str:
         return f"{self.employee_id.employee_first_name} \
@@ -671,6 +1537,30 @@ class Attendance(HorillaModel):
         return render_template(
             path="cbv/attendance_request/comment.html",
             context={"instance": self},
+        )
+
+    def detail_tabs_col(self):
+        """The detail view's lower part in tabs: the activities, and the location when the company tracks GPS."""
+        tabs = [
+            {
+                "key": "activity",
+                "icon": "git-compare-outline",
+                "label": _("Activities"),
+                "html": self.attendance_detail_activity_col(),
+            }
+        ]
+        if self.gps_tracking_enabled():
+            tabs.append(
+                {
+                    "key": "location",
+                    "icon": "location-outline",
+                    "label": _("Location"),
+                    "html": self.locations_col(),
+                }
+            )
+        return render_template(
+            path="cbv/attendances/detail_tabs.html",
+            context={"tabs": tabs, "uid": self.pk},
         )
 
     def attendance_detail_activity_col(self):
@@ -711,8 +1601,17 @@ class Attendance(HorillaModel):
             return f"{self.check_out_latitude:.5f}, {self.check_out_longitude:.5f}"
         return "—"
 
+    def gps_tracking_enabled(self):
+        """Whether the employee's company tracks GPS, which is when the location is shown."""
+        from attendance.methods.location import get_gps_settings
+
+        employee = self.employee_id
+        return bool(employee and get_gps_settings(employee.get_company())[0])
+
     def locations_col(self):
-        """Render both check-in and check-out GPS locations side-by-side in one row."""
+        """Render both check-in and check-out GPS locations side-by-side in one row; nothing when GPS tracking is off."""
+        if not self.gps_tracking_enabled():
+            return ""
         return render_template(
             path="cbv/attendances/locations_pair_col.html",
             context={
@@ -833,7 +1732,7 @@ class Attendance(HorillaModel):
         """
         Edit url
         """
-        url = reverse("update-attendance-request", kwargs={"pk": self.pk})
+        url = reverse("punch-fix-attendance", kwargs={"pk": self.pk})
         return url
 
     def ot_approve(self):
@@ -1016,7 +1915,7 @@ class Attendance(HorillaModel):
         """
         Set minimum_hour to 00:00 if the attendance date is not a working day in the roster.
         """
-        if Roster.day_info(self.employee_id, self.attendance_date).is_working:
+        if self.resolved_day().is_working:
             self.is_holiday = False
         else:
             self.minimum_hour = "00:00"

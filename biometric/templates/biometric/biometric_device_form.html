@@ -49,6 +49,21 @@
                 {% endif %}
             </div>
 
+            {# location #}
+            <div class="oh-input-group">
+                <label
+                    class="oh-label"
+                    for="{{ biometric_form.location.id_for_label }}"
+                >{{ biometric_form.location.label }}</label>
+                {{ biometric_form.location }}
+                {% if biometric_form.location.help_text %}
+                    <small class="text-muted">{{ biometric_form.location.help_text }}</small>
+                {% endif %}
+                {% if biometric_form.location.errors %}
+                    {{ biometric_form.location.errors }}
+                {% endif %}
+            </div>
+
             {# machine_type #}
             <div class="oh-input-group">
                 <label

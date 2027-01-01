@@ -13,7 +13,6 @@
     >
       <div
         class="oh-modal__dialog"
-        style="max-width: 550px"
         id="dynamicCreateModalBody"
       ></div>
     </div>
@@ -50,7 +49,7 @@
       style="display: none"
       data-toggle="oh-modal-toggle"
       data-target="#dynamicCreateModal"
-      hx-get="{% url 'work-type-create' %}?dynamic=true"
+      hx-get="{% url 'work-type-create-form' %}?dynamic=true"
       hx-target="#dynamicCreateModalBody"
     ></span>
     <span
@@ -68,7 +67,7 @@
       style="display: none"
       data-toggle="oh-modal-toggle"
       data-target="#dynamicCreateModal"
-      hx-get="{% url 'employee-shift-create' %}?dynamic=true"
+      hx-get="{% url 'employee-shift-create-view' %}?dynamic=true"
       hx-target="#dynamicCreateModalBody"
     ></span>
     <div

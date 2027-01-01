@@ -31,6 +31,7 @@ from attendance.views import (
     geofaceconfig,
     gps_settings,
     penalty,
+    punch_fix,
     punch_restrictions,
     requests,
     search,
@@ -39,7 +40,7 @@ from base.forms import AttendanceAllowedIPForm
 from base.models import AttendanceAllowedIP
 from base.views import add_remove_dynamic_fields
 
-from .views import daywise_import, regularisation_import, summary, views
+from .views import bulk_resolve, daywise_import, regularisation_import, summary, views
 
 urlpatterns = [
     path(
@@ -56,6 +57,67 @@ urlpatterns = [
         "attendance-activity-search/",
         attendance_activity.AttendanceActivityListView.as_view(),
         name="attendance-activity-search",
+    ),
+    path(
+        "attendance-log-tabs/",
+        attendance_activity.AttendanceLogTabs.as_view(),
+        name="attendance-log-tabs",
+    ),
+    path(
+        "punch-log-tab-shell/",
+        attendance_activity.PunchLogTabShell.as_view(),
+        name="punch-log-tab-shell",
+    ),
+    path(
+        "attendance-activity-tab-shell/",
+        attendance_activity.AttendanceActivityTabShell.as_view(),
+        name="attendance-activity-tab-shell",
+    ),
+    path(
+        "punch-log-search/",
+        attendance_activity.PunchLogListView.as_view(),
+        name="punch-log-search",
+    ),
+    path(
+        "punch-log-nav-view/",
+        attendance_activity.PunchLogNavView.as_view(),
+        name="punch-log-nav-view",
+    ),
+    path(
+        "punch-fix-tab-shell/",
+        attendance_activity.PunchFixTabShell.as_view(),
+        name="punch-fix-tab-shell",
+    ),
+    path(
+        "requested-attendance-merged/",
+        attendance_request.RequestedAttendanceMergedView.as_view(),
+        name="attendance-requested-merged",
+    ),
+    path(
+        "punch-fix-multiple/", punch_fix.punch_fix_multiple, name="punch-fix-multiple"
+    ),
+    path(
+        "punch-fix-search/",
+        attendance_activity.PunchFixListView.as_view(),
+        name="punch-fix-search",
+    ),
+    path(
+        "punch-fix-nav-view/",
+        attendance_activity.PunchFixNavView.as_view(),
+        name="punch-fix-nav-view",
+    ),
+    path("punch-fix-request/", punch_fix.punch_fix_request, name="punch-fix-request"),
+    path("punch-fix-days/", punch_fix.punch_fix_days, name="punch-fix-days"),
+    path(
+        "punch-fix-attendance/<int:pk>/",
+        punch_fix.punch_fix_for_attendance,
+        name="punch-fix-attendance",
+    ),
+    path("punch-fix-bulk/", punch_fix.punch_fix_bulk, name="punch-fix-bulk"),
+    path(
+        "punch-fix-review/<int:pk>/",
+        punch_fix.punch_fix_review,
+        name="punch-fix-review",
     ),
     path(
         "attendance-nav-view/",
@@ -308,6 +370,24 @@ urlpatterns = [
         name="attendance-activity-delete",
     ),
     path(
+        "attendance-regularize-days/<int:employee_pk>/",
+        views.attendance_regularize_days,
+        name="attendance-regularize-days",
+    ),
+    path(
+        "punch-log-compute-activity/",
+        views.punch_log_compute_activity,
+        name="punch-log-compute-activity",
+    ),
+    path(
+        "punch-log-resolve/<int:pk>/", views.punch_log_resolve, name="punch-log-resolve"
+    ),
+    path(
+        "punch-log-bulk-delete/",
+        views.punch_log_bulk_delete,
+        name="punch-log-bulk-delete",
+    ),
+    path(
         "attendance-activity-bulk-delete/",
         views.attendance_activity_bulk_delete,
         name="attendance-activity-bulk-delete",
@@ -393,9 +473,19 @@ urlpatterns = [
         name="validation-condition-delete",
     ),
     path(
+        "bulk-resolve/",
+        bulk_resolve.bulk_resolve,
+        name="bulk-resolve-attendance",
+    ),
+    path(
         "validate-bulk-attendance/",
         views.validate_bulk_attendance,
         name="validate-bulk-attendance",
+    ),
+    path(
+        "attendance-regularize/<int:pk>/",
+        views.attendance_regularize,
+        name="attendance-regularize",
     ),
     path(
         "validate-this-attendance/<int:obj_id>/",
@@ -524,7 +614,7 @@ urlpatterns = [
     # ),
     path(
         "request-new-attendance/",
-        attendance_request.NewAttendanceRequestFormView.as_view(),
+        punch_fix.punch_fix_request,
         name="request-new-attendance",
     ),
     path(

@@ -28,7 +28,10 @@ from employee.filters import EmployeeFilter
 from horilla import horilla_middlewares
 from horilla.write_rules import WriteRuleFormMixin
 from horilla_widgets.forms import _clean_multi_select_ids
-from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
+from horilla_widgets.widgets.horilla_multi_select_field import (
+    HorillaMultiSelectField,
+    choice_error,
+)
 from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 from pms.access import may_give_points
 from pms.models import (
@@ -47,7 +50,37 @@ from pms.models import (
     Question,
     QuestionOptions,
     QuestionTemplate,
+    cyclic_period_error,
 )
+
+
+def validate_cyclic_period(form, cleaned_data):
+    """
+    Rejects a cycle period that would crash the save of a feedback.
+
+    Parameters:
+    form (Form): The feedback form being cleaned.
+    cleaned_data (dict): The cleaned data of the form. Unusable period values
+        are cleared here when cyclic feedback is off.
+
+    Returns:
+    None
+    """
+    if "cyclic_feedback_days_count" in form.errors:
+        return
+    message = cyclic_period_error(
+        cleaned_data.get("cyclic_feedback_period"),
+        cleaned_data.get("cyclic_feedback_days_count"),
+        cleaned_data.get("start_date"),
+        cleaned_data.get("end_date"),
+    )
+    if not message:
+        return
+    if cleaned_data.get("cyclic_feedback"):
+        form.add_error("cyclic_feedback_days_count", message)
+    else:
+        cleaned_data["cyclic_feedback_period"] = None
+        cleaned_data["cyclic_feedback_days_count"] = None
 
 
 def validate_date(start_date, end_date):
@@ -879,14 +912,50 @@ class FeedbackForm(HorillaModelForm):
     def clean(self):
         """
         Cleans and validates the feedback form data.
-        Ensures that the start date is before the end date and validates the start date.
+
+        Parameters:
+        None
+
+        Returns:
+        dict: The cleaned data. Errors are added for unknown subordinate or key
+            result ids, an unusable cycle period and a start date after the end
+            date.
         """
         cleaned_data = super().clean()
         start_date = cleaned_data.get("start_date")
         end_date = cleaned_data.get("end_date")
 
+        self._check_posted_ids("subordinate_id", Employee)
+        self._check_posted_ids("employee_key_results_id", EmployeeKeyResult)
+        validate_cyclic_period(self, cleaned_data)
+
         validate_date(start_date, end_date)
         return cleaned_data
+
+    def _check_posted_ids(self, field_name, model):
+        """
+        Adds a field error when a posted id is not an existing record.
+
+        Parameters:
+        field_name (str): The many-to-many field whose posted ids are checked.
+        model (Model): The model the ids belong to.
+
+        Returns:
+        None
+        """
+        if field_name not in self.data:
+            return
+        label = self.fields[field_name].label
+        try:
+            values = _clean_multi_select_ids(
+                self.data.getlist(field_name), field_name, label
+            )
+        except ValidationError as error:
+            self.add_error(None, error)
+            return
+        ids = {int(value) for value in values}
+        if model.objects.entire().filter(id__in=ids).count() != len(ids):
+            self.add_error(field_name, choice_error(label))
 
 
 class QuestionTemplateForm(WriteRuleFormMixin, ModelForm):
@@ -1547,4 +1616,5 @@ class BulkFeedbackForm(HorillaModelForm):
 
             cleaned_data["employee_ids"] = employee_data
 
+        validate_cyclic_period(self, cleaned_data)
         return cleaned_data

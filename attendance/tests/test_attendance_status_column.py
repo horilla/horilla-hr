@@ -81,13 +81,17 @@ class AttendanceStatusColumnTests(TestCase):
 
         path = reverse("validated-attendance-tab")
         self.client.force_login(self.user)
-        page = self.client.get(path, HTTP_HX_REQUEST="true")
+        page = self.client.get(
+            path, {"attendance_date__gte": "2026-11-01"}, HTTP_HX_REQUEST="true"
+        )
         self.assertNotContains(page, "attendance-status-badge--late")
         # Choosing columns saves the ones left out; bulk_create because
         # ToggleColumn.save() wants the request it was saved in.
         ToggleColumn.objects.bulk_create(
             [ToggleColumn(user_id=self.user, path=path, excluded_columns=["shift_id"])]
         )
-        page = self.client.get(path, HTTP_HX_REQUEST="true")
+        page = self.client.get(
+            path, {"attendance_date__gte": "2026-11-01"}, HTTP_HX_REQUEST="true"
+        )
         self.assertContains(page, "Attendance Status")
         self.assertContains(page, "attendance-status-badge--late", count=2)

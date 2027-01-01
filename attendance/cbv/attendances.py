@@ -7,17 +7,25 @@ from typing import Any
 
 import django_filters
 from django.contrib import messages
+from django.db.models import Case, Exists, IntegerField, OuterRef, Q, Value, When
 from django.http import HttpResponse
 from django.shortcuts import render
 from django.urls import resolve, reverse, reverse_lazy
+from django.utils import timezone
 from django.utils.decorators import method_decorator
 from django.utils.translation import gettext_lazy as _
 
 from attendance.cbv.attendance_activity import AttendanceActivityListView
 from attendance.cbv.attendance_tab import AttendanceTabView
-from attendance.filters import AttendanceFilters
+from attendance.cbv.detail_style import AttendanceDetailStyle
+from attendance.filters import AttendanceFilters, AttendanceTabFilters
 from attendance.forms import AttendanceExportForm, AttendanceForm, AttendanceUpdateForm
-from attendance.models import Attendance, AttendanceValidationCondition, strtime_seconds
+from attendance.models import (
+    Attendance,
+    AttendanceValidationCondition,
+    PunchLog,
+    strtime_seconds,
+)
 from base.decorators import manager_can_enter
 from base.filters import PenaltyFilter
 from base.methods import (
@@ -95,6 +103,7 @@ class AttendancesListView(HorillaListView):
         (_("At Work"), "attendance_worked_hour"),
         (_("Pending Hour"), "hours_pending"),
         (_("Overtime"), "attendance_overtime"),
+        (_("Punch Pairing"), "punch_pairing"),
         (_("Check-In Address"), "check_in_address_col"),
         (_("Check-Out Address"), "check_out_address_col"),
     ]
@@ -105,6 +114,7 @@ class AttendancesListView(HorillaListView):
         (_("Check-Out"), "attendance_clock_out"),
         (_("Shift"), "shift_id"),
         (_("At Work"), "attendance_worked_hour"),
+        (_("Punch Pairing"), "punch_pairing"),
         (_("Check-In Address"), "check_in_address_col"),
         (_("Check-Out Address"), "check_out_address_col"),
     ]
@@ -208,7 +218,7 @@ class AttendancesTabView(HorillaTabView):
         self.view_id = "attendances-tab"
         self.tabs = [
             {
-                "title": _("Attendance To Validate"),
+                "title": _("Resolve Conflict"),
                 "url": f"{reverse('validate-attendance-tab-shell')}",
             },
             {
@@ -287,12 +297,12 @@ def _attendance_nav_common_actions(request, extra_action=None):
     return actions
 
 
-def _attendance_validate_bulk_action():
+def _attendance_bulk_resolve_action():
     return {
-        "action": _("Validate"),
+        "action": _("Bulk Resolve"),
         "attrs": """
             onclick="
-            bulkValidateTabAttendance();
+            bulkResolveTabAttendance();
             "
             style="cursor: pointer;"
         """,
@@ -322,6 +332,7 @@ class _AttendanceTabNavBase(HorillaNavView):
     filter_body_template = "cbv/attendances/attendances_filter_page.html"
     filter_instance = AttendanceFilters()
     filter_form_context_name = "form"
+
     # Opts Attendance into the same modern slide-over filter panel built
     # for Employee (horilla_nav.html's .oh-filter-modern styles) --
     # AttendanceFilters.ajax_fields carries the AJAX-loaded comboboxes
@@ -376,6 +387,9 @@ class _AttendanceTabNavBase(HorillaNavView):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self.filter_instance = (
+            AttendanceTabFilters()
+        )  # a new filter each time, so its dates open on the last 7 days
         self.search_in = [
             ("attendance_day", _("Day")),
             ("shift_id", _("Shift")),
@@ -399,16 +413,22 @@ class _AttendanceTabNavBase(HorillaNavView):
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
 class ValidateAttendanceNav(_AttendanceTabNavBase):
     """
-    Independent Nav for the Attendance To Validate tab.
+    Independent Nav for the Resolve Conflict tab.
     """
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        self.filter_instance = (
+            AttendanceFilters()
+        )  # every open conflict, no preset dates
         self.search_url = reverse("validate-attendance-tab")
         self.search_swap_target = "#validateListContainer"
-        self.actions = _attendance_nav_common_actions(
-            self.request, _attendance_validate_bulk_action()
-        )
+        self.actions = _attendance_nav_common_actions(self.request)
+        if (
+            self.request.user.has_perm("attendance.change_attendance")
+            or self.request.user.is_superuser
+        ):
+            self.actions.insert(0, _attendance_bulk_resolve_action())
 
 
 @method_decorator(login_required, name="dispatch")
@@ -486,12 +506,46 @@ class AttendancesExportNav(TemplateView):
         return context
 
 
+DATE_PARAMS = (
+    "attendance_date",
+    "attendance_date__gte",
+    "attendance_date__lte",
+    "date_attendance",
+    "year",
+    "month",
+    "week",
+)
+
+
+class LastWeekDefault:
+    """A tab opens on the last 7 days; choosing or clearing the dates afterwards shows what was asked for."""
+
+    last_week_default = True
+
+    def last_week(self, queryset):
+        params = self.request.GET
+        opened = "default_filter" in params or not any(
+            key in params for key in DATE_PARAMS
+        )
+        if (
+            self.last_week_default
+            and opened
+            and not any(params.get(key) for key in DATE_PARAMS)
+        ):
+            return queryset.filter(
+                attendance_date__gte=timezone.localdate() - timedelta(days=6)
+            )
+        return queryset
+
+
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class ValidateAttendancesList(AttendancesListView):
+class ValidateAttendancesList(LastWeekDefault, AttendancesListView):
     """
     validate tab
     """
+
+    last_week_default = False  # an open conflict stays listed however old it is, so the count never jumps
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -501,11 +555,32 @@ class ValidateAttendancesList(AttendancesListView):
     def get_queryset(self):
         if not self.queryset:
             self.queryset = super().get_queryset()
+            # an attendance with no check-out yet is not validated until it is paired
             self.queryset = self.queryset.filter(
-                attendance_validated=False, employee_id__is_active=True
-            )
+                Q(attendance_validated=False) | Q(attendance_clock_out__isnull=True),
+                employee_id__is_active=True,
+            ).exclude(
+                punch_locked=True, attendance_validated=True
+            )  # a day settled by hand or by a request is done
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
+            )
+            self.queryset = self.last_week(self.queryset)
+            # conflicts first, then the ones still open, then the rest; each group newest day first
+            conflict = PunchLog.objects.filter(
+                employee_id=OuterRef("employee_id"),
+                activity__attendance_date=OuterRef("attendance_date"),
+                pair_status__in=(PunchLog.CONFLICT, PunchLog.UNPAIRED),
+            )
+            self.queryset = self.queryset.annotate(
+                attention=Case(
+                    When(Exists(conflict), then=Value(0)),
+                    When(attendance_clock_out__isnull=True, then=Value(1)),
+                    default=Value(2),
+                    output_field=IntegerField(),
+                )
+            ).order_by(
+                "attention", "-attendance_date", "employee_id__employee_first_name"
             )
         return self.queryset
 
@@ -527,7 +602,7 @@ class ValidateAttendancesList(AttendancesListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class OTAttendancesList(AttendancesListView):
+class OTAttendancesList(LastWeekDefault, AttendancesListView):
     """
     OT tab
     """
@@ -564,11 +639,13 @@ class OTAttendancesList(AttendancesListView):
             self.queryset = self.queryset.filter(
                 overtime_second__gt=0,
                 attendance_validated=True,
+                attendance_clock_out__isnull=False,
                 employee_id__is_active=True,
             )
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
             )
+            self.queryset = self.last_week(self.queryset)
         return self.queryset
 
     row_attrs = """
@@ -586,7 +663,7 @@ class OTAttendancesList(AttendancesListView):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class ValidatedAttendancesList(AttendancesListView):
+class ValidatedAttendancesList(LastWeekDefault, AttendancesListView):
     """
     validated tab
     """
@@ -614,10 +691,14 @@ class ValidatedAttendancesList(AttendancesListView):
                     "approved_by",
                 )
             )
-            self.queryset = self.queryset.filter(attendance_validated=True)
+            # a day settled by hand or by a request is listed here whatever its punches look like
+            self.queryset = self.queryset.filter(attendance_validated=True).filter(
+                Q(attendance_clock_out__isnull=False) | Q(punch_locked=True)
+            )
             self.queryset = filtersubordinates(
                 self.request, self.queryset, "attendance.view_attendance"
             )
+            self.queryset = self.last_week(self.queryset)
         return self.queryset
 
     row_attrs = """
@@ -653,7 +734,7 @@ def attendance_tabs_badge_counts(request):
 
 @method_decorator(login_required, name="dispatch")
 @method_decorator(manager_can_enter("attendance.view_attendance"), name="dispatch")
-class GenericAttendancesDetailView(HorillaDetailedView):
+class GenericAttendancesDetailView(AttendanceDetailStyle, HorillaDetailedView):
     """
     Generic Detail view of page
     """
@@ -686,10 +767,9 @@ class GenericAttendancesDetailView(HorillaDetailedView):
         (_("Min Hour"), "minimum_hour"),
         (_("At Work"), "attendance_worked_hour"),
         (_("Overtime"), "attendance_overtime"),
-        (_("Locations"), "locations_col", True),
-        (_("Activities"), "attendance_detail_activity_col", True),
+        (_("Activities"), "detail_tabs_col", True),
     ]
-    cols = {"locations_col": 12}
+    cols = {"detail_tabs_col": 12}
 
 
 @method_decorator(login_required, name="dispatch")
@@ -915,9 +995,9 @@ class ValidateAttendancesIndividualTabView(AttendancesListView):
         queryset = super().get_queryset()
         pk = self.kwargs.get("pk")
         queryset = self.model.objects.filter(
+            Q(attendance_validated=False) | Q(attendance_clock_out__isnull=True),
             employee_id=pk,
-            attendance_validated=False,
-        )
+        ).exclude(punch_locked=True, attendance_validated=True)
         queryset = (
             filtersubordinates(self.request, queryset, "attendance.view_attendance")
             | queryset

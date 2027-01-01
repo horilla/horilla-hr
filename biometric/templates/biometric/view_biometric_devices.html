@@ -29,7 +29,125 @@
             border-left: 4px solid color-mix(in srgb, orange 75%, var(--primary-600, #e54f38) 25%) !important;
             border-radius: 4 px 0 0 4px;
         }
+
+        /* Device cards */
+        .oh-kanban-card--biometric {
+            padding: 1rem 1.1rem 0.8rem 1.25rem !important;
+            border-radius: 10px !important;
+            min-width: 300px;
+            box-shadow: 0 1px 3px rgba(16, 24, 40, 0.08);
+            transition: box-shadow 0.15s ease, transform 0.15s ease;
+        }
+        .oh-kanban-card--biometric:hover {
+            box-shadow: 0 6px 16px rgba(16, 24, 40, 0.12);
+            transform: translateY(-1px);
+        }
+        .oh-kanban-card--biometric .oh-kanban-card__title {
+            font-size: 1.05rem;
+            font-weight: 600;
+        }
+        .oh-kanban-card--biometric .oh-kanban-card__subtitle br { display: none; }
+        .oh-kanban-card--biometric table { width: 100%; margin-top: 0.4rem; }
+        .oh-kanban-card--biometric table td:last-child { text-align: right; }
+        .bio-card__status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+            margin: 0.45rem 0;
+            padding: 0.15rem 0.6rem;
+            border-radius: 999px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+        .bio-card__status::before {
+            content: "";
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            background: currentColor;
+        }
+        .bio-card__status--off { color: #b42318; background: #fef3f2; }
+        .bio-card__status--scheduled { color: #1d63b8; background: #eff6ff; }
+        .bio-card__status--live { color: #b54708; background: #fffaeb; }
+        .bio-card__rows {
+            display: block;
+            padding: 0.45rem 0.6rem;
+            margin-bottom: 0.2rem;
+            border-radius: 8px;
+            background: #f9fafb;
+        }
+        .bio-card__row {
+            display: flex;
+            justify-content: space-between;
+            gap: 1rem;
+            font-size: 0.82rem;
+            color: #667085;
+            line-height: 1.7;
+        }
+        .bio-card__row b { color: #101828; font-weight: 600; }
+        .oh-kanban-card__biometric-actions .oh-checkpoint-badge {
+            display: inline-block;
+            margin: 0 0.2rem 0 0 !important;
+            padding: 0.2rem 0.55rem;
+            border: 1px solid #e4e7ec;
+            border-radius: 6px;
+            font-size: 0.78rem;
+            font-weight: 500;
+            cursor: pointer;
+            background: #fff;
+        }
+        .oh-kanban-card__biometric-actions .oh-checkpoint-badge:hover { background: #f2f4f7; }
+        .oh-kanban-card__biometric-actions { align-items: center; }
+        .oh-kanban-card__biometric-actions > div:first-child { display: flex; flex-wrap: nowrap; align-items: center; gap: 0.3rem; }
+        .oh-kanban-card__biometric-actions .oh-checkpoint-badge { white-space: nowrap; margin: 0 !important; line-height: 1.4; }
+        .oh-kanban-card__biometric-actions .biometric-device-instance {
+            -webkit-appearance: none; appearance: none;
+            width: 20px !important; height: 20px !important; margin: 0 0 0 0.75rem !important; padding: 0;
+            flex-shrink: 0; cursor: pointer; border: 1.5px solid #d0d5dd; border-radius: 6px; background: #fff;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+        .oh-kanban-card__biometric-actions .biometric-device-instance:hover { border-color: var(--primary-600, #e54f38); }
+        .oh-kanban-card__biometric-actions .biometric-device-instance:checked {
+            border-color: var(--primary-600, #e54f38);
+            background: var(--primary-600, #e54f38) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center/70% no-repeat;
+        }
+        .oh-kanban-card--biometric.highlight-selected { outline: 2px solid var(--primary-600, #e54f38); }
+
+        /* Health badge */
+        .bio-card__top { display: flex; align-items: center; gap: 0.4rem; margin: 0.45rem 0; }
+        .bio-card__top .bio-card__status { margin: 0; }
+        .bio-health {
+            display: inline-flex; align-items: center; gap: 0.35rem;
+            padding: 0.15rem 0.6rem; border-radius: 999px;
+            font-size: 0.75rem; font-weight: 600; color: #667085; background: #f2f4f7;
+        }
+        .bio-health::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+        .bio-health[data-state="checking"]::before { animation: bioBlink 1s ease-in-out infinite; }
+        .bio-health[data-state="online"] { color: #067647; background: #ecfdf3; }
+        .bio-health[data-state="offline"] { color: #b42318; background: #fef3f2; }
+        @keyframes bioBlink { 50% { opacity: 0.25; } }
+
+        /* Live capture worker health: a popover on the status badge */
+        .bio-card__status[data-live] { cursor: help; }
+        .bio-card__status[data-worker="running"]::before { background: #12b76a; }
+        .bio-card__status[data-worker="starting"]::before, .bio-card__status[data-worker="reconnecting"]::before { background: #f79009; animation: bioBlink 1s ease-in-out infinite; }
+        .bio-card__status[data-worker="stalled"]::before { background: #f04438; }
+        #bioLivePop {
+            position: fixed; z-index: 100000; display: none; min-width: 230px; max-width: 300px; padding: 0.7rem 0.85rem;
+            background: #fff; border: 1px solid #eaecf0; border-radius: 10px; box-shadow: 0 10px 28px rgba(16, 24, 40, 0.18);
+            font-size: 0.75rem; color: #344054; pointer-events: none;
+        }
+        #bioLivePop h6 { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.45rem; font-size: 0.8rem; font-weight: 700; color: #101828; }
+        #bioLivePop h6 i { width: 9px; height: 9px; border-radius: 50%; background: #98a2b3; }
+        #bioLivePop[data-worker="running"] h6 i { background: #12b76a; }
+        #bioLivePop[data-worker="starting"] h6 i, #bioLivePop[data-worker="reconnecting"] h6 i { background: #f79009; }
+        #bioLivePop[data-worker="stalled"] h6 i { background: #f04438; }
+        #bioLivePop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.2rem 0.9rem; margin: 0; }
+        #bioLivePop dt { color: #98a2b3; font-weight: 600; }
+        #bioLivePop dd { margin: 0; text-align: right; font-weight: 600; color: #101828; word-break: break-word; }
+
     </style>
+    {% include "biometric/connecting_loader_styles.html" %}
     <div
         class="oh-modal"
         id="BiometricDeviceTestModal"
@@ -38,7 +156,7 @@
         aria-hidden="true"
     >
         <div class="oh-modal__dialog" style="max-width: 550px" id="BiometricDeviceTestFormTarget">
-            {% include "animation.html" %}
+            {% include "biometric/connecting_loader.html" %}
         </div>
     </div>
     <div class="oh-wrapper">
@@ -140,5 +258,123 @@
                 });
             });
         }
+    </script>
+    <script>
+        (function () {
+            var loaderHtml = null;
+            var health = null;
+
+            window.closeBiometricModals = function () {
+                $("#BiometricDeviceTestModal, #BiometricDeviceModal").removeClass("oh-modal--show");
+            };
+            // Put the connecting loader back for the next action, then refresh the cards only.
+            window.refreshBiometricDevices = function () {
+                closeBiometricModals();
+                if (loaderHtml !== null) $("#BiometricDeviceTestFormTarget").html(loaderHtml);
+                $(".reload-record").first().click();
+            };
+
+            // The request that is waiting behind the loader: it can be cancelled, and it can never leave the
+            // loader stuck on screen, whether it fails, times out or is cancelled.
+            var waiting = null;
+            var WAIT_LIMIT = 180000;
+            function behindLoader(detail) {
+                return detail && detail.target && detail.target.id === "BiometricDeviceTestFormTarget";
+            }
+            function giveUp(title, text, icon) {
+                waiting = null;
+                refreshBiometricDevices();
+                Swal.fire({title: title, text: text, icon: icon, confirmButtonText: "{% trans 'OK'|escapejs %}"});
+            }
+            window.cancelBiometricRequest = function () {
+                if (waiting) htmx.trigger(waiting, "htmx:abort");
+                waiting = null;
+                refreshBiometricDevices();
+            };
+            document.body.addEventListener("htmx:beforeRequest", function (event) {
+                if (behindLoader(event.detail)) waiting = event.detail.elt;
+            });
+            document.body.addEventListener("htmx:beforeSend", function (event) {
+                if (behindLoader(event.detail) && event.detail.xhr) event.detail.xhr.timeout = WAIT_LIMIT;
+            });
+            document.body.addEventListener("htmx:afterRequest", function (event) {
+                if (event.detail.elt === waiting) waiting = null;
+            });
+            document.body.addEventListener("htmx:responseError", function (event) {
+                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed'|escapejs %}", "{% trans 'The Server Could Not Complete This Request. The Device May Still Have Been Read, Check The Last Fetch Time.'|escapejs %}", "error");
+            });
+            document.body.addEventListener("htmx:sendError", function (event) {
+                if (behindLoader(event.detail)) giveUp("{% trans 'Request Failed'|escapejs %}", "{% trans 'The Server Could Not Be Reached.'|escapejs %}", "error");
+            });
+            document.body.addEventListener("htmx:timeout", function (event) {
+                if (behindLoader(event.detail)) giveUp("{% trans 'Taking Too Long'|escapejs %}", "{% trans 'The Device Did Not Answer In Time. Try Again Later Or Check The Device.'|escapejs %}", "warning");
+            });
+
+            function paintHealth() {
+                if (!health) return;
+                $(".bio-health").each(function () {
+                    var info = health[$(this).data("device")];
+                    if (!info) return;
+                    var label = {online: "{% trans 'Online'|escapejs %}", offline: "{% trans 'Offline'|escapejs %}", unknown: "{% trans 'Unknown'|escapejs %}"}[info.status];
+                    $(this).attr("data-state", info.status).text(label)
+                        .attr("title", info.latency ? info.latency + " ms" : "");
+                });
+            }
+
+            // Health of the live capture workers: read now and then, and shown in a popover on the badge.
+            var live = {};
+            var livePop = $('<div id="bioLivePop"></div>').appendTo("body");
+            function esc(text) { return $("<div>").text(text).html(); }
+            function paintLive() {
+                $("[data-live]").each(function () {
+                    var info = live[$(this).data("live")];
+                    $(this).attr("data-worker", info ? info.state : "");
+                });
+                var open = livePop.data("for");
+                if (open && live[open]) showLive(open);
+            }
+            function showLive(id, anchor) {
+                var info = live[id];
+                if (!info) return;
+                var rows = info.rows.map(function (r) { return "<dt>" + esc(r[0]) + "</dt><dd>" + esc(r[1]) + "</dd>"; }).join("");
+                livePop.attr("data-worker", info.state).data("for", id)
+                    .html("<h6><i></i>" + (info.kind === "schedule" ? "{% trans 'Scheduled Fetch'|escapejs %}" : "{% trans 'Live Capture Worker'|escapejs %}") + "</h6><dl>" + rows + "</dl>").css("display", "block");
+                if (anchor) {
+                    var box = anchor.getBoundingClientRect();
+                    livePop.css({left: Math.min(box.left, window.innerWidth - livePop.outerWidth() - 12), top: box.bottom + 8});
+                }
+            }
+            $(document).on("mouseenter", "[data-live]", function () { showLive($(this).data("live"), this); });
+            $(document).on("mouseleave", "[data-live]", function () { livePop.data("for", null).css("display", "none"); });
+            function pollLive() {
+                if (!$("[data-live]").length) return;
+                $.getJSON("{% url 'biometric-devices-live' %}", function (data) { live = data.devices; paintLive(); });
+            }
+            setInterval(pollLive, 10000);
+            document.body.addEventListener("htmx:afterSettle", function () { paintLive(); pollLive(); });
+
+            // One check per page load; re-drawn cards reuse the answer.
+            $(function () {
+                loaderHtml = $("#BiometricDeviceTestFormTarget").html();
+                pollLive();
+                $.getJSON("{% url 'biometric-devices-health' %}", function (data) {
+                    health = data.devices;
+                    paintHealth();
+                });
+            });
+            document.body.addEventListener("htmx:afterSettle", paintHealth);
+
+            // Close the card menus on an outside click, on choosing an action, and on Escape.
+            document.addEventListener("click", function (event) {
+                if (event.target.closest(".dropdown-toggle")) return;  // the toggle opens and closes its own menu
+                $(".dropdown-menu:visible").each(function () {
+                    var chose = $(this).has(event.target).length && event.target.closest("a, button, li");
+                    if (!$(this).has(event.target).length || chose) $(this).hide();
+                });
+            }, true);
+            document.addEventListener("keydown", function (event) {
+                if (event.key === "Escape") $(".dropdown-menu:visible").hide();
+            });
+        })();
     </script>
 {% endblock %}

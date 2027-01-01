@@ -262,6 +262,13 @@
                         </div>
                         <label class="toggle-label"><input type="checkbox" class="toggle-input" name="block_web_checkin" {% if form.block_web_checkin.value %}checked{% endif %}><div class="toggle-switch"></div></label>
                     </div>
+                    <div class="fd-row">
+                        <div>
+                            <h3>{{ form.require_side_face.label }}</h3>
+                            <p>{{ form.require_side_face.help_text }}</p>
+                        </div>
+                        <label class="toggle-label"><input type="checkbox" class="toggle-input" name="require_side_face" {% if form.require_side_face.value %}checked{% endif %}><div class="toggle-switch"></div></label>
+                    </div>
                     <div class="fd-row fd-row--field">
                         <div>
                             <h3><label for="{{ form.max_failed_attempts.id_for_label }}">{{ form.max_failed_attempts.label }}</label></h3>

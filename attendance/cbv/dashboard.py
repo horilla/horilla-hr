@@ -43,6 +43,7 @@ class DashboardAttendanceToValidate(ValidateAttendancesList):
     records_per_page = 5
     bulk_select_option = False
     show_toggle_form = False
+    last_week_default = False
 
 
 @method_decorator(login_required, name="dispatch")
@@ -55,6 +56,8 @@ class DashboardaAttendanceOT(OTAttendancesList):
         super().__init__(**kwargs)
         self.search_url = reverse("dashboard-overtime-approve")
         self.option_method = ""
+
+    last_week_default = False
 
     def get_queryset(self):
         queryset = super().get_queryset()

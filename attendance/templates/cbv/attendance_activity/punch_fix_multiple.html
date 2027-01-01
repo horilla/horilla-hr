@@ -1,0 +1,86 @@
+{% load i18n %}
+<div class="oh-modal__dialog-header" style="padding:1.1rem 1.5rem .2rem">
+    <div>
+        <h2 class="oh-modal__dialog-title" style="font-size:1.1rem;font-weight:600">{% trans "New Attendance Request" %}</h2>
+        <p style="margin:.15rem 0 0;font-size:.8rem;color:#667085">{% trans "Pick A Day, Or A Range Of Days To Fix Together" %}</p>
+    </div>
+    <button class="oh-modal__close" aria-label="{% trans 'Close' %}"><ion-icon name="close-outline"></ion-icon></button>
+</div>
+<div class="oh-modal__dialog-body" id="pfm-root" style="padding:.9rem 1.5rem 1.4rem">
+    <style>
+        #pfm-root .pfm-chips { display:flex; flex-wrap:wrap; gap:.4rem; margin:.2rem 0 .9rem }
+        #pfm-root .pfm-chip { border:1px solid #e4e7ec; background:#fff; color:#344054; border-radius:999px; padding:.3rem .8rem; font-size:.78rem; font-weight:600; cursor:pointer; transition:border-color .15s, background .15s, color .15s }
+        #pfm-root .pfm-chip:hover { border-color:#e54f38; color:#c43d28 }
+        #pfm-root .pfm-chip.is-on { background:#fdece8; border-color:#f6cfc7; color:#7a2415 }
+        #pfm-root .pfm-sum { display:flex; align-items:center; gap:.5rem; margin-top:.9rem; padding:.55rem .8rem; border-radius:8px; background:#f2f4f7; color:#475467; font-size:.8rem; font-weight:600 }
+        #pfm-root .pfm-sum.is-ready { background:#fdece8; color:#7a2415 }
+        #pfm-root .pfm-sum ion-icon { font-size:1.05rem; flex-shrink:0 }
+    </style>
+    <form id="pfm-form" onsubmit="
+        event.preventDefault();
+        var f = $(this), who = f.find('[name=employee]').val(), a = f.find('[name=date_from]').val(), b = f.find('[name=date_till]').val() || a;
+        if (b < a) { f.find('[name=date_till]')[0].setCustomValidity('{% trans 'Till Must Not Be Before From'|escapejs %}'); f[0].reportValidity(); return; }
+        var url = '{% url 'punch-fix-request' %}?employee=' + who + '&date=' + a;
+        window.__prxMulti = null;
+        htmx.ajax('GET', b === a ? url : url + '&from=' + a + '&till=' + b, {target: '#genericModalBody', swap: 'innerHTML'});
+    " oninput="this.date_till.setCustomValidity('')">
+        {% if can_choose %}
+        <div class="oh-input-group mb-3">
+            <label class="oh-label">{% trans "Employee" %} *</label>
+            <select name="employee" class="oh-select oh-select--lg w-100" required>
+                {% for person in people %}
+                    <option value="{{ person.pk }}"{% if person.pk == me.pk %} selected{% endif %}>{{ person.get_full_name }}{% if person.pk == me.pk %} ({% trans "Me" %}){% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% else %}
+        <input type="hidden" name="employee" value="{{ me.pk }}">
+        {% endif %}
+        <label class="oh-label">{% trans "Quick Pick" %}</label>
+        <div class="pfm-chips">
+            <button type="button" class="pfm-chip" data-from="0" data-till="0">{% trans "Today" %}</button>
+            <button type="button" class="pfm-chip" data-from="1" data-till="1">{% trans "Yesterday" %}</button>
+            <button type="button" class="pfm-chip" data-from="6" data-till="0">{% trans "Last 7 Days" %}</button>
+            <button type="button" class="pfm-chip" data-from="13" data-till="0">{% trans "Last 14 Days" %}</button>
+        </div>
+        <div class="row">
+            <div class="col-sm-12 col-md-6">
+                <div class="oh-input-group"><label class="oh-label">{% trans "From" %} *</label>
+                    <input type="date" name="date_from" class="oh-input w-100" value="{{ today|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}" required></div>
+            </div>
+            <div class="col-sm-12 col-md-6">
+                <div class="oh-input-group"><label class="oh-label">{% trans "Till" %} <span style="font-weight:400;color:#98a2b3">({% trans "Optional" %})</span></label>
+                    <input type="date" name="date_till" class="oh-input w-100" max="{{ today|date:'Y-m-d' }}"></div>
+            </div>
+        </div>
+        <div class="pfm-sum" id="pfm-sum"><ion-icon name="calendar-outline"></ion-icon><span></span></div>
+        <div class="mt-4" style="display:flex;justify-content:flex-end;gap:.5rem">
+            <button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Cancel" %}</button>
+            <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow"><ion-icon name="analytics-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon>{% trans "Open Editor" %}</button>
+        </div>
+    </form>
+    <script>
+        (function () {
+            var f = document.getElementById("pfm-form"), from = f.date_from, till = f.date_till, sum = document.querySelector("#pfm-sum span"), box = document.getElementById("pfm-sum");
+            var T = {one: "{% trans 'One Day'|escapejs %}", many: "{% trans 'Days Selected'|escapejs %}", over: "{% trans 'At Most 31 Days At A Time'|escapejs %}", pick: "{% trans 'Pick The First Day'|escapejs %}"};
+            var iso = function (back) { var d = new Date(); d.setDate(d.getDate() - back); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); };
+            var days = function () { return from.value ? Math.round((Date.parse((till.value || from.value) + "T00:00:00Z") - Date.parse(from.value + "T00:00:00Z")) / 864e5) + 1 : 0; };
+            var sync = function () {
+                var n = days(), tooLong = n > 31;
+                till.min = from.value || "";
+                sum.textContent = !from.value ? T.pick : tooLong ? T.over : n <= 1 ? T.one : n + " " + T.many;
+                till.setCustomValidity(tooLong ? T.over : "");
+                box.classList.toggle("is-ready", n > 0 && !tooLong);
+                f.querySelectorAll(".pfm-chip").forEach(function (c) {
+                    c.classList.toggle("is-on", from.value === iso(+c.dataset.from) && (till.value || from.value) === iso(+c.dataset.till));
+                });
+            };
+            f.querySelectorAll(".pfm-chip").forEach(function (c) {
+                c.addEventListener("click", function () { from.value = iso(+c.dataset.from); till.value = c.dataset.from === c.dataset.till ? "" : iso(+c.dataset.till); sync(); });
+            });
+            f.addEventListener("input", function (e) { if (e.target === from && till.value && till.value < from.value) till.value = ""; sync(); });
+            sync();
+            {% if mode == "multiple" %}till.focus();{% endif %}
+        })();
+    </script>
+</div>

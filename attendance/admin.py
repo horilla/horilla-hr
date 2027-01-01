@@ -16,6 +16,7 @@ from .models import (
     AttendanceRequestComment,
     AttendanceValidationCondition,
     GraceTime,
+    PunchLog,
     WorkRecords,
 )
 
@@ -41,6 +42,31 @@ class HourAccountAdmin(DecisionAdmin):
 
 
 admin.site.register(AttendanceActivity)
+
+
+@admin.register(PunchLog)
+class PunchLogAdmin(admin.ModelAdmin):
+    """Shows archived punches too, and can bring them back."""
+
+    list_display = (
+        "employee_id",
+        "punch_time",
+        "punch_code",
+        "source",
+        "pair_status",
+        "archived_at",
+    )
+    list_filter = ("source", "punch_code", ("archived_at", admin.EmptyFieldListFilter))
+    actions = ["restore_punches"]
+
+    def get_queryset(self, request):
+        return PunchLog.with_archived.all()
+
+    @admin.action(description="Restore Archived Punches")
+    def restore_punches(self, request, queryset):
+        for punch in queryset.filter(archived_at__isnull=False):
+            punch.restore()
+
 admin.site.register(AttendanceLateComeEarlyOut)
 admin.site.register(AttendanceValidationCondition)
 admin.site.register(GraceTime)

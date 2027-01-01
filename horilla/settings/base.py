@@ -42,6 +42,9 @@ CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 # is taken from ALLOWED_HOSTS / CSRF_TRUSTED_ORIGINS (see horilla/base_address.py).
 HORILLA_BASE_URL = env("HORILLA_BASE_URL", default="")
 HORILLA_ENV = env("HORILLA_ENV", default="")
+# Whether a web, mobile or biometric punch is also paired into attendance activity and attendance.
+# Off: a punch is only stored as an individual Punch Log.
+PAIR_PUNCHES = env.bool("PAIR_PUNCHES", default=False)
 REDIS_URL = env("REDIS_URL", default=None)
 
 # Default site ID for django.contrib.sites framework.

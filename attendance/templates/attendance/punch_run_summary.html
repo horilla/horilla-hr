@@ -1,0 +1,38 @@
+{% load i18n %}
+<div style="text-align:left;font-size:13px">
+    {% if fetched %}
+    <div style="margin-bottom:10px"><b>{% trans "Fetch" %}:</b>
+        {{ fetched.read }} {% trans "Punches Read From The Devices" %} · {{ fetched.new }} {% trans "New" %}
+    </div>
+    {% endif %}
+    <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:10px">
+        {% if totals %}
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px">
+            <b>{% trans "Punches" %}</b><br>
+            {% trans "Paired" %}: {{ totals.paired }} · {% trans "Open" %}: {{ totals.open }}<br>
+            <span style="{% if totals.conflict or totals.unpaired %}color:#b91c1c{% endif %}">{% trans "Conflict" %}: {{ totals.conflict }} · {% trans "No Pair" %}: {{ totals.unpaired }}</span><br>
+            {% trans "Re-Paired" %}: {{ counts.punch_changed }}
+        </div>
+        {% endif %}
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px">
+            <b>{% trans "Activity" %}</b><br>
+            {% trans "Added" %}: {{ counts.activity_added }} · {% trans "Removed" %}: {{ counts.activity_removed }}
+        </div>
+        <div style="border:1px solid #e5e7eb;border-radius:8px;padding:8px;grid-column:1 / -1">
+            <b>{% trans "Attendance" %}</b><br>
+            {% trans "Created" %}: {{ counts.attendance_created }} · {% trans "Updated" %}: {{ counts.attendance_updated }} ·
+            <span style="{% if counts.attendance_removed %}color:#b91c1c{% endif %}">{% trans "Removed" %}: {{ counts.attendance_removed }}</span> ·
+            {% trans "Needs Attention" %}: {{ counts.attendance_attention }}
+        </div>
+    </div>
+    {% for group in groups %}
+    <div style="margin-bottom:8px">
+        <b>{{ group.title }}</b>
+        <ul style="margin:4px 0 0 18px;padding:0">
+            {% for name, day in group.rows %}<li>{{ name }} · {{ day|date:"d M Y" }}</li>{% endfor %}
+            {% if group.more %}<li>{% blocktrans with n=group.more %}And {{ n }} More{% endblocktrans %}</li>{% endif %}
+        </ul>
+    </div>
+    {% endfor %}
+    {% if not changed %}<div style="color:#047857"><b>{% trans "Everything Is Already Up To Date" %}</b></div>{% endif %}
+</div>

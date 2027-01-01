@@ -251,18 +251,8 @@ class AuthorizationApiTests(FaceApiBase):
         self.assertEqual(response.status_code, 403)
 
 
-@patch(
-    f"{VIEWS}.clock_in_day",
-    return_value={
-        "attendance_date": None,
-        "day": None,
-        "shift": None,
-        "minimum_hour": "08:00",
-        "start_time_sec": 0,
-        "end_time_sec": 0,
-    },
-)
-@patch(f"{VIEWS}.clock_in_attendance_and_activity")
+@patch(f"{VIEWS}.pair_after")
+@patch(f"{VIEWS}.log_punch")
 class PunchTests(FaceApiBase):
     def setUp(self):
         super().setUp()
@@ -298,6 +288,50 @@ class PunchTests(FaceApiBase):
 
     def test_a_still_photo_no_punch(self, activity, _day):
         self.assertEqual(self.punch(yaw=0.0).json()["code"], "face_liveness_failed")
+        activity.assert_not_called()
+
+    def test_the_side_face_check_is_on_by_default(self, activity, _day):
+        self.assertTrue(
+            FaceDetection.objects.get(company_id=self.company).require_side_face
+        )
+        self.assertTrue(self.client.get(FACE + "status/").json()["side_face"])
+        self.assertTrue(self.client.get(FACE + "challenge/").json()["side_face"])
+        self.client.post(
+            CLOCK_IN,
+            {"face_image": upload("alice"), "face_challenge": self.challenge("punch")},
+            format="multipart",
+        )
+        activity.assert_not_called()  # one photo is not enough while the side check is required
+
+    def test_one_straight_photo_punches_when_the_side_check_is_off(
+        self, activity, _day
+    ):
+        self.set_policy(require_side_face=False)
+        self.assertFalse(self.client.get(FACE + "status/").json()["side_face"])
+        self.assertFalse(self.client.get(FACE + "challenge/").json()["side_face"])
+        data = {
+            "face_image": upload("alice"),
+            "face_challenge": self.challenge("punch"),
+        }
+        self.assertEqual(
+            self.client.post(CLOCK_IN, data, format="multipart").status_code, 200
+        )
+        activity.assert_called_once()
+
+    def test_the_side_check_off_still_refuses_someone_elses_face_and_a_missing_photo(
+        self, activity, _day
+    ):
+        self.set_policy(require_side_face=False)
+        data = {"face_image": upload("bob"), "face_challenge": self.challenge("punch")}
+        self.assertEqual(
+            self.client.post(CLOCK_IN, data, format="multipart").json()["code"],
+            "face_mismatch",
+        )
+        data = {"face_challenge": self.challenge("punch")}
+        self.assertEqual(
+            self.client.post(CLOCK_IN, data, format="multipart").json()["code"],
+            "face_required",
+        )
         activity.assert_not_called()
 
     def test_unregistered_employee_is_told_to_register(self, activity, _day):

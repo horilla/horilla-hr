@@ -57,22 +57,12 @@
                     href="#"
                     title="{% trans 'Validate' %}"
                     class="h-7 w-7 flex items-center justify-center bg-success text-white rounded-md hover:bg-success-dark transition duration-300"
-                    onclick="event.preventDefault(); event.stopPropagation(); (function(pk){
-                    Swal.fire({
-                        title: '{% trans 'Are you sure?'|escapejs %}',
-                        text: '{% trans 'Do you want to validate this attendance?'|escapejs %}',
-                        icon: 'question',
-                        showCancelButton: true,
-                        confirmButtonColor: '#008000',
-                        cancelButtonColor: '#6c757d',
-                        confirmButtonText: '{% trans 'Confirm'|escapejs %}',
-                        cancelButtonText: '{% trans 'Cancel'|escapejs %}'
-                    }).then(function(result) {
-                        if (result.isConfirmed) {
-                            htmx.ajax('POST', '{% url 'validate-this-attendance' instance.id %}', {swap: 'none'});
-                        }
-                    });
-                })({{ instance.id }}); return false"
+                    hx-get="{% url 'attendance-regularize' instance.id %}"
+                        hx-target="#genericModalBody"
+                        hx-swap="innerHTML"
+                        data-toggle="oh-modal-toggle"
+                        data-target="#genericModal"
+                        onclick="event.stopPropagation()"
                 >
                     <img
                         src="{% static 'horilla_theme/assets/img/icons/check.svg' %}"

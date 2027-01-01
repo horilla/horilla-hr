@@ -6,7 +6,9 @@ This module provides Django forms for creating and managing biometric devices,
 employee biometric data, COSEC users, and related configurations.
 """
 
+import datetime
 import logging
+import re
 
 from django import forms
 from django.db.models import Q
@@ -15,10 +17,13 @@ from django.utils.translation import gettext_lazy as _
 
 from base.forms import Form, ModelForm
 from base.methods import reload_queryset
+from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla.horilla_middlewares import _thread_locals
 from horilla.secret_fields import KeepSavedSecretsMixin
 from horilla_widgets.forms import default_select_option_template
+from horilla_widgets.widgets.horilla_multi_select_field import HorillaMultiSelectField
+from horilla_widgets.widgets.select_widgets import HorillaMultiSelectWidget
 
 from .anviz import sign_in
 from .connections import DeviceConnectionError, check_device_address, check_service_url
@@ -96,6 +101,7 @@ class BiometricDeviceForm(DeviceConnectionMixin, KeepSavedSecretsMixin, ModelFor
     secret_destinations = ("machine_ip", "api_url")
     cols = {
         "name": 12,
+        "location": 12,
         "machine_type": 12,
         "machine_ip": 12,
         "port": 12,
@@ -186,9 +192,14 @@ class EmployeeBiometricAddForm(Form):
     a 'zk' type biometric device are available for selection.
     """
 
-    employee_ids = forms.ModelMultipleChoiceField(
+    employee_ids = HorillaMultiSelectField(
         queryset=Employee.objects.all(),
-        widget=forms.SelectMultiple(),
+        widget=HorillaMultiSelectWidget(
+            filter_route_name="employee-widget-filter",
+            filter_class=EmployeeFilter,
+            filter_instance_context_name="f",
+            filter_template_path="employee_filters.html",
+        ),
         label=_("Employees"),
     )
 
@@ -200,13 +211,8 @@ class EmployeeBiometricAddForm(Form):
             if self.request.resolver_match
             else None
         )
-        self.device = BiometricDevices.find(self.device_id)
-        zk_employee_ids = BiometricEmployees.objects.filter(
-            device_id=self.device
-        ).values_list("employee_id", flat=True)
-        self.fields["employee_ids"].queryset = Employee.objects.filter(
-            is_active=True
-        ).exclude(id__in=zk_employee_ids)
+        # Mapped employees stay listed, so picking one says why it is refused
+        self.fields["employee_ids"].queryset = Employee.objects.filter(is_active=True)
 
 
 class CosecUserAddForm(Form):
@@ -470,3 +476,59 @@ class MapBioUsers(ModelForm):
                 )
 
         return cleaned_data
+
+
+class BiometricFetchRangeForm(Form):
+    """Import every punch a device holds from a start date on, for everyone or for chosen employees."""
+
+    start_date = forms.DateField(
+        label=_("Start Date"),
+        widget=forms.DateInput(attrs={"type": "date", "class": "oh-input w-100"}),
+    )
+    badge_ids = forms.CharField(
+        label=_("Badge IDs"),
+        required=False,
+        help_text=_("Optional, Separated By Commas Or New Lines."),
+        widget=forms.Textarea(
+            attrs={
+                "rows": 2,
+                "class": "oh-input w-100",
+                "placeholder": _("Badge IDs, Comma Separated"),
+            }
+        ),
+    )
+    employees = HorillaMultiSelectField(
+        queryset=Employee.objects.filter(is_active=True),
+        widget=HorillaMultiSelectWidget(
+            filter_route_name="employee-widget-filter",
+            filter_class=EmployeeFilter,
+            filter_instance_context_name="f",
+            filter_template_path="employee_filters.html",
+            required=False,
+        ),
+        label=_("Employees"),
+        required=False,
+    )
+
+    def clean_start_date(self):
+        """A start date cannot be in the future."""
+        value = self.cleaned_data["start_date"]
+        if value > datetime.date.today():
+            raise forms.ValidationError(_("The Start Date Cannot Be In The Future."))
+        return value
+
+    def clean(self):
+        """Turn the badge ids and the chosen employees into one set of employee ids."""
+        cleaned = super().clean()
+        badges = [b for b in re.split(r"[\s,;]+", cleaned.get("badge_ids") or "") if b]
+        found = {e.badge_id: e.pk for e in Employee.objects.filter(badge_id__in=badges)}
+        self.unknown_badges = [b for b in badges if b not in found]
+        if self.unknown_badges and not self.errors:
+            self.add_error(
+                "badge_ids",
+                _("No Employee Has The Badge ID: %(ids)s")
+                % {"ids": ", ".join(self.unknown_badges)},
+            )
+        ids = set(found.values()) | {e.pk for e in (cleaned.get("employees") or [])}
+        cleaned["employee_ids"] = ids or None
+        return cleaned

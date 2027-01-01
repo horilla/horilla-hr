@@ -84,6 +84,14 @@ class FaceDetection(models.Model):
             "When On, Employees Who Must Verify Their Face Can Only Punch From The Mobile App."
         ),
     )
+    require_side_face = models.BooleanField(
+        default=True,
+        verbose_name=_("Require Side Face Check For Punch"),
+        help_text=_(
+            "When On, Employees Look Straight At The Camera And Then Turn Their Head To The Side When They Punch. "
+            "Turn Off To Punch With One Straight Photo."
+        ),
+    )
     max_failed_attempts = models.PositiveSmallIntegerField(
         default=5,
         verbose_name=_("Failed Attempts Before Lock"),

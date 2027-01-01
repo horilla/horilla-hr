@@ -443,6 +443,7 @@ class TaskCreateForm(HorillaFormView):
         project_id = self.kwargs.get("project_id")
         stage_id = self.kwargs.get("stage_id")
         task_id = self.kwargs.get("pk")
+        project = None
 
         dynamic_project_id = self.request.GET.get("dynamic_project")
 
@@ -507,7 +508,7 @@ class TaskCreateForm(HorillaFormView):
                     ("stage", StageDynamicCreateForm, ["project"]),
                 ]
 
-        if project_id or stage_id:
+        if project:
             if (
                 self.request.user.employee_get in project.managers.all()
                 or self.request.user.is_superuser

@@ -14,6 +14,7 @@ from horilla.http.response import HorillaRedirect
 logger = logging.getLogger(__name__)
 from datetime import date, datetime, timedelta
 
+from django.conf import settings
 from django.contrib import messages
 from django.db.models import Q
 from django.http import HttpResponse, HttpResponseNotAllowed, JsonResponse
@@ -23,8 +24,10 @@ from django.utils.translation import gettext_lazy as _
 from attendance.methods.location import (
     extract_location_from_data,
     gps_denial_message,
+    schedule_punch_geocode,
     schedule_reverse_geocode,
 )
+from attendance.methods.punch_restrictions import punch_place
 from attendance.methods.utils import (
     activity_datetime,
     clock_in_day,
@@ -40,6 +43,7 @@ from attendance.models import (
     AttendanceActivity,
     AttendanceLateComeEarlyOut,
     GraceTime,
+    PunchLog,
 )
 from attendance.views.views import attendance_validate
 from base.context_processors import (
@@ -98,10 +102,23 @@ def late_come(attendance, start_time, end_time, shift):
         end_time : attendance day shift end time
 
     """
+    due = late_come_due(attendance, start_time, end_time, shift)
+    if due is None:
+        return
+    if due:
+        late_come_create(attendance)
+    return True
+
+
+def late_come_due(attendance, start_time, end_time, shift):
+    """
+    Whether the check in of this attendance is late for its shift, grace time allowed; None when late tracking
+    does not apply (no shift, or the tracking is off).
+    """
     if not shift or start_time == end_time:
-        return
+        return None
     if not enable_late_come_early_out_tracking(None).get("tracking"):
-        return
+        return None
     request = getattr(_thread_locals, "request", None)
     now_sec = strtime_seconds(attendance.attendance_clock_in.strftime("%H:%M"))
     mid_day_sec = strtime_seconds("12:00")
@@ -127,16 +144,85 @@ def late_come(attendance, start_time, end_time, shift):
     else:
         pass
     if start_time > end_time and start_time != end_time:
-        # night shift
-        if now_sec < mid_day_sec:
-            # Here  attendance or attendance activity for new day night shift
-            late_come_create(attendance)
-        elif now_sec > start_time:
-            # Here  attendance or attendance activity for previous day night shift
-            late_come_create(attendance)
-    elif start_time < now_sec:
-        late_come_create(attendance)
-    return True
+        # night shift: a check in before noon is for the new day's shift, a later one for the previous day's
+        return now_sec < mid_day_sec or now_sec > start_time
+    return start_time < now_sec
+
+
+def request_place(request, employee):
+    """
+    Where a punch was made: what the caller already worked out (a device's location, or the mobile app's
+    coordinates), else the coordinates a browser sent with a web punch.
+    """
+    place = getattr(request, "punch_place", None)
+    if place is None and hasattr(request, "POST"):
+        try:
+            place = punch_place(
+                employee, request.POST.get("latitude"), request.POST.get("longitude")
+            )
+        except Exception:
+            logger.exception(
+                "Could not read the place of a punch for employee_id=%s", employee.pk
+            )
+    return place
+
+
+def pairing_enabled():
+    """Whether punches are paired into attendance activity (settings.PAIR_PUNCHES); off keeps only Punch Logs."""
+    return getattr(settings, "PAIR_PUNCHES", False)
+
+
+def log_punch(
+    employee,
+    punch_time,
+    punch_code,
+    source,
+    place=None,
+    device=None,
+    location_data=None,
+):
+    """
+    Write a PunchLog row and return it; a failure is logged and never stops the punch itself. The GPS fix of a
+    company that tracks GPS (``location_data``) is kept on the punch, its address looked up in the background.
+    """
+    try:
+        from attendance.methods.legacy_punches import adopt_legacy_activities
+
+        adopt_legacy_activities(
+            [employee]
+        )  # a check in from before punches were kept is paired with this one
+        if location_data:
+            place = {
+                **(place or {}),
+                "latitude": location_data["latitude"],
+                "longitude": location_data["longitude"],
+                "address": location_data.get("address"),
+            }
+        punch = PunchLog.record(employee, punch_time, punch_code, source, place, device)
+        if location_data and not location_data.get("address"):
+            schedule_punch_geocode(
+                punch_id=punch.pk,
+                employee_id=employee.pk,
+                latitude=location_data["latitude"],
+                longitude=location_data["longitude"],
+            )
+        return punch
+    except Exception:
+        logger.exception(
+            "Could not write the punch log for employee_id=%s", employee.pk
+        )
+
+
+def pair_after(request, employee, punch):
+    """
+    Pair the punches, and update the attendance, as soon as an employee punches: live, from the punch just made.
+    A punch read from a biometric device is not a direct punch and is left to Compute Activity.
+    """
+    if punch is None or getattr(request, "punch_source", "web") == "biometric":
+        return
+    from attendance.methods.punch_pairing import pair_live
+
+    pair_live(employee, punch.punch_time)
 
 
 def clock_in_attendance_and_activity(
@@ -150,6 +236,8 @@ def clock_in_attendance_and_activity(
     start_time,
     end_time,
     in_datetime,
+    source="web",
+    place=None,
     location_data=None,
 ):
     """
@@ -194,6 +282,7 @@ def clock_in_attendance_and_activity(
             location_data["timestamp"] if location_data else None
         ),
     )
+    log_punch(employee, in_datetime, PunchLog.IN, source, place)
     # create attendance if not exist
     attendance = Attendance.objects.filter(
         employee_id=employee, attendance_date=attendance_date
@@ -350,6 +439,26 @@ def clock_in(request):
     datetime_now = timezone.localtime()
     if request.__dict__.get("datetime"):
         datetime_now = request.datetime
+    if employee and work_info is not None and not pairing_enabled():
+        if not request.__dict__.get("datetime") and PunchLog.repeated(
+            employee, PunchLog.IN
+        ):
+            return render(
+                request, "attendance/components/in_out_component.html", {"run": 1}
+            )
+        punch = log_punch(
+            employee,
+            datetime_now,
+            PunchLog.IN,
+            getattr(request, "punch_source", "web"),
+            request_place(request, employee),
+            location_data=location_data,
+        )
+        pair_after(request, employee, punch)
+        employee.refresh_from_db()
+        return render(
+            request, "attendance/components/in_out_component.html", {"run": 1}
+        )
     if employee and work_info is not None:
         if not request.__dict__.get("datetime") and open_activities(employee).exists():
             # a second click while the first was still being checked: the punch is already open, so
@@ -376,6 +485,8 @@ def clock_in(request):
             start_time=punch_day["start_time_sec"],
             end_time=punch_day["end_time_sec"],
             in_datetime=datetime_now,
+            source=getattr(request, "punch_source", "web"),
+            place=request_place(request, employee),
             location_data=location_data,
         )
         # Refresh employee from DB so template re-evaluates is_clocked_in correctly
@@ -393,7 +504,13 @@ def clock_in(request):
 
 
 def clock_out_attendance_and_activity(
-    employee, date_today, now, out_datetime=None, location_data=None
+    employee,
+    date_today,
+    now,
+    out_datetime=None,
+    source="web",
+    place=None,
+    location_data=None,
 ):
     """
     Clock out the attendance and activity
@@ -427,6 +544,7 @@ def clock_out_attendance_and_activity(
             location_data["timestamp"] if location_data else None
         )
         attendance_activity.save()
+        log_punch(employee, out_datetime or timezone.now(), PunchLog.OUT, source, place)
 
         attendance_activities = attendance_activities.filter(
             attendance_date=attendance_activity.attendance_date
@@ -512,10 +630,20 @@ def early_out(attendance, start_time, end_time, shift):
         start_time : attendance day shift start time
         start_end : attendance day shift end time
     """
+    due = early_out_due(attendance, start_time, end_time, shift)
+    if due:
+        early_out_create(attendance)
+
+
+def early_out_due(attendance, start_time, end_time, shift):
+    """
+    Whether the check out of this attendance is before its shift ends, grace time allowed; None when early out
+    tracking does not apply (no shift, or the tracking is off).
+    """
     if not shift:
-        return
+        return None
     if not enable_late_come_early_out_tracking(None).get("tracking"):
-        return
+        return None
 
     clock_out_time = attendance.attendance_clock_out
     if isinstance(clock_out_time, str):
@@ -541,17 +669,9 @@ def early_out(attendance, start_time, end_time, shift):
     else:
         pass
     if start_time > end_time:
-        # Early out condition for night shift
-        if now_sec < mid_day_sec:
-            if now_sec < end_time:
-                # Early out condition for general shift
-                early_out_create(attendance)
-        else:
-            early_out_create(attendance)
-        return
-    if end_time > now_sec:
-        early_out_create(attendance)
-    return
+        # night shift: a check out after noon is for the shift that began that day, an earlier one for the shift before
+        return now_sec >= mid_day_sec or now_sec < end_time
+    return end_time > now_sec
 
 
 @login_required
@@ -596,6 +716,21 @@ def clock_out(request):
     if request.__dict__.get("datetime"):
         datetime_now = request.datetime
     employee, work_info = employee_exists(request)
+    if employee and not pairing_enabled():
+        if request.__dict__.get("datetime") or not PunchLog.repeated(
+            employee, PunchLog.OUT
+        ):
+            punch = log_punch(
+                employee,
+                datetime_now,
+                PunchLog.OUT,
+                getattr(request, "punch_source", "web"),
+                request_place(request, employee),
+                location_data=location_data,
+            )
+            pair_after(request, employee, punch)
+        employee.refresh_from_db()
+        return render(request, "attendance/components/in_out_component.html", {"run": 1})
     date_today = date.today()
     if request.__dict__.get("date"):
         date_today = request.date
@@ -622,6 +757,8 @@ def clock_out(request):
         date_today=date_today,
         now=now,
         out_datetime=datetime_now,
+        source=getattr(request, "punch_source", "web"),
+        place=request_place(request, employee),
         location_data=location_data,
     )
     if attendance:

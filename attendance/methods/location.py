@@ -85,9 +85,9 @@ def reverse_geocode_coordinates(latitude, longitude, timeout=3):
             cache.set(key, address, 86400)
             return address
     except Exception as exc:
-        logger.debug(
-            "Reverse geocoding failed for (%s, %s): %s", latitude, longitude, exc
-        )
+        # Where somebody was does not belong in a log, and the text of the error
+        # can hold the address that was asked for with the coordinates in it.
+        logger.debug("Reverse geocoding failed: %s", type(exc).__name__)
     return None
 
 
@@ -122,6 +122,43 @@ def schedule_reverse_geocode(
             Attendance.objects.filter(
                 pk=attendance_id, **{f"{field}__isnull": True}
             ).update(**{field: address})
+
+    if "test" in sys.argv:
+        _run()
+    else:
+        threading.Thread(target=_run, daemon=True).start()
+
+
+def schedule_punch_geocode(*, punch_id, employee_id, latitude, longitude):
+    """
+    Name the place of a punch kept in the Punch Log: the punch, and the activity and attendance paired from it,
+    get the address once it is known, without the punch waiting for the lookup (run inline under ``manage.py test``).
+    """
+    if latitude is None or longitude is None:
+        return
+
+    def _run():
+        address = reverse_geocode_coordinates(latitude, longitude)
+        if not address:
+            return
+        from attendance.models import Attendance, AttendanceActivity, PunchLog
+
+        PunchLog.objects.filter(pk=punch_id, address__isnull=True).update(
+            address=address
+        )
+        for kind in ("check_in", "check_out"):
+            where = {
+                "employee_id": employee_id,
+                f"{kind}_latitude": latitude,
+                f"{kind}_longitude": longitude,
+                f"{kind}_address__isnull": True,
+            }
+            AttendanceActivity._base_manager.filter(**where).update(
+                **{f"{kind}_address": address}
+            )
+            Attendance._base_manager.filter(**where).update(
+                **{f"{kind}_address": address}
+            )
 
     if "test" in sys.argv:
         _run()

@@ -1804,10 +1804,29 @@ def candidate_stage_update(request, candidate_id, recruitment_id):
 @require_http_methods(["POST"])
 @stage_manager_can_enter("onboarding.change_candidatestage")
 def candidate_stage_bulk_update(request):
-    candiate_ids = request.POST["ids"]
-    recrutment_id = request.POST["recruitment"]
-    candidate_id_list = json.loads(candiate_ids)
-    stage = request.POST["stage"]
+    candiate_ids = request.POST.get("ids")
+    recrutment_id = request.POST.get("recruitment")
+    stage = request.POST.get("stage")
+    if not candiate_ids or not recrutment_id or not stage:
+        messages.error(
+            request, _("Missing required parameter: ids, recruitment or stage.")
+        )
+        return JsonResponse(
+            {"error": "Missing required parameter: ids, recruitment or stage"},
+            status=400,
+        )
+    try:
+        candidate_id_list = json.loads(candiate_ids)
+    except json.JSONDecodeError:
+        candidate_id_list = None
+    if not isinstance(candidate_id_list, list):
+        messages.error(request, _("Invalid value for parameter: ids."))
+        return JsonResponse({"error": "Invalid value for parameter: ids"}, status=400)
+    if not recrutment_id.isdigit():
+        messages.error(request, _("Invalid value for parameter: recruitment."))
+        return JsonResponse(
+            {"error": "Invalid value for parameter: recruitment"}, status=400
+        )
     recruitments = Recruitment.objects.filter(id=int(recrutment_id))
     if not can_view_onboarding_recruitment(request.user, recruitments.first()):
         return handle_no_permission(request)
@@ -2035,7 +2054,15 @@ def candidate_sequence_update(request):
         return JsonResponse(
             {"error": "Missing required parameter: sequenceData"}, status=400
         )
-    sequence_data = json.loads(request.POST.get("sequenceData"))
+    try:
+        sequence_data = json.loads(seq_data)
+    except json.JSONDecodeError:
+        sequence_data = None
+    if not isinstance(sequence_data, dict):
+        messages.error(request, _("Invalid value for parameter: sequenceData."))
+        return JsonResponse(
+            {"error": "Invalid value for parameter: sequenceData"}, status=400
+        )
     updated = False
     for cand_id, seq in sequence_data.items():
         cand = CandidateStage.find(cand_id)
@@ -2067,7 +2094,15 @@ def stage_sequence_update(request):
         return JsonResponse(
             {"error": "Missing required parameter: sequenceData"}, status=400
         )
-    sequence_data = json.loads(request.POST.get("sequenceData"))
+    try:
+        sequence_data = json.loads(seq_data)
+    except json.JSONDecodeError:
+        sequence_data = None
+    if not isinstance(sequence_data, dict):
+        messages.error(request, _("Invalid value for parameter: sequenceData."))
+        return JsonResponse(
+            {"error": "Invalid value for parameter: sequenceData"}, status=400
+        )
     updated = False
 
     for stage_id, seq in sequence_data.items():

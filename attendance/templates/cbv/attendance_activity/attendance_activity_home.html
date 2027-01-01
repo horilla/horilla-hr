@@ -19,19 +19,14 @@
             border-radius: 4px 0 0 4px;
         }
     </style>
-    <div hx-get='{% url "attendance-nav-view" %}' hx-trigger="load"></div>
-
     {% include "generic/components.html" %}
     <div
-        class="oh-checkpoint-badge mb-2"
-        id="selectedInstances"
-        data-ids="[]"
-        data-clicked=""
-        style="display: none"
+        class="oh-wrapper"
+        id="attendanceLogTabsContainer"
+        hx-get="{% url 'attendance-log-tabs' %}?{{ request.GET.urlencode }}"
+        hx-trigger="load"
     >
-    </div>
-
-    <div class="oh-wrapper" id="listContainer">
+        <div class="animated-background"></div>
     </div>
 
     <div id="delete-table-data"></div>
@@ -86,7 +81,20 @@
   </form>
 </div> {% endcomment %}
 
-    <script src="{% static 'cbv/attendance_activity.js' %}?v=2"></script>
+    <style>
+        .fix-requested--dot { background-color: #f79009; }
+        .fix-approved--dot { background-color: #12b76a; }
+        .fix-rejected--dot { background-color: #f04438; }
+        .fix-cancelled--dot { background-color: #98a2b3; }
+    </style>
+    <script>
+        var punchFixText = {
+            fixApproveTitle: "{% trans 'Approve This Request?'|escapejs %}", fixApproveText: "{% trans 'The Requested Punches Are Saved And The Attendance Is Updated.'|escapejs %}", fixApprove: "{% trans 'Approve'|escapejs %}",
+            fixRejectTitle: "{% trans 'Reject This Request'|escapejs %}", fixRejectLabel: "{% trans 'Tell The Employee Why It Is Rejected'|escapejs %}", fixReject: "{% trans 'Reject'|escapejs %}", fixNoteNeeded: "{% trans 'A Note Is Required'|escapejs %}",
+            fixBulkTitle: "{% trans 'Approve The Selected Requests?'|escapejs %}", fixBulkText: "{% trans 'Requests With Conflicting Punches Are Left As They Are.'|escapejs %}"
+        };
+    </script>
+    <script src="{% static 'cbv/attendance_activity.js' %}?v=6"></script>
     {% comment %} <script>
     $(document).ready(function () {
         Swal.fire({

@@ -1,0 +1,53 @@
+{% load i18n %}
+<div class="oh-dropdown__filter-body">
+    <div class="row">
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.name_or_badge.id_for_label }}">{% trans "Name or Badge ID" %}</label>
+                {{ form.name_or_badge }}
+            </div>
+        </div>
+        <div class="col-sm-12 col-md-6">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.punch_code.id_for_label }}">{% trans "Punch" %}</label>
+                {{ form.punch_code }}
+            </div>
+        </div>
+        <div class="col-sm-12 col-md-6">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.source.id_for_label }}">{% trans "Source" %}</label>
+                {{ form.source }}
+            </div>
+        </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.location.id_for_label }}">{% trans "Location" %}</label>
+                {{ form.location }}
+            </div>
+        </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.pair_status.id_for_label }}">{% trans "Pairing" %}</label>
+                {{ form.pair_status }}
+            </div>
+        </div>
+        <div class="col-sm-12">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.device.id_for_label }}">{% trans "Device" %}</label>
+                {{ form.device }}
+            </div>
+        </div>
+        <div class="col-sm-12 col-md-6">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.date_from.id_for_label }}">{% trans "From" %}</label>
+                {{ form.date_from }}
+            </div>
+        </div>
+        <div class="col-sm-12 col-md-6">
+            <div class="oh-input-group">
+                <label class="oh-label" for="{{ form.date_till.id_for_label }}">{% trans "Till" %}</label>
+                {{ form.date_till }}
+            </div>
+        </div>
+    </div>
+</div>

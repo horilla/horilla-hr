@@ -20,7 +20,8 @@ between steps.
   .oh-component-field__label .oh-info { flex: 0 0 auto; margin: 0; }
   .oh-component-field { margin-bottom: 12px; }
   /* ConditionForm puts fixed inline sizes on selects / inputs; use the form-control look */
-  .oh-component-form .form-control {
+  /* Not for selects select2 has replaced: these !important sizes would un-hide the original */
+  .oh-component-form .form-control:not(.select2-hidden-accessible) {
     width: 100% !important; height: auto !important; border-radius: 6px !important;
     padding: 0.5rem 0.75rem !important; border: 1px solid #e6e7eb !important; font-size: 0.9rem;
   }
@@ -212,8 +213,12 @@ between steps.
 
 <script>
 (function () {
-    var $form = $("#leaveTypeForm");
+    // The create and update modals both render this form, and a closed modal
+    // keeps its content, so take the form that arrived with this script.
+    var $form = $(document.currentScript).closest(".oh-modal__dialog").find("#leaveTypeForm");
     if (!$form.length) return;
+    // Drop the other modal's leftover copy: its duplicate ids would capture label clicks.
+    $('form[id="leaveTypeForm"]').not($form).closest(".oh-modal__dialog").empty();
     var f = function (sel) { return $form.find(sel); };
 
     // ── Icon upload / remove ──

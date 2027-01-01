@@ -37,7 +37,8 @@ date and open a fresh Unreleased above it.
 **Security release. Please upgrade soon.** It tightens who may see, change and approve what, how an
 installation starts, and how files, imports and passwords are handled. Many of these changes are
 noticeable in daily work, so read "Before you upgrade" and "Breaking" first and tell your HR team what
-changes for them. It also brings optional GPS positions for check-in and check-out and a number of fixes.
+changes for them. It also works out attendance from single punches, with tools to correct them, and brings
+optional GPS positions for check-in and check-out and a number of fixes.
 
 ### Before you upgrade
 
@@ -54,7 +55,7 @@ changes for them. It also brings optional GPS positions for check-in and check-o
 
 ### After the upgrade
 
-17 migrations run by themselves. Then:
+20 migrations run by themselves. Then:
 
 1. With the Docker files of this repository, run `docker compose restart nginx`. Ask people to reload
    Horilla pages that were open.
@@ -67,7 +68,9 @@ changes for them. It also brings optional GPS positions for check-in and check-o
 5. Open the archived stages of your offboardings and check for people whose login still works.
 6. Look for rejected claims that still have a payout, and delete them. Earlier versions kept the payout.
 7. If you relied on the scheduled backup to Google Drive, set up another backup (see "Backups").
-8. If others could read your old database backups or the change log, change the passwords and keys that
+8. Check the date of joining of new employees before the first payroll run: days before it are no longer
+   paid.
+9. If others could read your old database backups or the change log, change the passwords and keys that
    are stored in Horilla.
 
 ### Breaking
@@ -85,6 +88,14 @@ changes for them. It also brings optional GPS positions for check-in and check-o
   identity provider, change it.
 - **Nobody approves an own request**, in any area. A superuser can, and the log records it. A company
   whose only HR person is not a superuser needs a second person for that person's own requests.
+- **Attendance is worked out from the punches, by shift window.** Activity, worked hours, late come and
+  early out are updated after each punch. Attendance recorded before the upgrade stays, and an open
+  check-in from before it can still be checked out. Set `PAIR_PUNCHES=True` in the environment to keep the
+  earlier way of recording a check-in and check-out.
+- **A validated or approved attendance is locked.** Corrections to it go through a request. An attendance
+  without a check-out, or with conflicting punches, is not validated until it is corrected.
+- **Days before the date of joining are no longer counted or paid** in the monthly attendance summary, the
+  payroll batch run, the payslip form and the contract periods.
 - **An import follows the permissions of each record.** Work information, pay, bank and login columns need
   the add or change permission of that record. The page says which columns are left out. People are
   imported into one selected company.
@@ -103,6 +114,19 @@ changes for them. It also brings optional GPS positions for check-in and check-o
 
 ### Added
 
+- **Punch Logs.** Every check-in and check-out from the web, the mobile app or a biometric device is
+  kept as its own punch, with its source, device and place. Attendance > Logs & Activity lists them.
+- **Punch editor.** A day's punches are shown on a timeline, where conflicts and missed punches can
+  be corrected with a live preview, undo and a history of manual changes.
+- **Punch fix requests.** Employees can ask for a correction of one day or of many days; managers
+  approve or reject them from Requested Attendances. The mobile app has the same through the API.
+- **Bulk Resolve** corrects the conflicts and missed punches of many days in one run, with a preview
+  and undo.
+- **Biometric devices:** Fetch Logs from a chosen date, a device location, an online or offline badge,
+  the health of live capture and scheduled fetches, and a redesigned ZKTeco employee list.
+- **Require Side Face Check For Punch** in the Face Detection settings, on by default. When it is off,
+  one straight photo is enough to punch.
+- **API:** the signed-in employee's monthly attendance summary.
 - **GPS positions for check-in and check-out**, off by default. Switch it on under Attendance settings.
   When it is on, the server sends the position to the OpenStreetMap service (Nominatim) to look up the
   address: tell your employees. See also "Known limits".
@@ -172,7 +196,11 @@ changes for them. It also brings optional GPS positions for check-in and check-o
   Attendance settings > IP Restriction for each company.
 - An attendance that somebody enters for themselves waits for validation. A waiting or rejected request
   gives no hours.
-- Punches more than 10 minutes in the future or older than 366 days are written to the log and not saved.
+- Punches of a device more than 10 minutes in the future or older than 366 days are written to the log and
+  not saved. Fetch Logs from a chosen date also takes older ones.
+- Live capture and scheduled fetches of attendance devices run in processes of their own, started by the
+  server, instead of inside the web workers.
+- Only device users that were added from Horilla can be deleted from a ZKTeco device.
 - An open check-in from an earlier day no longer blocks a new one.
 
 **Recruitment, onboarding and offboarding**
@@ -257,6 +285,13 @@ changes for them. It also brings optional GPS positions for check-in and check-o
 - The acceptance rate in recruitment counts accepted offers out of the offers made.
 - The list of leave balances is up to date after a change.
 - Browsers no longer show old styles and scripts after a Docker upgrade.
+- **Notifications in the mobile app** show the day, date and names instead of placeholders.
+- **The hours shown on the clock button, the dashboard and the mobile home** belong to the shift that is
+  running now, so a day that has not begun no longer shows yesterday's hours.
+- **Invalid IDs and values** in asset, onboarding, recruitment, payroll, project and feedback requests
+  are answered with a message instead of a server error.
+- **Attendance dashboard charts are no longer drawn twice**, and long recruitment names are readable on
+  the recruitment dashboard.
 
 ### Known limits
 

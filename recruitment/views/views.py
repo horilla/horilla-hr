@@ -2904,10 +2904,19 @@ def stage_sequence_update(request):
     """
     This method is used to update the sequence of the stages
     """
-    sequence_data = json.loads(request.POST.get("sequence", "{}"))
+    try:
+        sequence_data = json.loads(request.POST.get("sequence", "{}"))
+    except json.JSONDecodeError:
+        sequence_data = None
     if not sequence_data:
         messages.error(request, _("Missing Sequence"))
         return JsonResponse({"type": "error", "message": _("Missing Sequence")})
+    if not isinstance(sequence_data, dict):
+        messages.error(request, _("Invalid value for parameter: sequence."))
+        return JsonResponse(
+            {"type": "error", "message": _("Invalid value for parameter: sequence")},
+            status=400,
+        )
 
     for stage_id, seq in sequence_data.items():
         stage = Stage.objects.get(id=stage_id)

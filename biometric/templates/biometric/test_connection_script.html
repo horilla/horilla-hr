@@ -4,10 +4,14 @@
         text: "{{ text|escapejs }}",
         icon: "{{ icon|escapejs }}",
         showConfirmButton: false,
-        timer: 3500,
+        timer: 2500,
         timerProgressBar: true,
+        didOpen: () => {
+            if (window.closeBiometricModals) closeBiometricModals();
+        },
         didClose: () => {
-            location.reload();
+            if (window.refreshBiometricDevices) refreshBiometricDevices();
+            else location.reload();
         },
     });
 </script>

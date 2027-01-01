@@ -23,10 +23,16 @@ from attendance.models import (
     AttendanceActivity,
     AttendanceOverTime,
     EmployeeShiftDay,
+    PunchLog,
 )
 from attendance.templatetags.attendancefilters import is_clocked_in
 from attendance.views.clock_in_out import *
-from attendance.views.clock_in_out import clock_out
+from attendance.views.clock_in_out import (
+    clock_out,
+    log_punch,
+    pair_after,
+    pairing_enabled,
+)
 from attendance.views.dashboard import (
     find_expected_attendances,
     find_late_come,
@@ -66,6 +72,22 @@ from ...api_serializers.attendance.serializers import (
 
 
 logger = logging.getLogger(__name__)
+
+
+def api_place(request, employee):
+    """Where a mobile punch was made: the geotag the app sent, and the geofence it is inside, if any."""
+    from attendance.methods.punch_restrictions import punch_place
+
+    try:
+        return punch_place(
+            employee, request.data.get("latitude"), request.data.get("longitude")
+        )
+    except Exception:
+        logger.exception(
+            "Could not read the place of a mobile punch for employee %s",
+            getattr(employee, "pk", None),
+        )
+        return None
 
 
 def geofence_denial(request, clock_out=False):
@@ -286,6 +308,19 @@ class ClockInAPIView(APIView):
             datetime_now = datetime.now()
             if request.__dict__.get("datetime"):
                 datetime_now = request.datetime
+            if employee and work_info is not None and not pairing_enabled():
+                # the punch is kept and paired live, as on the web button
+                if not PunchLog.repeated(employee, PunchLog.IN):
+                    punch = log_punch(
+                        employee,
+                        datetime_now,
+                        PunchLog.IN,
+                        "api",
+                        api_place(request, employee),
+                        location_data=location_data,
+                    )
+                    pair_after(request, employee, punch)
+                return Response({"message": "Clocked-In"}, status=200)
             if employee and work_info is not None:
                 date_today = date.today()
                 if request.__dict__.get("date"):
@@ -306,6 +341,8 @@ class ClockInAPIView(APIView):
                         start_time=punch_day["start_time_sec"],
                         end_time=punch_day["end_time_sec"],
                         in_datetime=datetime_now,
+                        source="api",
+                        place=api_place(request, employee),
                         location_data=location_data,
                     )
                 except ValidationError as exc:
@@ -368,6 +405,8 @@ class ClockOutAPIView(APIView):
                     date=current_date,
                     time=current_time,
                     datetime=current_datetime,
+                    source="api",
+                    place=api_place(request, request.user.employee_get),
                 )
                 req.location_data = location_data
                 clock_out(req)

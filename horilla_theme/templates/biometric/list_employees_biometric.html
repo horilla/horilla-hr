@@ -1,333 +1,281 @@
-{% load generic_template_filters %}{% load i18n %}
+{% load i18n static %}
 
-<script>
-    function highlightFinger(fingers, handId) {
-    	var hand = $("#" + handId);
-    	var designFingers = hand.find("[data-finger]");
-    	fingers.forEach((fingerId) => {
-    		$.each(designFingers, function (indexInArray, finger) {
-    			dataFingerId = $(finger).attr("data-finger");
-    			var temp1 = toString(dataFingerId);
-    			var temp2 = toString(fingerId);
-    			if (temp2 === temp1) {
-    				$("#" + handId)
-    					.find(`[data-finger=${fingerId}]`)
-    					.attr("fill", "green");
-    			}
-    		});
-    	});
+<style>
+    #section table.fixed-table input[type="checkbox"] {
+        margin-top: 0;
     }
-</script>
+</style>
+<input type="hidden" name="status" id="bioEmployeeStatus" value="{{ employees.status }}">
 
-<div class="bg-white p-5 pe-2 pt-3 rounded-md shadow-card">
-    {% if employees %}
-        <table class="w-full border-separate">
-            <thead class="sticky top-0 bg-[white] z-[1]">
-                <tr class="border-b border-[#ececec]">
-                    <th class="text-sm font-medium text-left p-3 w-[30px]">
-                        <input
-                            type="checkbox"
-                            class="w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 all-bio-employee"
-                            title="{% trans 'Select All' %}"
-                            data-device="{{device_id}}"
-                            id="allBioEmployee"
-                        >
-                    </th>
-                    <th class="text-sm font-medium text-left min-w-[150px] pl-3">
-                        {% trans "Employee" %}
-                    </th>
-                    <th class="text-sm font-medium text-left min-w-[100px] pl-3">
-                        {% trans "User ID" %}
-                    </th>
-                    <th class="text-sm font-medium text-left min-w-[100px] pl-3">
-                        {% trans "Badge ID" %}
-                    </th>
-                    <th class="text-sm font-medium text-left min-w-[100px] pl-3">
-                        {% trans "Fingerprint" %}
-                    </th>
-                    <th class="text-sm font-medium text-left min-w-[100px] pl-3">
-                        {% trans "Work Email" %}
-                    </th>
-                    <th class="text-sm font-medium text-left min-w-[100px] pl-3">
-                        {% trans "Job Position" %}
-                    </th>
-                    {% if perms.biometric.delete_biometricemployees %}
-                        <th class="text-sm font-medium text-center min-w-[50px]">
-                            {% trans "Actions" %}
-                        </th>
+<div class="flex flex-wrap justify-end items-center gap-2 mb-1.5 ml-2 mr-2">
+    <div class="flex flex-wrap gap-2 items-center">
+        <button
+            type="button"
+            class="oh-row-status-indication px-4 py-2 bg-[white] border rounded-md text-xs flex gap-2 items-center flex-shrink-0 whitespace-nowrap transition duration-300 hover:border-primary-600 {% if employees.status == '' %}border-primary-600 font-semibold{% else %}border-primary-500{% endif %}"
+            aria-pressed="{% if employees.status == '' %}true{% else %}false{% endif %}"
+            hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status="
+            hx-include="#bioEmployeeSearch"
+            hx-target="#section"
+        >
+            <span class="h-3 w-3 rounded-full flex bg-[#cecece]"></span>{% trans "All" %} ({{ employees.status_counts.all }})
+        </button>
+        <button
+            type="button"
+            class="oh-row-status-indication px-4 py-2 bg-[white] border rounded-md text-xs flex gap-2 items-center flex-shrink-0 whitespace-nowrap transition duration-300 hover:border-primary-600 {% if employees.status == 'mapped' %}border-primary-600 font-semibold{% else %}border-primary-500{% endif %}"
+            aria-pressed="{% if employees.status == 'mapped' %}true{% else %}false{% endif %}"
+            hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status=mapped"
+            hx-include="#bioEmployeeSearch"
+            hx-target="#section"
+        >
+            <span class="h-3 w-3 rounded-full flex bg-[yellowgreen]"></span>{% trans "Mapped" %} ({{ employees.status_counts.mapped }})
+        </button>
+        <button
+            type="button"
+            class="oh-row-status-indication px-4 py-2 bg-[white] border rounded-md text-xs flex gap-2 items-center flex-shrink-0 whitespace-nowrap transition duration-300 hover:border-primary-600 {% if employees.status == 'unmapped' %}border-primary-600 font-semibold{% else %}border-primary-500{% endif %}"
+            aria-pressed="{% if employees.status == 'unmapped' %}true{% else %}false{% endif %}"
+            hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status=unmapped"
+            hx-include="#bioEmployeeSearch"
+            hx-target="#section"
+        >
+            <span class="h-3 w-3 rounded-full flex bg-[orange]"></span>{% trans "Not Mapped" %} ({{ employees.status_counts.unmapped }})
+        </button>
+    </div>
+    {% if employees.has_previous or employees.has_next %}
+        <div class="hlv-pagination inline-flex items-center h-8 gap-0.5 bg-white border border-primary-500 rounded-md px-1 flex-shrink-0">
+                <button
+                    type="button"
+                    class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if employees.has_previous %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                    title="{% trans 'First' %}"
+                    {% if employees.has_previous %}
+                        hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status={{employees.status}}&page={{ 1 }}"
+                        hx-include="#bioEmployeeSearch"
+                        hx-target="#section"
                     {% endif %}
-                </tr>
-            </thead>
-
-            <tbody>
-                {% for employee in employees %}
-                    <tr class="border-b border-[#f3f3f3]">
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                            <input
-                                type="checkbox"
-                                id="{{employee.user_id}}"
-                                class="w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer all-bio-employee-row"
-                            >
-                        </td>
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                            {{ employee.employee.get_full_name|title }}
-                        </td>
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                            {{ employee.user_id }} {{ device_id.machine_ip }}
-                            {{ device_id.port }}
-                        </td>
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                            {{ employee.badge_id }}
-                        </td>
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                            <div id="hand{{employee.user_id}}">
-                                <svg
-                                    width="52"
-                                    height="42"
-                                    viewBox="0 0 52 42"
-                                    fill="none"
-                                    xmlns="http://www.w3.org/2000/svg"
-                                    style="width: 60px"
-                                >
-                                    <path
-                                        d="M48.0984 41.1622H36.6278V32.6916L31.0249 27.1328V24.1769L35.0396 22.6989V16.8975H51.7161V29.3386L48.0984 32.6916V41.1622Z"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="44.3086"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="8"
-                                        y="2.5"
-                                        width="4.22059"
-                                        height="14.1471"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="35.0439"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="6"
-                                        y="3.86719"
-                                        width="4.88235"
-                                        height="12.7794"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="39.897"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="7"
-                                        y="0.25"
-                                        width="4.44118"
-                                        height="16.3971"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="48.4561"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="9"
-                                        y="7.35254"
-                                        width="3.29412"
-                                        height="9.29412"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="28.3124"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="5"
-                                        y="15.2505"
-                                        width="3.90269"
-                                        height="9.07403"
-                                        transform="rotate(-17.0853 28.3124 15.2505)"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="35.3237"
-                                        y="16.1914"
-                                        width="16.1029"
-                                        height="1.67647"
-                                        fill="#bdc3c7"
-                                    />
-                                    <path
-                                        d="M31.8825 25.8092L31.1987 23.5372L31.0884 23.2283L34.1766 22.1475L34.5957 23.6475L34.9707 24.221L35.059 24.6622L31.8825 25.8092Z"
-                                        fill="#bdc3c7"
-                                    />
-                                    <path
-                                        d="M31.0884 23.2275L31.309 24.3746L31.5075 24.4849L32.3678 24.9261L31.7281 23.2275H31.0884Z"
-                                        fill="#bdc3c7"
-                                    />
-
-                                    <path
-                                        d="M3.90157 41.1622H15.3722V32.6916L20.9751 27.1328V24.1769L16.9604 22.6989V16.8975H0.28392V29.3386L3.90157 32.6916V41.1622Z"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="-0.25"
-                                        y="0.25"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="1"
-                                        width="4.22059"
-                                        height="14.1471"
-                                        transform="matrix(-1 0 0 1 7.44141 2.25)"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="-0.25"
-                                        y="0.25"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="3"
-                                        width="4.88235"
-                                        height="12.7794"
-                                        transform="matrix(-1 0 0 1 16.7061 3.61719)"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="-0.25"
-                                        y="0.25"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="2"
-                                        width="4.44118"
-                                        height="16.3971"
-                                        transform="matrix(-1 0 0 1 11.853 0)"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="-0.25"
-                                        y="0.25"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="0"
-                                        width="3.29412"
-                                        height="9.29412"
-                                        transform="matrix(-1 0 0 1 3.29395 7.10254)"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        x="-0.312416"
-                                        y="0.165518"
-                                        data-hand-target="hand{{employee.badge_id}}"
-                                        data-finger="4"
-                                        width="3.90269"
-                                        height="9.07403"
-                                        transform="matrix(-0.955868 -0.293795 -0.293795 0.955868 23.4376 15.0005)"
-                                        fill="#bdc3c7"
-                                        stroke="#7f8c8d"
-                                        stroke-width="0.5"
-                                    />
-                                    <rect
-                                        width="16.1029"
-                                        height="1.67647"
-                                        transform="matrix(-1 0 0 1 16.6763 16.1914)"
-                                        fill="#bdc3c7"
-                                    />
-                                    <path
-                                        d="M20.1175 25.8092L20.8013 23.5372L20.9116 23.2283L17.8234 22.1475L17.4043 23.6475L17.0293 24.221L16.941 24.6622L20.1175 25.8092Z"
-                                        fill="#bdc3c7"
-                                    />
-                                    <path
-                                        d="M20.9116 23.2275L20.691 24.3746L20.4925 24.4849L19.6322 24.9261L20.2719 23.2275H20.9116Z"
-                                        fill="#bdc3c7"
-                                    />
-                                </svg>
-                            </div>
-                            <script>
-                                highlightFinger({{employee.finger|js_literal}},"hand{{employee.user_id}}")
-                            </script>
-                        </td>
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px] truncate">
-                            {{ employee.work_email }}
-                        </td>
-                        <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                            {{ employee.job_position }}
-                        </td>
-                        {% if perms.biometric.delete_biometricemployees %}
-                            <td class="text-sm text-left p-3 text-[#666] h-[45px]">
-                                <form method="post" action="{% url 'delete-biometric-user' uid=employee.uid device_id=device_id %}" style="display: contents">
-                                    {% csrf_token %}
-                                    <button
-                                        type="submit"
-                                        class="oh-btn oh-btn--danger w-100"
-                                        onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
-                                        title="{% trans 'Delete' %}"
-                                    >
-                                    <ion-icon name="trash-outline"></ion-icon>
-                                </button>
-                                </form>
-                            </td>
-                        {% endif %}
-                    </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-    {% else %}
-        <div class="oh-wrapper h-full" align="center">
-            <div class="xl:col-span-4 md:col-span-6 col-span-12 bg-white p-6 rounded-md shadow-card h-[70%]">
-                <div class="flex flex-col items-center justify-center h-full">
-                    <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="300" class="mb-4">
-                    <p class="text-[#666] mb-5">{% trans "No records available at the moment" %}</p>
+                >
+                    <i class="fa-solid fa-angles-left"></i>
+                </button>
+                <button
+                    type="button"
+                    class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if employees.has_previous %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                    title="{% trans 'Previous' %}"
+                    {% if employees.has_previous %}
+                        hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status={{employees.status}}&page={{ employees.previous_page_number }}"
+                        hx-include="#bioEmployeeSearch"
+                        hx-target="#section"
+                    {% endif %}
+                >
+                    <i class="fa-solid fa-angle-left"></i>
+                </button>
+                <div class="flex items-center gap-1 px-1 h-7 text-xs text-[#666] leading-none">
+                    <input
+                        type="number"
+                        name="page"
+                        min="1"
+                        max="{{ employees.paginator.num_pages }}"
+                        value="{{ employees.number }}"
+                        title="{% trans 'Enter a page number and press Enter' %}"
+                        class="w-9 h-6 m-0 py-0 px-1 text-center text-xs leading-6 border border-[#e6e6e6] rounded outline-none focus:border-primary-600 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                        hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status={{employees.status}}"
+                        hx-include="#bioEmployeeSearch"
+                        hx-target="#section"
+                        hx-trigger="keyup[keyCode==13] changed, blur changed"
+                        onclick="this.select()"
+                    >
+                    <span class="inline-flex items-center h-6 leading-none whitespace-nowrap">/ {{ employees.paginator.num_pages }}</span>
                 </div>
-            </div>
+                <button
+                    type="button"
+                    class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if employees.has_next %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                    title="{% trans 'Next' %}"
+                    {% if employees.has_next %}
+                        hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status={{employees.status}}&page={{ employees.next_page_number }}"
+                        hx-include="#bioEmployeeSearch"
+                        hx-target="#section"
+                    {% endif %}
+                >
+                    <i class="fa-solid fa-angle-right"></i>
+                </button>
+                <button
+                    type="button"
+                    class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if employees.has_next %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                    title="{% trans 'Last' %}"
+                    {% if employees.has_next %}
+                        hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}&status={{employees.status}}&page={{ employees.paginator.num_pages }}"
+                        hx-include="#bioEmployeeSearch"
+                        hx-target="#section"
+                    {% endif %}
+                >
+                    <i class="fa-solid fa-angles-right"></i>
+                </button>
         </div>
     {% endif %}
 </div>
 
-{% if employees.has_previous or employees.has_next %}
-    <div class="flex justify-between items-center mt-4 w-full inset-0">
-        <p class="text-xs text-[#666]">
-            {% trans "Page" %}
-            {{ employees.number }}
-            {% trans "of" %}
-            {{ employees.paginator.num_pages }}
-        </p>
-        <div class="flex gap-3 text-[#666] items-center">
-            {% if employees.has_previous %}
-                <button
-                    class="text-xs hover:text-primary-600 transition duration-300"
-                    hx-target="#section"
-                    hx-get="{% url 'search-employee-in-device' %}?{{pd}}&view=list&page={{ employees.previous_page_number }}&device={{device_id}}"
-                >
-                    <i class="fa-solid fa-arrow-left"></i>
-                </button>
-            {% endif %}
-            {{ employees.number }} / {{ employees.paginator.num_pages }}
-            {% if employees.has_next %}
-                <button
-                    class="text-xs hover:text-primary-600 transition duration-300"
-                    hx-target="#section"
-                    hx-get="{% url 'search-employee-in-device' %}?{{pd}}&view=list&page={{ employees.next_page_number }}&device={{device_id}}"
-                >
-                    <i class="fa-solid fa-arrow-right"></i>
-                </button>
-            {% endif %}
+{% if employees %}
+    <div class="bg-white p-2 rounded-md shadow-card">
+        <div class="max-h-[calc(100vh_-_260px)] overflow-y-auto overflow-x-auto">
+            <table class="fixed-table w-full border-separate">
+                <thead class="sticky top-0 bg-[white] z-[1]">
+                    <tr class="border-b border-[#ececec]">
+                        <th class="text-sm font-medium text-left p-1.5 w-[30px]">
+                            <div class="flex items-center justify-center">
+                                <input
+                                    type="checkbox"
+                                    class="custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer all-bio-employee"
+                                    title="{% trans 'Select All' %}"
+                                    data-device="{{device_id}}"
+                                    id="allBioEmployee"
+                                >
+                            </div>
+                        </th>
+                        <th class="text-sm font-medium text-left min-w-[180px]">
+                            <div class="p-1.5">{% trans "Employee" %}</div>
+                        </th>
+                        <th class="text-sm font-medium text-left min-w-[85px]">
+                            <div class="p-1.5">{% trans "User ID" %}</div>
+                        </th>
+                        <th class="text-sm font-medium text-left min-w-[85px]">
+                            <div class="p-1.5">{% trans "Badge ID" %}</div>
+                        </th>
+                        <th class="text-sm font-medium text-left min-w-[85px]">
+                            <div class="p-1.5">{% trans "Fingerprint" %}</div>
+                        </th>
+                        <th class="text-sm font-medium text-left min-w-[85px]">
+                            <div class="p-1.5">{% trans "Work Email" %}</div>
+                        </th>
+                        <th class="text-sm font-medium text-left min-w-[85px]">
+                            <div class="p-1.5">{% trans "Job Position" %}</div>
+                        </th>
+                        {% if perms.biometric.add_biometricemployees or perms.biometric.delete_biometricemployees %}
+                            <th class="text-sm font-medium min-w-[85px]">
+                                <div class="p-1.5 text-center">{% trans "Actions" %}</div>
+                            </th>
+                        {% endif %}
+                    </tr>
+                </thead>
+
+                <tbody>
+                    {% for employee in employees %}
+                        <tr>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+                                <div class="flex items-center justify-center">
+                                    <input
+                                        type="checkbox"
+                                        id="{{employee.user_id}}"
+                                        {% if not employee.can_delete %}disabled{% endif %}
+                                        class="disabled:opacity-40 disabled:cursor-not-allowed custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer all-bio-employee-row"
+                                    >
+                                </div>
+                            </td>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+                                <div class="oh-profile oh-profile--md w-full justify-normal">
+                                    <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
+                                        <img
+                                            src="{% if employee.employee %}{{ employee.employee.get_avatar }}{% else %}{% static 'images/ui/default_avatar.jpg' %}{% endif %}"
+                                            alt=""
+                                            loading="lazy"
+                                            class="oh-profile__image"
+                                            width="22"
+                                        >
+                                    </div>
+                                    {% if employee.employee %}
+                                        <span class="truncate">{{ employee.employee.get_full_name|title }}</span>
+                                    {% else %}
+                                        <span class="truncate">{{ employee.name|default:employee.user_id }}</span>
+                                        <span class="oh-dot oh-dot--small ml-2" style="background-color:orange" title="{% trans 'Not Mapped' %}"></span>
+                                    {% endif %}
+                                </div>
+                            </td>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.user_id|default_if_none:"" }}</td>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.badge_id|default_if_none:"" }}</td>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+                                <div class="flex items-center gap-2" title="{% if employee.finger %}{{ employee.finger|length }} {% trans 'Enrolled' %}{% else %}{% trans 'Not Enrolled' %}{% endif %}">
+                                    <svg
+                                        class="shrink-0"
+                                        width="40"
+                                        height="22"
+                                        viewBox="0 0 72 40"
+                                        aria-hidden="true"
+                                    >
+                                        <rect x="1" y="22" width="23" height="17" rx="7" fill="#d5dae3"></rect>
+                                        <rect x="48" y="22" width="23" height="17" rx="7" fill="#d5dae3"></rect>
+                                    <rect x="1" y="11" width="5" height="14" rx="2.5" fill="{% if 0 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="7" y="5" width="5" height="19" rx="2.5" fill="{% if 1 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="13" y="2" width="5" height="22" rx="2.5" fill="{% if 2 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="19" y="6" width="5" height="18" rx="2.5" fill="{% if 3 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="26" y="17" width="5" height="13" rx="2.5" transform="rotate(35 28.5 23.5)" fill="{% if 4 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="41" y="17" width="5" height="13" rx="2.5" transform="rotate(-35 43.5 23.5)" fill="{% if 5 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="48" y="6" width="5" height="18" rx="2.5" fill="{% if 6 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="54" y="2" width="5" height="22" rx="2.5" fill="{% if 7 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="60" y="5" width="5" height="19" rx="2.5" fill="{% if 8 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    <rect x="66" y="11" width="5" height="14" rx="2.5" fill="{% if 9 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+                                    </svg>
+                                    <span class="text-xs">{{ employee.finger|length }}</span>
+                                </div>
+                            </td>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.work_email|default_if_none:"" }}</td>
+                            <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.job_position|default_if_none:"" }}</td>
+                            {% if perms.biometric.add_biometricemployees or perms.biometric.delete_biometricemployees %}
+                                <td class="text-sm text-center px-1 py-1 text-[#666] h-[30px]">
+                                    <div class="flex justify-center gap-1">
+                                        {% if not employee.employee and perms.biometric.add_biometricemployees %}
+                                            <button
+                                                type="button"
+                                                class="oh-btn oh-btn--light-bkg"
+                                                title="{% trans 'Map Employee' %}"
+                                                data-toggle="oh-modal-toggle"
+                                                data-target="#objectCreateModal"
+                                                hx-get="{% url 'map-biometric-users' device_id %}?user_id={{ employee.user_id|urlencode }}"
+                                                hx-target="#objectCreateModalTarget"
+                                            >
+                                                <ion-icon name="link-outline"></ion-icon>
+                                            </button>
+                                        {% endif %}
+                                        {% if perms.biometric.delete_biometricemployees and employee.can_delete %}
+                                            <form method="post" action="{% url 'delete-biometric-user' uid=employee.uid device_id=device_id %}" style="display: contents">
+                                                {% csrf_token %}
+                                                <button
+                                                    type="submit"
+                                                    class="oh-btn oh-btn--danger-outline oh-btn--light-bkg"
+                                                    onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
+                                                    title="{% trans 'Delete' %}"
+                                                >
+                                                    <ion-icon name="trash-outline"></ion-icon>
+                                                </button>
+                                            </form>
+                                        {% elif perms.biometric.delete_biometricemployees %}
+                                            <button
+                                                type="button"
+                                                class="oh-btn oh-btn--light-bkg opacity-40 cursor-not-allowed"
+                                                title="{% trans 'Only Users Added From Horilla Can Be Deleted' %}"
+                                                disabled
+                                            >
+                                                <ion-icon name="trash-outline"></ion-icon>
+                                            </button>
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            {% endif %}
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
         </div>
+    </div>
+{% else %}
+    <div class="bg-white p-6 rounded-md shadow-card flex flex-col items-center justify-center">
+        <img src="/static/horilla_theme/assets/img/no-records.svg" alt="" width="300" class="mb-4">
+        <p class="text-[#666] mb-5">{% trans "No records available at the moment" %}</p>
     </div>
 {% endif %}
 
 <script>
     $(document).ready(function(){
-    	$("thead [type='checkbox']").on("change", function() {
-    		let isChecked = $(this).is(':checked')
-    		$("tbody [type='checkbox']").prop('checked', isChecked)
-
-    	})
+        $("thead [type='checkbox']").on("change", function() {
+            $("tbody [type='checkbox']:enabled").prop('checked', $(this).is(':checked'))
+        })
+        $("tbody [type='checkbox']").on("change", function() {
+            $("#allBioEmployee").prop('checked', !$("tbody [type='checkbox']:enabled:not(:checked)").length)
+        })
     })
 </script>

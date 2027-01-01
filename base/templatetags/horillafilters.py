@@ -11,6 +11,7 @@ from itertools import groupby
 
 from django import template
 from django.apps import apps
+from django.conf import settings
 from django.forms.widgets import SelectMultiple, Textarea
 from django.template import TemplateSyntaxError
 from django.utils.translation import gettext as _
@@ -83,6 +84,10 @@ def is_clocked_in(user):
         employee = user.employee_get
     except:
         return False
+    if apps.is_installed("attendance") and not getattr(settings, "PAIR_PUNCHES", False):
+        from attendance.models import PunchLog
+
+        return PunchLog.is_open(employee)
     if apps.is_installed("attendance"):
         last_attendance = (
             employee.employee_attendances.all().order_by("attendance_date", "id").last()

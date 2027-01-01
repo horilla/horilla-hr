@@ -1,0 +1,1734 @@
+{% load i18n %}
+<style>
+    #genericModalBody:has(.prx) { max-width: 1040px; width: 94vw; }
+    .prx { display: flex; flex-direction: column; height: min(94vh, 880px); font-size: 0.82rem; color: #344054; }
+    .prx * { box-sizing: border-box; }
+    .prx-head { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; padding: 0.7rem 1.1rem; border-bottom: 1px solid #eaecf0; background: #fff; }
+    .prx-ico { width: 34px; height: 34px; flex-shrink: 0; border-radius: 9px; display: grid; place-items: center; font-size: 18px; color: var(--primary-600, #e54f38); background: color-mix(in srgb, var(--primary-600, #e54f38) 12%, #fff); }
+    .prx-title { margin: 0; font-size: 1rem; font-weight: 600; color: #101828; line-height: 1.2; }
+    .prx-sub { margin: 0; font-size: 0.75rem; color: #667085; white-space: nowrap; }
+    .prx-stats { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.3rem; min-width: 0; margin-left: auto; margin-right: 0.5rem; }
+    .prx-stats--row { flex-shrink: 0; justify-content: flex-start; margin: .7rem 0 0; }
+    .prx-stats--row .prx-stat { padding: .3rem .75rem; font-size: .76rem; }
+    .prx-stat { display: flex; align-items: baseline; gap: 0.3rem; padding: 0.25rem 0.55rem; white-space: nowrap; border: 1px solid #eaecf0; border-radius: 999px; background: #fff; font-size: 0.72rem; color: #667085; }
+    .prx-stat b { font-size: 0.85rem; color: #101828; font-variant-numeric: tabular-nums; }
+    .prx-stat--good b { color: #067647; }
+    .prx-stat--bad { background: #fef3f2; border-color: #fecdca; }
+    .prx-stat--bad b { color: #b42318; }
+    .prx-head .oh-modal__close { position: static; flex-shrink: 0; margin-left: auto; }
+    .prx-head > div:first-of-type { flex-shrink: 0; }
+    .prx-scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; padding: 0.8rem 1.1rem; background: #fcfcfd; }
+    .prx-scroll > .prx-hint, .prx-scroll > .prx-trackbox, .prx-scroll > .prx-insp { flex-shrink: 0; }
+    .prx-btn--icon { padding: 0.35rem 0.5rem; }
+    .prx-btn--icon:disabled { opacity: .35; cursor: default; }
+    .prx-hint { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; font-size: 0.72rem; color: #98a2b3; }
+    .prx-hint ion-icon { font-size: 14px; }
+    .prx-hinttxt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prx-zoom { display: inline-flex; align-items: center; gap: 0.2rem; margin-left: auto; flex-shrink: 0; }
+    .prx-zoom button { min-width: 24px; height: 24px; padding: 0 0.35rem; border: 1px solid #d0d5dd; border-radius: 7px !important; background: #fff; color: #344054; font-size: 0.74rem; font-weight: 700; line-height: 1; cursor: pointer; }
+    .prx-zoom button:hover:not(:disabled) { background: #f9fafb; border-color: #98a2b3; }
+    .prx-zoom button:disabled { opacity: .4; cursor: default; }
+    .prx-zoom .prx-hold { display: inline-flex; align-items: center; gap: .25rem; padding: 0 .6rem; margin-right: .4rem; touch-action: none; user-select: none; white-space: nowrap; }
+    .prx-zoom .prx-hold[hidden] { display: none; }
+    .prx-zoom .prx-hold ion-icon { font-size: 14px; }
+    .prx-zoom .prx-hold.on, .prx-zoom .prx-hold.on:hover { background: #101828; border-color: #101828; color: #fff; }
+    .prx-origtag { position: absolute; top: 8px; left: 50%; transform: translateX(-50%); z-index: 6; padding: .2rem .7rem; border-radius: 999px; background: #101828; color: #fff; font-size: .68rem; font-weight: 700; letter-spacing: .02em; pointer-events: none; }
+    .prx-origtag[hidden] { display: none; }
+    .prx.is-orig .prx-trackbox, .prx.is-orig .prx-insp { pointer-events: none; }
+    .prx-zoom output { min-width: 2.4rem; text-align: center; font-size: 0.72rem; font-weight: 700; color: #475467; font-variant-numeric: tabular-nums; }
+    .prx-legend { display: flex; gap: 0.8rem; margin-left: 0.8rem; white-space: nowrap; }
+    .prx-legend i { display: inline-block; width: 9px; height: 9px; margin-right: 0.25rem; border-radius: 3px; vertical-align: -1px; }
+
+    /* the track */
+    .prx-trackbox { position: relative; overflow: hidden; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; padding: 0 0.9rem; }
+    .prx-page { position: absolute; top: 0; height: 212px; z-index: 0; visibility: hidden; pointer-events: none; user-select: none; background: #fff; will-change: transform; }
+    .prx-mid { position: absolute; top: 0; bottom: 0; border-left: 1px dashed #b9a5f5; pointer-events: none; }  /* the only divider: midnight, wherever it falls */
+    .prx-page.none { display: flex; align-items: center; justify-content: center; color: #98a2b3; font-size: 0.78rem; font-weight: 700; background: repeating-linear-gradient(135deg, #f9fafb 0 9px, #f2f4f7 9px 18px); }
+    .prx-track { z-index: 1; }
+    .prx-track.panning { cursor: grabbing; }
+    .prx-track.rowadd { cursor: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'><circle cx='10' cy='10' r='8.5' fill='%23175cd3'/><path d='M10 5.5v9M5.5 10h9' stroke='white' stroke-width='2.2' stroke-linecap='round'/></svg>") 10 10, crosshair; }
+    .prx-track { position: relative; height: 212px; touch-action: none; user-select: none; cursor: grab; will-change: transform; }
+    .prx-tick { position: absolute; top: 70px; bottom: 78px; border-left: 1px dashed #eef0f3; pointer-events: none; }
+    .prx-gaplab { position: absolute; bottom: 34px; transform: translateX(-50%); padding: 0.05rem 0.45rem; border-radius: 999px; background: #f2f4f7; color: #667085; font-size: 0.64rem; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+    .prx-gaplab.long { background: #fff4ed; color: #b93815; }
+    .prx-axisline { position: absolute; left: 0; right: 0; bottom: 78px; border-top: 1px solid #e4e7ec; pointer-events: none; }
+    .prx-bar { position: absolute; top: 86px; height: 30px; border-radius: 4px; background: linear-gradient(180deg, #32d583, #12b76a); box-shadow: 0 1px 2px rgba(16, 24, 40, .12); cursor: grab; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; white-space: nowrap; }
+    .prx-barlab { position: absolute; top: 86px; height: 30px; z-index: 1; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 0.7rem; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; pointer-events: none; }
+    .prx-bar.cl, .prx-gb.cl { border-top-left-radius: 0; border-bottom-left-radius: 0; }
+    .prx-bar.cr, .prx-gb.cr { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+    .prx-bar:hover { filter: brightness(1.05); }
+    .prx-bar.sel { box-shadow: 0 0 0 3px rgba(18, 183, 106, .3); }
+    .prx-bar.dragging { cursor: grabbing; }
+    .prx-openline { position: absolute; top: 100px; height: 0; border-top: 2px dashed #2e90fa; opacity: .6; pointer-events: none; }
+    .prx-day-chip { transition: background-color .28s ease, border-color .28s ease; }
+    .prx-h { position: absolute; top: 76px; width: 6px; height: 50px; margin-left: -3px; border-radius: 4px; background-color: var(--hc); box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(16, 24, 40, .35); cursor: ew-resize; z-index: 2; transition: width .14s ease, margin-left .14s ease, transform .14s ease; }
+    .prx-h::after { content: ""; position: absolute; left: -8px; right: -8px; top: -4px; bottom: -4px; }
+    .prx-h:hover { width: 14px; margin-left: -7px; transform: scaleY(1.08); z-index: 3; background-image: linear-gradient(90deg, transparent 4px, rgba(255, 255, 255, .85) 4px 6px, transparent 6px 8px, rgba(255, 255, 255, .85) 8px 10px, transparent 10px); }
+    .prx-h[data-st="paired"] { box-shadow: 0 1px 4px rgba(16, 24, 40, .25); }  /* a paired handle meets its bar with no white ring between them */
+    .prx-h[data-code="0"], .prx-gh[data-code="0"] { --hc: #12b76a; }
+    .prx-h[data-code="1"], .prx-gh[data-code="1"] { --hc: #f79009; }
+    .prx-h[data-st="conflict"], .prx-gh[data-st="conflict"] { --hc: #f04438; }
+    .prx-h[data-st="unpaired"], .prx-gh[data-st="unpaired"] { --hc: #f79009; }
+    .prx-h[data-st="open"], .prx-gh[data-st="open"] { --hc: #2e90fa; }
+    /* punches of the days either side of this one: the same hours of the clock, shown faded and not editable here */
+    .prx-gh { position: absolute; top: 76px; width: 6px; height: 50px; margin-left: -3px; border-radius: 4px; background-color: var(--hc); opacity: .4; pointer-events: none; }
+    .prx-gb { position: absolute; top: 86px; height: 30px; border-radius: 4px; background: linear-gradient(180deg, #32d583, #12b76a); opacity: .28; pointer-events: none; }
+    .prx-lab.gl { opacity: .55; pointer-events: none; }
+    .prx-h.edited::before { content: ""; position: absolute; right: -7px; top: -6px; width: 9px; height: 9px; border-radius: 50%; background: #7a5af8; border: 2px solid #fff; }
+    .prx-h.sel { z-index: 3; outline: 3px solid rgba(46, 144, 250, .35); outline-offset: 2px; }
+    .prx-lab { position: absolute; transform: translateX(-50%); padding: 0.1rem 0.4rem; border-radius: 6px; background: #101828; color: #fff; font-size: 0.68rem; font-weight: 600; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+    .prx-lab::after { content: ""; position: absolute; left: 50%; bottom: -4px; margin-left: -4px; border: 4px solid transparent; border-bottom: 0; border-top-color: #101828; }
+    .prx-lab small { margin-left: 0.3rem; opacity: .7; font-weight: 500; }
+
+    /* shift bands: the stretch of the track each shift window covers, and the attendance day it belongs to */
+    /* the plot area above the hour ruler holds the windows and the shift's block; the shift's name hangs below the ruler */
+    /* the shift is one quiet band behind the punch row, outlined with widely spaced dots; its name hangs below the ruler */
+    .prx-band { position: absolute; top: 64px; height: 72px; pointer-events: none; border-radius: 12px !important; }
+    .prx-band.a { background: rgba(122, 90, 248, .04); }
+    .prx-band.b { background: rgba(46, 144, 250, .045); }
+    /* the shift window itself: a thin outline round the whole stretch the day's punches are paired in, open on a side the view cuts off */
+    .prx-band { box-sizing: border-box; }
+    .prx-band.n { background: #f6f7f9; }
+    .prx-band.n.b, .prx-band.b { background: #f1f4f8; }
+    .prx-bandtag { position: absolute; top: -13px; left: 6px; right: 6px; overflow: hidden; text-overflow: ellipsis; font-size: .58rem; font-weight: 700; color: #667085; white-space: nowrap; letter-spacing: .02em; }
+    /* the shift's hours sit just inside the window's outline, edged with a dashed line */
+    .prx-shiftfill { --dc: rgba(98, 114, 140, .6); position: absolute; top: 64px; height: 72px; box-sizing: border-box; pointer-events: none; border: 0 dashed var(--dc); border-left-width: 1.5px; border-right-width: 1.5px; border-radius: 0 !important; }
+    .prx-shiftfill.a { --dc: rgba(122, 90, 248, .75); background-color: rgba(122, 90, 248, .09); }
+    .prx-shiftfill.b { --dc: rgba(46, 144, 250, .75); background-color: rgba(46, 144, 250, .1); }
+    .prx-shiftbar { position: absolute; bottom: 8px; height: 22px; border-radius: 7px !important; border: 1px solid transparent; }
+    .prx-shiftbar.a { background: #ebe9fe; border-color: #d9d6fe; }
+    .prx-shiftbar.b { background: #d1e9ff; border-color: #b2ddff; }
+    .prx-shiftbar.free { background: repeating-linear-gradient(135deg, #f9fafb 0 6px, #f2f4f7 6px 12px); border-color: #e4e7ec; }
+    /* the shift's name is written once, by the track alone, over the pill the pages beside it continue */
+    .prx-shiftlab { position: absolute; bottom: 8px; height: 22px; display: flex; align-items: center; justify-content: center; gap: 0.35rem; padding: 0 0.6rem; font-size: 0.64rem; font-weight: 700; white-space: nowrap; overflow: hidden; pointer-events: none; }
+    .prx-shiftlab.a { color: #5925dc; }
+    .prx-shiftlab.b { color: #175cd3; }
+    .prx-shiftlab.free { color: #667085; }
+    .prx-shiftlab .prx-ic { width: 12px; height: 12px; flex-shrink: 0; fill: currentColor; }
+    /* a shift cut by the edge of the track carries on in the page beside it: no inset, corner or outline on the cut side, so the two read as one */
+    .prx-band.cl, .prx-shiftfill.cl, .prx-shiftbar.cl { border-top-left-radius: 0 !important; border-bottom-left-radius: 0 !important; }
+    .prx-band.cr, .prx-shiftfill.cr, .prx-shiftbar.cr { border-top-right-radius: 0 !important; border-bottom-right-radius: 0 !important; }
+    .prx-shiftbar.cl { border-left-width: 0; }
+    .prx-shiftbar.cr { border-right-width: 0; }
+    .prx-shiftfill.cl { border-left-width: 0; }
+    .prx-shiftfill.cr { border-right-width: 0; }
+    .prx-rule { position: absolute; left: 0; right: 0; top: 142px; height: 22px; pointer-events: none; }
+    .prx-hr { position: absolute; top: 0; height: 6px; border-left: 1px solid #d0d5dd; }
+    .prx-hr b { position: absolute; top: 8px; left: 0; transform: translateX(-50%); font-size: 0.58rem; font-weight: 600; color: #98a2b3; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .prx-hr b small { margin-left: 0.25rem; color: #7a5af8; font-weight: 700; }
+    .prx-hr.day { border-left-color: #7a5af8; height: 10px; }
+    .prx-hr.fine { height: 4px; }
+    .prx-gap { position: absolute; top: 66px; height: 70px; border-radius: 8px !important; }
+    .prx-gap:hover { background: rgba(46, 144, 250, .07); }
+    .prx-pop { position: fixed; z-index: 100000; min-width: 190px; max-width: 280px; padding: 0.55rem 0.7rem; border-radius: 10px !important; background: #fff; border: 1px solid #eaecf0; box-shadow: 0 10px 28px rgba(16, 24, 40, .18); font-size: 0.72rem; color: #344054; pointer-events: none; }
+    .prx-pop h6 { display: flex; align-items: center; gap: 0.35rem; margin: 0 0 0.35rem; font-size: 0.76rem; font-weight: 700; color: #101828; }
+    .prx-pop h6 i { width: 9px; height: 9px; border-radius: 3px !important; background: var(--pc, #98a2b3); flex-shrink: 0; }
+    .prx-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 0.15rem 0.8rem; margin: 0; }
+    .prx-pop dt { color: #98a2b3; font-weight: 600; }
+    .prx-pop dd { margin: 0; text-align: right; font-weight: 600; color: #101828; font-variant-numeric: tabular-nums; }
+    .prx-pop .padd { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid #f2f4f7; display: flex; flex-direction: column; gap: 0.1rem; color: #175cd3; font-weight: 700; }
+    .prx-pop .padd:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+    .prx-pop .padd b { font-size: 0.8rem; color: #101828; font-variant-numeric: tabular-nums; }
+    .prx-pop .padd small { color: #98a2b3; font-weight: 600; font-size: 0.64rem; }
+    .prx-pop p { margin: 0.35rem 0 0; padding-top: 0.35rem; border-top: 1px solid #f2f4f7; color: #b42318; font-weight: 600; }
+    .prx-grp { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 0.45rem; padding: 0.38rem 1rem; background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: 0.7rem; font-weight: 700; color: #475467; }
+    .prx-grp ion-icon { font-size: 14px; color: #f79009; }
+    .prx-grp.night ion-icon { color: #5925dc; }
+    .prx-grp .sp { flex: 1; }
+    .prx-grp .n { font-weight: 600; color: #98a2b3; }
+    .prx-grp .n b { color: #b42318; }
+    .prx-grp .t { font-weight: 600; color: #667085; font-variant-numeric: tabular-nums; }
+    .prx-shiftline { margin-left: 0.35rem; padding: 0.02rem 0.5rem; border-radius: 999px; background: #f4f3ff; color: #5925dc; font-size: 0.68rem; font-weight: 700; white-space: nowrap; }
+
+    /* day ribbon: jump to the days before and after */
+    .prx-ribbon { display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; padding: 0.4rem 1.1rem; border-bottom: 1px solid #eaecf0; background: #fff; }
+    .prx-rb-nav { flex-shrink: 0; width: 26px; height: 46px; display: grid; place-items: center; border: 1px solid #eaecf0; border-radius: 8px !important; background: #fff; color: #667085; cursor: pointer; }
+    .prx-rb-nav:hover:not(:disabled) { background: #f2f4f7; }
+    .prx-rb-nav:disabled { opacity: .3; cursor: default; }
+    .prx-rb-days { position: relative; display: flex; flex: 1; gap: 3px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); }
+    .prx-rb-days::-webkit-scrollbar { display: none; }
+    .prx-day-chip { flex: 0 0 46px; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 0.2rem 0 0.3rem; border: 1px solid transparent; border-radius: 9px !important; background: transparent; cursor: pointer; font-variant-numeric: tabular-nums; }
+    .prx-day-chip small { font-size: 0.58rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; line-height: 1.2; }
+    .prx-day-chip small.mo { color: #5925dc; }
+    .prx-day-chip b { font-size: 0.86rem; color: #101828; line-height: 1.1; }
+    .prx-day-chip i { width: 62%; max-width: 26px; height: 4px; border-radius: 2px; background: var(--dc, #e4e7ec); }
+    .prx-day-chip:hover:not(.cur):not(.off) { background: #f2f4f7; }
+    .prx-day-chip.cur { border-color: #84caff; background: #eff8ff; cursor: default; }
+    .prx-day-chip.off { cursor: default; opacity: .5; }
+    .prx-day-chip[data-state="validated"] { --dc: #12b76a; }
+    .prx-day-chip[data-state="clean"] { --dc: #fdb022; }
+    .prx-day-chip[data-state="open"] { --dc: #2e90fa; }
+    .prx-day-chip[data-state="conflict"] { --dc: #f04438; }
+    .prx-day-chip[data-state="punches"] { --dc: #7a5af8; }
+
+    /* inspector */
+    .prx-insp { display: flex; align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 0.5rem 1rem; margin-top: 0.7rem; padding: 0.6rem 0.8rem;
+    }
+    .prx-ig { display: flex; align-items: center; gap: 0.5rem; min-width: 0; flex: 1 1 auto; }
+    .prx-ig:last-child { flex: 0 0 auto; margin-left: auto; justify-content: flex-end; }
+    .prx-ig .prx-note { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .prx-ig > * { flex-shrink: 0; }
+    .prx-ig > .prx-note { flex-shrink: 1; }
+    .prx-insp .prx-seg, .prx-insp input[type=datetime-local], .prx-insp .prx-btn { height: 32px; }
+    .prx-insp .prx-seg { align-items: stretch; }
+    .prx-insp .prx-seg button { height: 100%; }
+    .prx-insp .prx-pill { padding: 0.15rem 0.55rem; border-radius: 999px; background: #f2f4f7; color: #667085; font-size: 0.7rem; font-weight: 600; white-space: nowrap; }
+    .prx-insp .prx-pill.added { background: #eff8ff; color: #175cd3; }
+    .prx-insp { border: 1px solid #eaecf0; border-radius: 12px; background: #fff; min-height: 52px; }
+    .prx-insp-empty { color: #98a2b3; font-size: 0.78rem; }
+    .prx-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: #f2f4f7; }
+    .prx-seg button { padding: 0.25rem 0.7rem; border: 0; border-radius: 6px !important; background: transparent; font-size: 0.75rem; font-weight: 600; color: #667085; cursor: pointer; }
+    .prx-seg button.on { background: #fff; box-shadow: 0 1px 2px rgba(16, 24, 40, .12); }
+    .prx-seg button.on[data-code="0"] { color: #067647; }
+    .prx-seg button.on[data-code="1"] { color: #b93815; }
+    .prx-insp input[type=datetime-local] { padding: 0 0.5rem; border: 1px solid #d0d5dd; border-radius: 6px; font-size: 0.8rem; background: #fff; }
+    .prx-sp { flex: 1; }
+    .prx-note { font-size: 0.74rem; font-weight: 600; }
+    .prx-note[data-st="conflict"] { color: #b42318; }
+    .prx-note[data-st="unpaired"] { color: #b54708; }
+    .prx-note[data-st="open"] { color: #175cd3; }
+    .prx-note[data-st="paired"] { color: #067647; }
+    .prx-btn { display: inline-flex; align-items: center; gap: 0.3rem; height: 32px; padding: 0 0.7rem; border: 1px solid #d0d5dd; border-radius: 7px !important; background: #fff; color: #344054; font-size: 0.75rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .prx-btn:hover { background: #f9fafb; }
+    .prx-btn ion-icon { font-size: 14px; }
+    .prx-btn--fix { background: color-mix(in srgb, var(--primary-600, #e54f38) 10%, #fff); border-color: color-mix(in srgb, var(--primary-600, #e54f38) 35%, #fff); color: var(--primary-600, #e54f38); }
+    .prx-btn--danger { color: #b42318; border-color: #fecdca; }
+    .prx-btn--danger:hover { background: #fef3f2; }
+    .prx-meta { font-size: 0.72rem; color: #98a2b3; }
+
+    /* list */
+    .prx-list { flex: 1 1 auto; min-height: 150px; display: flex; flex-direction: column; margin-top: 0.7rem; border: 1px solid #eaecf0; border-radius: 12px; background: #fff; overflow: hidden; }
+    .prx-scroll, .prx-listbody { scrollbar-width: thin; scrollbar-color: #c9ced8 transparent; }
+    .prx-scroll::-webkit-scrollbar, .prx-listbody::-webkit-scrollbar { width: 6px; height: 6px; }
+    .prx-scroll::-webkit-scrollbar-track, .prx-listbody::-webkit-scrollbar-track { background: transparent; }
+    .prx-scroll::-webkit-scrollbar-thumb, .prx-listbody::-webkit-scrollbar-thumb { background: #d0d5dd; border-radius: 999px; }
+    .prx-scroll::-webkit-scrollbar-thumb:hover, .prx-listbody::-webkit-scrollbar-thumb:hover { background: #98a2b3; }
+    .prx-hbar { position: relative; flex-shrink: 0; height: 6px; margin: .4rem .9rem 0; border-radius: 999px; background: #eef0f4; opacity: 0; transition: opacity .15s; }
+    .prx-hbar.on { opacity: 1; }
+    .prx-hbar i { position: absolute; top: 0; bottom: 0; border-radius: 999px; background: #c9ced8; cursor: grab; min-width: 24px; }
+    .prx-hbar i:hover, .prx-hbar i.drag { background: #98a2b3; }
+    .prx-listbody { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+    .prx-cols { flex-shrink: 0; }
+    .prx-cols, .prx-row { display: grid; grid-template-columns: 12px minmax(150px, 1fr) 18px minmax(150px, 1fr) 84px 92px; align-items: center; column-gap: 0.5rem; padding: 0 1rem; }
+    .prx-cols { height: 32px; background: #f9fafb; border-bottom: 1px solid #eaecf0; font-size: 0.66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #98a2b3; }
+    .prx-cols span:nth-child(2), .prx-cols span:nth-child(4) { padding-left: 0.6rem; }
+    .prx-row { min-height: 46px; border-bottom: 1px solid #f2f4f7; transition: background .12s; }
+    .prx-row:last-child { border-bottom: 0; }
+    .prx-row:hover { background: #f9fafb; }
+    .prx-row .pip { width: 8px; height: 8px; border-radius: 50%; background: var(--pc, #98a2b3); box-shadow: 0 0 0 3px color-mix(in srgb, var(--pc, #98a2b3) 18%, #fff); }
+    .prx-row[data-st="paired"] { --pc: #12b76a; }
+    .prx-row[data-st="conflict"] { --pc: #f04438; background: #fffbfa; }
+    .prx-row[data-st="unpaired"] { --pc: #f79009; background: #fffcf5; }
+    .prx-row[data-st="open"] { --pc: #2e90fa; }
+    .prx-tok { display: inline-flex; align-items: center; gap: 0.4rem; justify-self: start; max-width: 100%; padding: 0.22rem 0.6rem; border: 1px solid transparent; border-radius: 8px !important; background: transparent; font-size: 0.84rem; font-weight: 600; color: #101828; cursor: pointer; font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .prx-tok:hover { background: #f2f4f7; }
+    .prx-tok.sel { border-color: #84caff; background: #eff8ff; }
+    .prx-tok i { font-style: normal; font-size: 0.62rem; font-weight: 800; padding: 0.05rem 0.4rem; border-radius: 4px; letter-spacing: .03em; }
+    .prx-tok i.in { background: #ecfdf3; color: #067647; }
+    .prx-tok i.out { background: #fff4ed; color: #b93815; }
+    .prx-tok.del { text-decoration: line-through; opacity: .55; }
+    .prx-day { padding: 0.02rem 0.4rem; border-radius: 4px; background: #f4f3ff; color: #5925dc; font-size: 0.62rem; font-weight: 700; white-space: nowrap; }
+    .prx-arrow { color: #98a2b3; text-align: center; font-size: 0.9rem; }
+    .prx-dur { font-size: 0.78rem; font-weight: 700; color: #067647; font-variant-numeric: tabular-nums; text-align: right; }
+    .prx-why { grid-column: 3 / 6; font-size: 0.76rem; color: #667085; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .prx-why.left { grid-column: 2 / 4; text-align: right; font-style: italic; color: #98a2b3; }
+    .prx-chip { justify-self: end; padding: 0.15rem 0.65rem; border-radius: 999px; font-size: 0.68rem; font-weight: 700; background: color-mix(in srgb, var(--pc) 12%, #fff); color: var(--pc); border: 1px solid color-mix(in srgb, var(--pc) 28%, #fff); }
+    .prx-removed { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; padding: 0.55rem 1rem; font-size: 0.74rem; color: #98a2b3; background: #f9fafb; border-top: 1px solid #eaecf0; }
+
+    /* sticky footer */
+    .prx-multi { display: flex; align-items: center; gap: 0.5rem; flex-shrink: 0; margin: 0.5rem 1.1rem 0; padding: 0.45rem 0.8rem; border: 1px solid #d9d6fe; border-radius: 10px; background: #f4f3ff; color: #5925dc; font-size: 0.82rem; }
+    .prx-multi ion-icon { font-size: 1.05rem; flex-shrink: 0; }
+    .prx-multi .pill { padding: 0.05rem 0.55rem; border-radius: 999px; background: #fff; border: 1px solid #d9d6fe; font-size: 0.72rem; font-weight: 600; white-space: nowrap; }
+    .prx-multi small { margin-left: auto; color: #7a5af8; font-size: 0.72rem; text-align: right; }
+    .prx-foot { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; padding: 0.6rem 1.1rem; border-top: 1px solid #eaecf0; background: #fff; box-shadow: 0 -4px 12px rgba(16, 24, 40, .04); }
+    .prx-dirty { font-size: 0.78rem; color: #667085; }
+    .prx-dirty b { color: #7a5af8; }
+    .prx-foot .sp { flex: 1; }
+    .prx-seal { display: flex; gap: .7rem; align-items: center; margin: .6rem 1.1rem 0; padding: .6rem .85rem; border: 1px solid #abefc6; background: #ecfdf3; border-radius: 10px; flex-shrink: 0; }
+    .prx-seal > ion-icon { font-size: 1.3rem; color: #067647; flex-shrink: 0; }
+    .prx-seal > div { flex: 1; min-width: 0; }
+    .prx-seal b { display: block; font-size: .82rem; color: #054f31; }
+    .prx-seal span { display: block; font-size: .74rem; color: #344054; }
+    .prx-seal small { display: block; margin-top: .1rem; font-size: .72rem; color: #067647; }
+    .prx-seal em { font-style: normal; font-size: .68rem; font-weight: 700; padding: 2px 9px; border-radius: 999px; background: #fff; border: 1px solid #abefc6; color: #067647; flex-shrink: 0; }
+    .prx-seal--approved, .prx-seal--bulk { border-color: #b2ddff; background: #eff8ff; }
+    .prx-seal--approved > ion-icon, .prx-seal--bulk > ion-icon, .prx-seal--approved b, .prx-seal--bulk b, .prx-seal--approved small, .prx-seal--bulk small { color: #175cd3; }
+    .prx-seal--approved em, .prx-seal--bulk em { border-color: #b2ddff; color: #175cd3; }
+    .prx-req { display: flex; gap: .7rem; align-items: flex-start; margin: .6rem 1.1rem 0; padding: .65rem .85rem; border: 1px solid #fedf89; background: #fffaeb; border-radius: 10px; flex-shrink: 0; }
+    .prx-req > ion-icon { font-size: 1.25rem; color: #dc6803; margin-top: 2px; }
+    .prx-req b { display: block; font-size: .78rem; color: #93370d; }
+    .prx-req span { display: block; font-size: .86rem; color: #344054; white-space: pre-wrap; }
+    .prx-req small { display: block; margin-top: .2rem; font-size: .72rem; color: #b54708; }
+    .prx-pill.manual { background: #f4f3ff; color: #5925dc; border-color: #d9d6fe; }
+    .prx-ovr { margin: .6rem 1.1rem 0; border: 1px solid #e4e1fb; border-left: 4px solid #7a5af8; background: linear-gradient(90deg, #f7f5ff, #fff 55%); border-radius: 12px; flex-shrink: 0; position: relative; z-index: 5; }
+    .prx-ovr-head { display: flex; align-items: center; gap: .75rem; padding: .6rem .85rem; }
+    .prx-ovr-ico { display: grid; place-items: center; width: 2rem; height: 2rem; border-radius: 50%; background: #ebe9fe; color: #5925dc; font-size: 1.1rem; flex-shrink: 0; }
+    .prx-ovr-title { flex: 1; min-width: 0; }
+    .prx-ovr-title b { display: block; font-size: .84rem; color: #3e1c96; }
+    .prx-ovr-title small { display: block; font-size: .72rem; color: #667085; }
+    .prx-ovr-chips { position: relative; }
+    .prx-ovr-btn { display: inline-flex; align-items: center; gap: .3rem; background: #fff; border: 1px solid #d9d6fe; border-radius: 999px; padding: .2rem .3rem .2rem .25rem; cursor: pointer; box-shadow: 0 1px 2px rgba(16,24,40,.06); transition: background .15s, border-color .15s, box-shadow .15s; }
+    .prx-ovr-btn:hover { background: #f9f8ff; border-color: #b8b0fa; }
+    .prx-ovr-btn:focus-visible, .prx-ovr-btn[aria-expanded="true"] { outline: 0; border-color: #7a5af8; box-shadow: 0 0 0 3px rgba(122,90,248,.18); }
+    .prx-ovr-btn .car { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: #f4f3ff; font-size: .85rem; color: #5925dc; transition: transform .15s; }
+    .prx-ovr-btn[aria-expanded="true"] .car { transform: rotate(180deg); }
+    .prx-ovr-pop { display: none; position: absolute; right: 0; top: calc(100% + .45rem); z-index: 30; width: 25rem; max-height: 20rem; overflow: auto; background: #fff; border: 1px solid #e4e1fb; border-radius: 12px; box-shadow: 0 12px 28px rgba(16,24,40,.18); padding: .6rem .7rem; }
+    .prx-ovr-pop.open { display: block; }
+    .prx-ovr-pop h6 { display: flex; align-items: center; gap: .35rem; margin: 0 0 .5rem; font-size: .78rem; color: #3e1c96; }
+    .prx-ovr-pop ol { list-style: none; margin: 0; padding: 0 0 0 .3rem; position: relative; }
+    .prx-ovr-pop ol::before { content: ""; position: absolute; left: .62rem; top: .4rem; bottom: .4rem; width: 2px; background: #eceaf9; }
+    .prx-ovr-pop li { position: relative; display: flex; gap: .65rem; padding: .3rem 0; }
+    .prx-ovr-pop li .dot { flex: 0 0 .75rem; height: .75rem; margin-top: .25rem; border-radius: 50%; background: #98a2b3; border: 2px solid #fff; box-shadow: 0 0 0 1px #d0d5dd; z-index: 1; }
+    .prx-ovr-pop li.added .dot { background: #12b76a; box-shadow: 0 0 0 1px #abefc6; }
+    .prx-ovr-pop li.changed .dot { background: #2e90fa; box-shadow: 0 0 0 1px #b2ddff; }
+    .prx-ovr-pop li.removed .dot { background: #f04438; box-shadow: 0 0 0 1px #fecdca; }
+    .prx-ovr-pop li > div { flex: 1; min-width: 0; }
+    .prx-ovr-pop li .top { display: flex; align-items: baseline; gap: .5rem; }
+    .prx-ovr-pop li .k { font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #667085; }
+    .prx-ovr-pop li b { font-size: .82rem; color: #101828; }
+    .prx-ovr-pop li b.gone { text-decoration: line-through; color: #b42318; }
+    .prx-ovr-pop li .flow { display: flex; align-items: center; flex-wrap: wrap; gap: .35rem; margin-top: .1rem; font-size: .8rem; }
+    .prx-ovr-pop li .flow s { color: #98a2b3; }
+    .prx-ovr-pop li .flow ion-icon { color: #2e90fa; font-size: .95rem; }
+    .prx-ovr-pop li .was { display: block; font-size: .72rem; color: #667085; text-decoration: line-through; text-decoration-color: #d0d5dd; }
+    .prx-ovr-pop li small { display: block; font-size: .7rem; color: #667085; }
+    .prx-ovr-pop li small em { font-style: normal; font-weight: 600; color: #5925dc; }
+    .prx-ovr-chips-old { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: flex-end; }
+    .prx-ovr-chips span { display: inline-flex; align-items: center; gap: .25rem; font-size: .72rem; font-weight: 600; border-radius: 999px; padding: .15rem .55rem; border: 0; }
+    .prx-ovr-chips .add { background: #ecfdf3; color: #067647; border-color: #abefc6; }
+    .prx-ovr-chips .chg { background: #eff8ff; color: #175cd3; border-color: #b2ddff; }
+    .prx-ovr-chips .del { background: #fef3f2; color: #b42318; border-color: #fecdca; }
+    .prx-ovr-list { list-style: none; margin: 0; padding: 0 .85rem .6rem; display: grid; gap: .35rem; }
+    .prx-ovr-list li { display: flex; align-items: flex-start; gap: .55rem; background: #fff; border: 1px solid #eceaf9; border-radius: 10px; padding: .4rem .65rem; }
+    .prx-ovr-list li > ion-icon { color: #12b76a; font-size: 1.15rem; margin-top: 1px; flex-shrink: 0; }
+    .prx-ovr-list li div { flex: 1; min-width: 0; font-size: .78rem; color: #344054; }
+    .prx-ovr-list li em { font-style: normal; color: #98a2b3; margin-left: .5rem; font-size: .72rem; }
+    .prx-ovr-list li q { display: block; color: #667085; font-size: .74rem; }
+    .prx-ovr-list li i { font-style: normal; font-size: .7rem; font-weight: 600; color: #5925dc; background: #f4f3ff; border-radius: 6px; padding: .1rem .45rem; white-space: nowrap; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) { width: 28rem; max-width: 94vw; padding: 1.5rem 1.6rem 1.3rem; border-radius: 14px; text-align: left; font-family: inherit; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-title { font-size: 1.1rem; font-weight: 600; color: #101828; padding: 0; text-align: left; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-html-container { font-size: .86rem; color: #667085; margin: .35rem 0 0; text-align: left; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-input-label { justify-content: flex-start; margin: 1rem 0 0; padding: 0; font-size: .8rem; font-weight: 600; color: #344054; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-textarea { display: block; box-sizing: border-box; width: 100%; min-height: 96px; margin: .45rem 0 0; padding: .6rem .75rem; border: 1px solid #d0d5dd; border-radius: 8px; font-size: .88rem; box-shadow: none; resize: vertical; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-textarea:focus { border-color: #e54f38; box-shadow: 0 0 0 3px rgba(229, 79, 56, .12); outline: 0; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-validation-message { margin: .6rem 0 0; background: #fef3f2; color: #b42318; font-size: .78rem; justify-content: flex-start; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-actions { justify-content: flex-end; margin: 1.2rem 0 0; gap: .6rem; width: 100%; }
+    .swal2-container .swal2-popup.prx-swal:not(.swal2-toast) .swal2-actions .oh-btn { height: 34px; min-height: 34px; margin: 0; padding: 0 1.2rem; font-size: .84rem; }
+    .prx-foot .oh-btn { height: 34px; min-height: 34px; padding: 0 1rem; font-size: 0.82rem; line-height: 1; }
+    .prx-foot .oh-btn[disabled] { opacity: .45; cursor: not-allowed; }
+</style>
+<div class="prx" id="prx">
+    {% csrf_token %}
+    <div class="prx-head">
+        <span class="prx-ico"><ion-icon name="git-compare-outline"></ion-icon></span>
+        <div>
+            <h2 class="prx-title">{% if review_mode %}{% trans "Review Attendance Request" %}{% elif request_mode and data.fix %}{% trans "Your Attendance Request" %}{% elif request_mode %}{% trans "Request Attendance Fix" %}{% elif attendance %}{% trans "Validate Attendance" %}{% else %}{% trans "Resolve Punch" %}{% endif %}</h2>
+            <p class="prx-sub">{{ employee }} &middot; {{ day|date:"Y-m-d" }}<span class="prx-shiftline" id="prx-shiftline" style="display:none"></span></p>
+        </div>
+        <button class="oh-modal__close" type="button" aria-label="{% trans 'Close' %}" onclick="$('#genericModal').removeClass('oh-modal--show')"><ion-icon name="close-outline"></ion-icon></button>
+    </div>
+    <div class="prx-ribbon" id="prx-ribbon"></div>
+    {% if data.seal %}<div class="prx-seal prx-seal--{{ data.seal.state }}"><ion-icon name="{% if data.seal.locked %}lock-closed{% else %}shield-checkmark{% endif %}-outline"></ion-icon><div><b>{{ data.seal.title }}</b>{% if data.seal.by %}<span>{% trans "By" %} {{ data.seal.by }}{% if data.seal.at %} &middot; {{ data.seal.at }}{% endif %}</span>{% endif %}<small>{{ data.seal.text }}</small></div><em>{% if data.seal.locked %}{% trans "Locked" %}{% else %}{% trans "Validated" %}{% endif %}</em></div>{% elif data.locked %}<div class="prx-req"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Approved" %}</b><small>{% trans "This Attendance Is Approved, Corrections Go Through A Fix Request" %}</small></div></div>{% endif %}
+    {% if data.mode == "review" or data.validate and not data.locked and not data.seal.locked %}<div class="prx-req prx-lockwarn"><ion-icon name="lock-closed-outline"></ion-icon><div><b>{% trans "Saving A Correction Locks This Day" %}</b><small>{% trans "Once It Is Corrected And Validated The Biometric Devices Can No Longer Change It, Later Changes Need A Fix Request Or An Edit By A Manager" %}</small></div></div>{% endif %}
+    {% if data.override.any %}<div class="prx-ovr">
+        <div class="prx-ovr-head">
+            <span class="prx-ovr-ico"><ion-icon name="hand-left-outline"></ion-icon></span>
+            <div class="prx-ovr-title"><b>{% trans "Manually Corrected Before" %}</b><small>{% if data.override.last_by %}{% trans "Last Edited By" %} {{ data.override.last_by }}{% else %}{% trans "This Day Was Not Left As The Devices Gave It" %}{% endif %}</small></div>
+            <div class="prx-ovr-chips">
+                <button type="button" class="prx-ovr-btn" id="prx-ovr-btn" aria-expanded="false" title="{% trans 'Show The Change History' %}">
+                    {% if data.override.added %}<span class="add"><ion-icon name="add-circle-outline"></ion-icon>{{ data.override.added }} {% trans "Added" %}</span>{% endif %}
+                    {% if data.override.changed %}<span class="chg"><ion-icon name="swap-horizontal-outline"></ion-icon>{{ data.override.changed }} {% trans "Changed" %}</span>{% endif %}
+                    {% if data.override.removed %}<span class="del"><ion-icon name="trash-outline"></ion-icon>{{ data.override.removed }} {% trans "Removed" %}</span>{% endif %}
+                    <ion-icon name="chevron-down-outline" class="car"></ion-icon>
+                </button>
+                {% if data.override.items %}<div class="prx-ovr-pop" id="prx-ovr-pop" role="dialog">
+                    <h6><ion-icon name="time-outline"></ion-icon>{% trans "Change History" %}</h6>
+                    <ol>{% for i in data.override.items %}<li class="{{ i.kind }}">
+                        <i class="dot"></i>
+                        <div>
+                            <span class="top"><span class="k">{% if i.kind == "added" %}{% trans "Added" %}{% elif i.kind == "changed" %}{% trans "Changed" %}{% else %}{% trans "Removed" %}{% endif %}</span>{% if i.kind != "changed" %}<b{% if i.kind == "removed" %} class="gone"{% endif %}>{{ i.code }} &middot; {{ i.time }}</b>{% endif %}</span>
+                            {% if i.kind == "changed" and i.was %}<span class="flow"><s>{{ i.was }}</s><ion-icon name="arrow-forward-outline"></ion-icon><b>{{ i.now }}</b></span>{% elif i.kind == "changed" %}<b>{{ i.code }} &middot; {{ i.time }}</b>{% endif %}
+                            <small>{% if i.by %}{% trans "By" %} {{ i.by }}{% endif %}{% if i.at %} &middot; {{ i.at }}{% else %}{% if i.by %} &middot; {% endif %}{% trans "Time Not Recorded" %}{% endif %}{% if i.via %} &middot; <em>{{ i.via }}</em>{% endif %}</small>
+                        </div>
+                    </li>{% endfor %}</ol>
+                </div>{% endif %}
+            </div>
+        </div>
+        {% if data.override.requests %}<ul class="prx-ovr-list">{% for r in data.override.requests %}<li>
+            <ion-icon name="checkmark-circle"></ion-icon>
+            <div><span><b>{% trans "Request" %} #{{ r.id }}</b> {% trans "Approved By" %} {{ r.by }}<em>{{ r.at }}</em></span>{% if r.reason %}<q>{{ r.reason }}</q>{% endif %}</div>
+            <i>{{ r.summary }}</i>
+        </li>{% endfor %}</ul>{% endif %}
+    </div>{% endif %}
+    {% if data.multi %}<div class="prx-multi"><ion-icon name="calendar-outline"></ion-icon><b>{% trans "Request For Multiple Dates" %}</b><span class="pill">{{ data.multi.days|length }} {% trans "Days" %}</span><span class="pill"><span id="prx-multi-done">0</span> {% trans "Edited" %}</span><small>{% trans "Edit Each Date, Or Tick Apply To All Selected Dates To Copy Your Added Punches To The Days You Leave Alone" %}</small></div>{% endif %}
+    {% if data.fix %}<div class="prx-req"><ion-icon name="chatbubble-ellipses-outline"></ion-icon><div><b>{% if review_mode %}{{ data.fix.who }} &middot; {% endif %}{% trans "Reason" %}</b><span>{{ data.fix.reason }}</span><small>{% if review_mode %}{% trans "The Requested Changes Are Drawn On The Timeline, Adjust Them If Needed And Approve" %}{% else %}{% trans "You Can Change This Request Until A Manager Answers It" %}{% endif %}</small></div></div>{% endif %}
+    <div class="prx-scroll">
+        <div class="prx-hint">
+            <ion-icon name="move-outline"></ion-icon>
+            <span class="prx-hinttxt" title="{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click The Row To Add, Drag Elsewhere For Day, Ctrl + Scroll To Zoom." %}">{% trans "Drag A Handle To Retime, A Bar To Move Both, Double-Click To Add" %}</span>
+            <span class="prx-zoom">
+                <button type="button" id="prx-hold" class="prx-hold" hidden title="{% trans 'Hold To See The Punches As They Were Before These Changes' %}"><ion-icon name="eye-outline"></ion-icon>{% trans "Hold To See Original" %}</button>
+                <button type="button" id="prx-zout" title="{% trans 'Zoom Out (Ctrl + Scroll)' %}">&minus;</button>
+                <output id="prx-zlvl" title="{% trans 'Time Shown Across The Track' %}"></output>
+                <button type="button" id="prx-zin" title="{% trans 'Zoom In (Ctrl + Scroll)' %}">+</button>
+                <button type="button" id="prx-zfit" title="{% trans 'Show The Whole Window' %}">{% trans "Fit" %}</button>
+            </span>
+            <span class="prx-legend">
+                <span><i style="background:#12b76a"></i>{% trans "Check In" %}</span>
+                <span><i style="background:#f79009"></i>{% trans "Check Out" %}</span>
+                <span><i style="background:#f04438"></i>{% trans "Conflict" %}</span>
+                <span><i style="background:#2e90fa"></i>{% trans "Open" %}</span>
+            </span>
+        </div>
+        <div class="prx-trackbox"><div class="prx-origtag" id="prx-origtag" hidden>{% trans "Original Punches" %}</div><div class="prx-page l" id="prx-pan-l"></div><div class="prx-page r" id="prx-pan-r"></div><div class="prx-track" id="prx-track"></div></div>
+        <div class="prx-hbar" id="prx-hbar"><i></i></div>
+        <div class="prx-insp" id="prx-insp"></div>
+        <div class="prx-stats prx-stats--row">
+            <span class="prx-stat prx-stat--good" title="{% trans 'Total Time Worked In The Pairs Below' %}">{% trans "Worked" %} <b id="prx-worked">00:00:00</b></span>
+            <span class="prx-stat" title="{% trans 'Time Away Between The Pairs' %}">{% trans "Break" %} <b id="prx-break">00:00:00</b></span>
+            <span class="prx-stat" id="prx-pending-box" title="{% trans 'Minimum Hours Minus The Time Worked' %}">{% trans "Pending" %} <b id="prx-pending">-</b></span>
+            <span class="prx-stat">{% trans "Pairs" %} <b id="prx-pairs">0</b></span>
+            <span class="prx-stat" id="prx-day-box" title="{% trans 'Status Of This Day From The Punches Below' %}">{% trans "Day" %} <b id="prx-day">-</b></span>
+            <span class="prx-stat" id="prx-bad-box">{% trans "Attention" %} <b id="prx-bad">0</b></span>
+        </div>
+        <div class="prx-list" id="prx-list"></div>
+    </div>
+    <div class="prx-foot">
+        <span class="prx-dirty" id="prx-dirty">{% trans "No Changes" %}</span>
+        <button type="button" class="prx-btn prx-btn--icon" id="prx-undo" title="{% trans 'Undo' %} (Ctrl+Z)" disabled><ion-icon name="arrow-undo-outline"></ion-icon></button>
+        <button type="button" class="prx-btn prx-btn--icon" id="prx-redo" title="{% trans 'Redo' %} (Ctrl+Shift+Z)" disabled><ion-icon name="arrow-redo-outline"></ion-icon></button>
+        <button type="button" class="prx-btn" id="prx-reset" style="display:none"><ion-icon name="refresh-outline"></ion-icon>{% trans "Reset All" %}</button>
+        <span class="sp"></span>
+        {% if data.multi %}<label class="prx-btn" style="cursor:pointer;gap:.4rem" title="{% trans 'The Punches You Add On This Day Are Copied To Every Selected Day You Did Not Edit' %}"><input type="checkbox" id="prx-all" checked> {% trans "Apply To All Selected Dates" %}</label>
+        <label class="prx-btn" style="cursor:pointer;gap:.4rem" title="{% trans 'Days That Already Have Punches Are Left Alone Unless This Is Ticked, Then Their Punches Are Replaced By The Copied Ones' %}"><input type="checkbox" id="prx-over"> {% trans "Override Existing" %}</label>{% endif %}
+        {% if data.can_add %}<button type="button" class="prx-btn" id="prx-add"><ion-icon name="add-outline"></ion-icon>{% trans "Add Punch" %}</button>{% endif %}
+        {% if review_mode %}<button type="button" class="oh-btn oh-btn--light" id="prx-reject">{% trans "Reject" %}</button>
+        {% elif request_mode and data.fix %}<button type="button" class="oh-btn oh-btn--light" id="prx-cancelreq">{% trans "Cancel Request" %}</button>
+        {% elif not request_mode %}<button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Close" %}</button>{% endif %}
+        <button type="button" class="oh-btn {% if attendance and not request_mode and not review_mode %}oh-btn--light{% else %}oh-btn--secondary oh-btn--shadow{% endif %}" id="prx-save" disabled>{% if review_mode %}{% trans "Approve" %}{% elif request_mode and data.fix %}{% trans "Update Request" %}{% elif request_mode %}{% trans "Submit Request" %}{% elif attendance %}{% trans "Save Changes" %}{% else %}{% trans "Save And Pair Again" %}{% endif %}</button>
+        {% if attendance and not request_mode %}<button type="button" class="oh-btn oh-btn--success oh-btn--shadow" id="prx-validate"{% if data.validated or data.open or data.problems %} disabled title="{% if data.problems %}{% trans 'Resolve The Conflicting Punches Before Validating' %}{% elif data.open %}{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}{% endif %}"{% endif %}><ion-icon name="checkmark-done-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon><span id="prx-validate-text">{% if data.validated %}{% trans "Validated" %}{% else %}{% trans "Validate" %}{% endif %}</span></button>{% endif %}
+    </div>
+</div>
+{{ data|json_script:"pr-data" }}
+<script>
+(function () {
+    var btn = document.getElementById("prx-ovr-btn"), pop = document.getElementById("prx-ovr-pop");
+    if (!btn || !pop) return;
+    btn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        var open = pop.classList.toggle("open");
+        btn.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+    pop.addEventListener("click", function (e) { e.stopPropagation(); });
+    document.addEventListener("click", function () { pop.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); });
+})();
+</script>
+<script>
+(function () {
+    var D = JSON.parse(document.getElementById("pr-data").textContent);
+    var T = {
+        checkIn: "{% trans 'Check In'|escapejs %}", checkOut: "{% trans 'Check Out'|escapejs %}", paired: "{% trans 'Paired'|escapejs %}",
+        conflict: "{% trans 'Conflict'|escapejs %}", unpaired: "{% trans 'No Pair'|escapejs %}", open: "{% trans 'Open'|escapejs %}",
+        remove: "{% trans 'Remove'|escapejs %}", undo: "{% trans 'Undo'|escapejs %}", discard: "{% trans 'Discard'|escapejs %}", revert: "{% trans 'Revert'|escapejs %}",
+        removed: "{% trans 'Removed'|escapejs %}", duration: "{% trans 'Duration'|escapejs %}", status: "{% trans 'Status'|escapejs %}", none: "{% trans 'No Changes'|escapejs %}", changes: "{% trans 'Unsaved Changes'|escapejs %}",
+        select: "{% trans 'Select A Punch On The Track Or In The List'|escapejs %}", added: "{% trans 'Added'|escapejs %}",
+        addOut: "{% trans 'Add Check Out'|escapejs %}", addIn: "{% trans 'Add Check In'|escapejs %}", newPunch: "{% trans 'New Punch'|escapejs %}", manual: "{% trans 'Edited By Hand'|escapejs %}", addOutTip: "{% trans 'Add The Missing Check Out One Second After This Punch'|escapejs %}", addInTip: "{% trans 'Add The Missing Check In One Second Before This Punch'|escapejs %}",
+        whyConflict: "{% trans 'Another Punch Follows With No Check Out'|escapejs %}", whyNoIn: "{% trans 'No Check In Before This Check Out'|escapejs %}",
+        blockedSend: "{% trans 'Resolve The Conflicting Punches Before Sending The Request'|escapejs %}", blockedApprove: "{% trans 'Resolve The Conflicting Punches Before Approving'|escapejs %}", blockedConflict: "{% trans 'Resolve The Conflicting Punches Before Validating'|escapejs %}", blockedSave: "{% trans 'Resolve The Conflicting Punches Before Saving'|escapejs %}", blockedOpen: "{% trans 'Check-Out Is Missing, Validate After It Is Paired'|escapejs %}", blockedNone: "{% trans 'No Pairs To Validate'|escapejs %}",
+        shiftDone: "{% trans 'Minimum Hours Met'|escapejs %}", sendFix: "{% trans 'Send As A Fix Request'|escapejs %}", reasonTitle: "{% trans 'Request Attendance Fix'|escapejs %}", reasonLabel: "{% trans 'Why Do These Punches Need A Fix?'|escapejs %}", reasonNeeded: "{% trans 'Give A Reason For The Request'|escapejs %}", send: "{% trans 'Send Request'|escapejs %}", approveTitle: "{% trans 'Approve This Request?'|escapejs %}", approveText: "{% trans 'The Punches Are Saved As They Are On The Timeline.'|escapejs %}", noteOpt: "{% trans 'Note For The Employee (Optional)'|escapejs %}", approve: "{% trans 'Approve'|escapejs %}", rejectTitle: "{% trans 'Reject This Request'|escapejs %}", rejectLabel: "{% trans 'Tell The Employee Why It Is Rejected'|escapejs %}", reject: "{% trans 'Reject'|escapejs %}", noteNeeded: "{% trans 'A Note Is Required'|escapejs %}", updateTitle: "{% trans 'Update Your Request'|escapejs %}", update: "{% trans 'Update Request'|escapejs %}", cancelTitle: "{% trans 'Cancel This Request?'|escapejs %}", cancelText: "{% trans 'A Manager Will No Longer See It.'|escapejs %}", cancelReq: "{% trans 'Cancel Request'|escapejs %}", keep: "{% trans 'Keep It'|escapejs %}",
+        validate: "{% trans 'Validate'|escapejs %}", saveValidate: "{% trans 'Save And Validate'|escapejs %}", askSave: "{% trans 'Do You Want To Save Your Changes And Validate This Attendance?'|escapejs %}", sure: "{% trans 'Are You Sure?'|escapejs %}", ask: "{% trans 'Do You Want To Validate This Attendance?'|escapejs %}", confirm: "{% trans 'Confirm'|escapejs %}", cancel: "{% trans 'Cancel'|escapejs %}",
+        weekOff: "{% trans 'Week Off'|escapejs %}", holiday: "{% trans 'Holiday'|escapejs %}", noShift: "{% trans 'No Shift'|escapejs %}", attDay: "{% trans 'Attendance Day'|escapejs %}", pairsWord: "{% trans 'Pairs'|escapejs %}", needWord: "{% trans 'Need Attention'|escapejs %}",
+        earlier: "{% trans 'Earlier Days'|escapejs %}", later: "{% trans 'Later Days'|escapejs %}", discardTitle: "{% trans 'Discard Unsaved Changes?'|escapejs %}", discardText: "{% trans 'The Edits Made On This Day Will Be Lost.'|escapejs %}", discard2: "{% trans 'Discard And Go'|escapejs %}", stay: "{% trans 'Stay Here'|escapejs %}",
+        sValidated: "{% trans 'Validated'|escapejs %}", sClean: "{% trans 'Ready To Validate'|escapejs %}", sOpen: "{% trans 'Open'|escapejs %}", sConflict: "{% trans 'Conflict'|escapejs %}", sPunches: "{% trans 'Punches, No Attendance'|escapejs %}", sEmpty: "{% trans 'No Punches'|escapejs %}", punchesWord: "{% trans 'Punches'|escapejs %}", workedWord: "{% trans 'Worked'|escapejs %}",
+        joinPrev: "{% trans 'Combine With Previous Check In'|escapejs %}", joinNext: "{% trans 'Combine With Next Check Out'|escapejs %}", unjoin: "{% trans 'Undo Combine'|escapejs %}", moved: "{% trans 'Moved'|escapejs %}",
+        joinPrevTip: "{% trans 'Hand This Check Out To The Day Of The Check In Left Open At'|escapejs %}", joinNextTip: "{% trans 'Bring The Check Out Of The Next Day Into This Day, Paired With The Check In Left Open At'|escapejs %}", joined: "{% trans 'Combined With The Check In Of This Day'|escapejs %}",
+        noEarlier: "{% trans 'No Earlier Day'|escapejs %}", addAt: "{% trans 'Add Punch At'|escapejs %}", dblAdd: "{% trans 'Double-Click To Add'|escapejs %}", sourceWord: "{% trans 'Source'|escapejs %}", shiftWord: "{% trans 'Shift'|escapejs %}", originalWord: "{% trans 'Original Time'|escapejs %}", pairedSession: "{% trans 'Paired Session'|escapejs %}", gapTitle: "{% trans 'Gap Between Punches'|escapejs %}", away: "{% trans 'Time Away From Work'|escapejs %}", crossShift: "{% trans 'Crosses A Shift Window'|escapejs %}", windowWord: "{% trans 'Shift Window'|escapejs %}", fromWord: "{% trans 'From'|escapejs %}", toWord: "{% trans 'To'|escapejs %}", noShiftTimes: "{% trans 'No Shift Hours'|escapejs %}", noLater: "{% trans 'No Later Day'|escapejs %}", whyOpen: "{% trans 'Still Open, No Check Out Yet'|escapejs %}", whyPaired: "{% trans 'Paired'|escapejs %}", empty: "{% trans 'No Punches On This Day'|escapejs %}"
+    };
+    var STATES = {validated: T.sValidated, clean: T.sClean, open: T.sOpen, conflict: T.sConflict, punches: T.sPunches, empty: T.sEmpty};
+    var root = document.getElementById("prx"), track = document.getElementById("prx-track");
+    var p2 = function (n) { return String(n).padStart(2, "0"); };
+    var parse = function (s) { var m = s.match(/(\d+)-(\d+)-(\d+)T(\d+):(\d+):(\d+)/); return Date.UTC(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); };
+    var iso = function (t) { var d = new Date(t); return d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1) + "-" + p2(d.getUTCDate()) + "T" + p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds()); };
+    var hms = function (t) { var d = new Date(t); return p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds()); };
+    var dayOf = function (t) { return iso(t).slice(0, 10); };
+    var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    var dayTag = function (t) { var d = new Date(t); return p2(d.getUTCDate()) + " " + MONTHS[d.getUTCMonth()]; };
+    var dur = function (ms) { var s = Math.max(0, Math.round(ms / 1000)); return p2(Math.floor(s / 3600)) + ":" + p2(Math.floor(s % 3600 / 60)) + ":" + p2(s % 60); };
+    var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return {"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]; }); };
+    var viewDay = "{{ day|date:'Y-m-d' }}";
+
+    // a multi-date request keeps what was edited on each day while the editor moves between them
+    var M = null;
+    if (D.multi) {
+        var mkey = D.multi.days[0] + "|" + D.multi.days[D.multi.days.length - 1];
+        if (!window.__prxMulti || window.__prxMulti.key !== mkey) window.__prxMulti = {key: mkey, days: {}};
+        M = window.__prxMulti;
+        if (M.days[viewDay]) D.staged = M.days[viewDay].ops;
+        else {
+            // a day left alone shows the punches the day edited for all would copy to it, as they will be requested
+            var src = null;
+            Object.keys(M.days).forEach(function (k) {
+                var v = M.days[k];
+                if (k !== viewDay && v.all && v.ops.some(function (o) { return o.op === "add"; }) && (!src || v.at > M.days[src].at)) src = k;
+            });
+            if (src && D.punches.length && !M.over) src = null;  // a day with punches of its own is left alone unless the copy may replace them
+            if (src) {
+                var gap = Date.parse(viewDay + "T00:00:00Z") - Date.parse(src + "T00:00:00Z");
+                D.staged = D.punches.map(function (p) { return {op: "delete", id: p.id}; }).concat(M.days[src].ops.filter(function (o) { return o.op === "add"; }).map(function (o) {
+                    return {op: "add", code: o.code, time: new Date(Date.parse(o.time + "Z") + gap).toISOString().slice(0, 19)};
+                }));
+                D.preview = JSON.stringify(D.staged);
+            }
+        }
+    }
+    var seq = 0;
+    var items = D.punches.map(function (p) {
+        var t = parse(p.time);
+        return {key: "p" + p.id, id: p.id, code: p.code, t: t, o: {code: p.code, t: t}, del: false, isNew: false,
+                source: p.source, device: p.device, added: p.added, manual: !!p.manual, canRemove: p.can_remove, day: p.day || "", move: "", joinAt: p.group_at ? parse(p.group_at) : 0};
+    });
+    // a request opened for the reviewer or its owner: what it asks for is drawn as unsaved edits on the day's punches
+    (D.staged || []).forEach(function (c) {
+        var at = c.time ? parse(c.time) : 0, p = c.id ? items.filter(function (i) { return i.id === c.id; })[0] : null;
+        if (c.op === "add") items.push({key: "n" + (++seq), id: null, code: c.code, t: at, o: {code: 0, t: 0}, del: false, isNew: true, source: "", device: "", added: true, canRemove: true, day: "", move: "", joinAt: 0});
+        else if (c.op === "update" && p) { p.code = c.code; p.t = at; }
+        else if (c.op === "delete" && p) p.del = true;
+        else if (c.op === "assign") {
+            if (p) { p.del = true; p.move = c.day; }
+            else items.push({key: "n" + (++seq), id: c.id, code: c.code || 0, t: at, o: {code: 0, t: 0}, del: false, isNew: false, joined: c.day, source: "", device: "", added: false, canRemove: true, day: "", move: "", joinAt: 0});
+        }
+    });
+    var sel = null;
+    // undo and redo: a snapshot of every punch before each change
+    var undoStack = [], redoStack = [];
+    function snap() { return {sel: sel, items: items.map(function (i) { return Object.assign({}, i, {o: Object.assign({}, i.o)}); })}; }
+    function remember() { undoStack.push(snap()); if (undoStack.length > 100) undoStack.shift(); redoStack = []; }
+    function restore(sn) {
+        items = sn.items.map(function (i) { return Object.assign({}, i, {o: Object.assign({}, i.o)}); });
+        sel = items.some(function (i) { return i.key === sn.sel; }) ? sn.sel : null;
+        fit(true, true); render();
+    }
+    function undo() { if (!undoStack.length) return; redoStack.push(snap()); restore(undoStack.pop()); }
+    function redo() { if (!redoStack.length) return; undoStack.push(snap()); restore(redoStack.pop()); }
+    var lo = 0, hi = 1, vlo = 0, vhi = 1, bLo = 0, bHi = 1, zoom = {z: 1, c: null, span: 0, moved: false};  // lo..hi is the whole window, bLo..bHi what 1x shows, vlo..vhi what is on screen
+
+    function live() { return items.filter(function (i) { return !i.del; }); }
+    // The axis is to scale: the same number of pixels for every minute of the window, so a distance on the track is the real time between two punches.
+    var knots = [], total = 1;
+    function knotsFor(ts, from, to) {
+        var span = Math.max(1, to - from);
+        return {knots: [{t: from, c: 0}, {t: to, c: span}], total: span, lo: from, hi: to};
+    }
+    // Punches seconds apart would land on the same pixel: handles are set side by side (never over one another) around their true spot,
+    // which the tick on the axis keeps marking.
+    function dodge(xs, gap, W) {
+        var d = xs.slice(), n = d.length;
+        for (var it = 0; it < 60; it++) {
+            var moved = false;
+            for (var i = 1; i < n; i++) { var over = gap - (d[i] - d[i - 1]); if (over > 0.01) { d[i - 1] -= over / 2; d[i] += over / 2; moved = true; } }
+            if (!moved) break;
+        }
+        return d;  // a cluster at the edge is not pushed back inside it: the page beside the track would then draw it somewhere else
+    }
+    // The axis is the whole window the punches belong to (about 24 hours between two shift cuts), widened to hold every punch
+    function spanFor(cutsArr, groups, L, gof, day) {
+        var gs = L.map(gof), at = groups.findIndex(function (g) { return g.day === day; }), d0 = parse(day + "T00:00:00");
+        if (at >= 0) gs.push(at);
+        var a = gs.length ? Math.min.apply(null, gs) : 0, b = gs.length ? Math.max.apply(null, gs) : 0;
+        var from = a > 0 && cutsArr[a - 1] ? cutsArr[a - 1] : d0, to = b < cutsArr.length ? cutsArr[b] : d0 + 86400000;
+        if (L.length) { from = Math.min(from, L[0].t - 1800000); to = Math.max(to, L[L.length - 1].t + 1800000); }
+        return {a: a, b: b, lo: from, hi: to};
+    }
+    // What "fit" shows: the shift with an hour either side, widened to hold any punch that falls outside it; with no shift, the punches with an hour either side
+    function baseRange(L, groups, day, wlo, whi) {
+        var m = groups.filter(function (g) { return g.day === day; })[0], a = Infinity, b = -Infinity;
+        if (m && m.start && m.end) {
+            a = parse(m.day + "T" + m.start + ":00"); b = parse(m.day + "T" + m.end + ":00");
+            if (b <= a) b += 86400000;
+            a -= 3600000; b += 3600000;
+        }
+        if (L.length) {
+            var first = L[0].t, last = L[L.length - 1].t;
+            if (a === Infinity) { a = first - 3600000; b = last + 3600000; } else { a = Math.min(a, first - 1200000); b = Math.max(b, last + 1200000); }
+        }
+        if (a === Infinity) return {a: wlo, b: whi};
+        a = Math.max(a, wlo); b = Math.min(b, whi);
+        if (b - a < 3600000) { var mid = (a + b) / 2; a = Math.max(wlo, mid - 1800000); b = Math.min(whi, mid + 1800000); }
+        return {a: a, b: b};
+    }
+    function zoomMin() { return Math.min(1, (bHi - bLo) / Math.max(1, hi - lo)); }  // all the way out shows the whole window
+    function zoomMax() { return Math.max(1, (bHi - bLo) / 60000); }  // never closer than a minute across
+    var span = {a: 0, b: 0};
+    function fit(force, smooth) {
+        var was = axisGlide ? axisNow() : {knots: knots, total: total, lo: vlo, hi: vhi};
+        var L = live().slice().sort(function (x, y) { return x.t - y.t; }), ts = L.map(function (i) { return i.t; });
+        if (!force && knots.length && ts.length && ts[0] > lo && ts[ts.length - 1] < hi) return;
+        span = spanFor(cuts, D.groups || [], L, gOf, viewDay);
+        lo = span.lo; hi = span.hi;
+        var base = baseRange(L, D.groups || [], viewDay, lo, hi); bLo = base.a; bHi = base.b;
+        // the zoom is a length of time across the track (zoom.span), so every day is drawn at the same scale; 1x is each day's own fit
+        if (zoom.span) zoom.z = (bHi - bLo) / zoom.span;
+        zoom.z = Math.max(zoomMin(), Math.min(zoom.z, zoomMax()));
+        if (Math.abs(zoom.z - 1) < 0.001) { zoom.z = 1; zoom.span = 0; }
+        var vw = (bHi - bLo) / zoom.z, c = zoom.c == null ? (bLo + bHi) / 2 : zoom.c;
+        c = Math.min(Math.max(c, lo), hi);  // the view may reach past the window into the hours of the days either side; its middle stays in this day
+        vlo = c - vw / 2; vhi = vlo + vw;
+        zoom.c = zoom.z === 1 && !zoom.moved ? null : c;
+        var k = knotsFor(ts, vlo, vhi); knots = k.knots; total = k.total;
+        if (smooth && was.knots.length) glideAxis(was);
+        hbarUi();
+    }
+    // a thin scroll bar under the track: where the zoomed view sits in the window; drag it, or click beside it, to slide the view
+    function hbarUi() {
+        var bar = document.getElementById("prx-hbar"); if (!bar) return;
+        var thumb = bar.firstElementChild, whole = hi - lo, show = whole > 0 && (vhi - vlo) < whole - 1000;  // also on Fit, where the window reaches past the shift
+        bar.classList.toggle("on", show);
+        if (!show) return;
+        var w = Math.max(0, Math.min(1, (vhi - vlo) / whole)), x = Math.max(0, Math.min(1 - w, (vlo - lo) / whole));
+        thumb.style.width = w * 100 + "%"; thumb.style.left = x * 100 + "%";
+    }
+    (function () {
+        var bar = document.getElementById("prx-hbar"), thumb = bar.firstElementChild, st = null;
+        thumb.addEventListener("mousedown", function (e) { st = {x: e.clientX, c: zoom.c == null ? (vlo + vhi) / 2 : zoom.c}; thumb.classList.add("drag"); e.preventDefault(); e.stopPropagation(); });
+        bar.addEventListener("mousedown", function (e) {
+            if (e.target === thumb) return;
+            var r = bar.getBoundingClientRect(), whole = hi - lo; viewTo(lo + (e.clientX - r.left) / r.width * whole);
+        });
+        document.addEventListener("mousemove", function m(e) {
+            if (!document.getElementById("prx-hbar")) { document.removeEventListener("mousemove", m); return; }
+            if (st) viewTo(st.c + (e.clientX - st.x) / bar.getBoundingClientRect().width * (hi - lo));
+        });
+        document.addEventListener("mouseup", function () { st = null; thumb.classList.remove("drag"); });
+    })();
+    // After an edit the axis settles into its new layout over a moment instead of jumping: every position is a blend of the old and the new one.
+    var axisGlide = null;
+    function glideAxis(from) {
+        var to = {knots: knots, total: total, lo: vlo, hi: vhi};
+        axisGlide = {a: from, b: to, t0: performance.now(), ms: 420, id: (axisGlide ? axisGlide.id : 0) + 1};
+        var id = axisGlide.id;
+        function go() { var g = axisGlide; if (!g || g.id !== id || g.busy) return; g.busy = true; drawTrack(); if (axisGlide && axisGlide.id === id) { axisGlide.busy = false; later(go); } }
+        later(go);
+    }
+    function later(fn) { var ran = false; function once() { if (ran) return; ran = true; fn(); } requestAnimationFrame(once); setTimeout(once, 34); }  // the timer covers a tab that is not painting
+    function endGlide() { if (axisGlide) { axisGlide = null; drawTrack(); } }
+    function axisNow() {
+        var g = axisGlide, base = {knots: knots, total: total, lo: vlo, hi: vhi};
+        if (!g) return base;
+        var p = Math.min(1, (performance.now() - g.t0) / g.ms);
+        if (p >= 1) { axisGlide = null; return base; }
+        var e = 1 - Math.pow(1 - p, 3);
+        return {a: g.a, b: g.b, e: e, knots: g.b.knots, total: g.b.total, lo: g.a.lo + (g.b.lo - g.a.lo) * e, hi: g.a.hi + (g.b.hi - g.a.hi) * e};
+    }
+    function fracK(K, t) {
+        if (K.a) return (1 - K.e) * fracK(K.a, t) + K.e * fracK(K.b, t);
+        var kn = K.knots;
+        if (kn.length === 2) return (t - kn[0].t) / (kn[1].t - kn[0].t);  // to scale, and not held to the edges: a punch outside a zoomed view sits outside it
+        if (t <= kn[0].t) return 0;
+        for (var i = 1; i < kn.length; i++) {
+            if (t <= kn[i].t) { var a = kn[i - 1], b = kn[i]; return (a.c + (b.c - a.c) * (b.t === a.t ? 0 : (t - a.t) / (b.t - a.t))) / K.total; }
+        }
+        return 1;
+    }
+    function frac(t) { return fracK({knots: knots, total: total}, t); }
+    function unfrac(f) {
+        if (knots.length === 2) return {t: knots[0].t + f * (knots[1].t - knots[0].t), gap: 0};
+        var c = f * total;
+        for (var i = 1; i < knots.length; i++) {
+            if (c <= knots[i].c) { var a = knots[i - 1], b = knots[i]; return {t: a.t + (b.t - a.t) * (b.c === a.c ? 0 : (c - a.c) / (b.c - a.c)), gap: b.t - a.t}; }
+        }
+        return {t: hi, gap: 0};
+    }
+    function pct(t) { return frac(t) * 100; }
+    function unit() { return 1000; }
+    function gapText(ms) {
+        var s = Math.round(ms / 1000);
+        if (s < 60) return "+" + s + "s";
+        if (s < 3600) return "+" + Math.floor(s / 60) + "m" + (s % 60 ? " " + (s % 60) + "s" : "");
+        return "+" + Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m";
+    }
+    // Punches are paired inside their shift window: a window boundary ends a run, as the server pairs them.
+    var cuts = (D.cuts || []).map(parse);
+    function group(t) { var n = 0; while (n < cuts.length && cuts[n] <= t) n++; return n; }
+    // The stretch a punch is in: a punch handed to a day is grouped where that day's window is
+    function gOf(p) { return group(p.t === p.o.t ? (p.joinAt || p.t) : p.t); }
+    function analyze() {
+        var L = live().slice().sort(function (a, b) { return a.t - b.t || (a.id || 9e15) - (b.id || 9e15); });
+        return analyzeFor(L, gOf, D.after);
+    }
+    function analyzeFor(L, gof, after) {
+        var st = {}, pairs = [], open = null, openGroup = -1;
+        L.forEach(function (p, idx) {
+            var later = idx < L.length - 1 || after, g = gof(p);
+            if (open && g !== openGroup) { st[open.key] = "conflict"; open = null; }
+            if (p.code === 0) { if (open) st[open.key] = "conflict"; open = p; openGroup = g; }
+            else if (open) { st[open.key] = "paired"; st[p.key] = "paired"; pairs.push([open, p]); open = null; }
+            else st[p.key] = later ? "conflict" : "unpaired";
+        });
+        if (open) st[open.key] = after ? "conflict" : "open";
+        return {L: L, st: st, pairs: pairs};
+    }
+    function edited(i) { return i.isNew || !!i.joined || i.code !== i.o.code || i.t !== i.o.t; }
+    function dirtyCount() { return items.filter(function (i) { return i.del ? !i.isNew : edited(i); }).length; }
+    // A check out the shift window put in the wrong day can be handed to the day of the check in it belongs to
+    var J = D.join || {};
+    function joinFor(p) {
+        if (D.validated || !D.can_add || p.isNew || p.del || p.joined) return null;
+        if (J.before && J.before.punch === p.id) return {act: "joinprev", label: T.joinPrev, tip: T.joinPrevTip, at: J.before.time};
+        var A = analyze(), last = A.L[A.L.length - 1];
+        if (J.after && last === p && p.code === 0 && !items.some(function (i) { return i.joined; }))
+            return {act: "joinnext", label: T.joinNext, tip: T.joinNextTip, at: J.after.time};
+        return null;
+    }
+    function get(key) { return items.filter(function (i) { return i.key === key; })[0]; }
+
+    // ---- shift grouping: the stretches the shift windows cut the day into ------------------------
+    function meta(n) { return (D.groups || [])[n]; }
+    function shiftName(m) { return m.shift || (m.kind === "week_off" ? T.weekOff : m.kind === "holiday" ? (m.holiday || T.holiday) : T.noShift); }
+    function shiftTimes(m) { return m.start && m.end ? m.start + "\u2013" + m.end : ""; }
+    function groupText(m) { return shiftName(m) + (shiftTimes(m) ? " \u00b7 " + shiftTimes(m) : "") + " \u00b7 " + T.attDay + " " + dayTag(parse(m.day + "T00:00:00")); }
+    function bands(c) {
+        var out = "";
+        (c.wins || []).forEach(function (w, i) {
+            var from = Math.max(w.a, c.K.lo), to = Math.min(w.b, c.K.hi);
+            if (to <= from) { if (w.m && w.m.start && w.m.end) out += shiftBar(w.m, w.n, i % 2 ? "b" : "a", 0, 0, c, false, false, w.a, w.b); return; }
+            var l = fracK(c.K, from) * 100, r = fracK(c.K, to) * 100, cls = i % 2 ? "b" : "a", m = w.m, cl = w.a < c.K.lo, cr = w.b > c.K.hi;
+            // the window is a plain lane; the colour sits only on the hours of the shift (a week off or holiday colours its whole window)
+            out += '<div class="prx-band ' + (m && m.start && m.end ? "n" : cls) + edgeCls(cl, cr) + '" style="' + inset(l, r, cl, cr) + '">' + bandTag(m, (r - l) / 100 * (c.W || 900)) + "</div>";
+            if (m) out += shiftBar(m, w.n, cls, l, r, c, cl, cr, w.a, w.b);
+        });
+        return out;
+    }
+    // the window's name sits in its corner: in full where there is room, the day alone where there is less, nothing in a sliver
+    function bandTag(m, px) {
+        if (!m || px < 44) return "";
+        var day = dayTag(parse(m.day + "T00:00:00"));
+        return '<span class="prx-bandtag">' + (px < 120 ? day : esc(T.windowWord) + " \u00b7 " + day) + "</span>";
+    }
+    // the shift itself, drawn between its real start and end hours inside its window
+    // a shift or window cut by the edge of the track carries on in the page beside it, so that side has no inset, corner or outline
+    function inset(a, b, cl, cr) { return "left:calc(" + a + "% + " + (cl ? 0 : 3) + "px);width:calc(" + (b - a) + "% - " + ((cl ? 0 : 3) + (cr ? 0 : 3)) + "px)"; }
+    function edgeCls(cl, cr) { return (cl ? " cl" : "") + (cr ? " cr" : ""); }
+    // the name is written by the track alone, also for a shift lying in the page beside it; stick() keeps it centred on the part of the shift on screen, frame by frame as the view slides
+    function labelHtml(m, cls, working, ua, ub, c, box) {
+        if (!c.label || ub < -100 || ua > 200) return "";
+        return '<div class="prx-shiftlab ' + cls + (working ? "" : " free") + '" data-a="' + ua + '" data-b="' + ub + '" style="' + (box || "visibility:hidden") + '">' + (m.night ? ICON_MOON : ICON_SUN) + esc(shiftName(m) + (shiftTimes(m) ? " \u00b7 " + shiftTimes(m) : "")) + "</div>";
+    }
+    function shiftBar(m, n, cls, l, r, c, cl, cr, wa, wb) {
+        var a = l, b = r, working = m.start && m.end, ua = isFinite(wa) ? fracK(c.K, wa) * 100 : -1e6, ub = isFinite(wb) ? fracK(c.K, wb) * 100 : 1e6;
+        if (working) {
+            var s0 = parse(m.day + "T" + m.start + ":00"), s1 = parse(m.day + "T" + m.end + ":00");
+            if (s1 <= s0) s1 += 86400000;
+            var from = Math.max(s0, c.K.lo), to = Math.min(s1, c.K.hi);
+            if (to <= from) return labelHtml(m, cls, working, fracK(c.K, s0) * 100, fracK(c.K, s1) * 100, c, "");
+            a = fracK(c.K, from) * 100; b = fracK(c.K, to) * 100; cl = s0 < c.K.lo; cr = s1 > c.K.hi; ua = fracK(c.K, s0) * 100; ub = fracK(c.K, s1) * 100;
+        }
+        var box = inset(a, b, cl, cr), edge = edgeCls(cl, cr), fill = working ? '<div class="prx-shiftfill ' + cls + edge + '" style="' + box + '"></div>' : "";
+        var pill = '<div class="prx-shiftbar ' + cls + (working ? "" : " free") + edge + '"' + (n >= 0 ? ' data-tip="s:' + n + '"' : "") + ' style="' + box + '"></div>';
+        return fill + pill + labelHtml(m, cls, working, ua, ub, c, box);
+    }
+    // plain SVG, not an icon element: the track is redrawn on every frame of a drag or a glide, and icon elements are slow to set up
+    var ICON_SUN = '<svg class="prx-ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.5"/><path d="M11 1h2v4h-2zM11 19h2v4h-2zM1 11h4v2H1zM19 11h4v2h-4zM4.2 2.8l2.8 2.8-1.4 1.4-2.8-2.8zM17 16.9l2.8 2.8-1.4 1.4-2.8-2.8zM2.8 19.8L5.6 17l1.4 1.4-2.8 2.8zM16.9 7l2.8-2.8 1.4 1.4L18.3 8.4z"/></svg>';
+    var ICON_MOON = '<svg class="prx-ic" viewBox="0 0 24 24"><path d="M21 14.5A9 9 0 0 1 9.5 3a9 9 0 1 0 11.5 11.5z"/></svg>';
+    // marks of the 24-hour clock along the axis: hourly, and finer as the view is zoomed in; a label only where there is room for it
+    var RULER_STEPS = [30000, 60000, 300000, 900000, 1800000, 3600000, 7200000, 10800000, 21600000, 43200000];
+    function ruler(c) {
+        // one step for the whole scale, chosen from the zoom alone: the track and the pages beside it always carry the same marks, and none is left out
+        var W = c.W || 900, out = "", per = W / Math.max(1, c.K.hi - c.K.lo), step = RULER_STEPS[RULER_STEPS.length - 1];
+        for (var i = 0; i < RULER_STEPS.length; i++) if (RULER_STEPS[i] * per >= 56) { step = RULER_STEPS[i]; break; }
+        for (var t = Math.ceil(c.K.lo / step) * step; t <= c.K.hi; t += step) {
+            var x = fracK(c.K, t), d = new Date(t), hr = d.getUTCHours(), mi = d.getUTCMinutes(), sc = d.getUTCSeconds(), midnight = hr === 0 && mi === 0 && sc === 0;
+            var label = p2(hr) + ":" + p2(mi) + (step < 60000 ? ":" + p2(sc) : "");
+            out += '<div class="prx-hr' + (midnight ? " day" : "") + (mi || sc ? " fine" : "") + '" style="left:' + x * 100 + '%"><b>' + label + (midnight ? "<small>" + dayTag(t) + "</small>" : "") + "</b></div>";
+        }
+        var mids = "";
+        for (var m = Math.ceil(c.K.lo / 86400000) * 86400000; m <= c.K.hi; m += 86400000) mids += '<div class="prx-mid" style="left:' + fracK(c.K, m) * 100 + '%"></div>';
+        return mids + '<div class="prx-rule">' + out + "</div>";
+    }
+    function shiftLine() {
+        var el = document.getElementById("prx-shiftline"), m = (D.groups || []).filter(function (x) { return x.day === viewDay; })[0];
+        if (!el || !m) return;
+        el.textContent = shiftName(m) + (shiftTimes(m) ? " \u00b7 " + shiftTimes(m) : ""); el.style.display = "";
+    }
+
+    // ---- the days either side, read ahead so the hours before and after this one's are on the page --------------------------------
+    var packs = {}, winsMemo = null;
+    function packOf(Dn, day) {
+        var cutsN = (Dn.cuts || []).map(parse), grp = function (t) { var n = 0; while (n < cutsN.length && cutsN[n] <= t) n++; return n; };
+        var L = Dn.punches.map(function (p) {
+            var t = parse(p.time); return {key: "p" + p.id, id: p.id, code: p.code, t: t, joinAt: p.group_at ? parse(p.group_at) : 0};
+        }).sort(function (a, b) { return a.t - b.t || a.id - b.id; });
+        var gof = function (p) { return grp(p.joinAt || p.t); };
+        return {A: analyzeFor(L, gof, Dn.after), cuts: cutsN, groups: Dn.groups || [], day: day};
+    }
+    function calDay(dir) {  // the calendar day before or after this one, as the strip lists it
+        if (!R) return null;
+        var d = new Date(parse(viewDay + "T00:00:00") + dir * 86400000), key = d.getUTCFullYear() + "-" + p2(d.getUTCMonth() + 1) + "-" + p2(d.getUTCDate());
+        return R.days.filter(function (x) { return x.date === key; })[0] || null;
+    }
+    function loadPack(n) {
+        if (!n || !n.url || n.url in packs) return;
+        packs[n.url] = null;
+        dayData(n).then(function (Dn) {
+            if (!Dn || !root.isConnected) return;
+            packs[n.url] = packOf(Dn, n.date); winsMemo = null;
+            drawTrack(); if (panX) { fillPage(panL, -1); fillPage(panR, 1); }
+        });
+    }
+    function windowsOf(cutsArr, groups, own) {
+        return groups.map(function (m, n) { return {a: n > 0 ? cutsArr[n - 1] : -Infinity, b: n < cutsArr.length ? cutsArr[n] : Infinity, m: m, n: own ? n : -1}; });
+    }
+    // every shift window known around this day, once each: the ones of the days either side fill the hours beyond this day's window
+    function mergedWins() {
+        if (winsMemo) return winsMemo;
+        var all = windowsOf(cuts, D.groups || [], true), seen = {}, out = [];
+        Object.keys(packs).forEach(function (u) { if (packs[u]) all = all.concat(windowsOf(packs[u].cuts, packs[u].groups, false)); });
+        all.forEach(function (w) {
+            var k = w.m.day + "|" + w.m.start + "|" + w.m.end + "|" + w.m.window, e = seen[k];
+            if (!e) { seen[k] = e = {a: w.a, b: w.b, m: w.m, n: w.n}; out.push(e); }
+            else { e.a = Math.max(e.a, w.a); e.b = Math.min(e.b, w.b); if (w.n >= 0) { e.n = w.n; e.m = w.m; } }
+        });
+        out.sort(function (x, y) { return (isFinite(x.a) ? x.a : x.b - 1e12) - (isFinite(y.a) ? y.a : y.b - 1e12); });
+        return (winsMemo = out);
+    }
+    // where the window a punch sits in ends: the next cut, or the end of its calendar day
+    function windowEnd(t, cutsArr, day) {
+        for (var i = 0; i < cutsArr.length; i++) if (cutsArr[i] > t) return cutsArr[i];
+        return Math.max(parse(day + "T00:00:00") + 86400000, t + 1800000);
+    }
+    // read-only copies of an analysis' punches; the ones of this very day ("own") are drawn just as they are on the track, so a page and the track it becomes look alike
+    function ghostsFrom(A, tag, cutsArr, day, own) {
+        var map = {}, L = [], st = {}, pairs = [];
+        A.L.forEach(function (p) {
+            var g = {key: tag + p.key, base: p.key, code: p.code, t: p.t, ghost: true, own: !!own, end: windowEnd(p.t, cutsArr, day), ed: !!own && edited(p)};
+            map[p.key] = g; L.push(g); st[g.key] = A.st[p.key];
+        });
+        A.pairs.forEach(function (pr) { if (map[pr[0].key] && map[pr[1].key]) pairs.push([map[pr[0].key], map[pr[1].key]]); });
+        return {L: L, st: st, pairs: pairs};
+    }
+    function withGhosts(A, list) {
+        var L = A.L.slice(), st = {}, pairs = A.pairs.slice();
+        Object.keys(A.st).forEach(function (k) { st[k] = A.st[k]; });
+        list.forEach(function (g) { L = L.concat(g.L); Object.keys(g.st).forEach(function (k) { st[k] = g.st[k]; }); pairs = pairs.concat(g.pairs); });
+        L.sort(function (x, y) { return x.t - y.t; });
+        return {L: L, st: st, pairs: pairs};
+    }
+    function packGhosts() {
+        var out = [];
+        [-1, 1].forEach(function (d) { var n = calDay(d), pk = n && n.url && packs[n.url]; if (pk) out.push(ghostsFrom(pk.A, "g" + d, pk.cuts, pk.day, false)); });
+        return out;
+    }
+
+    // the markup of one stretch of the clock: the live editor draws it from its working state, the pages beside it from what the days either side hold
+    function trackHtml(c) {
+        var A = c.A, fr = function (t) { return fracK(c.K, t); }, pc = function (t) { return fr(t) * 100; };
+        // the punches of this day, and the copies of them a page beside the track carries, are drawn alike; those of the days either side are faded
+        var solid = function (p) { return !p.ghost || p.own; }, live = function (p) { return !p.ghost; };
+        var real = A.L.filter(solid);
+        var html = bands(c) + ruler(c) + '<div class="prx-axisline"></div>';
+        // a zoomed view shows part of the window: what lies outside is left out, and what crosses an edge is cut at it
+        // each punch belongs to exactly one stretch of the clock, so a page and the track beside it never both draw it
+        var inView = function (t) { var f = fr(t); return f >= 0 && f < 1; };
+        for (var k = 1; k < real.length; k++) {
+            var gl = Math.max(0, pc(real[k - 1].t)), gr = Math.min(100, pc(real[k].t));
+            if (gr > gl) html += '<div class="prx-gap"' + (live(real[k]) && live(real[k - 1]) ? ' data-tip="g:' + real[k - 1].key + ":" + real[k].key + '"' : "") + ' style="left:' + gl + "%;width:" + (gr - gl) + '%"></div>';
+        }
+        real.forEach(function (p) { if (inView(p.t)) html += '<div class="prx-tick" style="left:' + pc(p.t) + '%"></div>'; });
+        var bars = "", handles = "", labels = "";
+        var Wp = c.W || 900, rows = [-1e9, -1e9, -1e9];  // right edge of the last time label in each of three rows
+        var seen = A.L.filter(function (p) { return inView(p.t); }), shownAt = dodge(seen.map(function (p) { return fr(p.t) * Wp; }), 10, Wp), shown = {};
+        seen.forEach(function (p, i) { shown[p.key] = shownAt[i]; });
+        // a bar and an open line run from where the handle is drawn, so a handle set aside from a neighbour still joins its bar edge to edge
+        var at = function (p) { return p.key in shown ? shown[p.key] / Wp * 100 : pc(p.t); };
+        A.pairs.forEach(function (pr) {
+            var a = pr[0], b = pr[1], bl = Math.max(0, at(a)), br = Math.min(100, at(b));
+            if (!solid(a) || !solid(b)) { if (br > bl) bars += '<div class="prx-gb' + (at(a) < 0 ? " cl" : "") + (at(b) > 100 ? " cr" : "") + '" style="left:' + bl + "%;width:" + (br - bl) + '%"></div>'; return; }
+            var ids = live(a) && live(b) ? ' data-a="' + a.key + '" data-b="' + b.key + '" data-tip="b:' + a.key + ":" + b.key + '"' : "";
+            // a bar cut by the edge carries on in the page beside it: square on that side; its duration is written once, by the track, and kept centred on what is on screen
+            var cutL = at(a) < 0, cutR = at(b) > 100;
+            if (br > bl) bars += '<div class="prx-bar' + ((c.sel === a.base || c.sel === a.key || c.sel === b.base || c.sel === b.key) ? " sel" : "") + (cutL ? " cl" : "") + (cutR ? " cr" : "") + '"' + ids + ' style="left:' + bl + "%;width:" + (br - bl) + '%"></div>';
+            if (c.label && at(b) > -100 && at(a) < 200) bars += '<div class="prx-barlab" data-a="' + at(a) + '" data-b="' + at(b) + '" style="visibility:hidden">' + dur(b.t - a.t) + "</div>";
+        });
+        A.L.forEach(function (p, idx) {
+            var st = A.st[p.key];
+            // an open check in runs on to the end of its window, across the pages beside the track too, so the line does not change when the view comes to rest
+            if (st === "open" && solid(p) && fr(p.t) < 1.01 && fr(p.end === undefined ? windowEnd(p.t, cuts, c.day) : p.end) > 0) {
+                var fe = fr(p.end === undefined ? windowEnd(p.t, cuts, c.day) : p.end) * 100;
+                bars += '<div class="prx-openline" style="left:' + Math.max(0, at(p)) + "%;right:" + Math.max(0, 100 - fe) + '%"></div>';
+            }
+            if (!(p.key in shown)) return;
+            // a time label takes the first row where it clears the one before it, so labels never sit on one another
+            var lw = 58 + (dayOf(p.t) !== c.day ? 42 : 0), lx = Math.min(Math.max(shown[p.key], lw / 2), Wp - lw / 2), sp = lx / Wp * 100, row = rows.findIndex(function (edge) { return edge + 4 <= lx - lw / 2; });
+            if (row >= 0) rows[row] = lx + lw / 2;  // with no clear row the label is left out; hovering the punch still gives its time
+            if (p.ghost && !p.own) {
+                handles += '<div class="prx-gh" data-code="' + p.code + '" data-st="' + st + '" style="left:' + shown[p.key] / Wp * 100 + '%"></div>';
+                if (row >= 0) labels += '<div class="prx-lab gl" style="left:' + sp + "%;top:" + row * 26 + 'px">' + hms(p.t) + (dayOf(p.t) !== c.day ? "<small>" + dayTag(p.t) + "</small>" : "") + "</div>";
+                return;
+            }
+            handles += '<div class="prx-h' + (c.sel === (p.base || p.key) ? " sel" : "") + ((p.ghost ? p.ed : c.edited(p)) ? " edited" : "") + '"' + (p.ghost ? "" : ' data-key="' + p.key + '" data-tip="h:' + p.key + '"') + ' data-code="' + p.code + '" data-st="' + st + '" style="left:' + shown[p.key] / Wp * 100 + '%"></div>';
+            if (row >= 0) labels += '<div class="prx-lab" style="left:' + sp + "%;top:" + row * 26 + 'px">' + hms(p.t) + (dayOf(p.t) !== c.day ? "<small>" + dayTag(p.t) + "</small>" : "") + "</div>";
+        });
+        return html + bars + handles + labels;
+    }
+    // Redraws the track in place: when the new markup has the same shape as what is on screen only the values that changed are written,
+    // so a drag or a glide moves existing elements instead of tearing the whole track down on every frame.
+    function sameShape(a, b) {
+        if (a.childNodes.length !== b.childNodes.length) return false;
+        for (var i = 0; i < a.childNodes.length; i++) {
+            var x = a.childNodes[i], y = b.childNodes[i];
+            if (x.nodeType !== y.nodeType || (x.nodeType === 1 && (x.tagName !== y.tagName || !sameShape(x, y)))) return false;
+        }
+        return true;
+    }
+    function patchNode(a, b) {
+        for (var i = 0; i < a.childNodes.length; i++) {
+            var x = a.childNodes[i], y = b.childNodes[i];
+            if (x.nodeType === 3) { if (x.data !== y.data) x.data = y.data; continue; }
+            if (x.nodeType !== 1) continue;
+            for (var j = x.attributes.length - 1; j >= 0; j--) if (!y.hasAttribute(x.attributes[j].name)) x.removeAttribute(x.attributes[j].name);
+            for (var k = 0; k < y.attributes.length; k++) { var at = y.attributes[k]; if (x.getAttribute(at.name) !== at.value) x.setAttribute(at.name, at.value); }
+            patchNode(x, y);
+        }
+    }
+    function morph(el, html) {
+        var tpl = document.createElement("template"); tpl.innerHTML = html;
+        if (sameShape(el, tpl.content)) patchNode(el, tpl.content); else el.innerHTML = html;
+    }
+    function drawTrack(A) {
+        morph(track, trackHtml({A: withGhosts(A || analyze(), packGhosts()), K: axisNow(), sel: sel, edited: edited, day: viewDay, wins: mergedWins(), W: track.offsetWidth, label: true}));
+        stick(panX); readyPages();
+    }
+    // a shift's name stays centred in the part of the shift that is on screen: it is placed from the track's slide, so it never jumps when the slide ends
+    function stick(x) {
+        var W = track.offsetWidth; x = x || 0;
+        [].forEach.call(track.querySelectorAll(".prx-shiftlab, .prx-barlab"), function (el) {
+            var l = Math.max(el.dataset.a * W / 100, -x), r = Math.min(el.dataset.b * W / 100, W - x);
+            if (r - l < (el.className === "prx-barlab" ? 58 : 40)) { el.style.visibility = "hidden"; return; }
+            el.style.visibility = ""; el.style.left = l + "px"; el.style.width = (r - l) + "px";
+        });
+    }
+    function slideX() { var r = track.getBoundingClientRect(), p = track.parentNode; return r.left - (p.getBoundingClientRect().left + p.clientLeft + track.offsetLeft); }
+    // the pages beside the track are drawn a moment after the track settles, so pressing to pan finds them ready instead of drawing them then
+    var pageTimer = 0;
+    function readyPages() {
+        clearTimeout(pageTimer);
+        pageTimer = setTimeout(function () { if (root.isConnected && !pan && !drag && !gliding && !axisGlide) { fillPage(panL, -1); fillPage(panR, 1); } }, 180);
+    }
+    function render() {
+        var A = analyze();
+        drawTrack(A);
+        renderStats(A); renderInspector(A); renderList(A); renderFoot();
+        document.getElementById("prx-undo").disabled = !undoStack.length; document.getElementById("prx-redo").disabled = !redoStack.length;
+        holdUi();
+    }
+
+    // hold the button to see the day as it was before these changes; letting go brings the changes back
+    var held = null;
+    function changed() { return items.some(function (i) { return i.isNew || i.joined || i.del || i.t !== i.o.t || i.code !== i.o.code; }); }
+    function holdUi() { var b = document.getElementById("prx-hold"); if (b && !held) b.hidden = !changed(); }
+    function holdShow(on) {
+        document.getElementById("prx").classList.toggle("is-orig", on);
+        document.getElementById("prx-origtag").hidden = !on;
+        document.getElementById("prx-hold").classList.toggle("on", on);
+    }
+    function holdOn() {
+        if (held || !changed()) return;
+        held = {items: items, sel: sel};
+        items = items.filter(function (i) { return !i.isNew && !i.joined; }).map(function (i) { return Object.assign({}, i, {t: i.o.t, code: i.o.code, del: false, move: ""}); });
+        sel = null; holdShow(true); fit(true, false); render();
+    }
+    function holdOff() {
+        if (!held) return;
+        items = held.items; sel = held.sel; held = null;
+        holdShow(false); fit(true, false); render();
+    }
+    (function () {
+        var b = document.getElementById("prx-hold");
+        b.addEventListener("pointerdown", function (e) { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (err) {} holdOn(); });
+        ["pointerup", "pointercancel", "lostpointercapture"].forEach(function (n) { b.addEventListener(n, holdOff); });
+        b.addEventListener("keydown", function (e) { if (e.key === " " || e.key === "Enter") { e.preventDefault(); holdOn(); } });
+        b.addEventListener("keyup", holdOff);
+        b.addEventListener("blur", holdOff);
+    })();
+
+    function renderStats(A) {
+        var worked = 0; A.pairs.forEach(function (p) { worked += p[1].t - p[0].t; });
+        var bad = 0; Object.keys(A.st).forEach(function (k) { if (A.st[k] === "conflict" || A.st[k] === "unpaired") bad++; });
+        document.getElementById("prx-worked").textContent = dur(worked);
+        var ordered = A.pairs.slice().sort(function (a, b) { return a[0].t - b[0].t; }), away = 0;
+        for (var i = 1; i < ordered.length; i++) if (ordered[i][0].t > ordered[i - 1][1].t) away += ordered[i][0].t - ordered[i - 1][1].t;
+        document.getElementById("prx-break").textContent = dur(away);
+        var shift = (D.groups || []).filter(function (x) { return x.day === viewDay; })[0], need = 0;
+        // pending is what is left of the minimum hours; a shift with none falls back to its whole span
+        var mh = shift && shift.min_hours ? shift.min_hours.split(":") : null;
+        if (mh && (+mh[0] || +mh[1])) need = (+mh[0] * 60 + +mh[1]) * 60000;
+        else if (shift && shift.start && shift.end) {
+            var a = shift.start.split(":"), z = shift.end.split(":");
+            need = ((+z[0] * 60 + +z[1]) - (+a[0] * 60 + +a[1])) * 60000;
+            if (need <= 0) need += 86400000;
+        }
+        var left = Math.max(0, need - worked), box = document.getElementById("prx-pending");
+        box.textContent = !need ? "-" : left ? dur(left) : T.shiftDone;
+        document.getElementById("prx-pending-box").className = "prx-stat" + (need && !left ? " prx-stat--good" : "");
+        document.getElementById("prx-pairs").textContent = A.pairs.length;
+        // the day's status as the ribbon shows it, worked out from the punches on the timeline now
+        var opens = Object.keys(A.st).filter(function (k) { return A.st[k] === "open"; }).length;
+        var dayState = !live().length ? "empty" : bad ? "conflict" : opens ? "open" : D.validated && !dirtyCount() ? "validated" : "clean";
+        var dayBox = document.getElementById("prx-day-box");
+        document.getElementById("prx-day").textContent = STATES[dayState];
+        dayBox.className = "prx-stat" + (dayState === "conflict" ? " prx-stat--bad" : dayState === "clean" || dayState === "validated" ? " prx-stat--good" : "");
+        document.getElementById("prx-bad").textContent = bad;
+        document.getElementById("prx-bad-box").className = "prx-stat" + (bad ? " prx-stat--bad" : "");
+    }
+
+    function why(st, p) {
+        if (st === "paired") return T.whyPaired;
+        if (st === "open") return T.whyOpen;
+        return p.code === 0 ? T.whyConflict : T.whyNoIn;
+    }
+
+    function renderInspector(A) {
+        var box = document.getElementById("prx-insp"), p = sel && get(sel);
+        if (!p) { box.innerHTML = '<span class="prx-insp-empty">' + (items.length ? T.select : T.empty) + "</span>"; return; }
+        var h = "";
+        if (p.del) {
+            h = '<div class="prx-ig"><b>' + hms(p.t) + '</b><span class="prx-pill">' + (p.move ? T.moved : T.removed) + '</span></div><div class="prx-ig"><button class="prx-btn" data-act="undo"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.undo + "</button></div>";
+        } else if (p.joined) {
+            h = '<div class="prx-ig"><b>' + hms(p.t) + '</b><span class="prx-note" data-st="paired">' + esc(T.joined) + '</span></div><div class="prx-ig"><button class="prx-btn" data-act="unjoin"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.unjoin + "</button></div>";
+        } else {
+            var st = A.st[p.key];
+            h += '<div class="prx-ig"><span class="prx-seg"><button data-act="code" data-code="0" class="' + (p.code === 0 ? "on" : "") + '">' + T.checkIn + '</button><button data-act="code" data-code="1" class="' + (p.code === 1 ? "on" : "") + '">' + T.checkOut + "</button></span>";
+            h += '<input type="datetime-local" step="1" id="prx-time" value="' + iso(p.t) + '">';
+            h += '<span class="prx-note" data-st="' + st + '">' + esc(why(st, p)) + "</span>";
+            h += '<span class="prx-pill' + (p.added ? " added" : "") + '">' + esc(p.isNew ? T.newPunch : (p.added ? T.added : p.source) + (p.device ? " · " + p.device : "")) + "</span>" + (p.manual && !p.isNew ? '<span class="prx-pill manual" title="' + esc(T.manual) + '">' + esc(T.manual) + "</span>" : "") + "</div>";
+            h += '<div class="prx-ig">';
+            if (D.can_add && (st === "conflict" || st === "unpaired" || st === "open")) {
+                h += p.code === 0
+                    ? '<button class="prx-btn prx-btn--fix" data-act="fix" title="' + (p.code === 0 ? T.addOutTip : T.addInTip) + '"><ion-icon name="log-out-outline"></ion-icon>' + T.addOut + "</button>"
+                    : '<button class="prx-btn prx-btn--fix" data-act="fix" title="' + (p.code === 0 ? T.addOutTip : T.addInTip) + '"><ion-icon name="log-in-outline"></ion-icon>' + T.addIn + "</button>";
+            }
+            var jn = joinFor(p);
+            if (jn) h += '<button class="prx-btn prx-btn--fix" data-act="' + jn.act + '" title="' + esc(jn.tip + " " + dayTag(parse(jn.at)) + " " + hms(parse(jn.at))) + '"><ion-icon name="git-merge-outline"></ion-icon>' + jn.label + " · " + dayTag(parse(jn.at)) + " " + hms(parse(jn.at)) + "</button>";
+            if (!p.isNew && edited(p)) h += '<button class="prx-btn" data-act="revert"><ion-icon name="arrow-undo-outline"></ion-icon>' + T.revert + "</button>";
+            if (p.isNew) h += '<button class="prx-btn prx-btn--danger" data-act="drop"><ion-icon name="close-outline"></ion-icon>' + T.discard + "</button>";
+            else if (p.canRemove) h += '<button class="prx-btn prx-btn--danger" data-act="del"><ion-icon name="trash-outline"></ion-icon>' + T.remove + "</button>";
+            h += "</div>";
+        }
+        box.innerHTML = h;
+    }
+
+    function tok(p) {
+        return '<button type="button" class="prx-tok' + (sel === p.key ? " sel" : "") + '" data-pick="' + p.key + '"><i class="' + (p.code === 0 ? "in" : "out") + '">' + (p.code === 0 ? "IN" : "OUT") + "</i>" + hms(p.t) + (dayOf(p.t) !== viewDay ? '<span class="prx-day">' + dayTag(p.t) + "</span>" : "") + "</button>";
+    }
+    function renderList(A) {
+        var old = document.querySelector("#prx-list .prx-listbody"), keep = old ? old.scrollTop : 0;
+        var tally = {};
+        A.L.forEach(function (p) {
+            var g = gOf(p), t = tally[g] || (tally[g] = {pairs: 0, bad: 0});
+            if (A.st[p.key] === "conflict" || A.st[p.key] === "unpaired") t.bad++;
+        });
+        A.pairs.forEach(function (pr) { var g = gOf(pr[0]), t = tally[g] || (tally[g] = {pairs: 0, bad: 0}); t.pairs++; });
+        var lastGroup = null;
+        var head = function (p) {
+            var g = gOf(p), m = meta(g);
+            if (!m || g === lastGroup) return "";
+            lastGroup = g;
+            var t = tally[g] || {pairs: 0, bad: 0};
+            return '<div class="prx-grp' + (m.night ? " night" : "") + '"><ion-icon name="' + (m.night ? "moon" : "sunny") + '"></ion-icon>' + esc(shiftName(m)) + '<span class="t">' + esc(shiftTimes(m)) + '</span><span class="n">&middot; ' + T.attDay + " " + dayTag(parse(m.day + "T00:00:00")) + '</span><span class="sp"></span><span class="n">' + t.pairs + " " + T.pairsWord + (t.bad ? " &middot; <b>" + t.bad + " " + T.needWord + "</b>" : "") + "</span></div>";
+        };
+        var seen = {}, h = '<div class="prx-cols"><span></span><span>' + T.checkIn + "</span><span></span><span>" + T.checkOut + "</span><span style=\"text-align:right\">" + T.duration + "</span><span style=\"text-align:right\">" + T.status + "</span></div><div class=\"prx-listbody\">";
+        A.L.forEach(function (p) {
+            if (seen[p.key]) return;
+            var st = A.st[p.key];
+            h += head(p);
+            if (st === "paired") {
+                var pr = A.pairs.filter(function (x) { return x[0] === p; })[0];
+                if (!pr) return;
+                seen[pr[1].key] = 1;
+                h += '<div class="prx-row" data-st="paired"><span class="pip"></span>' + tok(pr[0]) + '<span class="prx-arrow">→</span>' + tok(pr[1]) + '<span class="prx-dur">' + dur(pr[1].t - pr[0].t) + '</span><span class="prx-chip">' + T.paired + "</span></div>";
+            } else if (p.code === 0) {
+                h += '<div class="prx-row" data-st="' + st + '"><span class="pip"></span>' + tok(p) + '<span class="prx-why">' + esc(why(st, p)) + '</span><span class="prx-chip">' + T[st] + "</span></div>";
+            } else {
+                h += '<div class="prx-row" data-st="' + st + '"><span class="pip"></span><span class="prx-why left">' + esc(why(st, p)) + "</span>" + tok(p) + '<span></span><span class="prx-chip">' + T[st] + "</span></div>";
+            }
+        });
+        var gone = items.filter(function (i) { return i.del; });
+        if (gone.length) {
+            h += '<div class="prx-removed">' + T.removed + ": " + gone.map(function (i) { return '<button type="button" class="prx-tok del" data-pick="' + i.key + '">' + hms(i.t) + (i.move ? " · " + T.moved : "") + "</button>"; }).join(" ") + "</div>";
+        }
+        document.getElementById("prx-list").innerHTML = items.length ? h + "</div>" : '<div class="prx-removed">' + T.empty + "</div>";
+        var body = document.querySelector("#prx-list .prx-listbody");
+        if (body) {  // the rows scroll on their own: keep the place, and keep the chosen punch in view
+            body.scrollTop = keep;
+            var on = body.querySelector(".prx-tok.sel");
+            if (on) {
+                var row = on.closest(".prx-row"), top = row.offsetTop - body.offsetTop;
+                if (top < body.scrollTop) body.scrollTop = top;
+                else if (top + row.offsetHeight > body.scrollTop + body.clientHeight) body.scrollTop = top + row.offsetHeight - body.clientHeight;
+            }
+        }
+    }
+    function renderFoot() {
+        var n = dirtyCount();
+        document.getElementById("prx-dirty").innerHTML = n ? "<b>" + n + "</b> " + T.changes : T.none;
+        var sv = document.getElementById("prx-save");
+        var elsewhere = M ? Object.keys(M.days).filter(function (d) { return d !== viewDay; }).length : 0;
+        var viaRequest = !!D.locked && !D.mode;  // a locked day is corrected through a request, so its edits are sent as one
+        if (!sv.dataset.label) sv.dataset.label = sv.textContent;
+        sv.textContent = viaRequest ? T.sendFix : sv.dataset.label;
+        sv.disabled = !n && !elsewhere && D.mode !== "review";
+        var done = document.getElementById("prx-multi-done");
+        if (done) done.textContent = elsewhere + (n ? 1 : 0);
+        if (D.mode) {  // a day with a conflict is neither approved nor asked for
+            var A0 = analyze(), clash = Object.keys(A0.st).some(function (k) { return A0.st[k] === "conflict" || A0.st[k] === "unpaired"; });
+            if (clash) sv.disabled = true;
+            sv.title = clash ? (D.mode === "review" ? T.blockedApprove : T.blockedSend) : "";
+        }
+        var vb = document.getElementById("prx-validate");
+        if (vb && n) {  // a day settled by hand is not saved in conflict, the same rule as an approval
+            var A1 = analyze(), clash1 = Object.keys(A1.st).some(function (k) { return A1.st[k] === "conflict" || A1.st[k] === "unpaired"; });
+            if (clash1) { sv.disabled = true; sv.title = T.blockedSave; }
+        }
+        if (vb && !D.validated) {
+            // a day with a conflict, a punch without a pair or a check in left open is never validated; edits that clear
+            // them are saved first, in the same step
+            var A = analyze(), bad = 0, open = 0;
+            Object.keys(A.st).forEach(function (k) { if (A.st[k] === "conflict" || A.st[k] === "unpaired") bad++; else if (A.st[k] === "open") open++; });
+            var why = bad ? T.blockedConflict : (open || (D.open && !n)) ? T.blockedOpen : (n && !A.pairs.length) ? T.blockedNone : "";
+            vb.disabled = !!why; vb.title = why;
+            document.getElementById("prx-validate-text").textContent = T.validate;
+        }
+        if (vb) {  // with edits waiting only Save Changes is offered: saving validates the day on its own when the rules allow
+            vb.style.display = n ? "none" : "";
+            if (D.validate && sv) sv.className = "oh-btn " + (n ? "oh-btn--secondary oh-btn--shadow" : "oh-btn--light");
+        }
+        document.getElementById("prx-reset").style.display = n ? "" : "none";
+    }
+
+    // ---- dragging -------------------------------------------------------------------------
+    var drag = null;
+    function timeAt(clientX) {
+        var r = track.getBoundingClientRect();
+        var x = Math.min(Math.max(clientX - r.left, 0), r.width);
+        return Math.round(unfrac(x / r.width).t / 1000) * 1000;  // always to the second
+    }
+    track.addEventListener("pointerdown", function (e) {
+        endGlide();
+        var h = e.target.closest(".prx-h"), bar = e.target.closest(".prx-bar");
+        if (h) {
+            var p = get(h.dataset.key); sel = p.key;
+            if (p.joined) { e.preventDefault(); render(); return; }
+            drag = {mode: "one", p: p, before: snap(), min: room(p.t, [p]).min, max: room(p.t, [p]).max};
+        } else if (bar) {
+            var a = get(bar.dataset.a), b = get(bar.dataset.b); sel = a.key;
+            if (a.joined || b.joined) { e.preventDefault(); render(); return; }
+            drag = {mode: "bar", a: a, b: b, before: snap(), start: timeAt(e.clientX), at: a.t, bt: b.t, min: room(a.t, [a, b]).min, max: room(b.t, [a, b]).max};
+        } else { panStart(e); return; }
+        e.preventDefault(); render();
+    });
+    window.addEventListener("pointermove", function (e) {
+        if (!drag) return;
+        var t = Math.min(Math.max(timeAt(e.clientX), vlo), vhi); drag.moved = true;  // a punch stays within what is on screen
+        if (drag.mode === "one") drag.p.t = Math.min(Math.max(t, drag.min), drag.max);
+        else {
+            // a pair moves as one piece and stops against its neighbours
+            var d = Math.min(Math.max(t - drag.start, drag.min - drag.at), drag.max - drag.bt);
+            drag.a.t = drag.at + d; drag.b.t = drag.bt + d;
+        }
+        // a drag redraws at most once per frame and only what moves: the track, the numbers and the time box; the list follows on release
+        if (!dragDue) { dragDue = true; later(dragFrame); }
+    });
+    var dragDue = false;
+    function dragFrame() {
+        dragDue = false;
+        if (!drag) return;
+        var A = analyze(), p = sel && get(sel);
+        drawTrack(A); renderStats(A); renderFoot();
+        var box = document.getElementById("prx-time"), note = document.querySelector("#prx-insp .prx-note");
+        if (box && p) box.value = iso(p.t);
+        if (note && p && A.st[p.key]) { note.dataset.st = A.st[p.key]; note.textContent = why(A.st[p.key], p); }
+    }
+    window.addEventListener("pointerup", function () {
+        if (!drag) return;
+        if (drag.moved) { undoStack.push(drag.before); redoStack = []; }
+        drag = null; dragDue = false; fit(true, true); render();
+    });
+
+    // ---- zoom: the track shows the whole window, or a part of it blown up; Ctrl + scroll zooms at the pointer, a drag on the empty track slides the view ----
+    // a new editor always opens on the shift section (Fit); an older stored zoom is dropped so a night shift is never cut off
+    try { localStorage.removeItem("prx-zoom-span"); } catch (err) {}
+    function zoomUi() {
+        var z = zoom.z, ms = vhi - vlo;  // the label is how much time the track shows
+        document.getElementById("prx-zlvl").textContent = ms >= 3600000 ? (Math.round(ms / 360000) / 10) + "h" : ms >= 60000 ? Math.round(ms / 60000) + "m" : Math.round(ms / 1000) + "s";
+        document.getElementById("prx-zout").disabled = z <= zoomMin() + 0.001;
+        document.getElementById("prx-zfit").disabled = z === 1 && !zoom.moved;
+        document.getElementById("prx-zin").disabled = z >= zoomMax() - 0.01;
+    }
+    function zoomTo(z, at, smooth) {
+        z = Math.max(zoomMin(), Math.min(z, zoomMax()));
+        if (Math.abs(z - 1) < 0.001) z = 1;
+        var oldW = vhi - vlo, f = oldW ? (at - vlo) / oldW : 0.5, nw = (bHi - bLo) / z;
+        zoom.z = z; zoom.span = z === 1 ? 0 : nw; zoom.c = z === 1 ? null : at - f * nw + nw / 2; if (z === 1) zoom.moved = false;
+        if (!smooth) axisGlide = null;
+        fit(true, smooth); drawTrack(); zoomUi();
+        if (panX) { fillPage(panL, -1); fillPage(panR, 1); }  // a page resting beside the track follows the new scale
+    }
+    function viewTo(c) { zoom.c = Math.min(c, maxCentre()); zoom.moved = true; axisGlide = null; fit(true, false); drawTrack(); zoomUi(); }
+    function zoomAnchor() { var p = sel && get(sel); return p && !p.del && p.t >= vlo && p.t <= vhi ? p.t : (vlo + vhi) / 2; }
+    document.getElementById("prx-zin").addEventListener("click", function () { zoomTo(zoom.z * 2, zoomAnchor(), true); });
+    document.getElementById("prx-zout").addEventListener("click", function () { zoomTo(zoom.z / 2, zoomAnchor(), true); });
+    document.getElementById("prx-zfit").addEventListener("click", function () { zoomTo(1, zoomAnchor(), true); });
+    track.addEventListener("wheel", function (e) {
+        var W = track.offsetWidth, r = track.getBoundingClientRect();
+        if (e.ctrlKey || e.metaKey) { e.preventDefault(); zoomTo(zoom.z * Math.exp(-e.deltaY * 0.0025), unfrac((e.clientX - r.left) / r.width).t, false); }
+        else if ((Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey) && (vhi - vlo) < hi - lo - 1000) { e.preventDefault(); viewTo((zoom.c == null ? (vlo + vhi) / 2 : zoom.c) + (e.deltaX || e.deltaY) / W * (vhi - vlo)); }
+    }, {passive: false});
+
+    // ---- pan: drag the empty track sideways, like a map, and the next day is already there beside it ------------------
+    var tapped = null, pan = null, gliding = false, panX = 0, panL = document.getElementById("prx-pan-l"), panR = document.getElementById("prx-pan-r");
+    function neighbour(dir) {
+        var i = R.days.findIndex(function (d) { return d.current; });
+        do { i += dir; } while (i >= 0 && i < R.days.length && !R.days[i].url);
+        return i >= 0 && i < R.days.length ? R.days[i] : null;
+    }
+    // a day's own editor data, read ahead once and kept, so the page beside the track is drawn from the real punches
+    // the days read ahead are kept across a slide into the next day, so its neighbours are on the page from the first frame
+    var peeked = (window.__prxSlide && window.__prxSlide.key === D.ribbon_url && window.__prxSlide.peeked) || {};
+    function dayData(n) {
+        if (!n || !n.url) return Promise.resolve(null);
+        if (!peeked[n.url]) peeked[n.url] = fetch(n.url, {headers: {"X-Requested-With": "XMLHttpRequest"}}).then(function (r) { return r.ok ? r.text() : ""; }).then(function (html) {
+            var el = new DOMParser().parseFromString(html, "text/html").getElementById("pr-data");
+            try { return JSON.parse(el.textContent); } catch (err) { return null; }
+        }, function () { return null; });
+        return peeked[n.url];
+    }
+    // the page beside the track is the next stretch of the clock at the very same scale: the hours that follow this view, or the ones before it
+    function pageSig(dir) {
+        return [dir, vlo, vhi, track.offsetWidth, track.offsetLeft, sel, Object.keys(packs).filter(function (u) { return packs[u]; }).length,
+                items.map(function (i) { return i.key + ":" + i.t + ":" + i.code + ":" + (i.del ? 1 : 0) + (i.joined ? 1 : 0); }).join(",")].join("|");
+    }
+    function fillPage(el, dir) {
+        var sig = pageSig(dir);
+        if (el._sig === sig) return;  // what it shows is still what the track would draw there
+        el._sig = sig;
+        var W = track.offsetWidth, vw = vhi - vlo, from = dir < 0 ? vlo - vw : vhi;
+        el.className = "prx-page " + (dir < 0 ? "l" : "r");
+        el.style.width = W + "px"; el.style.left = (track.offsetLeft + dir * W) + "px";
+        var A = withGhosts({L: [], st: {}, pairs: []}, [ghostsFrom(analyze(), "c", cuts, viewDay, true)].concat(packGhosts()));
+        el.innerHTML = trackHtml({A: A, K: knotsFor(null, from, from + vw), sel: sel, edited: function () { return false; }, day: viewDay, wins: mergedWins(), W: W, label: false});
+    }
+    // the strip ends at today: nothing past the end of the last day can be scrolled to, and the view at most reaches that edge
+    function maxCentre() {
+        var d = R && !R.newer && R.days[R.days.length - 1], mid = (vlo + vhi) / 2;
+        if (!d || d.date !== viewDay) return Infinity;
+        return Math.max(parse(d.date + "T00:00:00") + 86400000 - (vhi - vlo) / 2, mid);
+    }
+    function minPanX() { var W = track.offsetWidth, m = maxCentre(); return m === Infinity ? -W : Math.max(-W, ((vlo + vhi) / 2 - m) / (vhi - vlo) * W); }
+    function place(x) {
+        panX = x;
+        var t = x ? "translateX(" + x + "px)" : "";
+        track.style.transform = panL.style.transform = panR.style.transform = t;
+        stick(x);
+        panL.style.visibility = x > 0 ? "visible" : "hidden"; panR.style.visibility = x < 0 ? "visible" : "hidden";
+    }
+    function panStart(e) {
+        if (gliding || e.button) return;
+        pan = {x: e.clientX, y: e.clientY, base: panX, dx: panX, moved: false, v: 0, px: e.clientX, pt: performance.now()};
+        if (!panX) { fillPage(panL, -1); fillPage(panR, 1); }  // pages left beside the track keep what they show
+        track.style.transition = "none";
+    }
+    // pressing on the side pages (or the margin of the box) pans as well, and a plain click on a page opens its day
+    track.parentNode.addEventListener("pointerdown", function (e) { if (e.composedPath().indexOf(track) < 0) panStart(e); });  // the path is read as it was: the track may have been redrawn by now
+    window.addEventListener("pointermove", function (e) {
+        if (!pan) return;
+        var dx = e.clientX - pan.x, now = performance.now(), W = track.offsetWidth;
+        if (!pan.moved && Math.abs(dx) < 6) return;
+        pan.moved = true; track.classList.add("panning");
+        pan.v = 0.7 * pan.v + 0.3 * (e.clientX - pan.px) / Math.max(1, now - pan.pt); pan.px = e.clientX; pan.pt = now;
+        var at = pan.base + dx, lim = minPanX();
+        pan.dx = at;
+        markDay(dayAt((vlo + vhi) / 2 - Math.max(lim, Math.min(W, at)) / W * (vhi - vlo)));
+        if (at < lim) at = lim + (at - lim) * 0.25;  // the edge of today gives, and the view comes back to it on release
+        place(Math.max(-W, Math.min(W, at)));
+    });
+    // lets go with the momentum it had: carries on to the next day when it was heading there, otherwise glides back
+    function settle(to, speed, done) {
+        var from = panX, dur = Math.max(240, Math.min(560, Math.abs(to - from) / Math.max(Math.abs(speed), 0.5)));
+        var frames = [{transform: "translateX(" + from + "px)"}, {transform: "translateX(" + to + "px)"}], opts = {duration: dur, easing: "cubic-bezier(.22,.9,.3,1)", fill: "forwards"};
+        var run = [track, panL, panR].map(function (el) { return el.animate(frames, opts); });
+        var over = false, finish = function () {
+            if (over) return;
+            over = true; run.forEach(function (a) { a.cancel(); });
+            gliding = false; place(to);
+            if (done) done();
+        };
+        gliding = true;
+        var follow = function () { if (over) return; stick(slideX()); requestAnimationFrame(follow); };
+        follow();
+        run[0].onfinish = finish;
+        setTimeout(finish, dur + 120);  // a hidden tab pauses animations, and the editor must not be left mid-glide
+    }
+    window.addEventListener("pointerup", function () {
+        if (!pan) return;
+        var s = pan; pan = null; track.classList.remove("panning");
+        var W = track.offsetWidth;
+        if (!s.moved) {
+            var hit = panX > 0 ? [panL, -1] : panX < 0 ? [panR, 1] : null, r = hit && hit[0].getBoundingClientRect();
+            if (hit && s.x >= r.left && s.x <= r.right) { var to = Math.max(-hit[1] * W, minPanX()); if (to !== panX) settle(to, 1, commitPan); }
+            else if (!hit || !(s.x >= r.left && s.x <= r.right)) {
+                // two taps close together on the punch row add a punch; the first tap redraws the track, so the browser's own dblclick never arrives
+                var now = performance.now(), tr = track.getBoundingClientRect(), bx = track.parentNode.getBoundingClientRect();
+                // the track may rest half-way between two days: only the part still inside the box can be tapped
+                var onTrack = s.x >= Math.max(tr.left, bx.left) && s.x <= Math.min(tr.right, bx.right);
+                if (D.can_add && inRow({clientY: s.y}) && onTrack && timeAt(s.x) >= lo && timeAt(s.x) <= hi && tapped && s.pt - tapped.t < 500 && Math.abs(s.x - tapped.x) < 8) { tapped = null; hideTip(); addAt(timeAt(s.x)); return; }
+                tapped = D.can_add && inRow({clientY: s.y}) ? {t: now, x: s.x} : null;
+                if (sel) { sel = null; render(); }  // nothing to redraw when nothing was selected, which keeps the first tap of a double-tap quick
+            }
+            return;
+        }
+        // it carries on with the momentum it had and comes to rest where it lands, and the view is then what was on screen:
+        // sliding past this day's window carries the editor over to the day the middle of the view has reached
+        if (performance.now() - s.pt > 90) s.v = 0;  // held still before letting go: no momentum
+        var vw = vhi - vlo, ahead = Math.max(minPanX(), Math.min(W, panX + s.v * 200)), cAhead = (vlo + vhi) / 2 - ahead / W * vw;
+        if (cAhead < lo || cAhead > hi) {
+            var nb = calDay(cAhead < lo ? -1 : 1);
+            if (!(nb && nb.url)) ahead = ((vlo + vhi) / 2 - (cAhead < lo ? lo : hi)) / vw * W;  // no day to go on to: it stops at the edge of this one
+        }
+        settle(ahead, s.v, commitPan);
+    });
+    // what rests on screen becomes the view: the middle of it is the new centre, and a middle that has left this day's window opens that day
+    function commitPan() {
+        if (!panX) return;
+        var W = track.offsetWidth, vw = vhi - vlo, centre = Math.min((vlo + vhi) / 2 - panX / W * vw, maxCentre());
+        if (centre < lo || centre > hi) {
+            var dir = centre < lo ? -1 : 1, nb = calDay(dir);
+            if (nb && nb.url) { openDay(nb.url, dir, function () { settle(0, 0.5); }, true, {c: centre, span: vw}); return; }
+            centre = Math.min(Math.max(centre, lo), hi);
+        }
+        markDay(viewDay);
+        zoom.c = centre; zoom.moved = true; axisGlide = null;
+        place(0); fit(true, false); drawTrack(); zoomUi();
+    }
+    // the row the punches sit in adds a punch (plus cursor); everywhere else on the track pans (hand cursor)
+    function inRow(e) { var y = e.clientY - track.getBoundingClientRect().top; return y >= 68 && y <= 134; }
+    track.addEventListener("pointermove", function (e) {
+        if (drag || pan) return;
+        track.classList.toggle("rowadd", !!D.can_add && inRow(e) && !e.target.closest(".prx-h, .prx-bar") && (function (t) { return t >= lo && t <= hi; })(timeAt(e.clientX)));
+    });
+    track.addEventListener("pointerleave", function () { track.classList.remove("rowadd"); });
+
+    // ---- hover popover: the duration and details of whatever the pointer is over ----------------------------
+    [].forEach.call(document.querySelectorAll(".prx-pop"), function (el) { el.remove(); });
+    var pop = document.createElement("div"); pop.className = "prx-pop"; pop.style.display = "none"; document.body.appendChild(pop);
+    var popSpec = "";
+    function fdt(t) { return hms(t) + (dayOf(t) !== viewDay ? " \u00b7 " + dayTag(t) : ""); }
+    function kv(k, v) { return "<dt>" + esc(k) + "</dt><dd>" + v + "</dd>"; }
+    function shiftOf(p) { var m = meta(gOf(p)); return m ? esc(shiftName(m) + (shiftTimes(m) ? " " + shiftTimes(m) : "")) : ""; }
+    var STCOL = {paired: "#12b76a", open: "#2e90fa", conflict: "#f04438", unpaired: "#f79009"};
+    function tipFor(spec) {
+        var q = spec.split(":"), A = analyze(), h = "";
+        if (q[0] === "h") {
+            var p = get(q[1]); if (!p) return "";
+            var st = A.st[p.key] || "paired", src = p.isNew ? T.newPunch : (p.added ? T.added : p.source) + (p.device ? " \u00b7 " + p.device : "");
+            h = '<h6 style="--pc:' + STCOL[st] + '"><i></i>' + esc((p.code === 0 ? T.checkIn : T.checkOut) + " \u00b7 " + fdt(p.t)) + "</h6><dl>";
+            h += kv(T.status, esc({paired: T.paired, open: T.open, conflict: T.conflict, unpaired: T.unpaired}[st])) + kv(T.sourceWord, esc(src)) + (p.manual && !p.isNew ? kv(T.manual, esc(T.manual)) : "");
+            if (shiftOf(p)) h += kv(T.shiftWord, shiftOf(p));
+            if (!p.isNew && p.t !== p.o.t) h += kv(T.originalWord, esc(fdt(p.o.t)));
+            h += "</dl>";
+            if (st === "conflict" || st === "unpaired") h += "<p>" + esc(why(st, p)) + "</p>";
+        } else if (q[0] === "b") {
+            var a = get(q[1]), b = get(q[2]); if (!a || !b) return "";
+            h = '<h6 style="--pc:#12b76a"><i></i>' + esc(T.pairedSession) + "</h6><dl>" + kv(T.checkIn, esc(fdt(a.t))) + kv(T.checkOut, esc(fdt(b.t))) + kv(T.duration, dur(b.t - a.t));
+            if (shiftOf(a)) h += kv(T.shiftWord, shiftOf(a));
+            h += "</dl>";
+        } else if (q[0] === "g") {
+            var x = get(q[1]), y = get(q[2]); if (!x || !y) return "";
+            h = '<h6><i></i>' + esc(T.gapTitle) + "</h6><dl>" + kv(T.fromWord + " \u00b7 " + (x.code === 0 ? T.checkIn : T.checkOut), esc(fdt(x.t))) + kv(T.toWord + " \u00b7 " + (y.code === 0 ? T.checkIn : T.checkOut), esc(fdt(y.t))) + kv(T.duration, dur(y.t - x.t)) + "</dl>";
+            if (gOf(x) !== gOf(y)) h += "<p>" + esc(T.crossShift) + "</p>";
+            else if (x.code === 1 && y.code === 0 && y.t - x.t > 1200000) h += '<p style="color:#175cd3">' + esc(T.away) + "</p>";
+        } else if (q[0] === "s") {
+            var n = +q[1], m = meta(n); if (!m) return "";
+            var inside = A.L.filter(function (z) { return gOf(z) === n; }), worked = 0;
+            A.pairs.forEach(function (pr) { if (gOf(pr[0]) === n) worked += pr[1].t - pr[0].t; });
+            h = '<h6 style="--pc:' + (m.night ? "#7a5af8" : "#f79009") + '"><i></i>' + esc(shiftName(m)) + "</h6><dl>" + kv(T.shiftWord, esc(shiftTimes(m) || T.noShiftTimes)) + kv(T.attDay, esc(dayTag(parse(m.day + "T00:00:00"))));
+            h += kv(T.windowWord, esc((n > 0 ? fdt(cuts[n - 1]) : "\u2026"))) + kv("\u2192", esc(n < cuts.length ? fdt(cuts[n]) : "\u2026")) + kv(T.punchesWord, inside.length) + kv(T.workedWord, dur(worked)) + "</dl>";
+        }
+        return h;
+    }
+    function hideTip() { pop.style.display = "none"; popSpec = ""; }
+    // what a double-click here would add: the time under the pointer and the direction the editor would give it
+    function addTip(at) {
+        var prev = live().filter(function (i) { return i.t <= at; }).sort(function (a, b) { return b.t - a.t; })[0], code = prev ? 1 - prev.code : 0;
+        return '<div class="padd"><span>+ ' + esc(T.addAt) + "</span><b>" + esc((code === 0 ? T.checkIn : T.checkOut) + " \u00b7 " + fdt(at)) + "</b><small>" + esc(T.dblAdd) + "</small></div>";
+    }
+    track.addEventListener("mousemove", function (e) {
+        if (!root.isConnected) { pop.remove(); return; }
+        var idle = !drag && !(pan && pan.moved), t = idle && e.target.closest("[data-tip]");
+        var addable = idle && !!D.can_add && inRow(e) && !e.target.closest(".prx-h, .prx-bar"), at = addable ? timeAt(e.clientX) : 0;
+        if (addable && (at < lo || at > hi)) addable = false;  // the hours of the days either side are theirs
+        if (!t && !addable) { hideTip(); return; }
+        var key = (t ? t.dataset.tip : "") + (addable ? "+" + at : "");
+        if (key !== popSpec) { popSpec = key; pop.innerHTML = (t ? tipFor(t.dataset.tip) : "") + (addable ? addTip(at) : ""); }
+        if (!pop.innerHTML) { hideTip(); return; }
+        pop.style.display = "block";
+        var w = pop.offsetWidth, h = pop.offsetHeight, x = Math.min(Math.max(8, e.clientX - w / 2), window.innerWidth - w - 8), y = e.clientY - h - 16;
+        pop.style.left = x + "px"; pop.style.top = (y < 8 ? e.clientY + 20 : y) + "px";
+    });
+    track.addEventListener("mouseleave", hideTip);
+    track.addEventListener("pointerdown", function (e) {  // the add card stays while the row is tapped, so the second tap of a double-click still sees it
+        if (!(D.can_add && inRow(e) && !e.target.closest(".prx-h, .prx-bar"))) hideTip();
+    });
+
+    // How far a punch (or a pair) can move before it would touch the next punch: neighbours keep a second between them.
+    function room(t, own) {
+        var min = lo, max = hi;
+        live().forEach(function (i) {
+            if (own.indexOf(i) >= 0) return;
+            if (i.t < t) min = Math.max(min, i.t + 1000); else max = Math.min(max, i.t - 1000);
+        });
+        return {min: min, max: max};
+    }
+    function free(t, skip, back) {
+        var taken = function (x) { return live().some(function (i) { return i !== skip && i.t === x; }); };
+        while (taken(t)) t += back ? -1000 : 1000;
+        return t;
+    }
+    function addAt(t, code, back) {
+        remember(); t = free(t, null, back);
+        var prev = live().filter(function (i) { return i.t <= t; }).sort(function (a, b) { return b.t - a.t; })[0];
+        var p = {key: "n" + (++seq), id: null, code: code === undefined ? (prev ? 1 - prev.code : 0) : code, t: t, o: {code: 0, t: 0}, del: false, isNew: true, source: "", device: "", added: true, canRemove: true};
+        items.push(p); sel = p.key; fit(true, true); render();
+    }
+
+    // ---- inspector / list / footer actions -------------------------------------------------
+    root.addEventListener("click", function (e) {
+        var pick = e.target.closest("[data-pick]");
+        if (pick) { sel = pick.dataset.pick; render(); return; }
+        var b = e.target.closest("[data-act]");
+        if (!b) return;
+        var p = sel && get(sel); if (!p) return;
+        var act = b.dataset.act;
+        if (act !== "fix") remember();  // "fix" adds a punch, which remembers for itself
+        if (act === "code") p.code = +b.dataset.code;
+        else if (act === "del") p.del = true;
+        else if (act === "drop") { items.splice(items.indexOf(p), 1); sel = null; }
+        else if (act === "undo") { p.del = false; p.move = ""; }
+        else if (act === "joinprev") { p.del = true; p.move = J.before.day; }
+        else if (act === "joinnext") {
+            var at = parse(J.after.time);
+            items.push({key: "j" + J.after.punch, id: J.after.punch, code: 1, t: at, o: {code: 1, t: at}, del: false, isNew: false, joined: J.after.day,
+                        joinAt: p.t, source: "", device: "", added: false, canRemove: false, day: "", move: ""});
+            sel = "j" + J.after.punch;
+        }
+        else if (act === "unjoin") { items.splice(items.indexOf(p), 1); sel = null; }
+        else if (act === "revert") { p.code = p.o.code; p.t = p.o.t; }
+        else if (act === "fix") { if (p.code === 0) addAt(p.t + 1000, 1); else addAt(p.t - 1000, 0, true); return; }
+        fit(true, true); render();
+    });
+    root.addEventListener("change", function (e) {
+        if (e.target.id !== "prx-time") return;
+        var p = sel && get(sel); if (!p || !e.target.value) return;
+        var v = e.target.value; if (v.length === 16) v += ":00";
+        remember(); p.t = free(parse(v), p); fit(true, true); render();
+    });
+    document.addEventListener("keydown", function nav(e) {
+        if (!document.getElementById("prx")) { document.removeEventListener("keydown", nav); return; }
+        var p = sel && get(sel);
+        if (!p || p.del || p.joined || e.altKey || e.target.tagName === "INPUT") return;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+            var nowMs = Date.now(); if (nowMs - (nav.last || 0) > 700) remember(); nav.last = nowMs;  // a run of nudges is one step back
+            var r = room(p.t, [p]), to = p.t + (e.key === "ArrowLeft" ? -1 : 1) * unit() * (e.shiftKey ? 10 : 1);
+            p.t = Math.min(Math.max(to, r.min), r.max); fit(true, true); render(); e.preventDefault();
+        }
+        else if ((e.key === "Delete" || e.key === "Backspace") && p.canRemove) { remember(); e.preventDefault(); if (p.isNew) { items.splice(items.indexOf(p), 1); sel = null; } else p.del = true; render(); }
+    });
+    var addBtn = document.getElementById("prx-add");
+    if (addBtn) addBtn.addEventListener("click", function () {
+        var L = analyze().L, last = L[L.length - 1];
+        addAt(last ? last.t + 1000 : parse(viewDay + "T09:00:00"));
+    });
+    document.addEventListener("keydown", function hist(e) {
+        if (!document.getElementById("prx")) { document.removeEventListener("keydown", hist); return; }
+        if (!(e.ctrlKey || e.metaKey) || e.altKey || e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+        var k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey) { undo(); e.preventDefault(); }
+        else if ((k === "z" && e.shiftKey) || k === "y") { redo(); e.preventDefault(); }
+    });
+    document.getElementById("prx-undo").addEventListener("click", undo);
+    document.getElementById("prx-redo").addEventListener("click", redo);
+    document.getElementById("prx-reset").addEventListener("click", function () {
+        remember(); items = items.filter(function (i) { return !i.isNew && !i.joined; });
+        items.forEach(function (i) { i.del = false; i.move = ""; i.code = i.o.code; i.t = i.o.t; });
+        fit(true, true); render();
+    });
+    // one styled dialog for every question the editor asks; a textarea shows when it has a label
+    function ask(o) {
+        return Swal.fire({title: o.title, text: o.text || undefined, input: o.label ? "textarea" : undefined, inputLabel: o.label, inputValue: o.value || "",
+            showCancelButton: true, buttonsStyling: false, reverseButtons: true, focusConfirm: !o.label,
+            customClass: {popup: "prx-swal", confirmButton: "oh-btn oh-btn--secondary oh-btn--shadow", cancelButton: "oh-btn oh-btn--light"},
+            confirmButtonText: o.confirm, cancelButtonText: o.cancelText || T.cancel,
+            inputValidator: o.required ? function (v) { return v && v.trim() ? null : o.required; } : undefined});
+    }
+    function buildOps() {
+        var ops = [];
+        items.forEach(function (i) {
+            if (i.joined) ops.push({op: "assign", id: i.id, day: i.joined});
+            else if (i.isNew) { if (!i.del) ops.push({op: "add", code: i.code, time: iso(i.t)}); }
+            else if (i.del) ops.push(i.move ? {op: "assign", id: i.id, day: i.move} : {op: "delete", id: i.id});
+            else if (edited(i)) ops.push({op: "update", id: i.id, code: i.code, time: iso(i.t)});
+        });
+        return ops;
+    }
+    function opOrder(a, b) { return JSON.stringify(a) < JSON.stringify(b) ? -1 : 1; }
+    // multi-date: what this day holds now, kept for the days that follow
+    function keepDay() {
+        if (!M) return;
+        var ops = buildOps();
+        if (D.preview && JSON.stringify(ops.slice().sort(opOrder)) === JSON.stringify(JSON.parse(D.preview).sort(opOrder))) ops = [];  // still what the other day gives it, so it follows that day
+        if (ops.length) M.days[viewDay] = {ops: ops, all: document.getElementById("prx-all").checked, at: Date.now()};
+        else delete M.days[viewDay];
+    }
+    function save(then) {
+        var ops = buildOps();
+        var csrf = root.querySelector("input[name=csrfmiddlewaretoken]").value;
+        var send = function (values) {
+            document.getElementById("prx-save").disabled = true;
+            values.csrfmiddlewaretoken = csrf;
+            htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML", values: values});
+        };
+        if (D.mode === "review") {
+            ask({title: T.approveTitle, text: T.approveText, label: T.noteOpt, confirm: T.approve}).then(function (r) {
+                if (r.isConfirmed) send({action: "approve", ops: JSON.stringify(ops), note: r.value || ""});
+            });
+            return;
+        }
+        if (M) {
+            keepDay();
+            if (!Object.keys(M.days).length) return;
+            ask({title: T.reasonTitle, label: T.reasonLabel, required: T.reasonNeeded, confirm: T.send}).then(function (r) {
+                if (r.isConfirmed) send({action: "submit", days: JSON.stringify(M.days), span: JSON.stringify(D.multi.days), reason: r.value, override: M.over ? "1" : ""});
+            });
+            return;
+        }
+        if (!ops.length) return;
+        if (D.locked && !D.mode) {  // a locked day: the edits go to a manager as a fix request
+            ask({title: T.reasonTitle, label: T.reasonLabel, required: T.reasonNeeded, confirm: T.send}).then(function (r) {
+                if (!r.isConfirmed) return;
+                document.getElementById("prx-save").disabled = true;
+                htmx.ajax("POST", D.fix_url, {target: "#genericModalBody", swap: "innerHTML", values: {action: "submit", ops: JSON.stringify(ops), reason: r.value, day: D.day, csrfmiddlewaretoken: csrf}});
+            });
+            return;
+        }
+        if (D.mode === "request") {
+            var upd = !!D.fix;
+            ask({title: upd ? T.updateTitle : T.reasonTitle, label: T.reasonLabel, value: upd ? D.fix.reason : "", required: T.reasonNeeded, confirm: upd ? T.update : T.send}).then(function (r) {
+                if (!r.isConfirmed) return;
+                send(upd ? {action: "update", ops: JSON.stringify(ops), reason: r.value} : {action: "submit", ops: JSON.stringify(ops), reason: r.value, day: D.day});
+            });
+            return;
+        }
+        document.getElementById("prx-save").disabled = true;
+        if (then) document.body.addEventListener("htmx:afterSettle", function once(e) {
+            if (((e.detail && e.detail.target) || e.target).id !== "genericModalBody") return;
+            document.body.removeEventListener("htmx:afterSettle", once);
+            var saved = document.getElementById("pr-data");
+            if (saved) then(JSON.parse(saved.textContent));
+        });
+        htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML",
+            values: {action: "batch", ops: JSON.stringify(ops), focus: D.focus,
+                     csrfmiddlewaretoken: root.querySelector("input[name=csrfmiddlewaretoken]").value}});
+    }
+    document.getElementById("prx-save").addEventListener("click", function () { save(); });
+    function answer(values) {
+        values.csrfmiddlewaretoken = root.querySelector("input[name=csrfmiddlewaretoken]").value;
+        htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML", values: values});
+    }
+    var rejectBtn = document.getElementById("prx-reject");
+    if (rejectBtn) rejectBtn.addEventListener("click", function () {
+        ask({title: T.rejectTitle, label: T.rejectLabel, required: T.noteNeeded, confirm: T.reject}).then(function (r) { if (r.isConfirmed) answer({action: "reject", note: r.value}); });
+    });
+    var cancelBtn = document.getElementById("prx-cancelreq");
+    if (cancelBtn) cancelBtn.addEventListener("click", function () {
+        ask({title: T.cancelTitle, text: T.cancelText, confirm: T.cancelReq, cancelText: T.keep}).then(function (r) { if (r.isConfirmed) answer({action: "cancel"}); });
+    });
+
+    var validateBtn = document.getElementById("prx-validate");
+    if (validateBtn) validateBtn.addEventListener("click", function () {
+        var dirty = dirtyCount() > 0;
+        Swal.fire({title: T.sure, text: dirty ? T.askSave : T.ask, icon: "question", showCancelButton: true, confirmButtonColor: "#008000",
+                   cancelButtonColor: "#6c757d", confirmButtonText: T.confirm, cancelButtonText: T.cancel}).then(function (r) {
+            if (!r.isConfirmed) return;
+            var validate = function () { $("#genericModal").removeClass("oh-modal--show"); htmx.ajax("GET", D.validate, {swap: "none"}); };
+            if (!dirty) { validate(); return; }
+            // saved first; validated only when what was saved pairs cleanly, else the editor stays open on the result
+            save(function (now) { if (!now.problems && !now.open) validate(); });
+        });
+    });
+
+    // ---- day ribbon: jump to an earlier or later day, a week at a time, keeping the editor open -------
+    // the strip scrolls: days are added at either end as it nears them, so nothing is swapped out from under the cursor
+    var S = window.__prxSlide && window.__prxSlide.key === D.ribbon_url ? window.__prxSlide : null;
+    window.__prxSlide = null;
+    var R = {days: D.ribbon.days.slice(), older: D.ribbon.older, newer: D.ribbon.newer}, WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    var rbBusy = false, rbStep = 46 * 7, rbDays = null;
+    if (S) {
+        // the strip the last day had, brought up to date with what this one says, so it keeps its place and glides to the new day
+        var seen = {}, merged = S.days.map(function (d) { return Object.assign({}, d); });
+        merged.forEach(function (d, i) { seen[d.date] = i; });
+        R.days.forEach(function (d) { if (d.date in seen) merged[seen[d.date]] = d; else merged.push(d); });
+        merged.sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+        merged.forEach(function (d) { d.current = d.date === viewDay; });
+        R = {days: merged, older: merged[0].date === S.days[0].date ? S.older : R.older, newer: merged[merged.length - 1].date === S.days[S.days.length - 1].date ? S.newer : R.newer};
+    }
+    function renderRibbon() {
+        var box = document.getElementById("prx-ribbon");
+        if (!box || !R) return;
+        box.innerHTML = '<button type="button" class="prx-rb-nav" data-rb="-1" title="' + esc(T.earlier) + '"><ion-icon name="chevron-back-outline"></ion-icon></button><div class="prx-rb-days" id="prx-rb-days"></div><button type="button" class="prx-rb-nav" data-rb="1" title="' + esc(T.later) + '"><ion-icon name="chevron-forward-outline"></ion-icon></button>';
+        rbDays = document.getElementById("prx-rb-days");
+        drawDays();
+        var cur = rbDays.querySelector(".cur"), here = cur ? cur.offsetLeft - (rbDays.clientWidth - cur.offsetWidth) / 2 : 0, old = S && S.anchor && rbDays.querySelector('[data-date="' + S.anchor.date + '"]');
+        if (old) {
+            rbDays.scrollLeft = old.offsetLeft - S.anchor.at;
+            requestAnimationFrame(function () { rbDays.scrollTo({left: here, behavior: "smooth"}); });
+        } else if (cur) rbDays.scrollLeft = here;
+        rbDays.addEventListener("scroll", edges);
+        rbDays.addEventListener("wheel", function (e) {
+            if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+            rbDays.scrollLeft += e.deltaY; e.preventDefault();
+        }, {passive: false});
+        edges();
+    }
+    function drawDays() {
+        var h = "", keep = null;
+        // the chip at the left edge keeps its place when days are added before it
+        if (rbDays.firstChild) [].some.call(rbDays.children, function (c) { if (c.offsetLeft + c.offsetWidth > rbDays.scrollLeft) { keep = {date: c.dataset.date, at: c.offsetLeft - rbDays.scrollLeft}; return true; } });
+        R.days.forEach(function (d, i) {
+            var t = parse(d.date + "T00:00:00"), dt = new Date(t), first = i === 0 || dt.getUTCDate() === 1;
+            var tip = dayTag(t) + " " + dt.getUTCFullYear() + " \u00b7 " + STATES[d.state] + (d.worked ? " \u00b7 " + T.workedWord + " " + d.worked : "") + (d.punches ? " \u00b7 " + d.punches + " " + T.punchesWord : "");
+            var go = d.url && !d.current;
+            h += '<button type="button" data-date="' + d.date + '" class="prx-day-chip' + (d.current ? " cur" : "") + (!d.url && !d.current ? " off" : "") + '" data-state="' + d.state + '"' + (go ? ' data-go="' + esc(d.url) + '"' : "") + ' title="' + esc(tip) + '"><small' + (first ? ' class="mo"' : "") + ">" + (first ? MONTHS[dt.getUTCMonth()] : WD[dt.getUTCDay()]) + "</small><b>" + dt.getUTCDate() + "</b><i></i></button>";
+        });
+        rbDays.innerHTML = h;
+        var anchor = keep && rbDays.querySelector('[data-date="' + keep.date + '"]');
+        if (anchor) rbDays.scrollLeft = anchor.offsetLeft - keep.at;
+    }
+    function more(dir) {
+        if (rbBusy || !(dir < 0 ? R.older : R.newer)) return;
+        rbBusy = true;
+        var edge = R.days[dir < 0 ? 0 : R.days.length - 1].date, end = new Date(parse(edge + "T00:00:00") + (dir < 0 ? -1 : 14) * 86400000);
+        fetch(D.ribbon_url + "?end=" + iso(end.getTime()).slice(0, 10) + "&current=" + viewDay, {headers: {"X-Requested-With": "XMLHttpRequest"}})
+            .then(function (r) { return r.ok ? r.json() : null; }).then(function (data) {
+                rbBusy = false;
+                if (!data) { if (dir < 0) R.older = false; else R.newer = false; return; }
+                var have = {}; R.days.forEach(function (d) { have[d.date] = 1; });
+                var fresh = data.days.filter(function (d) { return !have[d.date] && (dir < 0 ? d.date < edge : d.date > edge); });
+                R.days = dir < 0 ? fresh.concat(R.days) : R.days.concat(fresh);
+                if (dir < 0) R.older = data.older; else R.newer = data.newer;
+                if (!fresh.length) { if (dir < 0) R.older = false; else R.newer = false; }
+                drawDays(); edges();
+            }, function () { rbBusy = false; });
+    }
+    function edges() {
+        // loads the next stretch when the strip is within a few days of an end, and greys an arrow with nothing beyond it
+        var left = rbDays.scrollLeft, right = rbDays.scrollWidth - rbDays.clientWidth - left, prev = document.querySelector('[data-rb="-1"]'), next = document.querySelector('[data-rb="1"]');
+        if (left < 120) more(-1);
+        if (right < 120) more(1);
+        if (prev) prev.disabled = left < 2 && !R.older;
+        if (next) next.disabled = right < 2 && !R.newer;
+    }
+    // the next day is put in the modal in one step: no loader, no second paint, scripts run as they would from htmx
+    function swapDay(url) {
+        var body = document.getElementById("genericModalBody");
+        fetch(url, {headers: {"X-Requested-With": "XMLHttpRequest"}}).then(function (r) { return r.ok ? r.text() : Promise.reject(); }).then(function (html) {
+            var tpl = document.createElement("template"); tpl.innerHTML = html;
+            [].forEach.call(tpl.content.querySelectorAll("script"), function (old) {
+                var sc = document.createElement("script"); [].forEach.call(old.attributes, function (a) { sc.setAttribute(a.name, a.value); });  // keeps the JSON data block as data
+                sc.textContent = old.textContent; old.replaceWith(sc);
+            });
+            pop.remove(); body.replaceChildren(tpl.content);
+            if (window.htmx) htmx.process(body);
+        }, function () { htmx.ajax("GET", url, {target: "#genericModalBody", swap: "innerHTML"}); });
+    }
+    function openDay(url, dir, cancel, slid, view) {
+        var tgt = R.days.filter(function (d) { return d.url === url; })[0];
+        dir = dir || (tgt && tgt.date > viewDay ? 1 : -1);
+        var go = function () {
+            if (tgt) markDay(tgt.date);
+            var here = R.days.filter(function (d) { return d.current; })[0];
+            if (here && here.url) peeked[here.url] = Promise.resolve(D);  // the day left behind is the next editor's neighbour
+            var at = null;
+            [].some.call(rbDays.children, function (c) { if (c.offsetLeft + c.offsetWidth > rbDays.scrollLeft) { at = {date: c.dataset.date, at: c.offsetLeft - rbDays.scrollLeft}; return true; } });
+            // the next editor takes over this strip and the direction of travel, so the slide carries on across the reload
+            window.__prxSlide = {dir: dir, seamless: !!slid, key: D.ribbon_url, days: R.days, older: R.older, newer: R.newer, anchor: at, view: view || null, peeked: peeked};
+            if (!slid && track.animate) track.animate([{transform: "none", opacity: 1}, {transform: "translateX(" + (-dir * 70) + "px)", opacity: 0}], {duration: 160, fill: "forwards"});
+            swapDay(url);
+        };
+        if (M) { keepDay(); go(); return; }
+        if (!dirtyCount()) { go(); return; }
+        Swal.fire({title: T.discardTitle, text: T.discardText, icon: "warning", showCancelButton: true, confirmButtonColor: "#d92d20", cancelButtonColor: "#6c757d",
+                   confirmButtonText: T.discard2, cancelButtonText: T.stay}).then(function (r) { if (r.isConfirmed) go(); else { markDay(viewDay); if (cancel) cancel(); } });
+    }
+    function glide(dir) { rbDays.scrollBy({left: dir * rbStep, behavior: "smooth"}); }
+    // the day the view is heading to takes the active colour as soon as the view crosses into it, and the strip eases over to it
+    var shownDay = viewDay;
+    function markDay(date) {
+        if (!rbDays || date === shownDay) return;
+        var chip = rbDays.querySelector('[data-date="' + date + '"]');
+        if (!chip) return;
+        shownDay = date;
+        [].forEach.call(rbDays.querySelectorAll(".prx-day-chip.cur"), function (c) { c.classList.remove("cur"); });
+        chip.classList.add("cur");
+        rbDays.scrollTo({left: chip.offsetLeft - (rbDays.clientWidth - chip.offsetWidth) / 2, behavior: "smooth"});
+    }
+    function dayAt(centre) { var n = centre < lo ? calDay(-1) : centre > hi ? calDay(1) : null; return n && n.url ? n.date : viewDay; }
+    var ribbonBox = document.getElementById("prx-ribbon");
+    if (ribbonBox) ribbonBox.addEventListener("click", function (e) {
+        var go = e.target.closest("[data-go]"), pg = e.target.closest("[data-rb]");
+        if (go) openDay(go.dataset.go);
+        else if (pg && !pg.disabled) glide(+pg.dataset.rb);
+    });
+    document.addEventListener("keydown", function step(e) {
+        if (!document.getElementById("prx")) { document.removeEventListener("keydown", step); return; }
+        if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight") || !R) return;
+        var at = R.days.findIndex(function (d) { return d.current; }), dir = e.key === "ArrowLeft" ? -1 : 1, i = at;
+        do { i += dir; } while (i >= 0 && i < R.days.length && !R.days[i].url);
+        if (i >= 0 && i < R.days.length) { openDay(R.days[i].url); e.preventDefault(); }
+        else glide(dir);
+    });
+    renderRibbon(); shiftLine();
+    var overBox = document.getElementById("prx-over");
+    if (overBox && M) {
+        overBox.checked = !!M.over;
+        overBox.addEventListener("change", function () {
+            keepDay(); M.over = overBox.checked;
+            var here = R.days.filter(function (d) { return d.current; })[0];
+            if (here && here.url && !M.days[viewDay]) swapDay(here.url);  // a day showing a copy is redrawn with or without the replacement
+        });
+    }
+
+    var A0 = analyze();
+    var start = items.filter(function (i) { return i.id === D.focus; })[0] || A0.L.filter(function (p) { return A0.st[p.key] !== "paired"; })[0] || items[0];
+    sel = start ? start.key : null;
+    if (S && S.view) { zoom.span = S.view.span; zoom.c = S.view.c; zoom.moved = true; }  // a slide from the day before or after keeps the stretch of the clock on screen
+    fit(true); zoomUi();
+    render();
+    loadPack(calDay(-1)); loadPack(calDay(1));
+    // sliding in from the next day: what was faded beside the track comes up to full strength, and what was in full strength fades back
+    if (S && S.seamless && track.animate) Promise.all([dayData(calDay(-1)), dayData(calDay(1))]).then(function () {
+        var q = function (sel, from) {
+            [].forEach.call(track.querySelectorAll(sel), function (el) {
+                var to = getComputedStyle(el).opacity;
+                el.animate([{opacity: from}, {opacity: to}], {duration: 520, easing: "cubic-bezier(.22,.8,.3,1)"});
+            });
+        };
+        q(".prx-h, .prx-bar, .prx-lab:not(.gl), .prx-tick, .prx-openline", 0.3);
+        q(".prx-gh, .prx-gb, .prx-lab.gl", 1);
+    });
+    if (S && S.dir && !S.seamless && track.animate) track.animate([{transform: "translateX(" + S.dir * Math.min(140, track.clientWidth * 0.3) + "px)", opacity: 0}, {transform: "none", opacity: 1}], {duration: 300, easing: "cubic-bezier(.2,.8,.2,1)"});
+})();
+</script>
+{% if changed %}
+    <script>
+        $('#reloadMessagesButton').click();
+        $('.reload-record').click();
+    </script>
+{% endif %}

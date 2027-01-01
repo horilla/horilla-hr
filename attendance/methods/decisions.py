@@ -21,6 +21,10 @@ STILL_WAITING = _(
 )
 ALREADY_VALIDATED = _("This attendance is already validated.")
 ALREADY_APPROVED = _("This overtime is already approved.")
+STILL_OPEN = _("Check-Out Is Missing, Validate The Attendance After It Is Paired.")
+CONFLICT = _(
+    "This Attendance Has Conflicting Punches, Resolve Them Before Validating."
+)
 OWN_ACCOUNT = _("You cannot change your own hour account.")
 OWN_DAY = _("You cannot decide on the status or the hours of your own days.")
 DATE_TAKEN = _("Attendance for this employee on the current date already exists.")
@@ -131,6 +135,7 @@ def approve_request(user, attendance):
         rows.filter(pk=attendance.pk).update(**values)
         attendance = rows.get(pk=attendance.pk)
     attendance.attendance_validated = True
+    attendance.punch_locked = True  # a new punch does not change it any more
     attendance.is_validate_request_approved = True
     attendance.is_validate_request = False
     attendance.request_description = None
@@ -197,6 +202,10 @@ def validate(user, attendance):
         raise Refused(STILL_WAITING)
     if attendance.attendance_validated:
         raise Refused(ALREADY_VALIDATED)
+    if attendance.attendance_clock_out is None:
+        raise Refused(STILL_OPEN)
+    if attendance.punch_problems():
+        raise Refused(CONFLICT)
     _second_person(
         user,
         attendance,
@@ -204,6 +213,7 @@ def validate(user, attendance):
         _("You cannot validate your own attendance."),
     )
     attendance.attendance_validated = True
+    attendance.punch_locked = True
     # The hours of the activities, so that the hour account shows the time really worked.
     if attendance.attendance_worked_hour in (None, "", "00:00"):
         at_work_seconds = attendance.get_at_work_from_activities()

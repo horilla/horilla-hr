@@ -519,13 +519,15 @@ def _generate_one(
     # the period for everybody after them.
     payslip = None
     for contract, start_date, end_date in slices:
-        if len(slices) == 1:
-            # One contract: the batch's own attendance summary, as it always was. A joiner's or
-            # leaver's days outside the contract are unpaid days in it.
+        if len(slices) == 1 and start_date <= batch.period_start:
+            # One contract from the first day: the batch's own attendance summary, as it always was.
+            # A leaver's days after the contract are unpaid days in it.
             slice_summary, prorate = summary or {}, False
         else:
-            # Several: each contract's days are summarised on their own, and its wage is cut to
-            # them, because the whole period's summary would charge one contract for the other's days.
+            # Several contracts, or one that starts after the period does (a joiner): each one's days
+            # are summarised on their own and its wage is cut to them. The whole period's summary
+            # would charge one contract for the other's days, and it no longer counts the days before
+            # the employee joined as unpaid, so the wage has to be cut here.
             slice_summary, prorate = (
                 _slice_summary(employee, start_date, end_date),
                 True,

@@ -59,6 +59,7 @@ from base.methods import (
     filtersubordinatesemployeemodel,
     get_working_days,
     has_export_access,
+    joining_date,
     paginator_qry,
     resolve_days,
 )
@@ -1066,6 +1067,13 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         _emp_closed = _emp_holidays | _emp_off
         _resolutions = resolutions_per_emp.get(emp.pk, {})
         _daily_hrs = daily_manual_map.get(emp.pk, {})  # per-day manual overrides
+        # Nothing before the day the employee joined is counted: not as absent, not as a working day.
+        _joined = joining_date(emp)
+        _dates = (
+            [x for x in all_dates_in_range if x >= _joined]
+            if _joined and _joined > from_date
+            else all_dates_in_range
+        )
 
         present = paid_leave = unpaid_leave = week_off = holiday_c = absent = 0.0
         # Parts of ``absent`` (hours short of the shift, missing punches), and the days or halves
@@ -1075,7 +1083,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
         reg_holiday = reg_week_off = 0.0
         hours_second = 0
 
-        for d in all_dates_in_range:
+        for d in _dates:
             res = _resolutions.get(d)
 
             # Direct HR override — use as-is
@@ -1335,7 +1343,7 @@ def build_monthly_summary(from_date, to_date, employee_qs):
                 "short_hours": short_hours,
                 "missing_punches": missing_punches,
                 "upcoming_days": upcoming_days,
-                "total_working": len(all_dates_in_range) - len(_emp_closed),
+                "total_working": len(_dates) - len(_emp_closed.intersection(_dates)),
                 "week_off": int(week_off),
                 "holiday": int(holiday_c),
                 "regularised_holiday": int(reg_holiday),
@@ -2850,6 +2858,8 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
     from attendance.models import AttendanceConflictResolution, GraceTime
     from leave.models import LeaveRequest
 
+    joined = joining_date(emp)
+
     # -- Grace time -----------------------------------------------------------
     grace_secs = 0
     default_grace = shared(
@@ -3089,7 +3099,14 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                 "half": "half_present",
                 "short": "short",
                 "mo": "absent",
-            }[day_type(judged, required, grace_secs, clock_out)]
+            }[
+                day_type(
+                    judged,
+                    required,
+                    grace_secs,
+                    clock_out or d == datetime.date.today(),
+                )
+            ]  # today with the check-in still open is a day in progress, short so far, not a missing punch
 
             detail = ""
             if clock_in:
@@ -3238,7 +3255,11 @@ def _build_calendar_context(emp, from_date, to_date, show_future_leave=False):
                             or d in week_off_dates
                         )
                     )
-                    if d < from_date or (d > to_date and not future_leave):
+                    if (
+                        d < from_date
+                        or (joined and d < joined)
+                        or (d > to_date and not future_leave)
+                    ):
                         cells.append(
                             {
                                 "day": n,
