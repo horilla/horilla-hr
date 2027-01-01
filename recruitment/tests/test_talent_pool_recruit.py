@@ -8,12 +8,7 @@ from django.urls import reverse
 
 from base.models import Department, JobPosition
 from employee.models import Employee
-from recruitment.models import (
-    Candidate,
-    Recruitment,
-    SkillZone,
-    SkillZoneCandidate,
-)
+from recruitment.models import Candidate, Recruitment, SkillZone, SkillZoneCandidate
 
 
 class TalentPoolRecruitTest(TestCase):

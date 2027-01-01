@@ -15,7 +15,7 @@ from django.utils.html import escape
 from django.utils.translation import gettext as __
 from django.utils.translation import gettext_lazy as _
 from django.utils.translation import gettext_noop
-from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from base.mail_text import render_mail_text
 from base.methods import parse_id_list

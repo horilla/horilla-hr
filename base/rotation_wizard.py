@@ -296,7 +296,9 @@ class RotationWizardForm(forms.Form):
         name = (cleaned.get("name") or "").strip()
         if saved is None and name and self.revise is None:
             # Older versions saved a copy on every edit: the newest copy is the one in use.
-            saved = RotatingShift.objects.filter(name__iexact=name).order_by("-pk").first()
+            saved = (
+                RotatingShift.objects.filter(name__iexact=name).order_by("-pk").first()
+            )
         if saved is not None and self.revise is None:
             cleaned["saved_rotation"] = saved
             cleaned["name"] = saved.name
@@ -579,7 +581,9 @@ class RotationWizardForm(forms.Form):
             shift1_id=cycle[0],
             shift2_id=cycle[1] if len(cycle) > 1 else None,
             additional_data=(
-                {"additional_shifts": [str(value) for value in cycle[2:]]} if cycle[2:] else {}
+                {"additional_shifts": [str(value) for value in cycle[2:]]}
+                if cycle[2:]
+                else {}
             ),
             rule=cleaned["rule"],
         )
@@ -624,10 +628,9 @@ class RotationWizardForm(forms.Form):
         if not taken.exists():
             return
         old = self.revise.rotating_shift_id
-        if (
-            self._may_rename(old)
-            and list(taken.values_list("pk", flat=True)) == [old.pk]
-        ):
+        if self._may_rename(old) and list(taken.values_list("pk", flat=True)) == [
+            old.pk
+        ]:
             until = self.cleaned_data["start_date"] - timedelta(days=1)
             old.name = _unique_name(
                 _("%(name)s (Until %(date)s)")
@@ -653,7 +656,11 @@ class RotationWizardForm(forms.Form):
             return
         if not self._may_rename(rotating):
             return
-        if RotatingShift.objects.filter(name__iexact=wanted).exclude(pk=rotating.pk).exists():
+        if (
+            RotatingShift.objects.filter(name__iexact=wanted)
+            .exclude(pk=rotating.pk)
+            .exists()
+        ):
             return
         rotating.name = wanted
         rotating.save(update_fields=["name"])
@@ -670,7 +677,9 @@ class RotationWizardForm(forms.Form):
         Returns:
             bool.
         """
-        allowed = self.user is not None and self.user.has_perm("base.change_rotatingshift")
+        allowed = self.user is not None and self.user.has_perm(
+            "base.change_rotatingshift"
+        )
         return allowed and self._only_this_rotation(rotating)
 
     def _only_this_rotation(self, rotating):
@@ -738,7 +747,9 @@ class RotationWizardForm(forms.Form):
             if self.revise is not None:
                 self._name_edited_rotation(rotating)
             rotating.save()
-        elif self.revise is not None and rotating.pk == self.revise.rotating_shift_id_id:
+        elif (
+            self.revise is not None and rotating.pk == self.revise.rotating_shift_id_id
+        ):
             self._rename_kept_rotation(rotating)
         for old in self.moves:
             old.is_active = False

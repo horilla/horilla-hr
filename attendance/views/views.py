@@ -159,7 +159,6 @@ from horilla.decorators import (
 from horilla.write_rules import own_write_rule
 from notifications.signals import notify
 
-
 # A longer day waits for a person when no auto validate rule says otherwise: a check out may have been forgotten.
 NO_RULE_MAXIMUM = "09:00"
 

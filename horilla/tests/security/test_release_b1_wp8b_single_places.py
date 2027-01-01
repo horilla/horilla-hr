@@ -10,8 +10,8 @@ from django.contrib.auth.models import Permission
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.urls import reverse
 
-from horilla.tests.security.base import SecurityProofCase
 from horilla.testkit.factories import make_candidate, make_recruitment, make_stage
+from horilla.tests.security.base import SecurityProofCase
 
 TODAY = datetime.date.today()
 

@@ -14,14 +14,11 @@ if apps.is_installed("pms"):
     from pms.filters import EmployeeObjectiveFilter, FeedbackFilter
     from pms.models import EmployeeKeyResult, EmployeeObjective, Feedback, Objective
     from pms.views import objective_filter_pagination
+    from report.data_permissions import explorer_data_required, explorer_page_required
     from report.dynamic_filter_utils import (
         RELATIVE_DATE_OPERATORS,
         parse_multi_value,
         resolve_relative_date_range,
-    )
-    from report.data_permissions import (
-        explorer_data_required,
-        explorer_page_required,
     )
     from report.pivot_limits import pivot_json_with_meta
 

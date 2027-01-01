@@ -9,8 +9,8 @@ from django.utils.decorators import method_decorator
 from django.utils.encoding import iri_to_uri
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
-from django.views.generic import ListView
 from django.views.decorators.http import require_POST
+from django.views.generic import ListView
 from swapper import load_model
 
 from horilla.decorators import login_required

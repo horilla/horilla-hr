@@ -10,14 +10,11 @@ from base.models import Company
 from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla.decorators import login_required
+from report.data_permissions import explorer_data_required, explorer_page_required
 from report.dynamic_filter_utils import (
     RELATIVE_DATE_OPERATORS,
     parse_multi_value,
     resolve_relative_date_range,
-)
-from report.data_permissions import (
-    explorer_data_required,
-    explorer_page_required,
 )
 from report.pivot_limits import pivot_json_with_meta
 

@@ -41,7 +41,6 @@ from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
 
 from horilla.horilla_middlewares import set_selected_company
-
 from horilla_api.sessions import session_ended
 
 logger = logging.getLogger(__name__)

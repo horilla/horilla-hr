@@ -11,7 +11,6 @@ import json
 from django.contrib.auth.models import Permission
 from django.urls import reverse
 
-from horilla.tests.security.base import SecurityProofCase
 from horilla.testkit.factories import (
     make_available_leave,
     make_candidate,
@@ -22,6 +21,7 @@ from horilla.testkit.factories import (
     make_recruitment,
     make_resignation,
 )
+from horilla.tests.security.base import SecurityProofCase
 
 TODAY = datetime.date.today()
 ALL_TIME = "period_preset=all_time&employment_status=all"
