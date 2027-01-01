@@ -14,6 +14,7 @@
 >
     <div>
         <!-- Fetch -->
+        {% if perms.biometric.change_biometricdevices %}
         <a
             hx-post="{% url 'biometric-device-fetch-logs' device.id %}"
             data-toggle="oh-modal-toggle"
@@ -23,6 +24,7 @@
         >
             {% trans "Fetch" %}
         </a>
+        {% endif %}
 
         <!-- Schedule / Unschedule -->
         {% if device.is_scheduler %}

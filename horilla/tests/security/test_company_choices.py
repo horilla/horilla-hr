@@ -12,13 +12,19 @@ HTMX = {"HTTP_HX_REQUEST": "true"}
 
 class CompanyChoicesTests(SecurityProofCase):
     def setUp(self):
-        BiometricAttendance.objects.create(is_installed=True)
+        BiometricAttendance.objects.update_or_create(
+            company_id=None, defaults={"is_installed": True}
+        )
         self.ours = self.device("Our Door", self.company_a)
         self.theirs = self.device("Their Door", self.company_b)
         group = Group.objects.create(name="Device desk")
         group.permissions.set(
             Permission.objects.filter(
-                codename__in=["view_biometricdevices", "view_attendanceactivity"]
+                codename__in=[
+                    "view_biometricdevices",
+                    "change_biometricdevices",
+                    "view_attendanceactivity",
+                ]
             )
         )
         CompanyGroupAssignment.objects.create(

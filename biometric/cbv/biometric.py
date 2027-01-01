@@ -47,6 +47,8 @@ class BiometricNavBar(HorillaNavView):
                                 hx-target="#genericModalBody"
                                 hx-get="{reverse('biometric-device-add')}"
                                 """
+        if not self.request.user.has_perm("biometric.change_biometricdevices"):
+            return
         self.actions = [
             {
                 "action": _("Fetch Logs"),
@@ -71,6 +73,11 @@ class BiometricNavBar(HorillaNavView):
     # Modern slide-over filter panel (generic/horilla_nav.html's own
     # {% if modern_filter %} branch), same as the other list pages.
     modern_filter = True
+
+
+def fetch_accessibility(request, _device, _user_perms, *_args, **_kwargs) -> bool:
+    """Fetching writes punches, so seeing the devices is not enough."""
+    return request.user.has_perm("biometric.change_biometricdevices")
 
 
 @method_decorator(login_required, name="dispatch")
@@ -107,6 +114,7 @@ class BiometricCardView(HorillaCardView):
             },
             {
                 "action": _("Fetch Logs"),
+                "accessibility": "biometric.cbv.biometric.fetch_accessibility",
                 "attrs": """
                     hx-get="{get_fetch_range_url}"
                     class="oh-dropdown__link"

@@ -19,6 +19,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from attendance.methods.punch_pairing import pair_batch
+from attendance.methods.shift_window import group_end, local_naive
 from attendance.models import AttendanceActivity, PunchLog
 
 logger = logging.getLogger(__name__)
@@ -134,29 +135,44 @@ def keeps_device_punches(read):
     return wrapper
 
 
-def is_checked_in(employee, when, same_day=False):
+def is_checked_in(employee, when):
     """
     Whether a punch of the employee at ``when`` is a check out, for a device that does
     not say it. The punch before it decides, because the punches of a fetch are paired
-    only at its end. A second tap within a minute is the same punch again.
+    only at its end. A second tap within a minute is the same punch again, and so is one
+    that is read a second time. A check in whose shift window is over stays without its
+    check out: the next punch starts a new day, as it does for pairing.
     """
-    earlier = PunchLog.objects.entire().filter(
-        employee_id=employee, archived_at__isnull=True, punch_time__lt=when
+    held = (
+        PunchLog.with_archived.filter(employee_id=employee, punch_time=when)
+        .order_by("pk")
+        .first()
     )
-    activities = AttendanceActivity.objects.entire().filter(employee_id=employee)
-    if same_day:
-        day = timezone.localtime(when)
-        earlier = earlier.filter(
-            punch_time__gte=day.replace(hour=0, minute=0, second=0, microsecond=0)
-        )
-        activities = activities.filter(attendance_date=day.date())
-    last = earlier.order_by("-punch_time", "-pk").first()
+    if held is not None:
+        return held.punch_code == PunchLog.OUT
+    last = (
+        PunchLog.objects.entire()
+        .filter(employee_id=employee, archived_at__isnull=True, punch_time__lt=when)
+        .order_by("-punch_time", "-pk")
+        .first()
+    )
     if last is None:  # attendance from before there were punch logs
-        return activities.filter(clock_out=None).exists()
+        activity = (
+            AttendanceActivity.objects.entire()
+            .filter(employee_id=employee, clock_out=None)
+            .order_by("-attendance_date", "-pk")
+            .first()
+        )
+        if activity is None:
+            return False
+        if not activity.clock_in_date or not activity.clock_in:
+            return True
+        since = datetime.combine(activity.clock_in_date, activity.clock_in)
+        return local_naive(when) < group_end(employee, since)
     checked_in = last.punch_code == PunchLog.IN
     if when - last.punch_time <= timedelta(seconds=PunchLog.BOUNCE_SECONDS):
         return not checked_in
-    return checked_in
+    return checked_in and local_naive(when) < group_end(employee, last.punch_time)
 
 
 def save_punch(device, employee, when, check_in, record_id=""):

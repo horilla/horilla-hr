@@ -264,7 +264,7 @@ def biometric_devices_view(request):
 @login_required
 @install_required
 @hx_request_required
-@permission_required("biometric.view_biometricdevices")
+@permission_required("biometric.change_biometricdevices")
 @device_errors
 def biometric_device_fetch_range(request, device_id=None):
     """Import every punch of one device, or of the selected devices, from a start date on, optionally for chosen employees only."""
@@ -828,7 +828,7 @@ def _review_fetch(request, read):
 @require_http_methods(["POST"])
 @install_required
 @hx_request_required
-@permission_required("biometric.view_biometricdevices")
+@permission_required("biometric.change_biometricdevices")
 def biometric_device_fetch_confirm(request):
     """Keep the punches whose summary was just confirmed."""
     held = request.session.pop(PREVIEW_KEY, None)
@@ -852,7 +852,7 @@ def biometric_device_fetch_confirm(request):
 @require_http_methods(["POST"])
 @install_required
 @hx_request_required
-@permission_required("biometric.view_biometricdevices")
+@permission_required("biometric.change_biometricdevices")
 @device_errors
 def biometric_device_bulk_fetch_logs(request):
     script = ""
@@ -877,7 +877,7 @@ def biometric_device_bulk_fetch_logs(request):
 @require_http_methods(["POST"])
 @install_required
 @hx_request_required
-@permission_required("biometric.view_biometricdevices")
+@permission_required("biometric.change_biometricdevices")
 @device_errors
 def biometric_device_fetch_logs(request, device_id=None):
     """
@@ -2461,7 +2461,7 @@ def anviz_biometric_attendance_logs(device):
         elif device.device_direction == "out":
             check_in = False
         elif device.device_direction == "alternate":
-            check_in = not is_checked_in(employee, date_time_obj, same_day=True)
+            check_in = not is_checked_in(employee, date_time_obj)
         else:
             # The device says it: 0 and 128 are a check in
             check_in = punch_code in {0, 128}
