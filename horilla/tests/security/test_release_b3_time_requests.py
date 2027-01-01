@@ -436,7 +436,7 @@ class MinimumHourTests(RequestCase):
         fix = PunchFixRequest.objects.get(employee_id=self.report)
         self.client_as("manager_of_one").post(
             reverse("punch-fix-review", args=[fix.pk]),
-            {"action": "approve"},
+            {"action": "approve", "version": fix.version},
             **self.HTMX,
         )
         row = self.row(self.report)
