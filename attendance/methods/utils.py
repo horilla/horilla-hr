@@ -607,6 +607,8 @@ def validate_time_format(value):
     """
     this method is used to validate the format of duration like fields.
     """
+    if value is None:
+        raise ValidationError(_("Invalid format, it should be HH:MM format"))
     if value.count(":") == 2:
         # If the format is "H:MM:SS", check if it can be reduced to "HH:MM"
         # Django's DurationField internally converts it to a timedelta object, it becomes "0:00:00"
