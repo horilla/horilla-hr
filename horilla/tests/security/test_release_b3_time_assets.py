@@ -337,7 +337,7 @@ class AllocationTests(AssetCase):
                 asset = self.asset(f"Theirs {number}")
                 given = self.give(asset, self.report)
 
-                def move(persona, person):
+                def move(persona, person, asset=asset, given=given, change=change):
                     more = (asset,) if change == self.api_put else ()
                     change(persona, given, *more, person)
 

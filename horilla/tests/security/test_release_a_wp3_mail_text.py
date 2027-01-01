@@ -568,10 +568,11 @@ class OtherCallers(SecurityProofCase):
                 with mock.patch.object(
                     signals,
                     "EmailMessage",
-                    side_effect=lambda **kw: sent.append(kw) or mock.MagicMock(),
+                    side_effect=lambda sent=sent, **kw: sent.append(kw)
+                    or mock.MagicMock(),
                 ), mock.patch.object(signals, "threading"), mock.patch(
                     "base.methods.generate_pdf",
-                    side_effect=lambda html, *a, **kw: pages.append(html)
+                    side_effect=lambda html, *a, pages=pages, **kw: pages.append(html)
                     or HttpResponse(b"%PDF-1.4"),
                 ):
                     signals.send_mail(request, automation, leave)

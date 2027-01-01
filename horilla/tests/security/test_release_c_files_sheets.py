@@ -262,7 +262,7 @@ class EarlyCheckTests(SimpleTestCase):
                 self.refused(
                     changed(
                         small,
-                        lambda xml: xml.replace(
+                        lambda xml, number=number: xml.replace(
                             '<row r="2"', f'<row r="{number}"'
                         ).replace('r="A2"', ""),
                     ),
@@ -274,7 +274,10 @@ class EarlyCheckTests(SimpleTestCase):
         for reference in ("XFE2", "AAAA2", "A 2", "A", "2", "A0"):
             with self.subTest(reference=reference):
                 self.refused(
-                    changed(small, lambda xml: xml.replace("A2", reference)),
+                    changed(
+                        small,
+                        lambda xml, reference=reference: xml.replace("A2", reference),
+                    ),
                     text="could not be read",
                 )
 
@@ -633,7 +636,7 @@ class ComparisonTests(SimpleTestCase):
             for size in sizes:
                 compared += 1
                 passed = self.let_through(
-                    csv_text, lambda: upload(content, "a.csv"), *size
+                    csv_text, lambda content=content: upload(content, "a.csv"), *size
                 )
                 self.assertEqual(passed, [], content)
         self.assertGreater(compared, 3000)
@@ -673,7 +676,7 @@ class ComparisonTests(SimpleTestCase):
                 + "".join(row(prefix) for _ in range(draw.randint(1, 9)))
                 + f"</{prefix}sheetData></{prefix}worksheet>"
             )
-            content = changed(small, lambda _old: xml)
+            content = changed(small, lambda _old, xml=xml: xml)
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore")
@@ -691,7 +694,9 @@ class ComparisonTests(SimpleTestCase):
             if filled:
                 compared += 1
                 size = [max(numbers) for numbers in zip(*filled, strict=True)]
-                passed = self.let_through(sheet_content, lambda: upload(content), *size)
+                passed = self.let_through(
+                    sheet_content, lambda content=content: upload(content), *size
+                )
                 self.assertEqual(passed, [], xml)
         self.assertGreater(compared, 200)
 
