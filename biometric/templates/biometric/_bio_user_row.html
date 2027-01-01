@@ -1,0 +1,102 @@
+{% load i18n static %}
+<tr class="bio-row" data-group="{{ employee.group }}">
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+        <div class="flex items-center justify-center">
+            <input
+                type="checkbox"
+                id="{{employee.user_id}}"
+                {% if not employee.can_delete %}disabled{% endif %}
+                class="disabled:opacity-40 disabled:cursor-not-allowed custom-checkbox w-4 h-4 bg-[#E9EDF7] rounded-sm text-primary-600 cursor-pointer all-bio-employee-row"
+            >
+        </div>
+    </td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+        <div class="oh-profile oh-profile--md w-full justify-normal">
+            <div class="oh-profile__avatar mr-1" style="width:22px;height:22px;">
+                <img
+                    src="{% if employee.employee %}{{ employee.employee.get_avatar }}{% else %}{% static 'images/ui/default_avatar.jpg' %}{% endif %}"
+                    alt=""
+                    loading="lazy"
+                    class="oh-profile__image"
+                    width="22"
+                >
+            </div>
+            {% if employee.employee %}
+                <span class="truncate">{{ employee.employee.get_full_name|title }}</span>
+            {% else %}
+                <span class="truncate">{{ employee.name|default:employee.user_id }}</span>
+                <span class="oh-dot oh-dot--small ml-2" style="background-color:orange" title="{% trans 'Not Mapped' %}"></span>
+            {% endif %}
+        </div>
+    </td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.user_id|default_if_none:"" }}</td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.badge_id|default_if_none:"" }}</td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">
+        <div class="flex items-center gap-2" title="{% if employee.finger %}{{ employee.finger|length }} {% trans 'Enrolled' %}{% else %}{% trans 'Not Enrolled' %}{% endif %}">
+            <svg
+                class="shrink-0"
+                width="40"
+                height="22"
+                viewBox="0 0 72 40"
+                aria-hidden="true"
+            >
+                <rect x="1" y="22" width="23" height="17" rx="7" fill="#d5dae3"></rect>
+                <rect x="48" y="22" width="23" height="17" rx="7" fill="#d5dae3"></rect>
+            <rect x="1" y="11" width="5" height="14" rx="2.5" fill="{% if 0 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="7" y="5" width="5" height="19" rx="2.5" fill="{% if 1 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="13" y="2" width="5" height="22" rx="2.5" fill="{% if 2 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="19" y="6" width="5" height="18" rx="2.5" fill="{% if 3 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="26" y="17" width="5" height="13" rx="2.5" transform="rotate(35 28.5 23.5)" fill="{% if 4 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="41" y="17" width="5" height="13" rx="2.5" transform="rotate(-35 43.5 23.5)" fill="{% if 5 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="48" y="6" width="5" height="18" rx="2.5" fill="{% if 6 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="54" y="2" width="5" height="22" rx="2.5" fill="{% if 7 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="60" y="5" width="5" height="19" rx="2.5" fill="{% if 8 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            <rect x="66" y="11" width="5" height="14" rx="2.5" fill="{% if 9 in employee.finger %}#16a34a{% else %}#d5dae3{% endif %}"></rect>
+            </svg>
+            <span class="text-xs">{{ employee.finger|length }}</span>
+        </div>
+    </td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.work_email|default_if_none:"" }}</td>
+    <td class="text-sm text-left px-1 py-1 text-[#666] h-[30px]">{{ employee.job_position|default_if_none:"" }}</td>
+    {% if perms.biometric.add_biometricemployees or perms.biometric.delete_biometricemployees %}
+        <td class="text-sm text-center px-1 py-1 text-[#666] h-[30px]">
+            <div class="flex justify-center gap-1">
+                {% if not employee.employee and perms.biometric.add_biometricemployees %}
+                    <button
+                        type="button"
+                        class="oh-btn oh-btn--light-bkg"
+                        title="{% trans 'Map Employee' %}"
+                        data-toggle="oh-modal-toggle"
+                        data-target="#objectCreateModal"
+                        hx-get="{% url 'map-biometric-users' device_id %}?user_id={{ employee.user_id|urlencode }}"
+                        hx-target="#objectCreateModalTarget"
+                    >
+                        <ion-icon name="link-outline"></ion-icon>
+                    </button>
+                {% endif %}
+                {% if perms.biometric.delete_biometricemployees and employee.can_delete %}
+                    <form method="post" action="{% url 'delete-biometric-user' uid=employee.uid device_id=device_id %}" style="display: contents">
+                        {% csrf_token %}
+                        <button
+                            type="submit"
+                            class="oh-btn oh-btn--danger-outline oh-btn--light-bkg"
+                            onclick="event.preventDefault();event.stopPropagation(); confirm(`{% trans 'Do you want to delete this user from the biometric device?'|escapejs %}`)"
+                            title="{% trans 'Delete' %}"
+                        >
+                            <ion-icon name="trash-outline"></ion-icon>
+                        </button>
+                    </form>
+                {% elif perms.biometric.delete_biometricemployees %}
+                    <button
+                        type="button"
+                        class="oh-btn oh-btn--light-bkg opacity-40 cursor-not-allowed"
+                        title="{% trans 'Only Users Added From Horilla Can Be Deleted' %}"
+                        disabled
+                    >
+                        <ion-icon name="trash-outline"></ion-icon>
+                    </button>
+                {% endif %}
+            </div>
+        </td>
+    {% endif %}
+</tr>

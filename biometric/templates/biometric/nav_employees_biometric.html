@@ -54,6 +54,28 @@
                         style="display: none"
                     >
                         <ul class="oh-dropdown__items">
+                            {% if perms.biometric.add_biometricemployees %}
+                                <li class="oh-dropdown__item">
+                                    <a
+                                        href="#"
+                                        class="oh-dropdown__link"
+                                        data-toggle="oh-modal-toggle"
+                                        data-target="#objectCreateModal"
+                                        hx-target="#objectCreateModalTarget"
+                                        hx-get="{% url 'map-users-import' device_id %}"
+                                    >{% trans "Import" %}</a>
+                                </li>
+                                <li class="oh-dropdown__item">
+                                    <a
+                                        href="#"
+                                        class="oh-dropdown__link"
+                                        data-toggle="oh-modal-toggle"
+                                        data-target="#objectCreateModal"
+                                        hx-target="#objectCreateModalTarget"
+                                        hx-get="{% url 'map-users-resolve' device_id %}"
+                                    >{% trans "Link Users" %}</a>
+                                </li>
+                            {% endif %}
                             {% if perms.biometric.delete_biometricemployees %}
                                 <li class="oh-dropdown__item">
                                     <a

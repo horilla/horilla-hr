@@ -1,0 +1,21 @@
+{% load i18n %}
+<div id="resolveRoot" hx-get="{{ load_url }}" hx-trigger="load" hx-target="{{ target }}" hx-swap="innerHTML">
+<style>
+    #resolveRoot .rz-wait { padding:28px 1.3rem 40px; }
+    #resolveRoot .rz-bar { position:relative; height:4px; border-radius:4px; background:#eceef2; overflow:hidden; margin:14px 0 12px; }
+    #resolveRoot .rz-bar:after { content:""; position:absolute; top:0; bottom:0; width:35%; border-radius:4px; background:var(--primary-600, #e54f38); animation:rzSlide 1.1s ease-in-out infinite; }
+    @keyframes rzSlide { 0% { left:-35%; } 100% { left:100%; } }
+    #resolveRoot .rz-wait p { margin:0; font-size:13px; color:#667085; }
+</style>
+<div class="oh-modal__dialog-header pb-0">
+    <span class="oh-modal__dialog-title">{% trans "Link Users" %}</span>
+    <button class="oh-modal__close" aria-label="{% trans 'Close' %}">
+        <ion-icon name="close-outline"></ion-icon>
+    </button>
+</div>
+<div class="rz-wait" role="status" aria-live="polite">
+    <div class="rz-bar"></div>
+    <p>{% trans "Reading The Users From The Devices..." %}</p>
+</div>
+{% include "biometric/_resolve_wide.html" %}
+</div>

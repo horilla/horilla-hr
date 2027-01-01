@@ -146,6 +146,26 @@ urlpatterns = [
         name="add-biometric-user",
     ),
     path(
+        "map-users-template/<uuid:device_id>/",
+        views.map_users_template,
+        name="map-users-template",
+    ),
+    path(
+        "map-users-resolve/",
+        views.map_users_resolve,
+        name="map-users-resolve-all",
+    ),
+    path(
+        "map-users-resolve/<uuid:device_id>/",
+        views.map_users_resolve,
+        name="map-users-resolve",
+    ),
+    path(
+        "map-users-import/<uuid:device_id>/",
+        views.map_users_import,
+        name="map-users-import",
+    ),
+    path(
         "map-biometric-users/<uuid:device_id>/",
         views.map_biometric_users,
         name="map-biometric-users",

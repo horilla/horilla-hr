@@ -1,0 +1,73 @@
+{% load i18n %}
+<div class="oh-modal__dialog-header pb-0">
+    <span class="oh-modal__dialog-title">{% trans "Import Employee Mapping" %}</span>
+    <button class="oh-modal__close" aria-label="{% trans 'Close' %}">
+        <ion-icon name="close-outline"></ion-icon>
+    </button>
+</div>
+<div class="oh-modal__dialog-body">
+    {% if done %}
+        <div class="mb-3 p-3 rounded-md border border-[#abefc6] bg-[#ecfdf3] text-[#067647] text-sm" role="status">
+            {% blocktrans count count=linked %}{{ count }} User Linked To An Employee{% plural %}{{ count }} Users Linked To Employees{% endblocktrans %}
+            {% if empty %}
+                <br>{% blocktrans %}{{ empty }} Left Without A Badge ID{% endblocktrans %}
+            {% endif %}
+        </div>
+        {% if refused %}
+            <p class="text-sm font-semibold mb-2">
+                {% blocktrans count count=refused|length %}{{ count }} Row Was Not Linked{% plural %}{{ count }} Rows Were Not Linked{% endblocktrans %}
+            </p>
+            <div style="max-height:260px;overflow:auto" class="border border-[#eaecf0] rounded-md">
+                <table class="w-full text-xs">
+                    <thead>
+                        <tr class="bg-[#f9fafb] text-left">
+                            <th class="p-2">{% trans "Row" %}</th>
+                            <th class="p-2">{% trans "Reason" %}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for number, reason in refused %}
+                            <tr class="border-t border-[#eaecf0]">
+                                <td class="p-2">{{ number }}</td>
+                                <td class="p-2">{{ reason }}</td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+        <div class="oh-modal__dialog-footer p-0 pt-3">
+            <button type="button" class="oh-btn oh-btn--secondary oh-btn--shadow" onclick="window.location.reload()">
+                {% trans "Done" %}
+            </button>
+        </div>
+    {% else %}
+        <p class="text-sm text-[#666] mb-3">
+            {% trans "Download The Template, Fill In The Badge ID Of Each User, And Upload It Here." %}
+            <a href="{% url 'map-users-template' device_id %}" class="text-primary-600 underline" download>
+                {% trans "Download Template" %}
+            </a>
+        </p>
+        <form
+            hx-post="{% url 'map-users-import' device_id %}"
+            hx-target="{{ target }}"
+            hx-encoding="multipart/form-data"
+            hx-disabled-elt="find button[type='submit']"
+            class="oh-profile-section pt-0"
+        >
+            {% csrf_token %}
+            {% if error %}
+                <div class="mb-3 p-3 rounded-md border border-[#fecdca] bg-[#fef3f2] text-[#b42318] text-sm" role="alert">{{ error }}</div>
+            {% endif %}
+            <div class="oh-input-group">
+                <label class="oh-label" for="mapUsersFile">{% trans "Excel File" %}</label>
+                <input type="file" name="file" id="mapUsersFile" class="oh-input w-100" accept=".xlsx" required>
+            </div>
+            <div class="oh-modal__dialog-footer p-0 pt-3">
+                <button type="submit" class="oh-btn oh-btn--secondary oh-btn--shadow">
+                    {% trans "Import" %}
+                </button>
+            </div>
+        </form>
+    {% endif %}
+</div>

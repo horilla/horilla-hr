@@ -1,0 +1,137 @@
+{% load i18n generic_template_filters %}
+{% comment %}
+    One group of the device users list, and (below it) its sub-groups or its users.
+    Same look as the nested group by of the other lists.
+{% endcomment %}
+<div
+    id="bio-node-{{ node.path }}"
+    class="oh-accordion {% if level == 0 %}bg-white border border-[#EAE8E3] rounded-lg overflow-hidden{% if not forloop.first %} mt-1.5{% endif %}{% else %}{% if not forloop.first %}border-t-2 border-[#DEDBD4]{% endif %}{% endif %} oh-accordion--show"
+>
+    <div
+        class="oh-accordion-header no-after w-full flex justify-between items-center cursor-pointer transition-colors flex-wrap gap-2 {% if level == 0 %}px-3.5 py-2{% endif %}"
+        {% if level > 0 %}
+        style="padding-left: {{ level|add:1|mul:22 }}px; padding-right: 14px; padding-top: 5px; padding-bottom: 5px;"
+        {% endif %}
+    >
+        <div class="flex items-center {% if level == 0 %}gap-2.5{% else %}gap-1.5{% endif %}">
+            {% if level > 0 %}
+                <ion-icon name="return-down-forward-outline" style="font-size:13px; color:#C7C4BA; flex-shrink:0;"></ion-icon>
+            {% endif %}
+            <span class="inline-flex items-center {% if level > 0 %}gap-1.5 bg-[#F6F5F1] rounded-md pl-1 pr-2 py-0.5{% else %}gap-2.5{% endif %}">
+                <span
+                    class="inline-flex items-center justify-center rounded-full font-semibold {% if level == 0 %}min-w-[22px] h-[22px] px-1.5 text-[11px] bg-primary-600 text-white{% else %}min-w-[18px] h-[18px] px-1 text-[10px] bg-white text-[#6F6D66] border border-[#DEDBD4]{% endif %}"
+                    title="{{ node.count }} {% trans 'Records' %}"
+                >{{ node.count }}</span>
+                {% if node.dot %}<span class="oh-dot oh-dot--small" style="background-color:{{ node.dot }}"></span>{% endif %}
+                <span class="{% if level == 0 %}text-[13.5px]{% else %}text-[12.5px]{% endif %} font-semibold text-gray-700">{{ node.label }}</span>
+            </span>
+            {% if node.children %}
+                {% with next_level=level|add:1 %}
+                    {% with next_field=employees.levels|index:next_level %}
+                        <span class="inline-flex items-center bg-white/70 border border-black/10 text-[#6F6D66] rounded-full px-2 py-0.5 text-[11px] font-medium whitespace-nowrap">
+                            {{ node.children|length }} {{ next_field.1|lower }}{{ node.children|length|pluralize }}
+                        </span>
+                    {% endwith %}
+                {% endwith %}
+            {% endif %}
+        </div>
+        <div class="flex items-center gap-3">
+            {% if node.list and node.list.paginator.num_pages > 1 %}
+                <div class="flex items-center gap-1.5" onclick="event.stopPropagation()">
+                    <div class="hlv-pagination inline-flex items-center h-8 gap-0.5 bg-white border border-primary-500 rounded-md px-1 flex-shrink-0">
+                        <button
+                            type="button"
+                            class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if node.list.has_previous %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                            {% if node.list.has_previous %}
+                            hx-get="{% url 'search-employee-in-device' %}?device={{ device_id }}&page_{{ node.path }}=1"
+                            hx-include="#bioEmployeeSearch, #bioFilterForm, #bioEmployeeStatus, #bioGroupState"
+                            hx-select="#bio-node-{{ node.path }}"
+                            hx-target="#bio-node-{{ node.path }}"
+                            hx-swap="outerHTML"
+                            {% endif %}
+                            title="{% trans 'First Page' %}"
+                        ><i class="fa-solid fa-angles-left"></i></button>
+                        <button
+                            type="button"
+                            class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if node.list.has_previous %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                            {% if node.list.has_previous %}
+                            hx-get="{% url 'search-employee-in-device' %}?device={{ device_id }}&page_{{ node.path }}={{ node.list.previous_page_number }}"
+                            hx-include="#bioEmployeeSearch, #bioFilterForm, #bioEmployeeStatus, #bioGroupState"
+                            hx-select="#bio-node-{{ node.path }}"
+                            hx-target="#bio-node-{{ node.path }}"
+                            hx-swap="outerHTML"
+                            {% endif %}
+                            title="{% trans 'Previous Page' %}"
+                        ><i class="fa-solid fa-angle-left"></i></button>
+                        <div class="flex items-center gap-1 px-1 h-7 text-xs text-[#666] leading-none">
+                            <input
+                                type="number"
+                                name="page_{{ node.path }}"
+                                min="1"
+                                max="{{ node.list.paginator.num_pages }}"
+                                value="{{ node.list.number }}"
+                                title="{% trans 'Enter A Page Number And Press Enter' %}"
+                                class="w-9 h-6 m-0 py-0 px-1 text-center text-xs leading-6 border border-[#e6e6e6] rounded outline-none focus:border-primary-600 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                hx-get="{% url 'search-employee-in-device' %}?device={{ device_id }}"
+                                hx-include="#bioEmployeeSearch, #bioFilterForm, #bioEmployeeStatus, #bioGroupState"
+                                hx-select="#bio-node-{{ node.path }}"
+                                hx-target="#bio-node-{{ node.path }}"
+                                hx-swap="outerHTML"
+                                hx-trigger="keyup[keyCode==13] changed, blur changed"
+                                onclick="this.select()"
+                            >
+                            <span class="inline-flex items-center h-6 leading-none whitespace-nowrap">/ {{ node.list.paginator.num_pages }}</span>
+                        </div>
+                        <button
+                            type="button"
+                            class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if node.list.has_next %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                            {% if node.list.has_next %}
+                            hx-get="{% url 'search-employee-in-device' %}?device={{ device_id }}&page_{{ node.path }}={{ node.list.next_page_number }}"
+                            hx-include="#bioEmployeeSearch, #bioFilterForm, #bioEmployeeStatus, #bioGroupState"
+                            hx-select="#bio-node-{{ node.path }}"
+                            hx-target="#bio-node-{{ node.path }}"
+                            hx-swap="outerHTML"
+                            {% endif %}
+                            title="{% trans 'Next Page' %}"
+                        ><i class="fa-solid fa-angle-right"></i></button>
+                        <button
+                            type="button"
+                            class="w-7 h-7 flex items-center justify-center rounded text-xs leading-none transition duration-300 {% if node.list.has_next %}text-[#666] hover:bg-[#f5f5f5]{% else %}text-[#ccc] cursor-not-allowed{% endif %}"
+                            {% if node.list.has_next %}
+                            hx-get="{% url 'search-employee-in-device' %}?device={{ device_id }}&page_{{ node.path }}={{ node.list.paginator.num_pages }}"
+                            hx-include="#bioEmployeeSearch, #bioFilterForm, #bioEmployeeStatus, #bioGroupState"
+                            hx-select="#bio-node-{{ node.path }}"
+                            hx-target="#bio-node-{{ node.path }}"
+                            hx-swap="outerHTML"
+                            {% endif %}
+                            title="{% trans 'Last Page' %}"
+                        ><i class="fa-solid fa-angles-right"></i></button>
+                    </div>
+                </div>
+            {% endif %}
+            <span class="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wide {% if level == 0 %}text-primary-600{% else %}text-gray-600{% endif %}">{{ node.field }}</span>
+            <span class="{% if level == 0 %}w-6 h-6{% else %}w-[18px] h-[18px]{% endif %} flex items-center justify-center rounded-full hover:bg-[#F3F2EE] transition-colors shrink-0">
+                <ion-icon name="chevron-down-outline" class="icon {% if level == 0 %}text-sm{% else %}text-xs{% endif %} text-gray-600"></ion-icon>
+            </span>
+        </div>
+    </div>
+
+    <div class="oh-accordion-body transition-all duration-300">
+        {% if node.children %}
+            {% for child in node.children %}
+                {% include "biometric/_bio_group_node.html" with node=child level=level|add:1 %}
+            {% endfor %}
+        {% else %}
+            <div class="ngb-leaf-table">
+                <table class="fixed-table w-full border-separate table-fixed">
+                    {% include "biometric/_bio_colgroup.html" %}
+                    <tbody>
+                        {% for employee in node.list %}
+                            {% include "biometric/_bio_user_row.html" %}
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        {% endif %}
+    </div>
+</div>

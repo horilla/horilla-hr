@@ -1,0 +1,580 @@
+{% load i18n %}
+<div id="resolveRoot" data-url="{% if device_id %}{% url 'map-users-resolve' device_id %}{% else %}{% url 'map-users-resolve-all' %}{% endif %}" data-target="{{ target }}">
+{% csrf_token %}
+<style>
+    #resolveRoot .rz-top { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:0 0 4px; }
+    #resolveRoot .rz-top input[type=search] { flex:1; min-width:240px; border:1px solid #d0d5dd; border-radius:8px; padding:6px 12px; font-size:13px; }
+    #resolveRoot .rz-seg { display:inline-flex; background:#f2f4f7; border-radius:8px; padding:3px; }
+    #resolveRoot .rz-fchip { border:0; background:none; border-radius:6px; padding:5px 12px; font-size:12px; color:#475467; cursor:pointer; white-space:nowrap; }
+    #resolveRoot .rz-fchip.on { background:#fff; color:#101828; font-weight:600; box-shadow:0 1px 2px rgba(16,24,40,.12); }
+    #resolveRoot .rz-meta { font-size:12px; color:#667085; margin:0 0 6px; }
+    #resolveRoot .rz-meta b { color:#101828; }
+    #resolveRoot .rz-ok { display:flex; gap:10px; align-items:center; background:#ecfdf3; border:1px solid #abefc6; color:#067647; border-radius:10px; padding:9px 14px; margin-bottom:10px; font-size:13px; font-weight:600; }
+    #resolveRoot .rz-scroll { overflow:auto; max-height:calc(100vh - 330px); min-height:240px; border:1px solid #eaecf0; border-radius:6px; position:relative; }
+    #resolveRoot table.rz-grid { border-collapse:separate; border-spacing:0; min-width:100%; }
+    #resolveRoot .rz-grid th, #resolveRoot .rz-grid td { padding:5px 10px; border-bottom:1px solid #f2f4f7; background:#fff; vertical-align:middle; text-align:left; }
+    #resolveRoot .rz-grid tbody tr:hover td { background:#fcfcfd; }
+    #resolveRoot .rz-grid thead th { position:sticky; top:0; z-index:3; background:#f9fafb; font-size:12px; font-weight:600; color:#344054; border-bottom:1px solid #eaecf0; white-space:nowrap; }
+    #resolveRoot .rz-grid .emp { position:sticky; left:0; z-index:2; min-width:200px; max-width:200px; box-shadow:1px 0 0 #eaecf0; }
+    #resolveRoot .rz-grid thead .emp { z-index:4; background:#f9fafb; }
+    #resolveRoot .rz-grid .dev { min-width:230px; }
+    #resolveRoot .rz-ip { display:inline-flex; align-items:center; gap:5px; font-weight:400; font-size:11px; color:#667085; margin-left:8px; }
+    #resolveRoot .rz-dot { width:7px; height:7px; border-radius:50%; background:#12b76a; display:inline-block; }
+    #resolveRoot .rz-dot.off { background:#f04438; }
+    #resolveRoot .rz-name { font-size:13px; font-weight:600; color:#101828; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #resolveRoot .rz-sub { font-size:11px; color:#667085; font-weight:400; }
+    #resolveRoot .rz-cell { display:flex; flex-direction:column; gap:3px; }
+    #resolveRoot .rz-linked { font-size:11px; color:#667085; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #resolveRoot .rz-linked:before { content:"\2713 "; color:#12b76a; font-weight:700; }
+    #resolveRoot .rz-sel { position:relative; display:block; width:100%; height:30px; border:1px solid #aaa; border-radius:4px; padding:0 40px 0 8px; background:#fff; font-size:13px; line-height:28px; color:#444; text-align:left; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #resolveRoot .rz-sel:hover, #resolveRoot .rz-sel:focus { border-color:#888; outline:0; }
+    #resolveRoot .rz-sel.empty { color:#999; }
+    #resolveRoot .rz-sel:after { content:""; position:absolute; right:8px; top:12px; border:5px solid transparent; border-top-color:#888; border-bottom-width:0; }
+    #resolveRoot .rz-sel.ro { background:#f9fafb; cursor:default; }
+    #resolveRoot .rz-cap { font-size:11px; color:#b42318; }
+    #resolveRoot .rz-d { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:7px; vertical-align:middle; background:#f79009; }
+    #resolveRoot .rz-d.on { background:#12b76a; }
+    #resolveRoot .rz-key { float:right; font-size:11px; color:#667085; }
+    #resolveRoot .rz-key .rz-d { margin-left:12px; }
+    #resolveRoot .rz-x { position:absolute; right:22px; top:0; border:0; background:none; color:#999; font-size:16px; line-height:28px; font-weight:700; cursor:pointer; padding:0 2px; }
+    #resolveRoot .rz-x:hover { color:#333; }
+    /* steps, as on the location, network and treatment forms */
+    #resolveRoot .rz-steps { display:flex; gap:8px; flex-wrap:wrap; padding:10px 1.3rem 6px; }
+    #resolveRoot .rz-step { flex:1 1 170px; min-width:0; display:flex; align-items:center; gap:10px; border:1px solid #e6e7eb; border-radius:10px; background:#fff; padding:8px 12px; text-align:left; font:inherit; }
+    #resolveRoot button.rz-step { cursor:pointer; }
+    #resolveRoot button.rz-step:hover { border-color:#cfd2da; }
+    #resolveRoot .rz-step__num { flex:0 0 auto; width:24px; height:24px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; background:#eceef2; color:#6b7280; font-size:12px; font-weight:700; }
+    #resolveRoot .rz-step__text { min-width:0; display:block; }
+    #resolveRoot .rz-step__label { display:block; font-size:13px; font-weight:600; color:#1f2430; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #resolveRoot .rz-step__hint { display:block; font-size:11.5px; color:#9ca3af; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #resolveRoot .rz-step.is-current { border-color:var(--primary-600, #e54f38); box-shadow:inset 0 0 0 1px var(--primary-600, #e54f38); }
+    #resolveRoot .rz-step.is-current .rz-step__num { background:var(--primary-600, #e54f38); color:#fff; }
+    #resolveRoot .rz-step.is-done .rz-step__num { background:#d6e9e1; color:#0f7b5f; }
+    #resolveRoot .rz-step.is-todo { opacity:.55; }
+    @media (max-width: 640px) { #resolveRoot .rz-step__hint { display:none; } #resolveRoot .rz-step { flex:1 1 100%; } }
+    #resolveRoot .rz-rev .emp.warn { box-shadow:inset 3px 0 0 #f79009, 1px 0 0 #eaecf0; }
+    #resolveRoot .rz-rev td { vertical-align:top; }
+    #resolveRoot .rz-rev .emp { vertical-align:middle; }
+    #resolveRoot .rz-chg { display:flex; align-items:center; gap:8px; min-height:24px; }
+    #resolveRoot .rz-chg + .rz-chg { margin-top:6px; }
+    #resolveRoot .rz-chg__user { flex:1; min-width:0; font-size:12.5px; color:#101828; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #resolveRoot .rz-chg__user s { color:#98a2b3; margin-right:4px; }
+    #resolveRoot .rz-b { flex:none; display:inline-block; border-radius:10px; padding:1px 9px; font-size:11px; font-weight:600; }
+    #resolveRoot .rz-b.link { background:#ecfdf3; color:#067647; }
+    #resolveRoot .rz-b.unlink { background:#fef3f2; color:#b42318; }
+    #resolveRoot .rz-b.keep { background:#f2f4f7; color:#667085; }
+    #resolveRoot .rz-muted { color:#667085; }
+    #resolveRoot .rz-b.replace { background:#eff8ff; color:#175cd3; }
+    #resolveRoot .rz-warn { flex:none; color:#f79009; font-size:13px; cursor:help; }
+    #resolveRoot .rz-notes { margin:2px 0 0 0; }
+    #resolveRoot .rz-n { display:block; font-size:11px; color:#667085; }
+    #resolveRoot .rz-n.warn { color:#b54708; }
+    #resolveRoot .rz-n.warn:before { content:"\26A0  "; }
+    #resolveRoot .rz-undo { flex:none; border:0; background:none; color:#98a2b3; font-size:15px; line-height:1; cursor:pointer; padding:0 2px; }
+    #resolveRoot .rz-undo:hover { color:#b42318; }
+    #resolveRoot .rz-nochange { color:#d0d5dd; }
+    #resolveRoot .rz-more { text-align:center; padding:12px; }
+    #resolveRoot .rz-empty { padding:32px 12px; text-align:center; color:#667085; font-size:13px; }
+    #resolveRoot .rz-foot { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:12px; }
+    #resolveRoot .rz-note { font-size:12px; color:#667085; }
+    #resolveRoot .rz-tip { position:fixed; z-index:100000; max-width:320px; padding:5px 10px; border-radius:6px; background:#1d2939; color:#fff; font-size:12px; line-height:1.4; white-space:pre-line; pointer-events:none; box-shadow:0 4px 12px rgba(16,24,40,.25); }
+    #resolveRoot .rz-picker { position:fixed; z-index:99999; background:#fff; border:1px solid #aaa; border-radius:4px; box-shadow:0 6px 16px rgba(0,0,0,.15); }
+    #resolveRoot .rz-picker input { display:block; width:calc(100% - 10px); margin:5px; border:1px solid #aaa; border-radius:4px; padding:4px 8px; font-size:13px; }
+    #resolveRoot .rz-plist { max-height:240px; overflow:auto; }
+    #resolveRoot .rz-opt { padding:5px 8px; font-size:13px; color:#333; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #resolveRoot .rz-opt:hover, #resolveRoot .rz-opt.hot { background:#5897fb; color:#fff; }
+    #resolveRoot .rz-opt.off, #resolveRoot .rz-opt.off:hover { color:#999; cursor:default; background:#fff; }
+    #resolveRoot .rz-opt i { font-style:normal; font-size:10px; margin-left:8px; opacity:.75; }
+</style>
+<div class="oh-modal__dialog-header pb-0">
+    <span class="oh-modal__dialog-title">{% trans "Link Users" %}</span>
+    <button class="oh-modal__close" aria-label="{% trans 'Close' %}">
+        <ion-icon name="close-outline"></ion-icon>
+    </button>
+</div>
+<div class="rz-steps">
+    <button type="button" class="rz-step is-current" id="rzStep1">
+        <span class="rz-step__num">1</span><span class="rz-step__text"><span class="rz-step__label">{% trans "Match Users" %}</span><span class="rz-step__hint">{% trans "Choose The User For Each Employee" %}</span></span>
+    </button>
+    <div class="rz-step is-todo" id="rzStep2">
+        <span class="rz-step__num">2</span><span class="rz-step__text"><span class="rz-step__label">{% trans "Review Changes" %}</span><span class="rz-step__hint">{% trans "Check Everything Before It Is Saved" %}</span></span>
+    </div>
+</div>
+<div class="oh-modal__dialog-body">
+    {% if linked or unlinked %}
+        <div class="rz-ok" role="status">
+            <ion-icon name="checkmark-circle" style="font-size:20px"></ion-icon>
+            {% blocktrans %}{{ linked }} Users Linked To Employees{% endblocktrans %}{% if unlinked and unlinked != "0" %} &middot; {% blocktrans %}{{ unlinked }} Unlinked{% endblocktrans %}{% endif %}{% if left_out and left_out != "0" %} &middot; {% blocktrans %}{{ left_out }} Left Out{% endblocktrans %}{% endif %}
+        </div>
+    {% endif %}
+    <div id="rzGrid">
+        <div class="rz-top">
+            <input type="search" id="rzSearch" placeholder="{% trans 'Search By Employee, Badge ID Or Device User' %}" autocomplete="off">
+            <div class="rz-seg" id="rzFilters"></div>
+        </div>
+        <p class="rz-meta" id="rzMeta"></p>
+        <div class="rz-scroll" id="rzScroll">
+            <table class="rz-grid">
+                <thead><tr id="rzHead"></tr></thead>
+                <tbody id="rzBody"></tbody>
+            </table>
+        </div>
+    </div>
+    <div id="rzReview" hidden>
+        <div class="rz-top">
+            <input type="search" id="rzRevSearch" placeholder="{% trans 'Search By Employee, Badge ID Or Device User' %}" autocomplete="off">
+            <div class="rz-seg" id="rzRevFilters"></div>
+        </div>
+        <p class="rz-meta" id="rzRevMeta"></p>
+        <div class="rz-scroll" id="rzRevScroll">
+            <table class="rz-grid rz-rev">
+                <thead><tr id="rzRevHead"></tr></thead>
+                <tbody id="rzRevBody"></tbody>
+            </table>
+        </div>
+    </div>
+    <div class="rz-foot">
+        <span class="rz-note" id="rzNote"></span>
+        <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" class="oh-btn oh-btn--light" id="rzClear">{% trans "Clear All" %}</button>
+            <button type="button" class="oh-btn oh-btn--light" id="rzBack" hidden>{% trans "Back" %}</button>
+            <button type="button" class="oh-btn oh-btn--light" id="rzClose" onclick="window.location.reload()">{% trans "Close" %}</button>
+            <button type="button" class="oh-btn oh-btn--secondary oh-btn--shadow" id="rzGo">{% trans "Review" %}</button>
+        </div>
+    </div>
+    <div class="rz-tip" id="rzTip" hidden></div>
+    <div class="rz-picker" id="rzPicker" hidden>
+        <input type="search" id="rzQ" placeholder="{% trans 'Search The Device Users' %}" autocomplete="off">
+        <div class="rz-plist" id="rzList"></div>
+    </div>
+</div>
+{% include "biometric/_resolve_wide.html" %}
+{{ payload|json_script:"rzData" }}
+<script id="rzText" type="application/json">{"employee": "{% trans 'Employee' %}", "user": "{% trans 'User' %}", "choose": "{% trans 'Select User' %}", "chosen": "{% trans 'Users Chosen To Link' %}", "devices": "{% trans 'Devices' %}", "offline": "{% trans 'Not Reachable' %}", "linked": "{% trans 'Already Linked' %}", "all": "{% trans 'All' %}", "tolink": "{% trans 'To Link' %}", "none": "{% trans 'Not Linked Anywhere' %}", "done": "{% trans 'Linked' %}", "more": "{% trans 'Show More Employees' %}", "empty": "{% trans 'No Employees Found' %}", "by_hand": "{% trans 'Chosen By Hand' %}", "taken": "{% trans 'Chosen For' %}", "nouser": "{% trans 'No User Found' %}", "link": "{% trans 'Link' %}", "users": "{% trans 'Users' %}", "linking": "{% trans 'Linking...' %}", "note": "{% trans 'Nothing Is Changed On The Devices.' %}", "remove": "{% trans 'Remove' %}", "gone": "{% trans 'Not On This Device' %}", "gone_tip": "{% trans 'This User Is Linked In Horilla But No Longer Exists On The Device' %}", "linkedto": "{% trans 'Linked To' %}", "notlinked": "{% trans 'Not Linked' %}", "tounlink": "{% trans 'To Unlink' %}", "unlinking": "{% trans 'Will Be Unlinked' %}", "another": "{% trans 'Add Another User' %}", "emptyopt": "{% trans 'Empty' %}", "apply": "{% trans 'Apply' %}", "changes": "{% trans 'Changes' %}", "review": "{% trans 'Review' %}", "reviewn": "{% trans 'Review Changes' %}", "confirm": "{% trans 'Confirm And Apply' %}", "loadmore": "{% trans 'Loading More...' %}", "t_link": "{% trans 'To Link' %}", "t_unlink": "{% trans 'To Unlink' %}", "t_look": "{% trans 'Need A Look' %}", "t_emps": "{% trans 'Employees Affected' %}", "k_keep": "{% trans 'Unchanged' %}", "k_link": "{% trans 'Link' %}", "k_unlink": "{% trans 'Unlink' %}", "k_replace": "{% trans 'Replace' %}", "undo": "{% trans 'Undo' %}", "n_from": "{% trans 'Moved From' %}", "n_to": "{% trans 'Moved To' %}", "n_mismatch": "{% trans 'Name Does Not Match The Employee' %}", "n_many": "{% trans 'Will Have More Than One User On This Device' %}", "n_also": "{% trans 'The Same User ID Is Also Used For' %}", "n_gone": "{% trans 'No Longer On The Device' %}", "n_none": "{% trans 'No User Is Left On This Device' %}", "n_with": "{% trans 'Replaced With' %}", "n_note2": "{% trans 'Nothing Is Changed On The Devices. Unlinking Only Removes The Link In Horilla.' %}", "nochg": "{% trans 'No Changes To Review' %}"}</script>
+<script>
+(function () {
+    var root = document.getElementById("resolveRoot");
+    if (!root) return;
+    var data = JSON.parse(document.getElementById("rzData").textContent);
+    var T = JSON.parse(document.getElementById("rzText").textContent);
+    var head = document.getElementById("rzHead"), body = document.getElementById("rzBody"), scroller = document.getElementById("rzScroll");
+    var search = document.getElementById("rzSearch"), filters = document.getElementById("rzFilters"), go = document.getElementById("rzGo");
+    var picker = document.getElementById("rzPicker"), pickQ = document.getElementById("rzQ"), pickList = document.getElementById("rzList");
+    // A hover hint at the pointer (the page's own tooltip would sit at the edge of a wide cell).
+    var tip = document.getElementById("rzTip");
+    function placeTip(ev) {
+        var x = ev.clientX + 14, y = ev.clientY + 18;
+        if (x + tip.offsetWidth > window.innerWidth - 8) x = ev.clientX - tip.offsetWidth - 10;
+        if (y + tip.offsetHeight > window.innerHeight - 8) y = ev.clientY - tip.offsetHeight - 12;
+        tip.style.left = Math.max(8, x) + "px"; tip.style.top = Math.max(8, y) + "px";
+    }
+    root.addEventListener("mouseover", function (ev) {
+        var host = ev.target.closest ? ev.target.closest("[data-tip]") : null;
+        if (!host || !host.dataset.tip) { tip.hidden = true; return; }
+        tip.textContent = host.dataset.tip; tip.hidden = false; placeTip(ev);
+    });
+    root.addEventListener("mousemove", function (ev) { if (!tip.hidden) placeTip(ev); });
+    root.addEventListener("mouseleave", function () { tip.hidden = true; });
+    root.addEventListener("mousedown", function () { tip.hidden = true; });
+    var PAGE = 40, view = "grid", mode = "all", owner = {}, slots = {}, open = null;
+    var canUnlink = !!data.can_unlink;
+    var devs = {}, empById = {};
+    data.devices.forEach(function (d) {
+        devs[d.id] = d; d.names = {}; d.here = {};
+        d.users.concat(d.taken).forEach(function (u) { d.names[u[0]] = u[1]; d.here[u[0]] = 1; });
+        d.linked = {}; d.taken.forEach(function (u) { d.linked[u[0]] = 1; });
+        d.all = d.users.map(function (u) { return { id: u[0], name: u[1] }; }).concat(d.taken.map(function (u) { return { id: u[0], name: u[1] }; }));
+    });
+    data.employees.forEach(function (e) {
+        empById[e.id] = e;
+        Object.keys(e.links).forEach(function (dev) { e.links[dev].forEach(function (u) { if (!devs[dev].names[u[0]]) devs[dev].names[u[0]] = u[1]; }); });
+    });
+
+    function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
+    function keyOf(emp, dev) { return emp + "|" + dev; }
+    function label(id, name) { return name && name !== id ? name + " (" + id + ")" : id; }
+    // A slot is one select: what is linked now (orig) and what it is set to (cur). Changing cur links or unlinks on Apply.
+    function make(e, d, orig, cur, how, why) {
+        var slot = { emp: e.id, dev: d.id, orig: orig, cur: cur, how: how, why: why };
+        if (cur) owner[d.id + "|" + cur] = slot;
+        return slot;
+    }
+    function put(slot, user, how, why) {
+        if (slot.cur) delete owner[slot.dev + "|" + slot.cur];
+        if (user) {
+            var prev = owner[slot.dev + "|" + user];
+            if (prev && prev !== slot) { prev.cur = null; prev.how = "hand"; prev.why = ""; }
+            owner[slot.dev + "|" + user] = slot;
+        }
+        slot.cur = user || null; slot.how = how || "hand"; slot.why = why || "";
+    }
+    function changed(slot) { return slot.cur !== slot.orig; }
+    data.employees.forEach(function (e) {
+        data.devices.forEach(function (d) {
+            var list = (e.links[d.id] || []).map(function (u) { return make(e, d, u[0], u[0], "linked", ""); });
+            var sg = e.sug[d.id];  // one user for an employee on a device: a suggestion takes the place of a link the device lost
+            if (sg && !list.length) list.push(make(e, d, null, sg[0], sg[1], sg[2]));
+            else if (sg && !d.here[list[0].orig]) put(list[0], sg[0], sg[1], sg[2]);
+            slots[keyOf(e.id, d.id)] = list;
+        });
+    });
+    function allSlots() { var all = []; Object.keys(slots).forEach(function (k) { all = all.concat(slots[k]); }); return all; }
+    function counts() {
+        var c = { link: 0, unlink: 0 };
+        allSlots().forEach(function (s) { if (changed(s)) { if (s.cur) c.link++; if (s.orig) c.unlink++; } });
+        return c;
+    }
+    function pendingOf(e) { return data.devices.some(function (d) { return slots[keyOf(e.id, d.id)].some(changed); }); }
+    function matches(e, text) {
+        if (mode === "tolink" && !pendingOf(e)) return false;
+        if (mode === "none" && Object.keys(e.links).length) return false;
+        if (mode === "linked" && !Object.keys(e.links).length) return false;
+        if (!text) return true;
+        var hay = (e.name + " " + e.badge).toLowerCase();
+        data.devices.forEach(function (d) {
+            slots[keyOf(e.id, d.id)].forEach(function (s) {
+                [s.orig, s.cur].forEach(function (u) { if (u) hay += " " + u + " " + (d.names[u] || "").toLowerCase(); });
+            });
+        });
+        return hay.indexOf(text) > -1;
+    }
+    function renderHead() {
+        head.textContent = "";
+        head.appendChild(el("th", "emp", T.employee));
+        data.devices.forEach(function (d) {
+            var h = el("th", "dev", d.name + " " + T.user);
+            var ip = el("span", "rz-ip");
+            ip.appendChild(el("i", "rz-dot" + (d.offline ? " off" : "")));
+            ip.appendChild(document.createTextNode(d.ip + (d.offline ? " · " + T.offline : "")));
+            h.appendChild(ip); head.appendChild(h);
+        });
+    }
+    function renderFilters() {
+        var tally = { all: data.employees.length, tolink: 0, none: 0, linked: 0 };
+        data.employees.forEach(function (e) { if (pendingOf(e)) tally.tolink++; if (Object.keys(e.links).length) tally.linked++; else tally.none++; });
+        filters.textContent = "";
+        [["all", T.all], ["tolink", T.tolink], ["none", T.none], ["linked", T.done]].forEach(function (f) {
+            var b = el("button", "rz-fchip" + (mode === f[0] ? " on" : ""), f[1] + " " + tally[f[0]]);
+            b.type = "button";
+            b.addEventListener("click", function () { mode = f[0]; render(); });
+            filters.appendChild(b);
+        });
+        var meta = document.getElementById("rzMeta"), c = counts();
+        meta.textContent = "";
+        meta.appendChild(el("b", "", String(c.link)));
+        meta.appendChild(document.createTextNode(" " + T.tolink));
+        if (c.unlink) { meta.appendChild(document.createTextNode(" · ")); meta.appendChild(el("b", "", String(c.unlink))); meta.appendChild(document.createTextNode(" " + T.tounlink)); }
+        meta.appendChild(document.createTextNode(" · " + data.devices.length + " " + T.devices));
+        var key = el("span", "rz-key"); key.appendChild(el("i", "rz-d on")); key.appendChild(document.createTextNode(T.done)); key.appendChild(el("i", "rz-d new")); key.appendChild(document.createTextNode(T.notlinked));
+        meta.appendChild(key);
+    }
+    function select(e, d, slot) {
+        var locked = !!slot.orig && !canUnlink;
+        var sel = el("div", "rz-sel" + (slot.cur ? "" : " empty") + (locked ? " ro" : "")); sel.tabIndex = 0;
+        if (slot.cur) {
+            var mine = slot.cur === slot.orig;
+            sel.appendChild(el("i", "rz-d " + (mine || d.linked[slot.cur] ? "on" : "new")));
+            sel.appendChild(document.createTextNode(label(slot.cur, d.names[slot.cur] || "") + (!d.here[slot.cur] ? " · " + T.gone : "")));
+            sel.dataset.tip = !d.here[slot.cur] ? T.gone_tip : (mine || d.linked[slot.cur] ? T.linked : (slot.how === "hand" ? T.by_hand : slot.why)) || T.notlinked;
+            if (!locked) {
+                var x = el("span", "rz-x", "×"); x.dataset.tip = T.remove;
+                x.addEventListener("click", function (ev) { ev.stopPropagation(); put(slot, null); render(true); });
+                sel.appendChild(x);
+            }
+        } else { sel.textContent = T.choose; }
+        if (!locked) {
+            sel.addEventListener("click", function () { openPicker(sel, e, d, slot); });
+            sel.addEventListener("keydown", function (ev) { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openPicker(sel, e, d, slot); } });
+        }
+        return sel;
+    }
+    function cell(e, d) {
+        var td = el("td", "dev"), box = el("div", "rz-cell"), key = keyOf(e.id, d.id), list = slots[key];
+        td.appendChild(box);
+        if (d.offline) { box.appendChild(el("span", "rz-sub", "—")); return td; }
+        if (!list.length) list.push({ emp: e.id, dev: d.id, orig: null, cur: null, how: "hand", why: "" });
+        list.forEach(function (slot) {
+            box.appendChild(select(e, d, slot));
+            if (slot.orig && slot.cur !== slot.orig) box.appendChild(el("div", "rz-cap", T.unlinking + ": " + label(slot.orig, d.names[slot.orig] || "")));
+        });
+        return td;
+    }
+    // Rows are drawn in chunks while the table is scrolled, so a long list stays quick.
+    function Pager(scrollEl, tbody, cols, draw) {
+        var items = [], shown = 0, sentinel = null;
+        function more() {
+            var end = Math.min(items.length, shown + PAGE), frag = document.createDocumentFragment();
+            if (sentinel) { sentinel.remove(); sentinel = null; }
+            for (var i = shown; i < end; i++) frag.appendChild(draw(items[i]));
+            tbody.appendChild(frag); shown = end;
+            if (shown < items.length) {
+                sentinel = el("tr", "rz-more"); var td = el("td", "", T.loadmore + " (" + (items.length - shown) + ")"); td.colSpan = cols;
+                sentinel.appendChild(td); tbody.appendChild(sentinel);
+            }
+        }
+        function check() {
+            if (!scrollEl.clientHeight) return;
+            while (shown < items.length && scrollEl.scrollTop + scrollEl.clientHeight >= scrollEl.scrollHeight - 160) more();
+        }
+        scrollEl.addEventListener("scroll", check);
+        return {
+            reset: function (list, keep) {
+                var top = scrollEl.scrollTop, want = keep ? Math.max(shown, PAGE) : PAGE;
+                items = list; shown = 0; sentinel = null; tbody.textContent = "";
+                if (!items.length) { var tr = el("tr"), td = el("td", "rz-empty", T.empty); td.colSpan = cols; tr.appendChild(td); tbody.appendChild(tr); return; }
+                while (shown < items.length && shown < want) more();
+                scrollEl.scrollTop = keep ? top : 0;
+                check();
+            },
+            check: check
+        };
+    }
+    var gridPager = new Pager(scroller, body, data.devices.length + 1, function (e) {
+        var tr = el("tr"), td = el("td", "emp");
+        var nm = el("div", "rz-name", e.name); nm.dataset.tip = e.name + (e.badge ? " · " + e.badge : "");
+        if (e.badge) nm.appendChild(el("span", "rz-sub", "  " + e.badge));
+        td.appendChild(nm); tr.appendChild(td);
+        data.devices.forEach(function (d) { tr.appendChild(cell(e, d)); });
+        return tr;
+    });
+    function updateButtons() {
+        var c = counts(), n = c.link + c.unlink;
+        if (view === "grid") go.textContent = n ? T.review + " " + n + " " + T.changes : T.review;
+        else go.textContent = T.confirm + " " + n + " " + T.changes;
+        go.disabled = n === 0;
+    }
+    function render(keep) {
+        closePicker();
+        var text = search.value.trim().toLowerCase();
+        gridPager.reset(data.employees.filter(function (e) { return matches(e, text); }), keep);
+        renderFilters(); updateButtons();
+        document.getElementById("rzNote").textContent = T.note;
+    }
+
+    // -- step two: one row for each employee, the change on each device, and what needs a second look
+    var revBody = document.getElementById("rzRevBody"), revScroll = document.getElementById("rzRevScroll"), revMode = "all";
+    var revSearch = document.getElementById("rzRevSearch"), revTimer = null;
+    revSearch.addEventListener("input", function () { clearTimeout(revTimer); revTimer = setTimeout(function () { showReview(); }, 200); });
+    revSearch.addEventListener("keydown", function (ev) { if (ev.key === "Enter") ev.preventDefault(); });
+    function undo(r) {
+        if (r.kind === "link") put(r.slot, null); else put(r.slot, r.slot.orig, "linked", "");
+        var c = counts();
+        if (!c.link && !c.unlink) showGrid(); else showReview(true);
+    }
+    function change(r, d) {
+        var box = el("div"), line = el("div", "rz-chg");
+        line.appendChild(el("span", "rz-b " + r.kind, T["k_" + r.kind]));
+        var u = el("div", "rz-chg__user");
+        if (r.kind === "replace") u.appendChild(el("s", "", label(r.slot.orig, d.names[r.slot.orig] || "")));
+        u.appendChild(document.createTextNode(label(r.user, d.names[r.user] || "")));
+        line.appendChild(u);
+        var hints = r.notes.map(function (n) { return (n.warn ? "⚠ " : "") + n.text; });  // the source and any warning, on hover
+        line.dataset.tip = hints.join("\n");
+        if (r.warn) line.appendChild(el("span", "rz-warn", "⚠"));
+        var un = el("button", "rz-undo", "×"); un.type = "button"; un.dataset.tip = T.undo;
+        un.addEventListener("click", function () { undo(r); });
+        line.appendChild(un); box.appendChild(line);
+        return box;
+    }
+    var revPager = new Pager(revScroll, revBody, data.devices.length + 1, function (g) {
+        var tr = el("tr"), td = el("td", "emp" + (g.warn ? " warn" : ""));
+        var nm = el("div", "rz-name", g.emp.name); nm.dataset.tip = g.emp.name;
+        if (g.emp.badge) nm.appendChild(el("span", "rz-sub", "  " + g.emp.badge));
+        td.appendChild(nm); tr.appendChild(td);
+        data.devices.forEach(function (d) {
+            var cell = el("td", "dev"), list = g.cells[d.id] || [];
+            if (!list.length) {  // nothing changes here: show what stays linked
+                var kept = (slots[keyOf(g.emp.id, d.id)] || []).filter(function (x) { return x.cur && x.cur === x.orig; });
+                kept.forEach(function (x) {
+                    var line = el("div", "rz-chg"); line.appendChild(el("span", "rz-b keep", T.k_keep));
+                    var u = el("div", "rz-chg__user rz-muted", label(x.cur, d.names[x.cur] || "") + (!d.here[x.cur] ? " · " + T.gone : "")); u.dataset.tip = u.textContent;
+                    line.appendChild(u); cell.appendChild(line);
+                });
+                if (!kept.length) cell.appendChild(el("span", "rz-nochange", "—"));
+            }
+            list.forEach(function (r) { cell.appendChild(change(r, d)); });
+            tr.appendChild(cell);
+        });
+        return tr;
+    });
+    function reviewRows() {
+        var holders = {}, rows = [];  // user ID -> employees that will hold it on any device
+        allSlots().forEach(function (s) { if (s.cur) { (holders[s.cur] = holders[s.cur] || {})[s.emp] = 1; } });
+        var left = {};  // employee|device -> users it keeps
+        allSlots().forEach(function (s) { if (s.cur) left[keyOf(s.emp, s.dev)] = (left[keyOf(s.emp, s.dev)] || 0) + 1; });
+        var byOrig = {};
+        allSlots().forEach(function (s) { if (s.orig && s.cur !== s.orig) byOrig[s.dev + "|" + s.orig] = s; });
+        allSlots().forEach(function (s) {
+            if (!changed(s)) return;
+            var e = empById[s.emp], d = devs[s.dev], notes = [], warn = false;
+            function add(text, bad) { notes.push({ text: text, warn: !!bad }); if (bad) warn = true; }
+            if (s.cur) {
+                var user = s.cur, from = byOrig[d.id + "|" + user];
+                if (s.how === "hand") { if (!(e.name.toLowerCase().split(/\s+/).some(function (w) { return w && (d.names[user] || "").toLowerCase().indexOf(w) > -1; })) && d.names[user]) add(T.n_mismatch, true); }
+                else if (s.why) add(s.why);
+                if (from && from.emp !== s.emp) add(T.n_from + " " + empById[from.emp].name);
+                if (left[keyOf(s.emp, s.dev)] > 1) add(T.n_many, true);
+                var others = Object.keys(holders[user] || {}).filter(function (id) { return String(id) !== String(s.emp); });
+                if (others.length) add(T.n_also + " " + others.map(function (id) { return empById[id].name; }).join(", "), true);
+            }
+            if (s.orig) {
+                if (!d.here[s.orig]) add(T.n_gone);
+                var to = owner[d.id + "|" + s.orig];
+                if (to && to.emp !== s.emp) add(T.n_to + " " + empById[to.emp].name);
+                else if (!s.cur && !left[keyOf(s.emp, s.dev)]) add(T.n_none);
+            }
+            rows.push({ kind: s.cur && s.orig ? "replace" : (s.cur ? "link" : "unlink"), slot: s, emp: e, dev: d, user: s.cur || s.orig, notes: notes, warn: warn });
+        });
+        var groups = {};
+        rows.forEach(function (r) {
+            var g = groups[r.emp.id] = groups[r.emp.id] || { emp: r.emp, cells: {}, warn: false, kinds: {} };
+            (g.cells[r.dev.id] = g.cells[r.dev.id] || []).push(r);
+            g.kinds[r.kind] = 1; if (r.warn) g.warn = true;
+        });
+        var list = Object.keys(groups).map(function (k) { return groups[k]; });
+        list.sort(function (a, b) { return (b.warn - a.warn) || a.emp.name.localeCompare(b.emp.name); });
+        return { rows: rows, groups: list };
+    }
+    function showReview(keep) {
+        var all = reviewRows(), c = counts(), tally = { all: all.groups.length, look: 0, link: 0, replace: 0, unlink: 0 };
+        all.groups.forEach(function (g) { if (g.warn) tally.look++; ["link", "replace", "unlink"].forEach(function (k) { if (g.kinds[k]) tally[k]++; }); });
+        if (revMode !== "all" && !tally[revMode]) revMode = "all";
+        view = "review";
+        document.getElementById("rzGrid").hidden = true; document.getElementById("rzReview").hidden = false;
+        stepState("is-done", "is-current");
+        var fl = document.getElementById("rzRevFilters"); fl.textContent = "";
+        [["all", T.all], ["look", T.t_look], ["link", T.k_link], ["replace", T.k_replace], ["unlink", T.k_unlink]].forEach(function (f) {
+            var b = el("button", "rz-fchip" + (revMode === f[0] ? " on" : ""), f[1] + " " + tally[f[0]]); b.type = "button";
+            b.addEventListener("click", function () { revMode = f[0]; showReview(); });
+            fl.appendChild(b);
+        });
+        var meta = document.getElementById("rzRevMeta"); meta.textContent = "";
+        meta.appendChild(el("b", "", String(c.link))); meta.appendChild(document.createTextNode(" " + T.t_link + " · "));
+        meta.appendChild(el("b", "", String(c.unlink))); meta.appendChild(document.createTextNode(" " + T.t_unlink + " · "));
+        meta.appendChild(el("b", "", String(all.groups.length))); meta.appendChild(document.createTextNode(" " + T.t_emps));
+        var head = document.getElementById("rzRevHead"); head.textContent = "";
+        head.appendChild(el("th", "emp", T.employee));
+        data.devices.forEach(function (d) { head.appendChild(el("th", "dev", d.name + " " + T.user)); });
+        ["rzClear", "rzClose"].forEach(function (id) { document.getElementById(id).hidden = true; });
+        document.getElementById("rzBack").hidden = false;
+        document.getElementById("rzNote").textContent = T.n_note2;
+        var text = revSearch.value.trim().toLowerCase();
+        function hay(g) {
+            var t = g.emp.name + " " + g.emp.badge;
+            Object.keys(g.cells).forEach(function (dev) {
+                g.cells[dev].forEach(function (r) {
+                    [r.slot.orig, r.slot.cur].forEach(function (u) { if (u) t += " " + u + " " + (devs[dev].names[u] || ""); });
+                    t += " " + devs[dev].name;
+                });
+            });
+            return t.toLowerCase();
+        }
+        revPager.reset(all.groups.filter(function (g) {
+            return (revMode === "all" || (revMode === "look" ? g.warn : g.kinds[revMode])) && (!text || hay(g).indexOf(text) > -1);
+        }), keep);
+        updateButtons();
+    }
+    function stepState(first, second) {
+        var one = document.getElementById("rzStep1"), two = document.getElementById("rzStep2");
+        one.className = "rz-step " + first; two.className = "rz-step " + second;
+        one.querySelector(".rz-step__num").textContent = first === "is-done" ? "✓" : "1";
+        one.disabled = first !== "is-done";  // the first step is a way back once the second is open
+    }
+    function showGrid() {
+        view = "grid";
+        document.getElementById("rzGrid").hidden = false; document.getElementById("rzReview").hidden = true;
+        stepState("is-current", "is-todo");
+        ["rzClear", "rzClose"].forEach(function (id) { document.getElementById(id).hidden = false; });
+        document.getElementById("rzBack").hidden = true;
+        render(true);
+    }
+    // -- the picker of one cell
+    function score(e, name) {
+        var words = e.name.toLowerCase().split(/\s+/), hay = name.toLowerCase();
+        return words.filter(function (w) { return w && hay.indexOf(w) > -1; }).length;
+    }
+    function fillPicker() {
+        var e = open.e, d = open.d, slot = open.slot, q = pickQ.value.trim().toLowerCase(), items = [];
+        d.all.forEach(function (u) {
+            if (q && u.id.toLowerCase().indexOf(q) < 0 && u.name.toLowerCase().indexOf(q) < 0) return;
+            var holder = owner[d.id + "|" + u.id], note = "", off = false;
+            if (holder && holder !== slot) {
+                note = (holder.orig === holder.cur ? T.linkedto : T.taken) + " " + empById[holder.emp].name;
+                off = holder.orig === holder.cur && !canUnlink;
+            }
+            items.push({ id: u.id, name: u.name, s: score(e, u.name), note: note, off: off, held: !!holder && holder !== slot });
+        });
+        items.sort(function (a, b) { return a.held - b.held || b.s - a.s || a.name.localeCompare(b.name); });
+        pickList.textContent = "";
+        if (slot.cur || slot.orig) {
+            var none = el("div", "rz-opt", T.emptyopt);
+            none.addEventListener("click", function () { put(slot, null); render(true); });
+            pickList.appendChild(none);
+        }
+        var hot = false;
+        items.slice(0, 80).forEach(function (u) {
+            var o = el("div", "rz-opt"); o.appendChild(el("i", "rz-d " + (d.linked[u.id] ? "on" : "new"))); o.appendChild(document.createTextNode(label(u.id, u.name)));
+            if (u.note) o.appendChild(el("i", "", u.note));
+            if (u.off) { o.className += " off"; } else {
+                if (!hot && !u.held) { hot = true; o.className += " hot"; }
+                o.addEventListener("click", function () { put(slot, u.id, "hand", ""); render(true); });
+            }
+            pickList.appendChild(o);
+        });
+        if (!items.length) pickList.appendChild(el("div", "rz-opt off", T.nouser));
+    }
+    function openPicker(anchor, e, d, slot) {
+        open = { e: e, d: d, slot: slot, anchor: anchor };
+        var r = anchor.getBoundingClientRect();
+        picker.style.width = Math.max(r.width, 340) + "px";
+        picker.hidden = false; pickQ.value = ""; fillPicker();
+        var h = picker.offsetHeight, top = r.bottom - 1;
+        if (top + h > window.innerHeight - 8) top = Math.max(8, r.top - h + 1);
+        picker.style.top = top + "px";
+        picker.style.left = Math.min(r.left, window.innerWidth - Math.max(r.width, 340) - 16) + "px";
+        pickQ.focus();
+    }
+    function closePicker() { picker.hidden = true; open = null; }
+    pickQ.addEventListener("input", fillPicker);
+    pickQ.addEventListener("keydown", function (ev) {
+        if (ev.key === "Escape") { ev.stopPropagation(); closePicker(); }
+        if (ev.key === "Enter") { ev.preventDefault(); var first = pickList.querySelector(".rz-opt.hot"); if (first) first.click(); }
+    });
+    function outside(ev) {
+        if (!document.body.contains(root)) { document.removeEventListener("mousedown", outside); return; }
+        if (!picker.hidden && !picker.contains(ev.target) && !(open && open.anchor.contains(ev.target))) closePicker();
+    }
+    document.addEventListener("mousedown", outside);
+    scroller.addEventListener("scroll", function () { if (!picker.hidden) closePicker(); });
+    var timer = null;
+    search.addEventListener("input", function () { clearTimeout(timer); timer = setTimeout(function () { render(); }, 200); });
+    search.addEventListener("keydown", function (ev) { if (ev.key === "Enter") ev.preventDefault(); });
+    document.getElementById("rzClear").addEventListener("click", function () {
+        allSlots().forEach(function (s) { put(s, s.orig, "linked", ""); });
+        render(true);
+    });
+    document.getElementById("rzBack").addEventListener("click", showGrid);
+    document.getElementById("rzStep1").addEventListener("click", function () { if (view === "review") showGrid(); });
+    go.addEventListener("click", function () {
+        if (view === "grid") { showReview(); return; }
+        var links = [], unlinks = [];
+        allSlots().forEach(function (s) {
+            if (!changed(s)) return;
+            if (s.orig) unlinks.push({ employee: s.emp, device: s.dev, user_id: s.orig });
+            if (s.cur) links.push({ employee: s.emp, device: s.dev, user_id: s.cur });
+        });
+        if (!links.length && !unlinks.length) return;
+        go.disabled = true; go.textContent = T.linking;
+        var url = root.dataset.url;
+        fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "X-CSRFToken": root.querySelector("[name=csrfmiddlewaretoken]").value, "HX-Request": "true" },
+            body: JSON.stringify({ links: links, unlinks: unlinks })
+        }).then(function (r) { return r.json(); }).then(function (res) {
+            htmx.ajax("GET", url + "?linked=" + res.linked + "&unlinked=" + res.unlinked + "&left_out=" + res.left_out, { target: root.dataset.target, swap: "innerHTML" });
+        }).catch(function () { go.disabled = false; updateButtons(); });
+    });
+    renderHead(); render();
+})();
+</script>
+</div>

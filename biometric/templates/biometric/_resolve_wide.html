@@ -1,0 +1,19 @@
+<script>
+(function () {
+    var root = document.getElementById("resolveRoot");
+    var dialog = root && root.closest(".oh-modal__dialog");
+    if (!dialog || dialog.dataset.resolveWide) return;
+    dialog.dataset.resolveWide = "1";  // room for the grid; the size is given back when the dialog closes
+    dialog.dataset.was = dialog.style.maxWidth || "";
+    dialog.style.maxWidth = "min(940px, 96vw)";
+    var modal = dialog.closest(".oh-modal");
+    if (modal) {
+        new MutationObserver(function () {
+            if (!modal.classList.contains("oh-modal--show")) {
+                dialog.style.maxWidth = dialog.dataset.was;
+                delete dialog.dataset.resolveWide;
+            }
+        }).observe(modal, { attributes: true, attributeFilter: ["class"] });
+    }
+})();
+</script>

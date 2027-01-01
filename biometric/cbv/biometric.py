@@ -16,7 +16,11 @@ from biometric.connections import DeviceConnectionError
 from biometric.filters import BiometricDeviceFilter
 from biometric.forms import BiometricDeviceForm, BiometricDeviceSchedulerForm
 from biometric.models import BiometricDevices
-from biometric.views import render_connection_response, schedule_device
+from biometric.views import (
+    DEVICES_PER_PAGE,
+    render_connection_response,
+    schedule_device,
+)
 from horilla.http.response import HorillaRedirect
 from horilla_views.cbv_methods import login_required, permission_required
 from horilla_views.generic.cbv.views import (
@@ -64,6 +68,19 @@ class BiometricNavBar(HorillaNavView):
                     """,
             },
         ]
+        if self.request.user.has_perm("biometric.add_biometricemployees"):
+            self.actions.append(
+                {
+                    "action": _("Link Users"),
+                    "attrs": f"""
+                    hx-get="{reverse('map-users-resolve-all')}"
+                    hx-target="#BiometricDeviceFormTarget"
+                    data-toggle="oh-modal-toggle"
+                    data-target="#BiometricDeviceModal"
+                    style="cursor: pointer;"
+                    """,
+                }
+            )
 
     nav_title = _("Biometric Devices")
     filter_body_template = "cbv/biometric_filter.html"
@@ -92,6 +109,7 @@ class BiometricCardView(HorillaCardView):
     model = BiometricDevices
     filter_class = BiometricDeviceFilter
     custom_empty_template = "biometric/empty_view_biometric.html"
+    records_per_page = DEVICES_PER_PAGE
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)

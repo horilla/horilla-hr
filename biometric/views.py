@@ -31,6 +31,7 @@ from attendance.methods.punch_pairing import drop_orphan_attendance, dry_run, pa
 from attendance.methods.punch_report import render_summary
 from attendance.models import PunchLog
 from base.methods import get_key_instances, get_pagination
+from employee.filters import EmployeeFilter
 from employee.models import Employee
 from horilla.company_scope import holds_permission_on
 from horilla.decorators import (
@@ -63,7 +64,12 @@ from .forms import (
     MapBioUsers,
 )
 from .live_worker import ensure_worker, ensure_workers, worker_info
-from .models import BiometricDevices, BiometricEmployees, COSECAttendanceArguments
+from .models import (
+    BiometricDevices,
+    BiometricEmployees,
+    BiometricUnlinkedUser,
+    COSECAttendanceArguments,
+)
 from .punches import (
     is_checked_in,
     is_possible,
@@ -79,6 +85,8 @@ from .punches import (
 logger = logging.getLogger(__name__)
 
 ZK_USERS_CACHE_SECONDS = 300
+DEVICES_PER_PAGE = 10  # the devices list
+USERS_PER_GROUP = 50  # the users a group or the flat list shows at a time
 
 
 def str_time_seconds(time):
@@ -241,7 +249,9 @@ def biometric_devices_view(request):
         biometric_devices = biometric_devices.filter(is_active=True)
 
     # Paginate
-    biometric_devices = paginator_qry(biometric_devices, request.GET.get("page"))
+    biometric_devices = HorillaPaginator(biometric_devices, DEVICES_PER_PAGE).get_page(
+        request.GET.get("page")
+    )
 
     # Parse filters for reuse
     data_dict = parse_qs(previous_data)
@@ -998,10 +1008,21 @@ def zk_device_users(device, refresh=False):
 
 
 def link_matching_badges(device, users):
-    """Connect device users whose user ID is an active employee's badge ID."""
+    """
+    Connect device users whose user ID is an active employee's badge ID.
+
+    A user someone unlinked on purpose stays unlinked until it is linked again by hand.
+    """
     mapped = BiometricEmployees.objects.filter(device_id=device)
     taken_ids = set(mapped.values_list("user_id", flat=True))
-    free = {user[1]: user[0] for user in users if user[1] not in taken_ids}
+    marks = BiometricUnlinkedUser.objects.filter(device_id=device)
+    marks.filter(user_id__in=taken_ids).delete()  # linked since, by hand
+    held_back = set(marks.values_list("user_id", flat=True))
+    free = {
+        user[1]: user[0]
+        for user in users
+        if user[1] not in taken_ids and user[1] not in held_back
+    }
     employees = (
         Employee.objects.filter(is_active=True, badge_id__in=list(free))
         .exclude(pk__in=mapped.values("employee_id"))
@@ -1018,15 +1039,143 @@ def link_matching_badges(device, users):
     )
 
 
+NOT_EMPLOYEE_FILTERS = {
+    "search",
+    "search_field",
+    "selected_search_field",
+}  # the list has a search of its own
+
+
+def employee_filter_ids(filters):
+    """
+    The employees the Employee filter matches, for the filter fields set in ``filters``.
+
+    Returns:
+        (ids, how many fields are set); ids is None when none is set.
+    """
+    if not filters:
+        return None, 0
+    data = filters.copy()
+    for name in NOT_EMPLOYEE_FILTERS:
+        data.pop(name, None)
+    employee_filter = EmployeeFilter(
+        data, queryset=Employee.objects.filter(is_active=True)
+    )
+    applied = sum(
+        1
+        for name in employee_filter.form.fields
+        if any(value not in ("", "unknown") for value in data.getlist(name))
+    )
+    applied += sum(
+        1 for value in data.getlist("custom_field") if value
+    )  # "+ Add Filter" rows
+    if not applied:
+        return None, 0
+    return set(employee_filter.qs.values_list("pk", flat=True)), applied
+
+
+GROUP_FIELDS = (
+    ("status", _("Mapping Status")),
+    ("department", _("Department")),
+    ("job_position", _("Job Position")),
+    ("company", _("Company")),
+    ("fingerprint", _("Fingerprint")),
+)
+NOT_SPECIFIED = _("Not Specified")
+
+
+def group_levels(values):
+    """
+    The group by levels asked for, in order.
+
+    No value gives the default (mapping status); "none" alone gives a flat list.
+    """
+    valid = dict(GROUP_FIELDS)
+    if not values:
+        return ["status"]
+    levels = []
+    for value in values:
+        if value in valid and value not in levels:
+            levels.append(value)
+    return levels
+
+
+def group_value(field, user, employee):
+    """(sort key, label) of the group a device user falls in for a group by field."""
+    if field == "status":
+        return (0, str(_("Mapped"))) if employee else (1, str(_("Not Mapped")))
+    if field == "fingerprint":
+        return (0, str(_("Enrolled"))) if user[3] else (1, str(_("Not Enrolled")))
+    work_info = getattr(employee, "employee_work_info", None)
+    related = {
+        "department": "department_id",
+        "job_position": "job_position_id",
+        "company": "company_id",
+    }[field]
+    value = getattr(work_info, related, None)
+    if not value:
+        return (0, str(NOT_SPECIFIED))
+    return (1, str(value))
+
+
+class GroupedUsers:
+    """The device users as a tree of nested groups, each group's leaf paged on its own."""
+
+    def __init__(self, tree, total):
+        self.tree = tree
+        self.total = total
+        self.grouped = True
+
+    def __len__(self):
+        return self.total
+
+    def __iter__(self):
+        def leaves(nodes):
+            for node in nodes:
+                if node.children is not None:
+                    yield from leaves(node.children)
+                else:
+                    yield from node.list.object_list
+
+        return leaves(self.tree)
+
+
+def group_request(get):
+    """(group by levels, the page of each group) asked for by a request's query."""
+    levels = group_levels(get.getlist("group"))
+    pages = {
+        key[len("page_") :]: value
+        for key, value in get.items()
+        if key.startswith("page_")
+    }
+    return levels, pages
+
+
 def zk_employees_page(
-    device, page_number, search=None, refresh=False, link=False, status=None
+    device,
+    page_number,
+    search=None,
+    refresh=False,
+    link=False,
+    status=None,
+    filters=None,
+    group=None,
+    group_pages=None,
 ):
-    """One page of the device's users, unmapped first, with the employee of each."""
+    """
+    The device's users with the employee of each, flat (one page) or in nested groups.
+
+    The Employee filter keeps the users whose employee it matches (a user with no employee never matches it).
+    ``group`` is the list of group by fields; each group shows ``USERS_PER_GROUP`` users at a time, its page
+    being ``group_pages[path]``. With no group the unmapped users come first.
+    """
     users = zk_device_users(device, refresh)
     if link:
         link_matching_badges(device, users)
     mapped = BiometricEmployees.objects.filter(device_id=device).select_related(
-        "employee_id__employee_work_info__job_position_id__department_id"
+        "employee_id__employee_work_info__job_position_id",
+        "employee_id__employee_work_info__department_id",
+        "employee_id__employee_work_info__company_id",
     )
     lookup, added = {}, set()
     for bio in mapped:
@@ -1041,6 +1190,13 @@ def zk_employees_page(
             if text in f"{user[1]} {user[2]}".lower()
             or (user[1] in lookup and text in lookup[user[1]].get_full_name().lower())
         ]
+    matching, filter_count = employee_filter_ids(filters)
+    if matching is not None:
+        users = [
+            user
+            for user in users
+            if user[1] in lookup and lookup[user[1]].pk in matching
+        ]
     mapped_count = sum(user[1] in lookup for user in users)
     counts = {
         "all": len(users),
@@ -1049,30 +1205,79 @@ def zk_employees_page(
     }
     if status in ("mapped", "unmapped"):
         users = [u for u in users if (u[1] in lookup) == (status == "mapped")]
-    users = sorted(users, key=lambda user: user[1] in lookup)
-    page = paginator_qry(users, page_number)
+    levels = group or []
+
+    def rows_of(shown):
+        """Details are built for the shown users only."""
+        rows = []
+        for uid, user_id, name, finger in shown:
+            employee = lookup.get(user_id)
+            work_info = getattr(employee, "employee_work_info", None)
+            rows.append(
+                SimpleNamespace(
+                    uid=uid,
+                    user_id=user_id,
+                    name=name,
+                    finger=finger,
+                    employee=employee,
+                    can_delete=user_id in added,
+                    group="mapped" if employee else "unmapped",
+                    badge_id=getattr(employee, "badge_id", None),
+                    work_email=getattr(work_info, "email", None) or None,
+                    job_position=getattr(work_info, "job_position_id", None),
+                )
+            )
+        return rows
+
+    def paged(members, number):
+        page = HorillaPaginator(members, USERS_PER_GROUP).get_page(number)
+        page.object_list = rows_of(page.object_list)
+        return page
+
+    def nodes_of(members, depth, path):
+        field = levels[depth]
+        buckets = {}
+        for user in members:
+            buckets.setdefault(
+                group_value(field, user, lookup.get(user[1])), []
+            ).append(user)
+        nodes = []
+        for index, key in enumerate(sorted(buckets)):
+            members_here = buckets[key]
+            node_path = f"{path}-{index}" if path else str(index)
+            node = SimpleNamespace(
+                path=node_path,
+                label=key[1],
+                field=dict(GROUP_FIELDS)[field],
+                level=depth,
+                count=len(members_here),
+                dot=(
+                    ("yellowgreen" if key[0] == 0 else "orange")
+                    if field == "status"
+                    else ""
+                ),
+                children=None,
+                list=None,
+            )
+            if depth + 1 < len(levels):
+                node.children = nodes_of(members_here, depth + 1, node_path)
+            else:
+                node.list = paged(members_here, (group_pages or {}).get(node_path))
+            nodes.append(node)
+        return nodes
+
+    if levels:
+        page = GroupedUsers(nodes_of(users, 0, ""), len(users))
+    else:
+        users = sorted(users, key=lambda user: user[1] in lookup)  # the unmapped first
+        page = paged(users, page_number)
+        page.grouped = False
     page.status_counts = counts
     page.status = status if status in ("mapped", "unmapped") else ""
-
-    # Details are built for the shown page only
-    rows = []
-    for uid, user_id, name, finger in page.object_list:
-        employee = lookup.get(user_id)
-        work_info = getattr(employee, "employee_work_info", None)
-        rows.append(
-            SimpleNamespace(
-                uid=uid,
-                user_id=user_id,
-                name=name,
-                finger=finger,
-                employee=employee,
-                can_delete=user_id in added,
-                badge_id=getattr(employee, "badge_id", None),
-                work_email=getattr(work_info, "email", None) or None,
-                job_position=getattr(work_info, "job_position_id", None),
-            )
-        )
-    page.object_list = rows
+    page.filter_count = filter_count
+    page.levels = [(key, dict(GROUP_FIELDS)[key]) for key in levels]
+    page.group_fields = GROUP_FIELDS
+    page.group_keys = json.dumps([key for key, _label in GROUP_FIELDS])
     return page
 
 
@@ -1173,16 +1378,24 @@ def biometric_device_employees(request, device_id, **kwargs):
         try:
             if device.machine_type == "zk":
                 employee_add_form = EmployeeBiometricAddForm()
+                levels, pages = group_request(request.GET)
                 employees = zk_employees_page(
                     device,
                     request.GET.get("page"),
                     refresh=True,
                     link=request.user.has_perm("biometric.add_biometricemployees"),
+                    filters=request.GET,
+                    group=levels,
+                    group_pages=pages,
                 )
+                employee_filter = EmployeeFilter()
                 context = {
                     "employees": employees,
                     "device_id": device_id,
                     "form": employee_add_form,
+                    "filter_form": employee_filter.form,
+                    "custom_filter_fields": employee_filter.custom_filter_fields,
+                    "custom_filter_rows": employee_filter.custom_filter_rows,
                     "pd": previous_data,
                 }
                 return render(
@@ -1221,8 +1434,8 @@ def biometric_device_employees(request, device_id, **kwargs):
                     "biometric_users/etimeoffice/view_etimeoffice_employees.html",
                     context,
                 )
-        except Exception as error:
-            logger.error("An error occurred: %s", error)
+        except Exception:
+            logger.exception("Could not open the device employees")
             messages.info(
                 request,
                 _(
@@ -1259,11 +1472,15 @@ def search_employee_device(request):
     device = BiometricDevices.objects.get(id=device_id)
     search = request.GET.get("search")
     if device.machine_type == "zk":
+        levels, pages = group_request(request.GET)
         employees = zk_employees_page(
             device,
             request.GET.get("page"),
             search,
             status=request.GET.get("status"),
+            filters=request.GET,
+            group=levels,
+            group_pages=pages,
         )
         template = "biometric/list_employees_biometric.html"
         context = {
@@ -1817,6 +2034,245 @@ def map_zk_user(request, device):
         "biometric/map_zk_user.html",
         {"form": form, "device_id": device.pk, "user_id": user_id, "name": user[2]},
     )
+
+
+MAP_SHEET_HEADERS = ("User ID", "Name", "Badge ID")
+MAP_SHEET_MAX_ROWS = 20000
+
+
+def unlinked_zk_users(device):
+    """The device's users that no employee is linked to yet, as (uid, user ID, name)."""
+    taken = set(
+        BiometricEmployees.objects.filter(device_id=device).values_list(
+            "user_id", flat=True
+        )
+    )
+    return [
+        (uid, user_id, name)
+        for uid, user_id, name, _fingers in zk_device_users(device)
+        if user_id not in taken
+    ]
+
+
+def sheet_text(value):
+    """A spreadsheet cell as plain text: a number typed into Excel (1001.0) reads as 1001."""
+    if value is None:
+        return ""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return str(value).strip()
+
+
+@login_required
+@install_required
+@permission_required("biometric.add_biometricemployees")
+def map_users_template(request, device_id):
+    """The Excel template for mapping: every user of the ZK device with no employee yet, Badge ID left empty."""
+    from openpyxl import Workbook
+
+    device = BiometricDevices.find(device_id)
+    if device is None or device.machine_type != "zk":
+        messages.error(request, _("Biometric device not found"))
+        return redirect(biometric_devices_view)
+    try:
+        users = unlinked_zk_users(device)
+    except Exception:
+        logger.error("Could not read the users of %s", device.name, exc_info=True)
+        messages.error(request, _("Could Not Read The Users From The Device"))
+        return redirect(reverse("biometric-device-employees", args=[device.pk]))
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Users"
+    sheet.append(list(MAP_SHEET_HEADERS))
+    for _uid, user_id, name in users:
+        sheet.append([str(user_id), name or "", None])
+    for row in sheet.iter_rows(min_row=1, min_col=1, max_col=3):
+        for cell in (
+            row[0],
+            row[2],
+        ):  # text, so an ID with a leading zero stays as typed
+            cell.number_format = "@"
+    for column, width in (("A", 16), ("B", 30), ("C", 16)):
+        sheet.column_dimensions[column].width = width
+    response = HttpResponse(
+        content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    )
+    response["Content-Disposition"] = (
+        'attachment; filename="unlinked_biometric_users.xlsx"'
+    )
+    book.save(response)
+    return response
+
+
+def read_map_sheet(upload):
+    """The rows of an uploaded mapping sheet as (row number, user ID, badge ID); raises ValueError when it is not one."""
+    from openpyxl import load_workbook
+
+    try:
+        sheet = load_workbook(upload, read_only=True, data_only=True).active
+    except Exception as error:
+        raise ValueError(_("Upload An Excel File (.xlsx)")) from error
+    rows = sheet.iter_rows(values_only=True)
+    header = [sheet_text(cell).lower() for cell in next(rows, ())]
+    try:
+        user_col, badge_col = header.index("user id"), header.index("badge id")
+    except ValueError as error:
+        raise ValueError(
+            _("The Sheet Needs The Columns User ID And Badge ID")
+        ) from error
+    found = []
+    for number, row in enumerate(rows, start=2):
+        if number > MAP_SHEET_MAX_ROWS + 1:
+            raise ValueError(_("The Sheet Has Too Many Rows"))
+        cells = list(row) + [None] * (max(user_col, badge_col) + 1 - len(row))
+        user_id, badge_id = sheet_text(cells[user_col]), sheet_text(cells[badge_col])
+        if user_id:
+            found.append((number, user_id, badge_id))
+    return found
+
+
+def map_sheet_rows(device, found):
+    """
+    Link the users of a mapping sheet to the employees their Badge ID names.
+
+    Returns:
+        (how many were linked, [(row number, reason)] for the rows that were not, how many had no Badge ID).
+    """
+    users = {user_id: uid for uid, user_id, _name, _fingers in zk_device_users(device)}
+    linked = BiometricEmployees.objects.filter(device_id=device)
+    taken_users = set(linked.values_list("user_id", flat=True))
+    busy = set(
+        linked.values_list("employee_id_id", flat=True)
+    )  # an employee has one user on a device
+    badges = {}
+    for employee in Employee.objects.filter(
+        is_active=True, badge_id__in={badge for _n, _u, badge in found if badge}
+    ):
+        badges.setdefault(employee.badge_id, []).append(employee)
+    fresh, refused, empty = [], [], 0
+    for number, user_id, badge_id in found:
+        if not badge_id:
+            empty += 1
+        elif user_id not in users:
+            refused.append((number, _("User ID Not Found On This Device")))
+        elif user_id in taken_users:
+            refused.append((number, _("User ID Already Linked")))
+        elif badge_id not in badges:
+            refused.append((number, _("No Active Employee Has This Badge ID")))
+        elif len(badges[badge_id]) > 1:
+            refused.append((number, _("More Than One Employee Has This Badge ID")))
+        elif badges[badge_id][0].pk in busy:
+            refused.append((number, _("Employee Already Has A User On This Device")))
+        else:
+            employee = badges[badge_id][0]
+            taken_users.add(user_id)
+            busy.add(employee.pk)
+            fresh.append(
+                BiometricEmployees(
+                    uid=users[user_id],
+                    user_id=user_id,
+                    employee_id=employee,
+                    device_id=device,
+                )
+            )
+    BiometricEmployees.objects.bulk_create(fresh)
+    return len(fresh), refused, empty
+
+
+@login_required
+@install_required
+@hx_request_required
+@permission_required("biometric.add_biometricemployees")
+def map_users_import(request, device_id):
+    """Link device users to employees from an Excel sheet: the sheet gives a Badge ID for each User ID."""
+    device = BiometricDevices.find(device_id)
+    if device is None or device.machine_type != "zk":
+        messages.error(request, _("Biometric device not found"))
+        return HttpResponse("<script>window.location.reload();</script>")
+    context = {
+        "device_id": device.pk,
+        "target": "#" + (request.headers.get("HX-Target") or "objectCreateModalTarget"),
+    }
+    if request.method == "POST":
+        upload = request.FILES.get("file")
+        if upload is None:
+            context["error"] = _("Choose An Excel File To Import")
+        else:
+            try:
+                linked, refused, empty = map_sheet_rows(device, read_map_sheet(upload))
+                context.update(done=True, linked=linked, refused=refused, empty=empty)
+            except ValueError as error:
+                context["error"] = str(error)
+            except Exception:
+                logger.error(
+                    "Could not import the mapping sheet for %s",
+                    device.name,
+                    exc_info=True,
+                )
+                context["error"] = _("Could Not Read The Users From The Device")
+    return render(request, "biometric/import_map_zk_users.html", context)
+
+
+@login_required
+@install_required
+@hx_request_required
+@permission_required("biometric.add_biometricemployees")
+def map_users_resolve(request, device_id=None):
+    """
+    Link Users: a grid of employees against the ZK devices (one, or every active one) to link the users the
+    devices hold. A POST with the chosen ``links`` and ``unlinks`` (employee, device, user_id) applies them.
+    """
+    from biometric import resolve
+
+    if device_id is not None:
+        found = BiometricDevices.find(device_id)
+        devices = [found] if found is not None and found.machine_type == "zk" else []
+    else:
+        devices = list(
+            BiometricDevices.objects.filter(machine_type="zk", is_active=True).order_by(
+                "name"
+            )
+        )
+    if not devices:
+        messages.error(request, _("Biometric device not found"))
+        return HttpResponse("<script>window.location.reload();</script>")
+    if request.method == "POST":
+        try:
+            body = json.loads(request.body or b"{}")
+        except ValueError:
+            body = {}
+        links, unlinks = body.get("links", []), body.get("unlinks", [])
+        unlinked = 0
+        if isinstance(unlinks, list) and request.user.has_perm(
+            "biometric.delete_biometricemployees"
+        ):
+            unlinked = resolve.release(
+                devices, unlinks
+            )  # first, so a user can move from one employee to another
+        linked, left = resolve.apply(devices, links if isinstance(links, list) else [])
+        return JsonResponse({"linked": linked, "unlinked": unlinked, "left_out": left})
+    if not request.GET.get(
+        "load"
+    ):  # the page comes first with a progress bar, the devices are read by the next request
+        target = "#" + (request.headers.get("HX-Target") or "objectCreateModalTarget")
+        query = request.GET.copy()
+        query["load"] = "1"
+        return render(
+            request,
+            "biometric/resolve_map_zk_users_loading.html",
+            {"load_url": f"{request.path}?{query.urlencode()}", "target": target},
+        )
+    payload = resolve.build(devices)
+    payload["can_unlink"] = request.user.has_perm("biometric.delete_biometricemployees")
+    context = {
+        "payload": payload,
+        "device_id": device_id,
+        "target": "#" + (request.headers.get("HX-Target") or "objectCreateModalTarget"),
+        "linked": request.GET.get("linked", ""),
+        "unlinked": request.GET.get("unlinked", ""),
+        "left_out": request.GET.get("left_out", ""),
+    }
+    return render(request, "biometric/resolve_map_zk_users.html", context)
 
 
 @login_required

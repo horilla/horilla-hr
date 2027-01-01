@@ -442,6 +442,20 @@ class BiometricEmployees(models.Model):
         verbose_name_plural = _("Employees in Biometric Device")
 
 
+class BiometricUnlinkedUser(models.Model):
+    """A device user someone unlinked on purpose, so that matching badge IDs do not link it again."""
+
+    device_id = models.ForeignKey(BiometricDevices, on_delete=models.CASCADE)
+    user_id = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = CompanyRowsManager("device_id__company_id")
+
+    class Meta:
+        """Meta class to add additional options"""
+
+        unique_together = ("device_id", "user_id")
+
+
 class COSECAttendanceArguments(models.Model):
     """
     Model: COSECAttendanceArguments

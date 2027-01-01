@@ -1,4 +1,6 @@
 {% load static i18n i18n %}
+{% include 'generic/modern_filter_panel.html' %}
+{% include 'generic/filter_count_and_custom_builder.html' %}
 <div class="flex flex-wrap justify-between items-center mb-3">
     <h3 class="text-lg font-semibold">{% trans "Employees" %}</h3>
     <div class="flex flex-wrap gap-1">
@@ -8,7 +10,7 @@
                 class="text-color-600 ps-8 p-1.5 pb-2 placeholder:text-xs w-full border border-dark-50 rounded-md focus-visible:outline-0 placeholder:text-dark-100 text-sm [transition:.3s] focus:border-primary-600"
                 name="search"
                 id="bioEmployeeSearch"
-                hx-include="#bioEmployeeStatus"
+                hx-include="#bioEmployeeStatus, #bioFilterForm, #bioGroupState"
                 aria-label="{% trans 'Search Input' %}"
                 placeholder="{% trans 'Search' %}"
                 hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}"
@@ -21,6 +23,68 @@
             >
             <i class="fas fa-search absolute left-3 top-[1px] bottom-0 m-auto flex items-center opacity-50 text-xs"></i>
         </div>
+
+        {% if filter_form %}
+            {# The Employee filter: it keeps the device users whose employee it matches #}
+            <form
+                id="bioFilterForm"
+                autocomplete="off"
+                onsubmit="event.preventDefault()"
+                hx-get="{% url 'search-employee-in-device' %}?device={{device_id}}"
+                hx-trigger="submit"
+                hx-target="#section"
+                hx-include="#bioEmployeeSearch, #bioEmployeeStatus, #bioGroupState"
+                class="navFilterForm relative dropdown-wrapper oh-filter-modern"
+            >
+                <button
+                    type="button"
+                    id="modernFilterTrigger"
+                    onclick="toggleModernFilterPanel(true)"
+                    class="px-5 py-2 h-full bg-[white] rounded-md text-xs flex items-center gap-2 border border-primary-500 hover:border-primary-600 transition duration-300 cursor-pointer"
+                >
+                    <img src="{% static 'horilla_theme/assets/img/icons/sort.svg' %}" alt="{% trans 'Filter' %}" width="15" class="mt-[-1px]">
+                    {% trans "Filter" %}
+                    <span class="oh-filter-count-badge js-filter-count-badge{% if not employees.filter_count %} oh-filter-count-badge--hidden{% endif %}" id="modernFilterCountBadge">{{ employees.filter_count|default:0 }}</span>
+                </button>
+                <div class="oh-filter-backdrop" id="modernFilterBackdrop" onclick="toggleModernFilterPanel(false)"></div>
+                <div class="oh-filter-panel" id="modernFilterPanel">
+                    <div class="oh-filter-panel__header">
+                        <h3>{% trans "Filter" %} {% trans "Employees" %}</h3>
+                        <button type="button" class="oh-filter-panel__close" onclick="toggleModernFilterPanel(false)" aria-label="{% trans 'Close' %}">
+                            <ion-icon name="close-outline"></ion-icon>
+                        </button>
+                    </div>
+                    <div class="oh-filter-panel__search">
+                        <input type="text" id="modernFilterFieldSearch" placeholder="{% trans 'Find a filter' %}" oninput="filterModernPanelFields(this.value)" autocomplete="off">
+                    </div>
+                    <div class="oh-filter-panel__body">
+                        <div class="accordion-wrapper space-y-2">
+                            {% include "cbv/employees_view/filter_employee.html" with form=filter_form modern_filter=True %}
+                        </div>
+                    </div>
+                    <div class="oh-filter-panel__footer">
+                        <button type="button" class="oh-filter-panel__clear" onclick="bioClearFilter(this)">
+                            <ion-icon name="close-outline"></ion-icon>
+                            {% trans "Clear all" %}
+                        </button>
+                        <button class="oh-filter-panel__apply filterButton" id="applyFilter">
+                            <ion-icon name="checkmark-outline"></ion-icon>
+                            {% trans "Apply" %}
+                        </button>
+                    </div>
+                </div>
+            </form>
+            <script>
+                window.bioClearFilter = function (button) {
+                    var form = $(button).closest("form");
+                    form.find("select").val(null).trigger("change.select2");
+                    form.find("input[type=text], input[type=search], input[type=number], input[type=date]").val("");
+                    form.find("input[type=checkbox], input[type=radio]").prop("checked", false);
+                    form[0].requestSubmit();
+                    toggleModernFilterPanel(false);
+                };
+            </script>
+        {% endif %}
 
         <div class="relative dropdown-wrapper">
             <button class="px-5 py-2 h-full bg-[white] rounded-md text-xs flex items-center gap-2 border border-primary-500 hover:border-primary-600 transition duration-300">
@@ -35,6 +99,32 @@
 
             <div class="dropdown-content absolute z-10 bg-white rounded-lg [box-shadow:0px_0px_20px_0px_rgb(0_0_0_/_8%)] min-w-[150px] py-2 right-0">
                 <ul class="text-sm">
+                    {% if perms.biometric.add_biometricemployees %}
+                        <li>
+                            <a
+                                href="#"
+                                class="px-4 py-1.5 hover:text-primary-600 transition duration-300 text-xs gap-4 items-center flex w-full"
+                                data-toggle="oh-modal-toggle"
+                                data-target="#objectCreateModal"
+                                hx-target="#objectCreateModalTarget"
+                                hx-get="{% url 'map-users-import' device_id %}"
+                            >
+                                {% trans "Import" %}
+                            </a>
+                        </li>
+                        <li>
+                            <a
+                                href="#"
+                                class="px-4 py-1.5 hover:text-primary-600 transition duration-300 text-xs gap-4 items-center flex w-full"
+                                data-toggle="oh-modal-toggle"
+                                data-target="#objectCreateModal"
+                                hx-target="#objectCreateModalTarget"
+                                hx-get="{% url 'map-users-resolve' device_id %}"
+                            >
+                                {% trans "Link Users" %}
+                            </a>
+                        </li>
+                    {% endif %}
                     {% if perms.biometric.delete_biometricemployees %}
                         <li>
                             <a

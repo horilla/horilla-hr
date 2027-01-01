@@ -1,0 +1,11 @@
+{% comment %}The column widths the header and every group's table share, so that they line up.{% endcomment %}
+<colgroup>
+    <col style="width:36px">
+    <col style="width:23%">
+    <col style="width:9%">
+    <col style="width:10%">
+    <col style="width:120px">
+    <col style="width:22%">
+    <col style="width:14%">
+    {% if perms.biometric.add_biometricemployees or perms.biometric.delete_biometricemployees %}<col style="width:96px">{% endif %}
+</colgroup>

@@ -13,6 +13,18 @@
     style="display: flex !important; justify-content: space-between"
 >
     <div>
+        <!-- Test Connection -->
+        <a
+            hx-get="{% url 'biometric-device-test' device.id %}"
+            data-toggle="oh-modal-toggle"
+            data-target="#BiometricDeviceTestModal"
+            hx-target="#BiometricDeviceTestFormTarget"
+            class="oh-checkpoint-badge text-primary mr-2"
+            title="{% trans 'Test Connection' %}"
+        >
+            <i class="fa-solid fa-plug"></i>
+        </a>
+
         <!-- Fetch -->
         {% if perms.biometric.change_biometricdevices %}
         <a
