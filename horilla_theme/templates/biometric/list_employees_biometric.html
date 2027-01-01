@@ -340,7 +340,7 @@
     window.bioApplyLevels = function (levels) {
         $("#bioGroupState").html(
             (levels.length ? levels : ["none"]).map(function (level) {
-                return '<input type="hidden" name="group" value="' + level + '">';
+                return '<input type="hidden" name="group" value="' + escHtml(level) + '">';
             }).join("")
         );
         $("#bioGroupApply").click();
