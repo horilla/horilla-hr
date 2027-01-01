@@ -55,7 +55,7 @@ optional GPS positions for check-in and check-out and a number of fixes.
 
 ### After the upgrade
 
-21 migrations run by themselves. Then:
+22 migrations run by themselves. Then:
 
 1. With the Docker files of this repository, run `docker compose restart nginx`. Ask people to reload
    Horilla pages that were open. Installations that let the container create the `SECRET_KEY` may sign
@@ -122,7 +122,8 @@ optional GPS positions for check-in and check-out and a number of fixes.
 - **Punch Logs.** Every check-in and check-out from the web, the mobile app or a biometric device is
   kept as its own punch, with its source, device and place. Attendance > Logs & Activity lists them.
 - **Punch editor.** A day's punches are shown on a timeline, where conflicts and missed punches can
-  be corrected with a live preview, undo and a history of manual changes.
+  be corrected with a live preview, undo and a history of manual changes. Whoever may approve fix
+  requests can also save the changes there straight away. An attendance without any stored punch says so.
 - **Punch fix requests.** Employees can ask for a correction of one day or of many days; managers
   approve or reject them from Requested Attendances. The mobile app has the same through the API. A
   request changes the punches of its own day only, and it waits while an attendance request for that day
@@ -130,7 +131,11 @@ optional GPS positions for check-in and check-out and a number of fixes.
 - **Bulk Resolve** corrects the conflicts and missed punches of many days in one run, with a preview
   and undo.
 - **Biometric devices:** Fetch Logs from a chosen date, a device location, an online or offline badge,
-  the health of live capture and scheduled fetches, and a redesigned ZKTeco employee list.
+  the health of live capture and scheduled fetches, and a redesigned ZKTeco employee list with groups
+  and the employee filter.
+- **Link Users** connects the users of ZKTeco devices to employees in one table for all devices, with
+  suggestions by badge ID, user ID and name and a review before anything is saved. An Excel sheet with
+  the badge IDs works too. Nothing is changed on the devices.
 - **Require Side Face Check For Punch** in the Face Detection settings, on by default. When it is off,
   one straight photo is enough to punch.
 - **API:** the signed-in employee's monthly attendance summary.
@@ -209,6 +214,7 @@ optional GPS positions for check-in and check-out and a number of fixes.
 - Live capture and scheduled fetches of attendance devices run in processes of their own, started by the
   server, instead of inside the web workers.
 - Only device users that were added from Horilla can be deleted from a ZKTeco device.
+- A device user that somebody unlinked is not linked again by its badge ID.
 - An open check-in from an earlier day no longer blocks a new one.
 - A device that does not say in or out (Dahua, eTimeOffice, and Anviz set to alternate) starts each shift
   with a check-in. A forgotten check-out no longer turns the punches of the following days around, and a
