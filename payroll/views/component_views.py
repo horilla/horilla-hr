@@ -43,6 +43,7 @@ from base.methods import (
     get_next_month_same_date,
     get_nth_month_same_date,
     has_export_access,
+    joining_date,
     parse_id_list,
     sortby,
 )
@@ -80,6 +81,7 @@ from payroll.methods.access import (
     can_remove_receipts,
     can_view_reimbursement,
 )
+from payroll.methods.batch_run import _slice_summary
 from payroll.methods.claims import ClaimNotFound, decide_claim, lock_claim
 from payroll.methods.deductions import create_deductions
 from payroll.methods.methods import paginator_qry, payslip_fields, save_payslip
@@ -850,7 +852,12 @@ def generate_payslip(request):
                     employee_id=employee, contract_status="active"
                 ).first()
                 # The days of this employee only; the next one has the whole period again.
-                employee_start = max(start_date, contract.contract_start_date)
+                # Nobody is paid for the days before they joined.
+                employee_start = max(
+                    start_date,
+                    contract.contract_start_date,
+                    joining_date(employee) or start_date,
+                )
 
                 if end_date < employee_start:
                     messages.error(
@@ -859,12 +866,20 @@ def generate_payslip(request):
                     emp_count -= 1
                     continue
 
+                # A joiner's wage is cut to their own days, as in a payroll batch: the summary of
+                # the whole period does not count the days before they joined as unpaid.
+                joiner = employee_start > start_date
                 try:
                     payslip = payroll_calculation(
                         employee,
                         employee_start,
                         end_date,
-                        month_summary=att_summary.get(employee.pk, dict({})),
+                        month_summary=(
+                            _slice_summary(employee, employee_start, end_date)
+                            if joiner
+                            else att_summary.get(employee.pk, {})
+                        ),
+                        prorate_slice=joiner,
                     )
                 except TaxComputationError as exc:
                     # Skip this employee rather than saving a payslip whose tax

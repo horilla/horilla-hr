@@ -12,15 +12,23 @@ from unittest import expectedFailure
 from unittest.mock import patch
 
 from django.test import TestCase
+from django.urls import reverse
 
+from base.tests.test_shift_resolver import WEEKDAYS, make_shift
 from employee.models import Employee
 from horilla.testkit import make_company, make_employee
+from horilla.testkit.factories import make_attendance
+from horilla_auth.models import HorillaUser
 from offboarding.models import OffboardingEmployee
 from payroll.methods import batch_run
 from payroll.methods.contract_periods import contracts_in_period
 from payroll.models.models import Contract, Payslip
 from payroll.scheduler import generate_payslips
-from payroll.tests.factories_payroll import make_allowance, make_deduction
+from payroll.tests.factories_payroll import (
+    make_active_contract,
+    make_allowance,
+    make_deduction,
+)
 
 START, END = date(2024, 3, 1), date(2024, 3, 31)
 DAYS = 31
@@ -465,3 +473,56 @@ class JoiningDateProration(ContractFixture):
                 pass
         paid = Payslip.objects.get(payroll_batch=batch).basic_pay
         self.assertAlmostEqual(paid, self.due(31000.0, day(16), END) - 1000.0, places=2)
+
+
+class JoinerOnGeneratePayslipsPage(TestCase):
+    """
+    The Generate Payslips page cuts a joiner's wage to their own days, like a payroll batch. Its summary of the
+    whole period does not count the days before joining as unpaid, so the whole month would be paid otherwise.
+    """
+
+    def payslip_of(self, joined, contract_start):
+        company = make_company("Joiner Page Co")
+        shift = make_shift("Office", WEEKDAYS)
+        employee = make_employee(
+            company=company,
+            email="joiner@page.test",
+            shift=shift,
+            date_joining=joined,
+        )
+        Contract.objects.filter(employee_id=employee).delete()
+        make_active_contract(
+            employee, wage=31000.0, contract_start_date=contract_start
+        )
+        for number in range(joined.day if joined > START else 1, DAYS + 1):
+            if day(number).weekday() < 5:
+                make_attendance(employee=employee, attendance_date=day(number))
+        admin = HorillaUser.objects.create_superuser("page-admin", "a@page.test", "x")
+        make_employee(company=company, email="admin@page.test", user=admin)
+        self.client.force_login(admin)
+        self.client.post(
+            reverse("generate-payslip"),
+            {
+                "employee_id": [employee.pk],
+                "start_date": START.isoformat(),
+                "end_date": END.isoformat(),
+                "group_name": "March",
+            },
+            secure=True,
+        )
+        return Payslip.objects.entire().get(employee_id=employee)
+
+    def test_a_joiner_is_paid_from_the_joining_date(self):
+        slip = self.payslip_of(joined=day(16), contract_start=day(16))
+        self.assertEqual((slip.start_date, slip.end_date), (day(16), END))
+        self.assertAlmostEqual(slip.basic_pay, 16000.0, places=2)
+
+    def test_a_contract_from_before_the_joining_date_changes_nothing(self):
+        slip = self.payslip_of(joined=day(16), contract_start=START)
+        self.assertEqual((slip.start_date, slip.end_date), (day(16), END))
+        self.assertAlmostEqual(slip.basic_pay, 16000.0, places=2)
+
+    def test_someone_there_the_whole_month_is_paid_in_full(self):
+        slip = self.payslip_of(joined=date(2023, 1, 1), contract_start=START)
+        self.assertEqual((slip.start_date, slip.end_date), (START, END))
+        self.assertAlmostEqual(slip.basic_pay, 31000.0, places=2)
