@@ -175,7 +175,7 @@ class PunchFixPreviewView(APIView):
         employee = _employee(request, request.data.get("employee_id"))
         ops = request.data.get("ops") or []
         try:
-            core.build_changes(employee, ops) if ops else None
+            core.build_changes(employee, ops, day) if ops else None
             found = summarize(employee, day, ops)
         except (ValueError, KeyError, TypeError):
             return _error(_("The Changes Could Not Be Read."))
@@ -280,7 +280,7 @@ class PunchFixRequestsView(APIView):
             return _error(_("Choose A Date That Is Not In The Future."))
         try:
             ops = request.data.get("ops") or []
-            changes = core.build_changes(employee, ops)
+            changes = core.build_changes(employee, ops, day)
         except (ValueError, KeyError, TypeError):
             return _error(_("The Changes Could Not Be Read."))
         if summarize(employee, day, ops)["conflicts"]:
@@ -340,7 +340,7 @@ class PunchFixRequestDetailView(APIView):
             reason = (request.data.get("reason") or "").strip()[:1000]
             try:
                 ops = request.data.get("ops") or []
-                changes = core.build_changes(employee, ops)
+                changes = core.build_changes(employee, ops, fix.day)
             except (ValueError, KeyError, TypeError):
                 return _error(_("The Changes Could Not Be Read."))
             if not reason:
@@ -353,6 +353,13 @@ class PunchFixRequestDetailView(APIView):
                 )
             if not core.change_waiting(fix, reason=reason, changes=changes):
                 return _error(_("This Request Was Already Answered."))
+            core._notify(
+                request,
+                core._reviewers(employee),
+                "%(employee_name)s has changed the request to fix the punches of %(day)s",
+                {"employee_name": str(employee.get_full_name()), "day": str(fix.day)},
+                "/attendance/attendance-activity-view/?tab=fix",
+            )
             return Response(_request_json(fix, request, detail=True))
         if not core.can_review(request.user, employee):
             return _error(_("Only A Manager Or Admin Can Answer This Request."), 403)

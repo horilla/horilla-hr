@@ -64,6 +64,10 @@ def punches_with(employee, day, ops=None):
             extra.append([op["code"], datetime.strptime(op["time"], FORMAT)])
         elif kind == "update" and pk in rows:
             rows[pk] = [op["code"], datetime.strptime(op["time"], FORMAT)]
+        elif kind == "assign" and op.get("day") == day.isoformat():
+            handed = PunchLog.objects.filter(employee_id=employee, pk=pk).first()
+            if handed is not None:  # a punch of a day beside it comes to this day
+                rows[pk] = [handed.punch_code, _local(handed.punch_time)]
         elif kind in ("delete", "assign"):
             rows.pop(pk, None)
     return sorted(list(rows.values()) + extra, key=lambda r: r[1])

@@ -1094,12 +1094,22 @@ def apply_row(request, attendance, row, options, token):
     with transaction.atomic():
         decisions.regularise(request.user, employee)
         if row["ops"]:
-            _apply_punch_batch(request, employee, row["ops"], trusted=True, batch=token)
+            _apply_punch_batch(
+                request,
+                employee,
+                row["ops"],
+                trusted=True,
+                batch=token,
+                reopen={day},
+            )
             start = timezone.make_aware(
                 datetime.combine(day - timedelta(days=1), time.min)
             )
             pair_employee(
-                employee, since=start, attendance=True, override=was_locked
+                employee,
+                since=start,
+                attendance=True,
+                override={day} if was_locked else (),
             )  # a locked day is paired again only on purpose
         settled = Attendance.objects.filter(employee_id=employee, attendance_date=day)
         if row[

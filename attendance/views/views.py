@@ -1641,13 +1641,64 @@ def _punch_timeline(
     return render(request, "cbv/attendance_activity/punch_resolve_form.html", context)
 
 
+class LockedDay(ValueError):
+    """The edit changes the punches of a day that was approved; only a fix request does that."""
+
+
+def days_of(employee, punches):
+    """The attendance day of each punch, by id: the one chosen by hand, the one it was paired on, else its shift window's."""
+    from attendance.methods.shift_window import attendance_day
+
+    return {
+        punch.pk: punch.assigned_day
+        or getattr(punch.activity, "attendance_date", None)
+        or attendance_day(employee, punch.punch_time)
+        for punch in punches.select_related("activity")
+    }
+
+
+def locked_days_of(employee, ops):
+    """
+    The approved days these edits would change: the day a punch is on now, the day its new time falls on, and the
+    day it is handed to.
+    """
+    from attendance.methods.shift_window import attendance_day
+
+    locked = set(
+        Attendance._base_manager.filter(
+            employee_id=employee, punch_locked=True
+        ).values_list("attendance_date", flat=True)
+    )
+    if not locked:
+        return set()
+    named = PunchLog.objects.filter(
+        employee_id=employee, pk__in=[int(o["id"]) for o in ops if o.get("id")]
+    )
+    touched = set(days_of(employee, named).values())
+    for op in ops:
+        if op.get("day"):
+            touched.add(datetime.strptime(op["day"], "%Y-%m-%d").date())
+        if op.get("op") in ("add", "update"):
+            when = datetime.strptime(op["time"], "%Y-%m-%dT%H:%M:%S")
+            touched.add(attendance_day(employee, when))
+    return touched & locked
+
+
 def _apply_punch_batch(
-    request, employee, ops, trusted=False, approved=False, fix=None, batch=""
+    request,
+    employee,
+    ops,
+    trusted=False,
+    approved=False,
+    fix=None,
+    batch="",
+    reopen=(),
 ):
     """
     Apply the edits staged in the timeline editor: update, delete and add. Returns how many were applied.
     ``trusted`` lets whoever may change the attendance add a punch to regularize it; ``approved`` marks edits a
-    manager approved as a request, which may remove any punch.
+    manager approved as a request, which may remove any punch. Without it an edit of a locked day outside
+    ``reopen`` raises LockedDay.
     """
     from django.db import transaction
 
@@ -1656,6 +1707,8 @@ def _apply_punch_batch(
     existing = {
         p.pk: p for p in PunchLog.objects.filter(pk__in=ids, employee_id=employee)
     }
+    if not approved and locked_days_of(employee, ops) - set(reopen):
+        raise LockedDay
     applied = 0
     with transaction.atomic():
         for op in ops:
@@ -1798,9 +1851,21 @@ def punch_log_resolve(request, pk):
     except ValueError:
         pass
     action = request.POST.get("action")
-    if Attendance.objects.filter(
-        employee_id=employee, attendance_date=day, punch_locked=True
-    ).exists():
+    edit = {"id": punch.pk}
+    if action in ("add", "save"):
+        edit = {"op": "add", "time": request.POST.get("punch_time", "")}
+        if action == "save":
+            edit = {**edit, "op": "update", "id": punch.pk}
+    try:  # the punch may belong to the night shift of the day before, and a new time to another day
+        refused = bool(locked_days_of(employee, [edit]))
+    except ValueError:  # no valid time: said below
+        refused = False
+    if (
+        refused
+        or Attendance.objects.filter(
+            employee_id=employee, attendance_date=day, punch_locked=True
+        ).exists()
+    ):
         messages.error(
             request,
             _("This Attendance Is Approved, Corrections Go Through A Fix Request."),
@@ -1812,6 +1877,12 @@ def punch_log_resolve(request, pk):
             applied = _apply_punch_batch(request, employee, ops)
         except PermissionError:
             return HttpResponse(status=403)
+        except LockedDay:
+            messages.error(
+                request,
+                _("This Attendance Is Approved, Corrections Go Through A Fix Request."),
+            )
+            return _punch_timeline(request, employee, day, focus)
         except (ValueError, KeyError, TypeError):
             messages.error(request, _("Enter A Valid Punch And Time."))
             return _punch_timeline(request, employee, day, focus, changed=True)
@@ -1956,6 +2027,12 @@ def attendance_regularize(request, pk):
         applied = _apply_punch_batch(request, employee, ops, trusted=True)
     except (PermissionError, decisions.Refused):
         return HttpResponse(status=403)
+    except LockedDay:
+        messages.error(
+            request,
+            _("The Day Beside It Is Approved, Corrections Go Through A Fix Request."),
+        )
+        return _punch_timeline(request, employee, day, 0, attendance=attendance)
     except (ValueError, KeyError, TypeError):
         messages.error(request, _("Enter A Valid Punch And Time."))
         return _punch_timeline(

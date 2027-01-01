@@ -51,7 +51,7 @@ class PunchAccessCase(SecurityProofCase):
 
     def request_for(self, employee):
         _came, left = self.punches(employee)
-        changes = punch_fix.build_changes(employee, self.later(left))
+        changes = punch_fix.build_changes(employee, self.later(left), self.day)
         fix = PunchFixRequest.objects.create(
             employee_id=employee, day=self.day, reason="Forgot", changes=changes
         )
@@ -282,3 +282,164 @@ class DayDecisionTests(PunchAccessCase):
         attendance = decisions.validate(self.hr_user, attendance)
         self.assertTrue(attendance.attendance_validated)
         self.assertTrue(attendance.punch_locked)
+
+
+class OneDayTests(PunchAccessCase):
+    """A request and an editor change the day they are opened on, and no other approved day."""
+
+    def on(self, days, hour):
+        day = self.day + timedelta(days=days)
+        return timezone.make_aware(datetime.combine(day, time(hour)))
+
+    def locked_next_day(self, employee):
+        """The day after, approved with 9 to 17; a later punch came in once it was approved."""
+        left = [
+            PunchLog.record(employee, self.on(1, hour), code, source="biometric")
+            for hour, code in ((9, PunchLog.IN), (17, PunchLog.OUT))
+        ][1]
+        pair_employee(employee, attendance=True)
+        Attendance.objects.filter(
+            employee_id=employee, attendance_date=self.day + timedelta(days=1)
+        ).update(attendance_validated=True, punch_locked=True)
+        PunchLog.record(employee, self.on(1, 20), PunchLog.OUT, source="biometric")
+        return left
+
+    def next_day(self, employee):
+        return Attendance.objects.get(
+            employee_id=employee, attendance_date=self.day + timedelta(days=1)
+        )
+
+    def ask(self, employee, ops):
+        return self.client_as("report").post(
+            reverse("punch-fix-request"),
+            {
+                "day": self.day.isoformat(),
+                "reason": "Forgot",
+                "ops": json.dumps(ops),
+            },
+            **HTMX,
+        )
+
+    def add(self, *moments):
+        codes = (PunchLog.IN, PunchLog.OUT)
+        return [
+            {"op": "add", "code": codes[n % 2], "time": moment.strftime(FORMAT)}
+            for n, moment in enumerate(moments)
+        ]
+
+    def test_a_request_adds_no_punch_to_a_day_far_from_its_own(self):
+        for days in (-365, -2, 2):
+            with self.subTest(days=days):
+                self.ask(self.report, self.add(self.on(days, 9), self.on(days, 17)))
+                self.assertFalse(PunchFixRequest.objects.exists())
+        self.ask(self.report, self.add(self.on(0, 9), self.on(0, 17)))
+        self.assertEqual(PunchFixRequest.objects.get().status, "requested")
+
+    def test_a_request_changes_no_punch_of_another_day(self):
+        self.punches(self.report)
+        old = PunchLog.record(
+            self.report, self.on(-10, 17), PunchLog.OUT, source="biometric"
+        )
+        for op in (
+            {"op": "delete", "id": old.pk},
+            {
+                "op": "update",
+                "id": old.pk,
+                "code": PunchLog.OUT,
+                "time": self.on(0, 18).strftime(FORMAT),
+            },
+        ):
+            with self.subTest(op=op["op"]):
+                self.ask(self.report, [op])
+                self.assertFalse(PunchFixRequest.objects.exists())
+
+    def test_an_approval_leaves_the_other_approved_days_as_they_are(self):
+        fix, left = self.request_for(self.report)
+        self.locked_next_day(self.report)
+        before = self.next_day(self.report)
+        self.answer("manager_of_one", fix)
+        fix.refresh_from_db()
+        self.assertEqual(fix.status, PunchFixRequest.APPROVED)
+        self.assertEqual(self.hour(left), 18)
+        after = self.next_day(self.report)
+        self.assertTrue(after.attendance_validated)
+        self.assertEqual(
+            (after.attendance_worked_hour, after.attendance_clock_out),
+            (before.attendance_worked_hour, before.attendance_clock_out),
+        )
+
+    def test_the_editor_of_one_day_does_not_change_an_approved_day(self):
+        self.punches(self.report)
+        left = self.locked_next_day(self.report)
+        attendance = Attendance.objects.get(
+            employee_id=self.report, attendance_date=self.day
+        )
+        Attendance.objects.filter(pk=attendance.pk).update(
+            punch_locked=False, attendance_validated=False
+        )
+        for op in (
+            {"op": "delete", "id": left.pk},
+            {
+                "op": "update",
+                "id": left.pk,
+                "code": PunchLog.OUT,
+                "time": self.on(1, 19).strftime(FORMAT),
+            },
+        ):
+            with self.subTest(op=op["op"]):
+                self.client_as("manager_of_one").post(
+                    reverse("attendance-regularize", args=[attendance.pk]),
+                    {"action": "batch", "ops": json.dumps([op])},
+                    **HTMX,
+                )
+                self.assertEqual(self.hour(left), 17)
+                self.assertFalse(PunchLog.with_archived.get(pk=left.pk).is_archived)
+
+    def test_a_punch_handed_to_an_approved_day_is_not_changed_on_its_date(self):
+        _came, left = self.punches(self.colleague)
+        self.locked_next_day(self.colleague)
+        Attendance.objects.filter(
+            employee_id=self.colleague, attendance_date=self.day
+        ).update(punch_locked=False)
+        PunchLog.objects.filter(pk=left.pk).update(
+            assigned_day=self.day + timedelta(days=1)
+        )
+        for action in ("flip", "delete", "save"):
+            with self.subTest(action=action):
+                self.client_as("hr_manager").post(
+                    reverse("punch-log-resolve", args=[left.pk]),
+                    {
+                        "action": action,
+                        "punch_code": PunchLog.IN,
+                        "punch_time": self.on(0, 16).strftime(FORMAT),
+                    },
+                    **HTMX,
+                )
+                self.assertEqual(self.hour(left), 17)
+                self.assertEqual(left.punch_code, PunchLog.OUT)
+                self.assertFalse(PunchLog.with_archived.get(pk=left.pk).is_archived)
+
+    def test_a_request_changed_meanwhile_is_not_approved_as_it_was(self):
+        fix, left = self.request_for(self.report)
+        seen = PunchFixRequest.objects.get(pk=fix.pk)
+        changes = [dict(fix.changes[0], time=self.at(22).strftime(FORMAT))]
+        PunchFixRequest.objects.filter(pk=fix.pk).update(changes=changes)
+        request = self.client_as("manager_of_one").get("/").wsgi_request
+        done, _text = punch_fix._approve(request, seen)
+        self.assertFalse(done)
+        self.assertEqual(self.hour(left), 17)
+
+    def test_the_figures_count_a_punch_handed_to_the_day(self):
+        PunchLog.record(self.report, self.at(21), PunchLog.IN, source="biometric")
+        out = PunchLog.record(
+            self.report, self.on(1, 5), PunchLog.OUT, source="biometric"
+        )
+        ops = [{"op": "assign", "id": out.pk, "day": self.day.isoformat()}]
+        punch_fix.build_changes(self.report, ops, self.day)
+        figures = punch_fix.summarize(self.report, self.day, ops)
+        self.assertEqual(figures["worked"], timedelta(hours=8))
+
+    def test_the_year_of_a_change_is_shown(self):
+        fix, _left = self.request_for(self.report)
+        rows = punch_fix.describe(fix.changes)
+        self.assertIn(str(self.day.year), rows[0][1])

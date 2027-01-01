@@ -21,7 +21,7 @@ from django.utils.translation import gettext as _
 from django.utils.translation import gettext_noop
 from django.views.decorators.http import require_http_methods
 
-from attendance.methods.punch_fix_summary import summarize
+from attendance.methods.punch_fix_summary import day_punches, summarize
 from attendance.models import Attendance, PunchFixRequest, PunchLog
 from base.methods import filtersubordinates
 from horilla.company_scope import (
@@ -129,10 +129,31 @@ def _stamp(moment):
     return django_timezone.localtime(moment).strftime(TIME_FORMAT)
 
 
-def build_changes(employee, ops):
+def _editable(employee, day):
+    """The punches a request for ``day`` may change: those of that attendance day, and those made on that date."""
+    return set(day_punches(employee, day).values_list("pk", flat=True)) | set(
+        PunchLog.objects.filter(employee_id=employee, punch_time__date=day).values_list(
+            "pk", flat=True
+        )
+    )
+
+
+def _other_locked_days(employee, ops, day):
+    """
+    The approved days besides ``day`` whose punches these edits change or add to. A punch handed from one day to
+    another is left out: the reviewer sees both days of it, and both are settled again.
+    """
+    from attendance.views.views import locked_days_of
+
+    edits = [o for o in ops if o.get("op") != "assign"]
+    return locked_days_of(employee, edits) - {day}
+
+
+def build_changes(employee, ops, day):
     """
     The edits staged in the editor, checked and written down with what each punch was at the time, so the
-    reviewer sees before and after. Raises ValueError for anything that is not an edit of this employee's punches.
+    reviewer sees before and after. Raises ValueError for anything that is not an edit of this employee's punches
+    of ``day``: a request says which day it is for, and the reviewer decides on that day.
     """
     if not ops or len(ops) > MAX_CHANGES:
         raise ValueError
@@ -140,6 +161,13 @@ def build_changes(employee, ops):
     existing = {
         p.pk: p for p in PunchLog.objects.filter(pk__in=ids, employee_id=employee)
     }
+    editable = _editable(employee, day)
+    if _other_locked_days(employee, ops, day):
+        raise ValueError  # an approved day is corrected by a request of its own
+
+    def near(moment):
+        return abs((moment.date() - day).days) <= 1
+
     now = django_timezone.localtime().replace(tzinfo=None)
     changes = []
     for op in ops:
@@ -148,7 +176,7 @@ def build_changes(employee, ops):
             raise ValueError
         if kind == "add":
             code, when = int(op["code"]), _moment(op["time"])
-            if code not in (PunchLog.IN, PunchLog.OUT) or when > now:
+            if code not in (PunchLog.IN, PunchLog.OUT) or when > now or not near(when):
                 raise ValueError
             changes.append(
                 {"op": "add", "code": code, "time": when.strftime(TIME_FORMAT)}
@@ -163,24 +191,26 @@ def build_changes(employee, ops):
             "old_code": punch.punch_code,
             "old_time": _stamp(punch.punch_time),
         }
+        if kind != "assign" and punch.pk not in editable:
+            raise ValueError
         if kind == "update":
             code, when = int(op["code"]), _moment(op["time"])
-            if code not in (PunchLog.IN, PunchLog.OUT) or when > now:
+            if code not in (PunchLog.IN, PunchLog.OUT) or when > now or not near(when):
                 raise ValueError
             change.update(code=code, time=when.strftime(TIME_FORMAT))
         elif kind == "assign":
-            day = (
+            target = (
                 datetime.strptime(op["day"], "%Y-%m-%d").date()
                 if op.get("day")
                 else None
             )
-            if (
-                day
-                and abs((day - django_timezone.localtime(punch.punch_time).date()).days)
-                > 1
-            ):
+            made = django_timezone.localtime(punch.punch_time).date()
+            if target and abs((target - made).days) > 1:
                 raise ValueError
-            change["day"] = day.isoformat() if day else ""
+            # a punch of this day goes to a day beside it, or one of a day beside it comes to this day
+            if punch.pk not in editable and target != day:
+                raise ValueError
+            change["day"] = target.isoformat() if target else ""
         changes.append(change)
     return changes
 
@@ -190,7 +220,7 @@ def describe(changes):
     names = {PunchLog.IN: _("Check In"), PunchLog.OUT: _("Check Out")}
 
     def show(code, text):
-        return f"{names.get(code, '')} {datetime.strptime(text, TIME_FORMAT).strftime('%b %d, %I:%M:%S %p')}"
+        return f"{names.get(code, '')} {datetime.strptime(text, TIME_FORMAT).strftime('%b %d %Y, %I:%M:%S %p')}"
 
     rows = []
     for change in changes:
@@ -277,7 +307,7 @@ def punch_fix_request(request):
     try:
         ops = json.loads(request.POST.get("ops", "[]"))
         day = datetime.strptime(request.POST.get("day", ""), "%Y-%m-%d").date()
-        changes = build_changes(employee, ops)
+        changes = build_changes(employee, ops, day)
     except (ValueError, KeyError, TypeError):
         messages.error(request, _("The Changes Could Not Be Read, Try Again."))
         return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
@@ -398,7 +428,7 @@ def submit_many(request, employee, reason, edits, override=False, span=()):
         if not ops:
             continue
         try:
-            changes = build_changes(employee, ops)
+            changes = build_changes(employee, ops, day)
             clash = summarize(employee, day, ops)["conflicts"]
         except (ValueError, KeyError, TypeError):
             changes, clash = None, True
@@ -516,8 +546,8 @@ def _editor_ops(request):
     return None if raw is None else json.loads(raw)
 
 
-def _changes_of(employee, ops):
-    return build_changes(employee, ops) if ops else []
+def _changes_of(employee, ops, day):
+    return build_changes(employee, ops, day) if ops else []
 
 
 def _approve(request, fix, sent=None, note=""):
@@ -526,7 +556,7 @@ def _approve(request, fix, sent=None, note=""):
     paired again with the attendance brought in line. Returns (done, text); a day left with a conflict is refused.
     """
     from attendance.methods.punch_pairing import pair_employee
-    from attendance.views.views import _apply_punch_batch
+    from attendance.views.views import _apply_punch_batch, days_of
 
     employee = fix.employee_id
     keys = {"op", "id", "code", "time", "day"}
@@ -537,14 +567,30 @@ def _approve(request, fix, sent=None, note=""):
     )
     if summarize(employee, fix.day, ops)["conflicts"]:
         return False, _("The Punches Still Conflict, Resolve Them Before Approving.")
+    if _other_locked_days(employee, ops, fix.day):
+        return False, _(
+            "The Request Changes Another Day That Is Approved, Ask For A New One."
+        )
     changes = (
-        _changes_of(employee, ops) if sent is not None else fix.changes
+        _changes_of(employee, ops, fix.day) if sent is not None else fix.changes
     )  # as they were before they are applied
     with transaction.atomic():
-        if still_waiting(fix) is None:
+        waiting = still_waiting(fix)
+        if waiting is None:
             return False, _("This Request Was Already Answered.")
+        if waiting.changes != fix.changes:
+            return False, _("This Request Was Changed Meanwhile, Open It Again.")
         if not decide(request.user, fix, "punch fix request approved"):
             return False, OWN_REQUEST
+        taken = set(
+            days_of(
+                employee,
+                PunchLog.objects.filter(
+                    employee_id=employee,
+                    pk__in=[int(o["id"]) for o in ops if o.get("op") == "assign"],
+                ),
+            ).values()
+        )  # the days a punch is moved away from
         applied = _apply_punch_batch(
             request, employee, ops, trusted=True, approved=True, fix=fix
         )
@@ -554,14 +600,15 @@ def _approve(request, fix, sent=None, note=""):
             if o.get("op") == "assign" and o.get("day")
         ]
         reach = min([fix.day - timedelta(days=1)] + given)
-        # an approved request is the one way into a locked day, and it locks the day again once it is applied
+        # an approved request is the one way into a locked day, and it locks the day again once it is applied;
+        # the days it does not name stay as they were approved
         pair_employee(
             employee,
             since=django_timezone.make_aware(
                 datetime.combine(reach, datetime.min.time())
             ),
             attendance=True,
-            override=True,
+            override={fix.day, *given, *taken},
         )
         settled = Attendance.objects.filter(
             employee_id=employee, attendance_date__in=[fix.day, *given]
@@ -674,7 +721,9 @@ def punch_fix_review(request, pk):
             return HttpResponse(CLOSE)
         reason = (request.POST.get("reason") or "").strip()[:1000]
         try:
-            changes = build_changes(employee, json.loads(request.POST.get("ops", "[]")))
+            changes = build_changes(
+                employee, json.loads(request.POST.get("ops", "[]")), fix.day
+            )
         except (ValueError, KeyError, TypeError):
             messages.error(request, _("The Changes Could Not Be Read, Try Again."))
             return HttpResponse("<script>$('#reloadMessagesButton').click();</script>")

@@ -491,9 +491,7 @@ class JoinerOnGeneratePayslipsPage(TestCase):
             date_joining=joined,
         )
         Contract.objects.filter(employee_id=employee).delete()
-        make_active_contract(
-            employee, wage=31000.0, contract_start_date=contract_start
-        )
+        make_active_contract(employee, wage=31000.0, contract_start_date=contract_start)
         for number in range(joined.day if joined > START else 1, DAYS + 1):
             if day(number).weekday() < 5:
                 make_attendance(employee=employee, attendance_date=day(number))

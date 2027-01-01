@@ -185,13 +185,14 @@ def gps_tracking(employee, memo):
     return memo[key]
 
 
-def _run(employees, since=None, attendance=False, cutoff=None, override=False):
+def _run(employees, since=None, attendance=False, cutoff=None, override=()):
     """
     Rebuild the activity of these employees, or, with ``since``, only from the group before that moment.
     ``since`` is one moment, or a moment for each employee id; ``cutoff`` is how far back the punches are read
     (worked out from ``since`` when it is not given). A day whose attendance is locked (validated or approved) is
-    left as it is once its shift is over, unless ``override`` is set: only an approved fix request does that. While
-    its shift is still on, the day takes new punches; a punch removed by hand is archived and never comes back.
+    left as it is once its shift is over, unless ``override`` holds it: only an approved fix request does that, and
+    only for the days it names. While its shift is still on, the day takes new punches; a punch removed by hand is
+    archived and never comes back.
 
     Returns:
         dict of the counts of the punches handled: paired, open, conflict, unpaired.
@@ -204,13 +205,14 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
     ids = sorted(employee.pk for employee in employees)
     if not ids:
         return total
-    locked = set()
-    if not override:
-        locked = set(
-            Attendance._base_manager.filter(
-                employee_id__in=ids, punch_locked=True
-            ).values_list("employee_id", "attendance_date")
-        )
+    reopened = frozenset(override)
+    locked = {
+        (pid, day)
+        for pid, day in Attendance._base_manager.filter(
+            employee_id__in=ids, punch_locked=True
+        ).values_list("employee_id", "attendance_date")
+        if day not in reopened
+    }
     from attendance.methods.legacy_punches import adopt_legacy_activities
 
     adopt_legacy_activities(
@@ -417,7 +419,7 @@ def _run(employees, since=None, attendance=False, cutoff=None, override=False):
                         roster,
                         create=day >= fresh[employee.pk],
                         shift_days=shift_days,
-                        override=override or (employee.pk, day) in running,
+                        override=day in reopened or (employee.pk, day) in running,
                         memo=memo,
                     )
                 except (
@@ -677,10 +679,11 @@ def sync_attendance(
             marks["early_out"].delete()
 
 
-def pair_employee(employee, since=None, attendance=False, override=False):
+def pair_employee(employee, since=None, attendance=False, override=()):
     """
     Rebuild the activity of one employee from every punch they have, or from the group before ``since``;
-    with ``attendance`` the attendance of the days rebuilt is brought in line too. Returns the counts of the punches.
+    with ``attendance`` the attendance of the days rebuilt is brought in line too. ``override`` holds the locked days
+    that may be rebuilt; every other locked day stays as it is. Returns the counts of the punches.
     """
     if getattr(employee, "employee_work_info", None) is None:
         return _counts()
