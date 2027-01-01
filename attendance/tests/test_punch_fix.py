@@ -562,7 +562,7 @@ class ReviewTests(PunchFixBase):
         )
         self.assertContains(page, reverse("punch-fix-attendance", args=[own.pk]))
         self.assertContains(page, "atd-cards")
-        self.assertContains(page, "atd-box")
+        self.assertContains(page, 'id="atd-box"')
         self.assertNotContains(
             page, "Check In Date"
         )  # a same-day attendance has no use for them
@@ -578,6 +578,37 @@ class ReviewTests(PunchFixBase):
             ),
             "Check Out Date",
         )
+
+    def test_an_attendance_with_no_activity_logs_explains_it_and_disables_the_editor(
+        self,
+    ):
+        from attendance.models import Attendance
+
+        bare = Attendance.objects.create(
+            employee_id=self.manager,
+            attendance_date=DAY,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+        )  # the manager has no activity and no punch on DAY, like an attendance from before activity logs were kept
+        self.assertFalse(bare.has_activity_logs())
+        self.login(self.manager_user)
+        page = self.client.get(
+            reverse("attendances-tab-detail-view", args=[bare.pk]),
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(page, "No Activity Logs Stored")
+        self.assertContains(page, "disabled")
+        self.assertNotContains(page, reverse("punch-fix-attendance", args=[bare.pk]))
+        self.assertNotContains(
+            page, 'id="atd-box"'
+        )  # no empty timeline either (the class name is in the CSS)
+        own = Attendance.objects.create(
+            employee_id=self.worker,
+            attendance_date=DAY,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+        )
+        self.assertTrue(own.has_activity_logs())  # the worker has punches on DAY
 
     def test_the_status_pills_filter_the_list(self):
         self.ask()

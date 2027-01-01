@@ -31,7 +31,11 @@ class AttendanceDetailStyle:
             len(days) > 1 or (bool(days) and days != {record.attendance_date})
         )
         context["canvas"] = None
-        if record is not None:
+        # with no activity or punch stored the timeline would only draw an empty shift band: the Activities
+        # tab explains it instead
+        if record is not None and (
+            not hasattr(record, "has_activity_logs") or record.has_activity_logs()
+        ):
             try:
                 context["canvas"] = canvas(record.employee_id, record.attendance_date)
             except (

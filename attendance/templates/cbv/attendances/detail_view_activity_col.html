@@ -1,18 +1,37 @@
 {% load i18n %}
-<div class="atd-edit">
-    <ion-icon name="git-compare-outline"></ion-icon>
-    <div>
-        <b>{{ instance.activities.count }} {% trans "Activity" %}</b>
-        <small>{% trans "Open The Timeline Editor To Review And Regularize The Punches" %}</small>
+{% if instance.has_activity_logs %}
+    <div class="atd-edit">
+        <ion-icon name="git-compare-outline"></ion-icon>
+        <div>
+            <b>{{ instance.activities.count }} {% trans "Activity" %}</b>
+            <small>{% trans "Open The Timeline Editor To Review And Regularize The Punches" %}</small>
+        </div>
+        <button
+            type="button"
+            class="oh-btn oh-btn--secondary oh-btn--shadow"
+            title="{% trans 'Open Editor' %}"
+            hx-get="{% url 'punch-fix-attendance' instance.id %}"
+            hx-target="#genericModalBody"
+            hx-swap="innerHTML"
+        >
+            <ion-icon name="eye-outline" class="mr-1"></ion-icon>{% trans "Open Editor" %}
+        </button>
     </div>
-    <button
-        type="button"
-        class="oh-btn oh-btn--secondary oh-btn--shadow"
-        title="{% trans 'Open Editor' %}"
-        hx-get="{% url 'punch-fix-attendance' instance.id %}"
-        hx-target="#genericModalBody"
-        hx-swap="innerHTML"
-    >
-        <ion-icon name="eye-outline" class="mr-1"></ion-icon>{% trans "Open Editor" %}
-    </button>
-</div>
+{% else %}
+    <div class="atd-edit atd-edit--none">
+        <ion-icon name="information-circle-outline"></ion-icon>
+        <div>
+            <b>{% trans "No Activity Logs Stored" %}</b>
+            <small>{% trans "This attendance was recorded before activity logs were kept, or was created by hand, so the timeline has nothing to show. You can change it manually with Edit, or leave the attendance as it is." %}</small>
+        </div>
+        <button
+            type="button"
+            class="oh-btn oh-btn--secondary oh-btn--shadow"
+            title="{% trans 'No activity logs to open in the editor' %}"
+            disabled
+            style="opacity:.5;cursor:not-allowed"
+        >
+            <ion-icon name="eye-outline" class="mr-1"></ion-icon>{% trans "Open Editor" %}
+        </button>
+    </div>
+{% endif %}

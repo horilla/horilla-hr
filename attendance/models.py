@@ -1570,6 +1570,17 @@ class Attendance(HorillaModel):
             context={"tabs": tabs, "uid": self.pk},
         )
 
+    def has_activity_logs(self):
+        """
+        Whether the day has any activity or punch stored. An attendance made before activity logs were kept, or
+        created by hand, has none: the timeline editor has nothing to open for it.
+        """
+        if self.activities()["count"]:
+            return True
+        from attendance.methods.punch_fix_summary import day_punches
+
+        return day_punches(self.employee_id, self.attendance_date).exists()
+
     def attendance_detail_activity_col(self):
         """
         this method is used to return attendance detail view activity custom col
