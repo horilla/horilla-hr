@@ -313,6 +313,8 @@ def punch_fix_request(request):
         return _submit_many(
             request, employee, reason, bool(request.POST.get("override"))
         )
+    if request.POST.get("action") == "direct":
+        return _save_direct(request, employee)
     try:
         ops = json.loads(request.POST.get("ops", "[]"))
         day = datetime.strptime(request.POST.get("day", ""), "%Y-%m-%d").date()
@@ -348,6 +350,59 @@ def punch_fix_request(request):
         reverse("attendance-activity-view") + "?tab=fix",
     )
     messages.success(request, _("Your Request Was Sent For Approval."))
+    return HttpResponse(CLOSE)
+
+
+def _save_direct(request, employee):
+    """
+    Save the edits of the request editor straight to the punches, for whoever may answer for the employee (the
+    same people who approve a request): paired again, and a day that was locked stays locked.
+    """
+    from attendance.methods.punch_pairing import pair_employee
+    from attendance.views.views import _apply_punch_batch
+
+    failed = "<script>$('#reloadMessagesButton').click();</script>"
+    if not can_review(request.user, employee):
+        return HttpResponseForbidden()
+    try:
+        ops = json.loads(request.POST.get("ops", "[]"))
+        day = datetime.strptime(request.POST.get("day", ""), "%Y-%m-%d").date()
+        build_changes(employee, ops, day)  # checks the edits belong to this employee
+    except (ValueError, KeyError, TypeError):
+        messages.error(request, _("The Changes Could Not Be Read, Try Again."))
+        return HttpResponse(failed)
+    if summarize(employee, day, ops)["conflicts"]:
+        messages.error(
+            request, _("The Punches Still Conflict, Resolve Them Before Saving.")
+        )
+        return HttpResponse(failed)
+    try:
+        with transaction.atomic():
+            applied = _apply_punch_batch(request, employee, ops, trusted=True)
+            given = [
+                datetime.strptime(o["day"], "%Y-%m-%d").date()
+                for o in ops
+                if o.get("op") == "assign" and o.get("day")
+            ]
+            reach = min([day - timedelta(days=1)] + given)
+            pair_employee(
+                employee,
+                since=django_timezone.make_aware(
+                    datetime.combine(reach, datetime.min.time())
+                ),
+                attendance=True,
+                override=True,
+            )
+            Attendance.objects.filter(
+                employee_id=employee, attendance_date=day, attendance_validated=True
+            ).update(punch_locked=True)
+    except PermissionError:
+        messages.error(request, _("You Don't Have Permission To Remove These Punches."))
+        return HttpResponse(failed)
+    except (ValueError, KeyError, TypeError):
+        messages.error(request, _("Enter A Valid Punch And Time."))
+        return HttpResponse(failed)
+    messages.success(request, _("{n} Changes Saved.").format(n=applied))
     return HttpResponse(CLOSE)
 
 

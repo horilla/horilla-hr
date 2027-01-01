@@ -405,6 +405,7 @@
         {% if review_mode %}<button type="button" class="oh-btn oh-btn--light" id="prx-reject">{% trans "Reject" %}</button>
         {% elif request_mode and data.fix %}<button type="button" class="oh-btn oh-btn--light" id="prx-cancelreq">{% trans "Cancel Request" %}</button>
         {% elif not request_mode %}<button type="button" class="oh-btn oh-btn--light" onclick="$('#genericModal').removeClass('oh-modal--show')">{% trans "Close" %}</button>{% endif %}
+        {% if request_mode and data.can_save %}<button type="button" class="oh-btn oh-btn--light" id="prx-direct" title="{% trans 'Save The Changes Straight To The Punches Without A Request' %}" disabled>{% trans "Save Changes" %}</button>{% endif %}
         <button type="button" class="oh-btn {% if attendance and not request_mode and not review_mode %}oh-btn--light{% else %}oh-btn--secondary oh-btn--shadow{% endif %}" id="prx-save" disabled>{% if review_mode %}{% trans "Approve" %}{% elif request_mode and data.fix %}{% trans "Update Request" %}{% elif request_mode %}{% trans "Submit Request" %}{% elif attendance %}{% trans "Save Changes" %}{% else %}{% trans "Save And Pair Again" %}{% endif %}</button>
         {% if attendance and not request_mode %}<button type="button" class="oh-btn oh-btn--success oh-btn--shadow" id="prx-validate"{% if data.validated or data.open or data.problems %} disabled title="{% if data.problems %}{% trans 'Resolve The Conflicting Punches Before Validating' %}{% elif data.open %}{% trans 'Check-Out Is Missing, Validate After It Is Paired' %}{% endif %}"{% endif %}><ion-icon name="checkmark-done-outline" style="vertical-align:-2px;margin-right:4px"></ion-icon><span id="prx-validate-text">{% if data.validated %}{% trans "Validated" %}{% else %}{% trans "Validate" %}{% endif %}</span></button>{% endif %}
     </div>
@@ -1012,7 +1013,13 @@
             else if (p.canRemove) h += '<button class="prx-btn prx-btn--danger" data-act="del"><ion-icon name="trash-outline"></ion-icon>' + escHtml(T.remove) + "</button>";
             h += "</div>";
         }
-        box.innerHTML = h;
+        // patched in place so the time field being typed in keeps focus and its selected part between changes
+        morph(box, h);
+        var ti = document.getElementById("prx-time");
+        if (ti) {
+            var want = iso(p.t), have = ti.value.length === 16 ? ti.value + ":00" : ti.value;
+            if (have !== want) ti.value = want;
+        }
     }
 
     function tok(p) {
@@ -1081,6 +1088,13 @@
             var A0 = analyze(), clash = Object.keys(A0.st).some(function (k) { return A0.st[k] === "conflict" || A0.st[k] === "unpaired"; });
             if (clash) sv.disabled = true;
             sv.title = clash ? (D.mode === "review" ? T.blockedApprove : T.blockedSend) : "";
+        }
+        var dv = document.getElementById("prx-direct");
+        if (dv) {  // saved straight to the punches, so a day with a conflict is refused here too
+            var A2 = analyze(), clash2 = Object.keys(A2.st).some(function (k) { return A2.st[k] === "conflict" || A2.st[k] === "unpaired"; });
+            dv.disabled = !n || clash2 || !!M;
+            if (!dv.dataset.tip) dv.dataset.tip = dv.title;
+            dv.title = clash2 ? T.blockedSave : dv.dataset.tip;
         }
         var vb = document.getElementById("prx-validate");
         if (vb && n) {  // a day settled by hand is not saved in conflict, the same rule as an approval
@@ -1537,6 +1551,18 @@
                      csrfmiddlewaretoken: root.querySelector("input[name=csrfmiddlewaretoken]").value}});
     }
     document.getElementById("prx-save").addEventListener("click", function () { save(); });
+    var directBtn = document.getElementById("prx-direct");
+    if (directBtn) directBtn.addEventListener("click", function () {
+        var ops = buildOps(); if (!ops.length) return;
+        directBtn.disabled = true; document.getElementById("prx-save").disabled = true;
+        // a refused save leaves the editor as it was, so the buttons come back
+        document.body.addEventListener("htmx:afterRequest", function back() {
+            document.body.removeEventListener("htmx:afterRequest", back);
+            setTimeout(function () { if (root.isConnected) renderFoot(); }, 0);
+        });
+        htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML",
+            values: {action: "direct", ops: JSON.stringify(ops), day: D.day, csrfmiddlewaretoken: root.querySelector("input[name=csrfmiddlewaretoken]").value}});
+    });
     function answer(values) {
         values.csrfmiddlewaretoken = root.querySelector("input[name=csrfmiddlewaretoken]").value;
         htmx.ajax("POST", D.url, {target: "#genericModalBody", swap: "innerHTML", values: values});

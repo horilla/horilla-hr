@@ -1550,7 +1550,7 @@ def _punch_timeline(
         )
     except Exception:
         anchors = {}
-    from attendance.views.punch_fix import multi_range
+    from attendance.views.punch_fix import can_review, multi_range
 
     span = multi_range(request) if request_mode and fix is None else None
     for_other = request_mode and employee.pk != request.user.employee_get.pk
@@ -1621,6 +1621,12 @@ def _punch_timeline(
         or request_mode
         or reviewer
         or holds_permission_on(request.user, "attendance.add_punchlog", employee),
+        "can_save": bool(
+            request_mode
+            and fix is None
+            and not span
+            and can_review(request.user, employee)
+        ),  # whoever approves requests may also save the edits straight to the punches
         "fix_url": reverse("punch-fix-request")
         + f"?employee={employee.pk}",  # where the edits of a locked day are sent as a request
         "validate": (

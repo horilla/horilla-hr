@@ -139,6 +139,49 @@ class RequestTests(PunchFixBase):
         )
 
 
+class SaveDirectTests(PunchFixBase):
+    def direct(self, ops):
+        return self.client.post(
+            reverse("punch-fix-request") + f"?employee={self.worker.pk}",
+            {"action": "direct", "day": DAY.isoformat(), "ops": json.dumps(ops)},
+            HTTP_HX_REQUEST="true",
+        )
+
+    def open_editor(self):
+        return self.client.get(
+            reverse("punch-fix-request"),
+            {"date": DAY.isoformat(), "employee": self.worker.pk},
+            HTTP_HX_REQUEST="true",
+        )
+
+    def test_the_button_is_offered_to_whoever_may_answer_and_not_to_the_employee(self):
+        self.login(self.worker_user)
+        self.assertNotContains(self.open_editor(), 'id="prx-direct"')
+        self.login(self.manager_user)
+        page = self.open_editor()
+        self.assertContains(page, 'id="prx-direct"')
+        self.assertContains(page, "Submit Request")
+
+    def test_the_manager_saves_straight_to_the_punches(self):
+        self.login(self.manager_user)
+        self.direct(self.later_out())
+        self.left.refresh_from_db()
+        self.assertEqual(timezone.localtime(self.left.punch_time).hour, 18)
+        self.assertEqual(PunchFixRequest.objects.count(), 0)
+
+    def test_an_employee_cannot_save_directly(self):
+        self.login(self.worker_user)
+        self.assertEqual(self.direct(self.later_out()).status_code, 403)
+        self.left.refresh_from_db()
+        self.assertEqual(timezone.localtime(self.left.punch_time).hour, 17)
+
+    def test_a_stranger_cannot_save_directly(self):
+        self.login(self.stranger_user)
+        self.assertEqual(self.direct(self.later_out()).status_code, 403)
+        self.left.refresh_from_db()
+        self.assertEqual(timezone.localtime(self.left.punch_time).hour, 17)
+
+
 class ReviewTests(PunchFixBase):
     def ask(self, ops=None):
         self.login(self.worker_user)
