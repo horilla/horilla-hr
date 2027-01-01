@@ -32,6 +32,12 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Fixed
+
+- **A line removed from a payslip no longer counts in the lines worked out from it.** Removing an
+  allowance or deduction in the payslip editor took the line off the total, but an amount calculated
+  from that line (for example, a deduction that is 50% of an allowance) kept using the old figure.
+
 ## [2.7.0] — 2027-01-02
 
 **This release includes important security improvements. Please upgrade soon.** It tightens who may see,
