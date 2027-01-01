@@ -737,17 +737,21 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
                 )
             )
         ):
-            col = f"""
+            col = format_html(
+                """
                 <input
-                    id = "{self.id}"
+                    id = "{}"
                     type="number" class="oh-input p-1"
                     style="width: 100px;"
                     min="0"
-                    value="{self.current_value}"
+                    value="{}"
                     name="current_value"
                     onchange="delayedProgress(this)"
                 />
-            """
+            """,
+                self.id,
+                self.current_value,
+            )
             return col
         return self.current_value
 
@@ -755,9 +759,12 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
         """
         For progress column
         """
-        col = f"""
-        <span class="progressPercentage"> {self.progress_percentage}%</span>
-        """
+        col = format_html(
+            """
+        <span class="progressPercentage"> {}%</span>
+        """,
+            self.progress_percentage,
+        )
         return col
 
     def status_col(self):
@@ -781,22 +788,30 @@ class EmployeeKeyResult(XssValidatedModelMixin, models.Model):
             update_url = reverse(
                 "employee-keyresult-update-status", kwargs={"kr_id": self.pk}
             )
-            options = "".join(
-                f"<option value='{str(key)}' {'selected' if key == self.status else ''}>{str(value)}</option>"
-                for key, value in self.STATUS_CHOICES
+            options = format_html_join(
+                "",
+                '<option value="{}"{}>{}</option>',
+                (
+                    (key, " selected" if key == self.status else "", value)
+                    for key, value in self.STATUS_CHOICES
+                ),
             )
 
-            col = f"""
+            col = format_html(
+                """
                 <select
                     id="keyResultStatus" name="key_result_status"
-                    hx-post="{update_url}"
+                    hx-post="{}"
                     hx-trigger="change" class="oh-table__editable-input w-100"
                     hx-on-htmx-after-request = "$('#reloadMessagesButton').click()"
                     hx-swap = "none"
                 >
-                        {options}
+                        {}
                 </select>
-            """
+            """,
+                update_url,
+                options,
+            )
             return col
         return self.get_status_display()
 
