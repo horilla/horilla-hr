@@ -893,6 +893,13 @@
         var tpl = document.createElement("template"); tpl.innerHTML = html;
         if (sameShape(el, tpl.content)) patchNode(el, tpl.content); else el.innerHTML = html;
     }
+    // The same for a box of several groups: a group that gets or loses a button is drawn again on its own, the others stay.
+    function morphGroups(el, html) {
+        var tpl = document.createElement("template"); tpl.innerHTML = html;
+        var old = Array.from(el.children), now = Array.from(tpl.content.children);
+        if (!old.length || old.length !== now.length || old.some(function (x, i) { return x.tagName !== now[i].tagName; })) { el.innerHTML = html; return; }
+        old.forEach(function (x, i) { if (sameShape(x, now[i])) patchNode(x, now[i]); else x.replaceWith(now[i]); });
+    }
     function drawTrack(A) {
         morph(track, trackHtml({A: withGhosts(A || analyze(), packGhosts()), K: axisNow(), sel: sel, edited: edited, day: viewDay, wins: mergedWins(), W: track.offsetWidth, label: true}));
         stick(panX); readyPages();
@@ -1014,7 +1021,7 @@
             h += "</div>";
         }
         // patched in place so the time field being typed in keeps focus and its selected part between changes
-        morph(box, h);
+        morphGroups(box, h);
         var ti = document.getElementById("prx-time");
         if (ti) {
             var want = iso(p.t), have = ti.value.length === 16 ? ti.value + ":00" : ti.value;
