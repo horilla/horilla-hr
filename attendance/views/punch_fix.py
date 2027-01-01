@@ -353,37 +353,73 @@ def punch_fix_request(request):
     return HttpResponse(CLOSE)
 
 
+def _refuse_edits(request, text):
+    """Show why the edits were not saved; the editor stays open with them."""
+    messages.error(request, text)
+    response = HttpResponse("<script>$('#reloadMessagesButton').click();</script>")
+    response["HX-Reswap"] = "beforeend"
+    return response
+
+
 def _save_direct(request, employee):
     """
     Save the edits of the request editor straight to the punches, for whoever may answer for the employee (the
-    same people who approve a request): paired again, and a day that was locked stays locked.
+    same people who approve a request). The day is paired again and, when it was approved, stays locked; any other
+    approved day is left to a request of its own. A request that waits for the day is answered first.
     """
+    from attendance.methods import decisions
+    from attendance.methods.bulk_resolve import _hold
     from attendance.methods.punch_pairing import pair_employee
-    from attendance.views.views import _apply_punch_batch
+    from attendance.views.views import LockedDay, _apply_punch_batch
 
-    failed = "<script>$('#reloadMessagesButton').click();</script>"
     if not can_review(request.user, employee):
         return HttpResponseForbidden()
     try:
         ops = json.loads(request.POST.get("ops", "[]"))
         day = datetime.strptime(request.POST.get("day", ""), "%Y-%m-%d").date()
-        build_changes(employee, ops, day)  # checks the edits belong to this employee
+        build_changes(employee, ops, day)  # the edits are of this employee and day
     except (ValueError, KeyError, TypeError):
-        messages.error(request, _("The Changes Could Not Be Read, Try Again."))
-        return HttpResponse(failed)
+        return _refuse_edits(request, _("The Changes Could Not Be Read, Try Again."))
     if summarize(employee, day, ops)["conflicts"]:
-        messages.error(
+        return _refuse_edits(
             request, _("The Punches Still Conflict, Resolve Them Before Saving.")
         )
-        return HttpResponse(failed)
+    given = [
+        datetime.strptime(o["day"], "%Y-%m-%d").date()
+        for o in ops
+        if o.get("op") == "assign" and o.get("day")
+    ]
     try:
         with transaction.atomic():
-            applied = _apply_punch_batch(request, employee, ops, trusted=True)
-            given = [
-                datetime.strptime(o["day"], "%Y-%m-%d").date()
-                for o in ops
-                if o.get("op") == "assign" and o.get("day")
-            ]
+            _hold(employee)
+            if PunchFixRequest._base_manager.filter(
+                employee_id=employee, day=day, status=PunchFixRequest.REQUESTED
+            ).exists():
+                return _refuse_edits(
+                    request,
+                    _("A Fix Request For This Day Is Still Waiting, Answer It First."),
+                )
+            records = list(
+                Attendance._base_manager.select_for_update()
+                .filter(employee_id=employee, attendance_date__in=[day, *given])
+                .order_by("pk")
+            )
+            if any(record.is_validate_request for record in records):
+                # its hours are typed in: the punches would change under the request
+                return _refuse_edits(
+                    request,
+                    _(
+                        "An Attendance Request For This Day Is Still Waiting, Answer It First."
+                    ),
+                )
+            locked = any(
+                record.punch_locked and record.attendance_date == day
+                for record in records
+            )
+            decisions.regularise(request.user, employee)
+            applied = _apply_punch_batch(
+                request, employee, ops, trusted=True, reopen={day}
+            )
             reach = min([day - timedelta(days=1)] + given)
             pair_employee(
                 employee,
@@ -391,17 +427,27 @@ def _save_direct(request, employee):
                     datetime.combine(reach, datetime.min.time())
                 ),
                 attendance=True,
-                override=True,
+                override={day} if locked else (),
             )
-            Attendance.objects.filter(
-                employee_id=employee, attendance_date=day, attendance_validated=True
-            ).update(punch_locked=True)
+            settled = Attendance.objects.filter(
+                employee_id=employee, attendance_date=day
+            )
+            if not locked:
+                settled = settled.filter(attendance_validated=True)
+            settled.update(punch_locked=True)  # kept from the devices from now on
     except PermissionError:
-        messages.error(request, _("You Don't Have Permission To Remove These Punches."))
-        return HttpResponse(failed)
+        return _refuse_edits(
+            request, _("You Don't Have Permission To Remove These Punches.")
+        )
+    except decisions.Refused as refused:
+        return _refuse_edits(request, refused.message)
+    except LockedDay:
+        return _refuse_edits(
+            request,
+            _("The Day Beside It Is Approved, Corrections Go Through A Fix Request."),
+        )
     except (ValueError, KeyError, TypeError):
-        messages.error(request, _("Enter A Valid Punch And Time."))
-        return HttpResponse(failed)
+        return _refuse_edits(request, _("Enter A Valid Punch And Time."))
     messages.success(request, _("{n} Changes Saved.").format(n=applied))
     return HttpResponse(CLOSE)
 

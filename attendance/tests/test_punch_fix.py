@@ -181,6 +181,95 @@ class SaveDirectTests(PunchFixBase):
         self.left.refresh_from_db()
         self.assertEqual(timezone.localtime(self.left.punch_time).hour, 17)
 
+    def hour(self):
+        self.left.refresh_from_db()
+        return timezone.localtime(self.left.punch_time).hour
+
+    def attendance_on(self, day, **values):
+        from attendance.models import Attendance
+
+        Attendance.objects.filter(employee_id=self.worker, attendance_date=day).delete()
+        return Attendance.objects.create(
+            employee_id=self.worker,
+            attendance_date=day,
+            attendance_clock_in=time(9, 0),
+            minimum_hour="08:00",
+            **values,
+        )
+
+    def test_an_approved_day_is_saved_and_stays_locked(self):
+        record = self.attendance_on(DAY, attendance_validated=True, punch_locked=True)
+        self.login(self.manager_user)
+        self.direct(self.later_out())
+        self.assertEqual(self.hour(), 18)
+        record.refresh_from_db()
+        self.assertTrue(record.punch_locked)
+        self.assertEqual(record.attendance_clock_out, time(18, 0))
+
+    def test_another_approved_day_is_left_alone(self):
+        before = DAY - timedelta(days=1)
+        self.attendance_on(before, attendance_validated=True, punch_locked=True)
+        self.login(self.manager_user)
+        page = self.direct(
+            [{"op": "assign", "id": self.came.pk, "day": before.isoformat()}]
+        )
+        self.came.refresh_from_db()
+        self.assertIsNone(self.came.assigned_day)
+        self.assertEqual(page["HX-Reswap"], "beforeend")  # the editor stays open
+
+    def test_a_waiting_fix_request_is_answered_first(self):
+        self.login(self.worker_user)
+        self.submit(self.later_out())
+        self.login(self.manager_user)
+        self.direct(self.later_out())
+        self.assertEqual(self.hour(), 17)
+        self.assertEqual(PunchFixRequest.objects.get().status, "requested")
+
+    def test_a_waiting_attendance_request_is_answered_first(self):
+        self.attendance_on(DAY, is_validate_request=True)
+        self.login(self.manager_user)
+        self.direct(self.later_out())
+        self.assertEqual(self.hour(), 17)
+
+    def test_edits_of_another_employee_or_of_a_wrong_shape_are_refused(self):
+        foreign = PunchLog.record(self.manager, at(9), PunchLog.IN, source="biometric")
+        self.login(self.manager_user)
+        for ops in (
+            [{"op": "delete", "id": foreign.pk}],
+            ["delete"],
+            {"op": "delete"},
+            [],
+        ):
+            with self.subTest(ops=ops):
+                self.assertEqual(self.direct(ops).status_code, 200)
+                self.assertTrue(PunchLog.objects.filter(pk=foreign.pk).exists())
+                self.assertEqual(self.hour(), 17)
+
+    def test_the_change_is_written_down(self):
+        from attendance.models import PunchChange
+
+        self.login(self.manager_user)
+        self.direct(self.later_out())
+        note = PunchChange.objects.get(punch=self.left)
+        self.assertEqual((note.via, note.created_by), ("editor", self.manager_user))
+
+    def test_a_superuser_who_changes_the_own_day_is_recorded(self):
+        from auditlog.models import LogEntry
+
+        type(self.worker_user).objects.filter(pk=self.worker_user.pk).update(
+            is_superuser=True
+        )
+        self.login(self.worker_user)
+        before = LogEntry.objects.count()
+        self.direct(self.later_out())
+        self.assertEqual(self.hour(), 18)
+        self.assertTrue(
+            LogEntry.objects.filter(
+                changes__has_key="Decision on the own request"
+            ).exists()
+        )
+        self.assertGreater(LogEntry.objects.count(), before)
+
 
 class ReviewTests(PunchFixBase):
     def ask(self, ops=None):
