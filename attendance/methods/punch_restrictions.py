@@ -264,10 +264,19 @@ def _location_state(employee, company, latitude, longitude, clock_out=False):
     return inside, "" if inside else OUTSIDE
 
 
+def tracks_gps(employee):
+    """Whether the company of the employee keeps the coordinates of a punch."""
+    from attendance.methods.location import get_gps_settings
+
+    return bool(
+        get_gps_settings(employee.get_company() if employee is not None else None)[0]
+    )
+
+
 def punch_place(employee, latitude=None, longitude=None, location=""):
     """
     Where a punch was made, for the punch log: ``{"location", "latitude", "longitude"}``. The coordinates are kept
-    as sent when they are real ones. With geofencing on and the punch inside a site, the site's title is the
+    as sent when they are real ones and the company tracks GPS; otherwise only the place is. With geofencing on and the punch inside a site, the site's title is the
     location (the first one that holds it); a ``location`` given by the caller, such as a device's, is kept as it is.
     """
     place = {"location": location or "", "latitude": None, "longitude": None}
@@ -277,7 +286,8 @@ def punch_place(employee, latitude=None, longitude=None, location=""):
         return place
     if not (-90 <= here[0] <= 90 and -180 <= here[1] <= 180):
         return place
-    place["latitude"], place["longitude"] = here
+    if tracks_gps(employee):
+        place["latitude"], place["longitude"] = here
     if not place["location"]:
         try:
             from geopy.distance import geodesic
