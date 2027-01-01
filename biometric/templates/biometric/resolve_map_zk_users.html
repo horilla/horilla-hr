@@ -150,7 +150,7 @@
 </div>
 {% include "biometric/_resolve_wide.html" %}
 {{ payload|json_script:"rzData" }}
-<script id="rzText" type="application/json">{"employee": "{% trans 'Employee' %}", "user": "{% trans 'User' %}", "choose": "{% trans 'Select User' %}", "chosen": "{% trans 'Users Chosen To Link' %}", "devices": "{% trans 'Devices' %}", "offline": "{% trans 'Not Reachable' %}", "linked": "{% trans 'Already Linked' %}", "all": "{% trans 'All' %}", "tolink": "{% trans 'To Link' %}", "none": "{% trans 'Not Linked Anywhere' %}", "done": "{% trans 'Linked' %}", "more": "{% trans 'Show More Employees' %}", "empty": "{% trans 'No Employees Found' %}", "by_hand": "{% trans 'Chosen By Hand' %}", "taken": "{% trans 'Chosen For' %}", "nouser": "{% trans 'No User Found' %}", "link": "{% trans 'Link' %}", "users": "{% trans 'Users' %}", "linking": "{% trans 'Linking...' %}", "note": "{% trans 'Nothing Is Changed On The Devices.' %}", "remove": "{% trans 'Remove' %}", "gone": "{% trans 'Not On This Device' %}", "gone_tip": "{% trans 'This User Is Linked In Horilla But No Longer Exists On The Device' %}", "linkedto": "{% trans 'Linked To' %}", "notlinked": "{% trans 'Not Linked' %}", "tounlink": "{% trans 'To Unlink' %}", "unlinking": "{% trans 'Will Be Unlinked' %}", "another": "{% trans 'Add Another User' %}", "emptyopt": "{% trans 'Empty' %}", "apply": "{% trans 'Apply' %}", "changes": "{% trans 'Changes' %}", "review": "{% trans 'Review' %}", "reviewn": "{% trans 'Review Changes' %}", "confirm": "{% trans 'Confirm And Apply' %}", "loadmore": "{% trans 'Loading More...' %}", "t_link": "{% trans 'To Link' %}", "t_unlink": "{% trans 'To Unlink' %}", "t_look": "{% trans 'Need A Look' %}", "t_emps": "{% trans 'Employees Affected' %}", "k_keep": "{% trans 'Unchanged' %}", "k_link": "{% trans 'Link' %}", "k_unlink": "{% trans 'Unlink' %}", "k_replace": "{% trans 'Replace' %}", "undo": "{% trans 'Undo' %}", "n_from": "{% trans 'Moved From' %}", "n_to": "{% trans 'Moved To' %}", "n_mismatch": "{% trans 'Name Does Not Match The Employee' %}", "n_many": "{% trans 'Will Have More Than One User On This Device' %}", "n_also": "{% trans 'The Same User ID Is Also Used For' %}", "n_gone": "{% trans 'No Longer On The Device' %}", "n_none": "{% trans 'No User Is Left On This Device' %}", "n_with": "{% trans 'Replaced With' %}", "n_note2": "{% trans 'Nothing Is Changed On The Devices. Unlinking Only Removes The Link In Horilla.' %}", "nochg": "{% trans 'No Changes To Review' %}"}</script>
+<script id="rzText" type="application/json">{"employee": "{% trans 'Employee'|escapejs %}", "user": "{% trans 'User'|escapejs %}", "choose": "{% trans 'Select User'|escapejs %}", "chosen": "{% trans 'Users Chosen To Link'|escapejs %}", "devices": "{% trans 'Devices'|escapejs %}", "offline": "{% trans 'Not Reachable'|escapejs %}", "linked": "{% trans 'Already Linked'|escapejs %}", "all": "{% trans 'All'|escapejs %}", "tolink": "{% trans 'To Link'|escapejs %}", "none": "{% trans 'Not Linked Anywhere'|escapejs %}", "done": "{% trans 'Linked'|escapejs %}", "more": "{% trans 'Show More Employees'|escapejs %}", "empty": "{% trans 'No Employees Found'|escapejs %}", "by_hand": "{% trans 'Chosen By Hand'|escapejs %}", "taken": "{% trans 'Chosen For'|escapejs %}", "nouser": "{% trans 'No User Found'|escapejs %}", "link": "{% trans 'Link'|escapejs %}", "users": "{% trans 'Users'|escapejs %}", "linking": "{% trans 'Linking...'|escapejs %}", "note": "{% trans 'Nothing Is Changed On The Devices.'|escapejs %}", "remove": "{% trans 'Remove'|escapejs %}", "gone": "{% trans 'Not On This Device'|escapejs %}", "gone_tip": "{% trans 'This User Is Linked In Horilla But No Longer Exists On The Device'|escapejs %}", "linkedto": "{% trans 'Linked To'|escapejs %}", "notlinked": "{% trans 'Not Linked'|escapejs %}", "tounlink": "{% trans 'To Unlink'|escapejs %}", "unlinking": "{% trans 'Will Be Unlinked'|escapejs %}", "another": "{% trans 'Add Another User'|escapejs %}", "emptyopt": "{% trans 'Empty'|escapejs %}", "apply": "{% trans 'Apply'|escapejs %}", "changes": "{% trans 'Changes'|escapejs %}", "review": "{% trans 'Review'|escapejs %}", "reviewn": "{% trans 'Review Changes'|escapejs %}", "confirm": "{% trans 'Confirm And Apply'|escapejs %}", "loadmore": "{% trans 'Loading More...'|escapejs %}", "t_link": "{% trans 'To Link'|escapejs %}", "t_unlink": "{% trans 'To Unlink'|escapejs %}", "t_look": "{% trans 'Need A Look'|escapejs %}", "t_emps": "{% trans 'Employees Affected'|escapejs %}", "k_keep": "{% trans 'Unchanged'|escapejs %}", "k_link": "{% trans 'Link'|escapejs %}", "k_unlink": "{% trans 'Unlink'|escapejs %}", "k_replace": "{% trans 'Replace'|escapejs %}", "undo": "{% trans 'Undo'|escapejs %}", "n_from": "{% trans 'Moved From'|escapejs %}", "n_to": "{% trans 'Moved To'|escapejs %}", "n_mismatch": "{% trans 'Name Does Not Match The Employee'|escapejs %}", "n_many": "{% trans 'Will Have More Than One User On This Device'|escapejs %}", "n_also": "{% trans 'The Same User ID Is Also Used For'|escapejs %}", "n_gone": "{% trans 'No Longer On The Device'|escapejs %}", "n_none": "{% trans 'No User Is Left On This Device'|escapejs %}", "n_with": "{% trans 'Replaced With'|escapejs %}", "n_note2": "{% trans 'Nothing Is Changed On The Devices. Unlinking Only Removes The Link In Horilla.'|escapejs %}", "nochg": "{% trans 'No Changes To Review'|escapejs %}"}</script>
 <script>
 (function () {
     var root = document.getElementById("resolveRoot");
@@ -178,7 +178,7 @@
     root.addEventListener("mousedown", function () { tip.hidden = true; });
     var PAGE = 40, view = "grid", mode = "all", owner = {}, slots = {}, open = null;
     var canUnlink = !!data.can_unlink;
-    var devs = {}, empById = {};
+    var devs = {}, empById = {}, byUser = {};
     data.devices.forEach(function (d) {
         devs[d.id] = d; d.names = {}; d.here = {};
         d.users.concat(d.taken).forEach(function (u) { d.names[u[0]] = u[1]; d.here[u[0]] = 1; });
@@ -187,7 +187,7 @@
     });
     data.employees.forEach(function (e) {
         empById[e.id] = e;
-        Object.keys(e.links).forEach(function (dev) { e.links[dev].forEach(function (u) { if (!devs[dev].names[u[0]]) devs[dev].names[u[0]] = u[1]; }); });
+        Object.keys(e.links).forEach(function (dev) { e.links[dev].forEach(function (u) { byUser[dev + "|" + u[0]] = 1; if (!devs[dev].names[u[0]]) devs[dev].names[u[0]] = u[1]; }); });
     });
 
     function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
@@ -217,6 +217,10 @@
             else if (sg && !d.here[list[0].orig]) put(list[0], sg[0], sg[1], sg[2]);
             slots[keyOf(e.id, d.id)] = list;
         });
+    });
+    data.devices.forEach(function (d) {
+        d.away = {};
+        d.taken.forEach(function (u) { if (!byUser[d.id + "|" + u[0]]) d.away[u[0]] = 1; });
     });
     function allSlots() { var all = []; Object.keys(slots).forEach(function (k) { all = all.concat(slots[k]); }); return all; }
     function counts() {
@@ -498,11 +502,12 @@
         d.all.forEach(function (u) {
             if (q && u.id.toLowerCase().indexOf(q) < 0 && u.name.toLowerCase().indexOf(q) < 0) return;
             var holder = owner[d.id + "|" + u.id], note = "", off = false;
+            if (d.away[u.id]) { note = T.linked; off = true; }  // linked to somebody who is not on this page
             if (holder && holder !== slot) {
                 note = (holder.orig === holder.cur ? T.linkedto : T.taken) + " " + empById[holder.emp].name;
                 off = holder.orig === holder.cur && !canUnlink;
             }
-            items.push({ id: u.id, name: u.name, s: score(e, u.name), note: note, off: off, held: !!holder && holder !== slot });
+            items.push({ id: u.id, name: u.name, s: score(e, u.name), note: note, off: off, held: off || (!!holder && holder !== slot) });
         });
         items.sort(function (a, b) { return a.held - b.held || b.s - a.s || a.name.localeCompare(b.name); });
         pickList.textContent = "";

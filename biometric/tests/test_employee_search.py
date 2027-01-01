@@ -244,7 +244,7 @@ class DeviceEmployeeSearchTests(DeviceBase):
 
     def test_a_badge_matching_user_links_itself_unless_it_was_unlinked_on_purpose(self):
         from biometric.models import BiometricUnlinkedUser
-        from biometric.resolve import release
+        from biometric.resolve import choices, release
 
         mine = BiometricEmployees.objects.filter(device_id=self.device)
         people = {m.user_id: m.employee_id for m in mine}
@@ -256,13 +256,15 @@ class DeviceEmployeeSearchTests(DeviceBase):
         self.assertEqual(set(mine.values_list("user_id", flat=True)), {"1001", "1002"})
         release(
             [self.device],
-            [
-                {
-                    "employee": people["1002"].pk,
-                    "device": str(self.device.pk),
-                    "user_id": "1002",
-                }
-            ],
+            choices(
+                [
+                    {
+                        "employee": people["1002"].pk,
+                        "device": str(self.device.pk),
+                        "user_id": "1002",
+                    }
+                ]
+            ),
         )
         self.assertTrue(
             BiometricUnlinkedUser.objects.filter(
@@ -709,3 +711,149 @@ class ResolveUsersTests(DeviceBase):
         self.assertContains(page, self.url)
         bar = self.client.get(reverse("biometric-navbar"), HTTP_HX_REQUEST="true")
         self.assertContains(bar, "/biometric/map-users-resolve/")
+
+    def one(self, person, user_id="1001"):
+        return {
+            "employee": self.people[person].pk,
+            "device": str(self.device.pk),
+            "user_id": user_id,
+        }
+
+    def linked_to(self, person, user_id="1001"):
+        return BiometricEmployees.objects.create(
+            uid=1,
+            user_id=user_id,
+            employee_id=self.people[person],
+            device_id=self.device,
+        )
+
+    def test_a_link_is_kept_when_the_device_cannot_be_read(self):
+        self.linked_to("1001")
+        cache.clear()
+        broken = mock.patch.object(FakeZK, "read", mock.Mock(side_effect=OSError))
+        with broken:
+            done = self.link([self.one("1002")], unlinks=[self.one("1001")])
+        self.assertEqual(done.json(), {"linked": 0, "unlinked": 0, "left_out": 1})
+        self.assertEqual(self.mine.get().employee_id, self.people["1001"])
+
+    def test_something_else_than_the_choices_of_the_page_is_refused(self):
+        with self.device_users((1, "1001", "")):
+            for links in ("x", {"a": 1}, ["x", None, 3], [{"employee": "²"}]):
+                with self.subTest(links=links):
+                    done = self.link(links)
+                    self.assertEqual(
+                        (done.status_code, done.json()["linked"]), (200, 0)
+                    )
+            for body in ("[]", "{", '"x"'):
+                with self.subTest(body=body):
+                    answer = self.client.post(
+                        self.url,
+                        body,
+                        content_type="application/json",
+                        HTTP_HX_REQUEST="true",
+                    )
+                    self.assertEqual(answer.status_code, 400)
+
+    def sheet(self, *rows):
+        book = Workbook()
+        for row in rows:
+            book.active.append(row)
+        data = BytesIO()
+        book.save(data)
+        return SimpleUploadedFile("users.xlsx", data.getvalue())
+
+    def send(self, upload):
+        return self.client.post(
+            f"/biometric/map-users-import/{self.device.pk}/",
+            {"file": upload},
+            HTTP_HX_REQUEST="true",
+        )
+
+    def test_a_name_on_the_device_is_no_formula_in_the_template(self):
+        with self.device_users((1, "=1+1", "=HYPERLINK(1)"), (2, "1002", "B")):
+            page = self.client.get(f"/biometric/map-users-template/{self.device.pk}/")
+            cells = list(load_workbook(BytesIO(page.content)).active.iter_rows())
+            self.assertNotIn("f", [cell.data_type for row in cells for cell in row])
+            person = self.people["1001"]
+            type(person).objects.filter(pk=person.pk).update(badge_id="B-1")
+            written = [[cell.value for cell in row] for row in cells]
+            written[1][2] = "B-1"
+            done = self.send(self.sheet(*written))
+        self.assertEqual(done.context["linked"], 1)
+        self.assertEqual(self.mine.get().user_id, "=1+1")
+
+    def test_the_sheet_has_the_limits_of_the_other_imports(self):
+        with self.device_users((1, "1001", "")), self.settings(
+            HORILLA_MAX_SHEET_ROWS=2
+        ):
+            done = self.send(self.sheet(["User ID", "Badge ID"], *[["1001", "X"]] * 5))
+        self.assertTrue(done.context["error"])
+        self.assertFalse(self.mine.exists())
+        for content in (b"PK\x03\x04broken", b"User ID,Badge ID"):
+            done = self.send(SimpleUploadedFile("users.xlsx", content))
+            self.assertTrue(done.context["error"])
+
+    def test_job_titles_are_read_with_the_users(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        from base.models import Department, JobPosition
+
+        def queries():
+            with CaptureQueriesContext(connection) as found:
+                self.client.get(
+                    "/biometric/search-employee-in-device/",
+                    {"device": str(self.device.pk), "group": "job_position"},
+                    HTTP_HX_REQUEST="true",
+                )
+            return len(found)
+
+        for person in self.people.values():
+            info = person.employee_work_info
+            info.department_id = Department.objects.create(department=f"D{person.pk}")
+            info.job_position_id = JobPosition.objects.create(
+                job_position=f"J{person.pk}", department_id=info.department_id
+            )
+            info.save()
+        self.linked_to("1001")
+        with self.device_users((1, "1001", ""), (2, "1002", "")):
+            queries()  # fills the caches
+            one = queries()
+            self.linked_to("1002", "1002")
+            two = queries()
+        self.assertLessEqual(two - one, 1)
+
+    def as_user_with(self, *codenames):
+        from django.contrib.auth.models import Permission
+
+        user = make_user("link-user")
+        make_employee(company=self.acme, email="linkuser@test.horilla", user=user)
+        user.user_permissions.set(Permission.objects.filter(codename__in=codenames))
+        self.client.force_login(type(user).objects.get(pk=user.pk))
+        session = self.client.session
+        session["selected_company"] = str(self.acme.pk)
+        session.save()
+
+    def test_linking_needs_its_permission(self):
+        self.linked_to("1001")
+        self.as_user_with("view_biometricdevices", "view_biometricemployees")
+        with self.device_users((1, "1001", ""), (2, "1002", "")):
+            self.link([self.one("1002", "1002")], unlinks=[self.one("1001")])
+            self.send(self.sheet(["User ID", "Badge ID"], ["1002", "B"]))
+            page = self.client.get(f"/biometric/map-users-template/{self.device.pk}/")
+        self.assertNotIn("attachment", page.get("Content-Disposition", ""))
+        self.assertEqual(self.mine.get().employee_id, self.people["1001"])
+
+    def test_unlinking_needs_the_delete_permission(self):
+        self.linked_to("1001")
+        self.as_user_with("add_biometricemployees")
+        with self.device_users((1, "1001", ""), (2, "1002", "")):
+            done = self.link(
+                [self.one("1002", "1002")],
+                url=self.url,
+                unlinks=[self.one("1001")],
+            )
+            _page, payload = self.payload(self.url)
+        self.assertEqual(done.json(), {"linked": 1, "unlinked": 0, "left_out": 0})
+        self.assertFalse(payload["can_unlink"])
+        self.assertTrue(self.mine.filter(user_id="1001").exists())

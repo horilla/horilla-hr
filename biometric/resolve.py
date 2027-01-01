@@ -10,9 +10,10 @@ import logging
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
+from django.db import transaction
 from django.utils.translation import gettext as _
 
-from biometric.models import BiometricEmployees, BiometricUnlinkedUser
+from biometric.models import BiometricDevices, BiometricEmployees, BiometricUnlinkedUser
 from employee.models import Employee
 
 logger = logging.getLogger(__name__)
@@ -188,20 +189,29 @@ def build(devices):
     return {"devices": columns, "employees": rows}
 
 
+def choices(sent):
+    """The links or unlinks the page sent, as (device, employee pk, user ID); anything else is None in the list."""
+    found = []
+    for item in sent if isinstance(sent, list) else []:
+        employee = str(item.get("employee")) if isinstance(item, dict) else ""
+        user_id = item.get("user_id") if isinstance(item, dict) else None
+        if employee.isdecimal() and len(employee) < 10 and user_id:
+            found.append((str(item.get("device")), int(employee), str(user_id)))
+        else:
+            found.append(None)
+    return found
+
+
 def release(devices, unlinks):
-    """Remove the links the page let go of (employee, device, user ID); the devices are not touched. Returns how many."""
+    """Remove the links the page let go of (see ``choices``); the devices are not touched. Returns how many."""
     by_id = {str(device.pk): device for device in devices}
     gone = 0
-    for item in unlinks:
-        device, employee, user_id = (
-            by_id.get(str(item.get("device"))),
-            item.get("employee"),
-            str(item.get("user_id") or ""),
-        )
-        if device is None or not user_id or not str(employee).isdigit():
+    for item in filter(None, unlinks):
+        device, employee, user_id = by_id.get(item[0]), item[1], item[2]
+        if device is None:
             continue
         removed = BiometricEmployees.objects.filter(
-            device_id=device, employee_id_id=int(employee), user_id=user_id
+            device_id=device, employee_id_id=employee, user_id=user_id
         ).delete()[0]
         if removed:
             BiometricUnlinkedUser.objects.get_or_create(
@@ -211,75 +221,92 @@ def release(devices, unlinks):
     return gone
 
 
-def apply(devices, links):
+def users_held(devices, links):
+    """{device pk: {user ID: uid}} of the devices the links name; a device that cannot be read is left out."""
+    from biometric.views import zk_device_users
+
+    named = {link[0] for link in links if link}
+    held = {}
+    for device in devices:
+        if str(device.pk) not in named:
+            continue
+        try:
+            held[device.pk] = {user[1]: user[0] for user in zk_device_users(device)}
+        except Exception:
+            logger.error("Could not read the users of %s", device.name, exc_info=True)
+    return held
+
+
+def apply(devices, links, held):
     """
-    Link the users the page chose. Each one is checked again here: the device must be one of the columns, the user
-    on it and not linked, the employee active.
+    Link the users the page chose (see ``choices``). Each one is checked again here: the device must be one of the
+    columns, the user on it (``held``) and not linked, the employee active and without a user there.
 
     Returns:
         (how many were linked, how many were left out).
     """
-    from biometric.views import zk_device_users
-
     by_id = {str(device.pk): device for device in devices}
-    held, taken, busy = {}, {}, {}
-    fresh, seen, left = [], set(), 0
     active = set(
         Employee.objects.filter(
-            pk__in={
-                link.get("employee")
-                for link in links
-                if str(link.get("employee")).isdigit()
-            },
-            is_active=True,
+            pk__in={link[1] for link in links if link}, is_active=True
         ).values_list("pk", flat=True)
     )
+    taken, busy = defaultdict(set), defaultdict(set)
+    for device, user_id, employee in BiometricEmployees.objects.filter(
+        device_id__in=list(held)
+    ).values_list("device_id_id", "user_id", "employee_id_id"):
+        taken[device].add(user_id)
+        busy[device].add(employee)
+    fresh, left = [], 0
     for link in links:
-        device = by_id.get(str(link.get("device")))
-        user_id, employee = str(link.get("user_id") or ""), link.get("employee")
+        device = by_id.get(link[0]) if link else None
         if (
             device is None
-            or not user_id
-            or not str(employee).isdigit()
-            or int(employee) not in active
+            or link[1] not in active
+            or link[2] not in held.get(device.pk, {})
+            or link[2] in taken[device.pk]
+            or link[1] in busy[device.pk]  # an employee has one user on a device
         ):
             left += 1
             continue
-        if device.pk not in held:
-            try:
-                held[device.pk] = {u[1]: u[0] for u in zk_device_users(device)}
-            except Exception:
-                logger.error(
-                    "Could not read the users of %s", device.name, exc_info=True
-                )
-                held[device.pk] = {}
-            taken[device.pk] = set(
-                BiometricEmployees.objects.filter(device_id=device).values_list(
-                    "user_id", flat=True
-                )
-            )
-            busy[device.pk] = set(
-                BiometricEmployees.objects.filter(device_id=device).values_list(
-                    "employee_id_id", flat=True
-                )
-            )
-        if (
-            user_id not in held[device.pk]
-            or user_id in taken[device.pk]
-            or (device.pk, user_id) in seen
-            or int(employee) in busy[device.pk]  # an employee has one user on a device
-        ):
-            left += 1
-            continue
-        seen.add((device.pk, user_id))
-        busy[device.pk].add(int(employee))
+        _device, employee, user_id = link
+        taken[device.pk].add(user_id)
+        busy[device.pk].add(employee)
         fresh.append(
             BiometricEmployees(
                 uid=held[device.pk][user_id],
                 user_id=user_id,
-                employee_id_id=int(employee),
+                employee_id_id=employee,
                 device_id=device,
             )
         )
     BiometricEmployees.objects.bulk_create(fresh)
     return len(fresh), left
+
+
+def hold(devices):
+    """Lock the devices until the transaction ends, so that two people do not link the same user."""
+    list(
+        BiometricDevices._base_manager.select_for_update()
+        .filter(pk__in=[device.pk for device in devices])
+        .order_by("pk")
+        .values_list("pk")
+    )
+
+
+def save(devices, links, unlinks, may_unlink):
+    """
+    Save what the page chose: the links let go of first, so that a user can move from one employee to another.
+    A device with a user to link that cannot be read keeps the links it has.
+
+    Returns:
+        (how many were linked, how many were unlinked, how many links were left out).
+    """
+    held = users_held(devices, links)
+    unread = {link[0] for link in links if link} - {str(pk) for pk in held}
+    open_to = [d for d in devices if str(d.pk) not in unread and may_unlink(d)]
+    with transaction.atomic():
+        hold(devices)
+        unlinked = release(open_to, unlinks)
+        linked, left = apply(devices, links, held)
+    return linked, unlinked, left

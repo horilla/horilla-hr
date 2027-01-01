@@ -378,7 +378,7 @@
         bioApplyLevels(levels);
     };
     window.bioCrumbAddLevel = function () {
-        var all = {{ employees.group_keys|safe }}, levels = bioLevels();
+        var all = {{ employees.group_keys|js_literal }}, levels = bioLevels();
         var next = all.filter(function (key) { return levels.indexOf(key) === -1; })[0];
         if (next) bioApplyLevels(levels.concat([next]));
     };

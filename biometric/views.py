@@ -15,8 +15,9 @@ from urllib.parse import parse_qs, unquote
 from django.contrib import messages
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.db.models import Q
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -40,9 +41,11 @@ from horilla.decorators import (
     login_required,
     permission_required,
 )
+from horilla.export_safety import safe_cell
 from horilla.filters import HorillaPaginator
 from horilla.http.response import HorillaRedirect
 from horilla.scheduling import register_job
+from horilla.upload_limits import UploadRefused, open_workbook, worksheet_rows
 
 from .connections import (
     DeviceConnectionError,
@@ -1173,7 +1176,7 @@ def zk_employees_page(
     if link:
         link_matching_badges(device, users)
     mapped = BiometricEmployees.objects.filter(device_id=device).select_related(
-        "employee_id__employee_work_info__job_position_id",
+        "employee_id__employee_work_info__job_position_id__department_id",
         "employee_id__employee_work_info__department_id",
         "employee_id__employee_work_info__company_id",
     )
@@ -1277,7 +1280,7 @@ def zk_employees_page(
     page.filter_count = filter_count
     page.levels = [(key, dict(GROUP_FIELDS)[key]) for key in levels]
     page.group_fields = GROUP_FIELDS
-    page.group_keys = json.dumps([key for key, _label in GROUP_FIELDS])
+    page.group_keys = [key for key, _label in GROUP_FIELDS]
     return page
 
 
@@ -2085,7 +2088,7 @@ def map_users_template(request, device_id):
     sheet.title = "Users"
     sheet.append(list(MAP_SHEET_HEADERS))
     for _uid, user_id, name in users:
-        sheet.append([str(user_id), name or "", None])
+        sheet.append([safe_cell(str(user_id)), safe_cell(name or ""), None])
     for row in sheet.iter_rows(min_row=1, min_col=1, max_col=3):
         for cell in (
             row[0],
@@ -2105,14 +2108,11 @@ def map_users_template(request, device_id):
 
 
 def read_map_sheet(upload):
-    """The rows of an uploaded mapping sheet as (row number, user ID, badge ID); raises ValueError when it is not one."""
-    from openpyxl import load_workbook
-
-    try:
-        sheet = load_workbook(upload, read_only=True, data_only=True).active
-    except Exception as error:
-        raise ValueError(_("Upload An Excel File (.xlsx)")) from error
-    rows = sheet.iter_rows(values_only=True)
+    """
+    The rows of an uploaded mapping sheet as (row number, user ID, badge ID). Raises UploadRefused for a file that
+    is too large or cannot be read, and ValueError for a sheet of something else.
+    """
+    rows = worksheet_rows(open_workbook(upload).worksheets[0])
     header = [sheet_text(cell).lower() for cell in next(rows, ())]
     try:
         user_col, badge_col = header.index("user id"), header.index("badge id")
@@ -2131,6 +2131,7 @@ def read_map_sheet(upload):
     return found
 
 
+@transaction.atomic
 def map_sheet_rows(device, found):
     """
     Link the users of a mapping sheet to the employees their Badge ID names.
@@ -2138,7 +2139,13 @@ def map_sheet_rows(device, found):
     Returns:
         (how many were linked, [(row number, reason)] for the rows that were not, how many had no Badge ID).
     """
+    from biometric.resolve import hold
+
     users = {user_id: uid for uid, user_id, _name, _fingers in zk_device_users(device)}
+    written = {
+        safe_cell(user_id): user_id for user_id in users
+    }  # as the template has it
+    hold([device])
     linked = BiometricEmployees.objects.filter(device_id=device)
     taken_users = set(linked.values_list("user_id", flat=True))
     busy = set(
@@ -2151,6 +2158,7 @@ def map_sheet_rows(device, found):
         badges.setdefault(employee.badge_id, []).append(employee)
     fresh, refused, empty = [], [], 0
     for number, user_id, badge_id in found:
+        user_id = written.get(user_id, user_id)
         if not badge_id:
             empty += 1
         elif user_id not in users:
@@ -2201,7 +2209,7 @@ def map_users_import(request, device_id):
             try:
                 linked, refused, empty = map_sheet_rows(device, read_map_sheet(upload))
                 context.update(done=True, linked=linked, refused=refused, empty=empty)
-            except ValueError as error:
+            except (ValueError, UploadRefused, DeviceConnectionError) as error:
                 context["error"] = str(error)
             except Exception:
                 logger.error(
@@ -2240,16 +2248,17 @@ def map_users_resolve(request, device_id=None):
         try:
             body = json.loads(request.body or b"{}")
         except ValueError:
-            body = {}
-        links, unlinks = body.get("links", []), body.get("unlinks", [])
-        unlinked = 0
-        if isinstance(unlinks, list) and request.user.has_perm(
-            "biometric.delete_biometricemployees"
-        ):
-            unlinked = resolve.release(
-                devices, unlinks
-            )  # first, so a user can move from one employee to another
-        linked, left = resolve.apply(devices, links if isinstance(links, list) else [])
+            return HttpResponseBadRequest()
+        if not isinstance(body, dict):
+            return HttpResponseBadRequest()
+        linked, unlinked, left = resolve.save(
+            devices,
+            resolve.choices(body.get("links")),
+            resolve.choices(body.get("unlinks")),
+            may_unlink=lambda device: holds_permission_on(
+                request.user, "biometric.delete_biometricemployees", device
+            ),
+        )
         return JsonResponse({"linked": linked, "unlinked": unlinked, "left_out": left})
     if not request.GET.get(
         "load"
@@ -2263,7 +2272,10 @@ def map_users_resolve(request, device_id=None):
             {"load_url": f"{request.path}?{query.urlencode()}", "target": target},
         )
     payload = resolve.build(devices)
-    payload["can_unlink"] = request.user.has_perm("biometric.delete_biometricemployees")
+    payload["can_unlink"] = all(
+        holds_permission_on(request.user, "biometric.delete_biometricemployees", device)
+        for device in devices
+    )
     context = {
         "payload": payload,
         "device_id": device_id,
