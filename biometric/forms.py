@@ -498,7 +498,7 @@ class BiometricFetchRangeForm(Form):
         ),
     )
     employees = HorillaMultiSelectField(
-        queryset=Employee.objects.filter(is_active=True),
+        queryset=Employee.objects.none(),
         widget=HorillaMultiSelectWidget(
             filter_route_name="employee-widget-filter",
             filter_class=EmployeeFilter,
@@ -509,6 +509,11 @@ class BiometricFetchRangeForm(Form):
         label=_("Employees"),
         required=False,
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Read for each request: a queryset of the class is the one of no company, so it holds everybody
+        self.fields["employees"].queryset = Employee.objects.filter(is_active=True)
 
     def clean_start_date(self):
         """A start date cannot be in the future."""
