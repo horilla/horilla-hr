@@ -200,6 +200,9 @@ class RevalidateAttendanceRegressionTests(TestCase):
     def test_a_stranger_cannot_revalidate_an_orphaned_employees_attendance(self):
         client = Client()
         client.force_login(self.stranger.employee_user_id)
-        client.get(reverse("revalidate-this-attendance", args=[self.attendance.pk]))
+        response = client.post(
+            reverse("revalidate-this-attendance", args=[self.attendance.pk])
+        )
+        self.assertNotEqual(response.status_code, 405)
         self.attendance.refresh_from_db()
         self.assertTrue(self.attendance.attendance_validated)

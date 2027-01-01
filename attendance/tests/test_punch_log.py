@@ -952,7 +952,10 @@ class OpenAttendanceNotValidatedTests(LegacyBase):
     def test_validate_is_refused_while_the_check_out_is_missing(self):
         self.open.attendance_validated = False
         self.open.save()
-        self.client.get(reverse("validate-this-attendance", args=[self.open.pk]))
+        response = self.client.post(
+            reverse("validate-this-attendance", args=[self.open.pk])
+        )
+        self.assertNotEqual(response.status_code, 405)
         self.open.refresh_from_db()
         self.assertFalse(self.open.attendance_validated)
 
@@ -1020,7 +1023,10 @@ class ConflictNeverValidatedTests(LegacyBase):
         self.assertFalse(self.validated())
 
     def test_validate_is_refused(self):
-        self.client.get(reverse("validate-this-attendance", args=[self.attendance.pk]))
+        response = self.client.post(
+            reverse("validate-this-attendance", args=[self.attendance.pk])
+        )
+        self.assertNotEqual(response.status_code, 405)
         self.assertFalse(self.validated())
 
     def test_bulk_validate_is_refused(self):
@@ -1053,7 +1059,10 @@ class ConflictNeverValidatedTests(LegacyBase):
         self.assertEqual(self.attendance.punch_problems(), 0)
         page = self.client.get(url, HTTP_HX_REQUEST="true")
         self.assertEqual(page.context["data"]["problems"], 0)
-        self.client.get(reverse("validate-this-attendance", args=[self.attendance.pk]))
+        response = self.client.post(
+            reverse("validate-this-attendance", args=[self.attendance.pk])
+        )
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(self.validated())
 
 

@@ -202,10 +202,13 @@ class CancellationViewPermissionTests(CancellationFixtureMixin, TestCase):
         self.client.force_login(self.manager_user)
         from django.urls import reverse
 
-        self.client.get(
+        # The approver has already confirmed, so only the status stops it.
+        response = self.client.post(
             reverse("request-approve", kwargs={"id": self.leave.pk}),
+            query_params={"confirm": "1"},
             HTTP_HX_REQUEST="true",
         )
+        self.assertNotEqual(response.status_code, 405)
         self.assertEqual(self._status(), "cancel_requested")
         self.available.refresh_from_db()
         self.assertEqual(self.available.available_days, 4)

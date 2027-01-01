@@ -1177,7 +1177,7 @@ class G4ProofTests(SecurityProofCase):
 
     # ----------------------------------------------------------- H11 PMS-30
     def test_exploit_H11(self):
-        """Employee claims a ticket raised to another department via GET claim-ticket/<id>/."""
+        """Employee claims a ticket raised to another department via claim-ticket/<id>/."""
         from base.models import Department
         from helpdesk.models import Ticket, TicketType
 
@@ -1193,9 +1193,10 @@ class G4ProofTests(SecurityProofCase):
             assigning_type="department",
             raised_on=str(dept.id),
         )
-        self.client_as("employee").get(
+        response = self.client_as("employee").post(
             reverse("claim-ticket", kwargs={"id": ticket.id})
         )
+        self.assertNotEqual(response.status_code, 405)
         ticket.refresh_from_db()
         self.assertNotIn(
             self.employee,

@@ -96,7 +96,10 @@ class AttendanceStreamD(SecurityProofCase):
                 f"/attendance/attendance-request-add-comment/{att.pk}/", **self.HTMX
             )
         )
-        client.get(f"/attendance/delete-comment-file/?ids={attachment.pk}", **self.HTMX)
+        response = client.post(
+            f"/attendance/delete-comment-file/?ids={attachment.pk}", **self.HTMX
+        )
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(AttendanceRequestFile.objects.filter(pk=attachment.pk).exists())
 
     def test_att_06_owner_and_manager_keep_access(self):
@@ -826,13 +829,16 @@ class PayrollStreamD(SecurityProofCase):
 
         mine, my_file = self._reimbursement(self.employee, "mine")
         _theirs, their_file = self._reimbursement(self.colleague, "theirs")
-        self.client_as("employee").get(
-            reverse("delete-attachments", kwargs={"_reimbursement_id": mine.pk}),
-            {"ids": [their_file.pk]},
-            **self.HTMX,
+        client, url = self.client_as("employee"), reverse(
+            "delete-attachments", kwargs={"_reimbursement_id": mine.pk}
         )
+        # The page reads the ids from the address.
+        response = client.post(url, query_params={"ids": [their_file.pk]}, **self.HTMX)
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(Att.objects.filter(pk=their_file.pk).exists())
         self.assertTrue(Att.objects.filter(pk=my_file.pk).exists())
+        client.post(url, query_params={"ids": [my_file.pk]}, **self.HTMX)
+        self.assertFalse(Att.objects.filter(pk=my_file.pk).exists())
 
     def test_pay_07_a_missing_reimbursement_is_refused_and_owner_keeps_access(self):
         from django.urls import reverse
@@ -943,11 +949,12 @@ class PayrollStreamD(SecurityProofCase):
         from payroll.models.models import ReimbursementMultipleAttachment as Att
 
         theirs, their_file = self._reimbursement(self.colleague, "theirs")
-        self.client_as("manager_of_one").get(
+        response = self.client_as("manager_of_one").post(
             reverse("delete-attachments", kwargs={"_reimbursement_id": theirs.pk}),
-            {"ids": [their_file.pk]},
+            query_params={"ids": [their_file.pk]},
             **self.HTMX,
         )
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(Att.objects.filter(pk=their_file.pk).exists())
 
 

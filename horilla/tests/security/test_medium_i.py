@@ -737,9 +737,10 @@ class LeaveAndPmsLogicTests(SecurityProofCase):
             reporting_manager_id=self.employee
         )
         allocation = self._allocation(self.employee)
-        self.client_as("employee").get(
+        response = self.client_as("employee").post(
             f"/leave/leave-allocation-request-approve/{allocation.pk}/", **self.HTMX
         )
+        self.assertNotEqual(response.status_code, 405)
         allocation.refresh_from_db()
         self.assertEqual(allocation.status, "requested")
 
