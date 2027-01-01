@@ -2224,12 +2224,17 @@ class Attendance(HorillaModel):
                 previous_seconds[att.pk] = row["approved_overtime_second"] or 0
                 att.overtime_second = row["overtime_second"]
                 att.attendance_overtime_approve = True
+                att.punch_locked = True  # the hours the overtime was approved for
                 att.approved_overtime_second = att.overtime_second or 0
 
             bulk_update_with_history(
                 pending,
                 cls,
-                ["attendance_overtime_approve", "approved_overtime_second"],
+                [
+                    "attendance_overtime_approve",
+                    "approved_overtime_second",
+                    "punch_locked",
+                ],
                 default_user=user if getattr(user, "is_authenticated", False) else None,
             )
 

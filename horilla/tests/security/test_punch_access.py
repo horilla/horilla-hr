@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from attendance.methods import bulk_resolve as engine
+from attendance.methods import decisions
 from attendance.methods.punch_pairing import pair_employee
 from attendance.models import (
     Attendance,
@@ -87,7 +88,12 @@ class FixRequestTests(PunchAccessCase):
         fix, left = self.request_for(self.hr)
         self.answer("hr_manager", fix)
         self.client_as("hr_manager").post(
-            reverse("punch-fix-bulk"), {"ids": json.dumps([fix.pk])}, **HTMX
+            reverse("punch-fix-bulk"),
+            {
+                "ids": json.dumps([fix.pk]),
+                "versions": json.dumps({fix.pk: fix.version}),
+            },
+            **HTMX,
         )
         fix.refresh_from_db()
         self.assertEqual(fix.status, PunchFixRequest.REQUESTED)
@@ -138,7 +144,9 @@ class FixRequestTests(PunchAccessCase):
                 opened_twice, status=PunchFixRequest.CANCELLED
             ),
             lambda: punch_fix.reject(self.super_user, opened_twice, "x"),
-            lambda: punch_fix._approve(None, opened_twice)[0],
+            lambda: punch_fix._approve(None, opened_twice, seen=opened_twice.version)[
+                0
+            ],
         ):
             self.assertFalse(late())
         fix.refresh_from_db()
@@ -425,7 +433,7 @@ class OneDayTests(PunchAccessCase):
         changes = [dict(fix.changes[0], time=self.at(22).strftime(FORMAT))]
         PunchFixRequest.objects.filter(pk=fix.pk).update(changes=changes)
         request = self.client_as("manager_of_one").get("/").wsgi_request
-        done, _text = punch_fix._approve(request, seen)
+        done, _text = punch_fix._approve(request, seen, seen=seen.version)
         self.assertFalse(done)
         self.assertEqual(self.hour(left), 17)
 
@@ -466,11 +474,12 @@ class OneDayTests(PunchAccessCase):
         fix.save()
         for version in (shown, ""):
             self.answer("manager_of_one", fix, version=version)
-        self.client_as("manager_of_one").post(
-            reverse("punch-fix-bulk"),
-            {"ids": json.dumps([fix.pk]), "versions": json.dumps({fix.pk: shown})},
-            **HTMX,
-        )
+        for versions in ({fix.pk: shown}, {}):
+            self.client_as("manager_of_one").post(
+                reverse("punch-fix-bulk"),
+                {"ids": json.dumps([fix.pk]), "versions": json.dumps(versions)},
+                **HTMX,
+            )
         self.assertEqual(self.hour(left), 17)
         self.answer("manager_of_one", fix)
         self.assertEqual(self.hour(left), 22)
@@ -537,6 +546,21 @@ class ClosedDayTests(PunchAccessCase):
         record = self.attendance(self.report)
         self.assertTrue(record.attendance_validated)
         self.assertEqual(record.attendance_worked_hour, "08:00")
+
+    def test_approved_overtime_closes_the_day_one_by_one_and_in_bulk(self):
+        for employee, approve in (
+            (self.report, decisions.approve_overtime),
+            (self.colleague, lambda by, day: decisions.approve_overtimes(by, [day])),
+        ):
+            self.punches(employee)
+            Attendance.objects.filter(employee_id=employee).update(
+                attendance_validated=True,
+                attendance_overtime_approve=False,
+                punch_locked=False,
+            )
+            approve(self.hr_user, self.attendance(employee))
+            day = self.attendance(employee)
+            self.assertTrue(day.attendance_overtime_approve and day.punch_locked)
 
     def test_the_upgrade_closes_the_days_already_validated(self):
         from importlib import import_module
@@ -625,10 +649,15 @@ class ClosedDayTests(PunchAccessCase):
 class UndoTests(PunchAccessCase):
     """A bulk run is put back only where nobody decided since, and the page says how many."""
 
-    def run_on(self, employee):
-        PunchLog.record(employee, self.at(9), PunchLog.IN, source="biometric")
+    def run_on(self, employee, days=1):
+        """A run that gives the missed check out of one or more days in a row."""
+        for later in range(days):
+            came = self.at(9) + timedelta(days=later)
+            PunchLog.record(employee, came, PunchLog.IN, source="biometric")
         pair_employee(employee, attendance=True)
-        day = Attendance.objects.get(employee_id=employee, attendance_date=self.day)
+        found = list(
+            Attendance.objects.filter(employee_id=employee).order_by("attendance_date")
+        )
         options = engine.Options(
             {
                 "use_touched": "1",
@@ -638,12 +667,10 @@ class UndoTests(PunchAccessCase):
                 f"custom_out_{engine.MISSED_OUT}": "17:00",
             }
         )
-        row = engine.plan(day, options)
+        prints = {day.pk: engine.plan(day, options)["fp"] for day in found}
         request = self.client_as("hr_manager").get("/").wsgi_request
-        token, done, skipped = engine.run(
-            request, [day], {day.pk}, {day.pk: row["fp"]}, options
-        )
-        self.assertEqual((len(done), skipped), (1, []))
+        token, done, skipped = engine.run(request, found, set(prints), prints, options)
+        self.assertEqual((len(done), skipped), (days, []))
         PunchBulkRun.objects.filter(token=token).update(created_by=self.hr_user)
         return token
 
@@ -672,3 +699,20 @@ class UndoTests(PunchAccessCase):
         self.assertTrue(self.outs(self.colleague).exists())
         day = Attendance.objects.get(employee_id=self.colleague)
         self.assertTrue(day.attendance_validated and day.attendance_overtime_approve)
+
+    def test_only_the_days_not_decided_since_are_put_back(self):
+        token = self.run_on(self.colleague, days=2)
+        later = self.day + timedelta(days=1)
+        decided = Attendance.objects.filter(
+            employee_id=self.colleague, attendance_date=later
+        )
+        decided.update(attendance_validated=True, attendance_overtime_approve=True)
+        self.assertEqual(self.undo(token).status_code, 200)
+        self.assertEqual(
+            [
+                timezone.localtime(out.punch_time).date()
+                for out in self.outs(self.colleague)
+            ],
+            [later],
+        )
+        self.assertTrue(decided.get().attendance_validated)

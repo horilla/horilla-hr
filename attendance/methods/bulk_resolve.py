@@ -1087,6 +1087,17 @@ class DecidedMeanwhile(Exception):
     """Somebody decided on the day after the run read it."""
 
 
+def _hold(employee):
+    """Lock the employee until the transaction ends, before the attendance, in the order pairing does."""
+    list(
+        type(employee)
+        ._base_manager.select_for_update()
+        .filter(pk=employee.pk)
+        .order_by("pk")
+        .values_list("pk")
+    )
+
+
 def _decided(employee, day):
     """What was decided on a day, to tell whether somebody decided again since."""
     found = (
@@ -1111,14 +1122,7 @@ def apply_row(request, attendance, row, options, token):
     employee, day = attendance.employee_id, attendance.attendance_date
     was_locked = bool(attendance.punch_locked)
     with transaction.atomic():
-        # with the employee locked first, as pairing does
-        list(
-            type(employee)
-            ._base_manager.select_for_update()
-            .filter(pk=employee.pk)
-            .order_by("pk")
-            .values_list("pk")
-        )
+        _hold(employee)
         now = (
             Attendance._base_manager.select_for_update()
             .filter(pk=attendance.pk)
@@ -1136,6 +1140,8 @@ def apply_row(request, attendance, row, options, token):
         ):
             raise DecidedMeanwhile
         decisions.regularise(request.user, employee)
+        of_run = PunchChange.objects.filter(employee_id=employee, batch=token)
+        earlier = set(of_run.values_list("pk", flat=True))
         if row["ops"]:
             _apply_punch_batch(
                 request,
@@ -1175,14 +1181,19 @@ def apply_row(request, attendance, row, options, token):
                 date=day,
                 defaults={"resolution": row["status"], "conflict_type": "bulk_resolve"},
             )
+        changes = [
+            pk for pk in of_run.values_list("pk", flat=True) if pk not in earlier
+        ]
+        after = _decided(employee, day)
     return {
         "employee": employee.pk,
         "day": day.isoformat(),
+        "changes": changes,
         "status": row["status"],
         "previous": previous,
         "assumed": bool(row["assumed"]),
         "locked": was_locked,
-        "after": _decided(employee, day),
+        "after": after,
         "validated": bool(
             row["validate"] and not row["ops"]
         ),  # only validated, its punches untouched
@@ -1352,25 +1363,30 @@ def undo(request, token):
         if not can_review(request.user, employee):
             skipped.append((employee, day, _("Not Your Team")))
             continue
-        changes = list(
-            PunchChange.objects.filter(employee_id=employee, batch=token).order_by(
-                "-id"
-            )
-        )
-        spoiled = (
-            PunchChange.objects.filter(
-                employee_id=employee, created_at__gt=run_row.created_at
-            )
-            .exclude(batch=token)
-            .exists()
-        )
-        if spoiled:
-            skipped.append((employee, day, _("Edited Again Since The Run")))
-            continue
-        if item.get("after") != _decided(employee, day):
-            skipped.append((employee, day, _("Decided Again Since The Run")))
-            continue
         with transaction.atomic():
+            _hold(employee)
+            list(
+                Attendance._base_manager.select_for_update()
+                .filter(employee_id=employee, attendance_date=day)
+                .order_by("pk")
+                .values_list("pk")
+            )
+            if (
+                PunchChange.objects.filter(
+                    employee_id=employee, created_at__gt=run_row.created_at
+                )
+                .exclude(batch=token)
+                .exists()
+            ):
+                skipped.append((employee, day, _("Edited Again Since The Run")))
+                continue
+            if item.get("after") != _decided(employee, day):
+                skipped.append((employee, day, _("Decided Again Since The Run")))
+                continue
+            # the changes of this day only: another day of the run may have been decided on since
+            changes = PunchChange.objects.filter(
+                employee_id=employee, batch=token, pk__in=item.get("changes", [])
+            ).order_by("-id")
             for change in changes:
                 punch = (
                     PunchLog.with_archived.filter(pk=change.punch_id).first()

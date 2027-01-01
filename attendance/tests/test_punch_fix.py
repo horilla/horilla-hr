@@ -506,7 +506,10 @@ class ReviewTests(PunchFixBase):
         self.login(self.manager_user)
         self.client.post(
             reverse("punch-fix-bulk"),
-            {"ids": json.dumps([first.pk])},
+            {
+                "ids": json.dumps([first.pk]),
+                "versions": json.dumps({first.pk: first.version}),
+            },
             HTTP_HX_REQUEST="true",
         )
         first.refresh_from_db()

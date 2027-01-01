@@ -564,12 +564,15 @@ def _approve(request, fix, sent=None, note="", seen=None):
     """
     Approve a waiting request: the punches are saved as the reviewer left them (``sent``, or the requested changes),
     paired again with the attendance brought in line. Returns (done, text); a day left with a conflict is refused,
-    and so is a request that is not the one the reviewer saw (``seen``, its version) any more.
+    and so is a request that is not the one the reviewer saw (``seen``, its version) any more, or one approved as it
+    is without saying which version was seen.
     """
     from attendance.methods.punch_pairing import pair_employee
     from attendance.views.views import _apply_punch_batch, days_of
     from employee.models import Employee
 
+    if sent is None and not seen:
+        return False, _("This Request Was Changed Meanwhile, Open It Again.")
     employee = fix.employee_id
     keys = {"op", "id", "code", "time", "day"}
     ops = (
@@ -710,7 +713,7 @@ def punch_fix_bulk(request):
         messages.warning(
             request,
             _(
-                "{n} Requests Were Left, They Conflict Or Are Not Yours To Answer."
+                "{n} Requests Were Left. They Conflict, Were Not Shown To You Or Are Not Yours To Answer."
             ).format(n=left),
         )
     return HttpResponse(CLOSE)
@@ -798,10 +801,9 @@ def punch_fix_review(request, pk):
     if action == "approve":
         try:
             sent = _editor_ops(request)
-            seen = request.POST.get("version", "")
-            if sent is None and not seen:
-                raise ValueError  # approved from the list: say which version was on it
-            ok, text = _approve(request, fix, sent, note, seen)
+            ok, text = _approve(
+                request, fix, sent, note, request.POST.get("version", "")
+            )
         except PermissionError:
             return HttpResponseForbidden()
         except (ValueError, KeyError, TypeError):

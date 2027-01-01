@@ -644,12 +644,23 @@ function punchFixSend(url, data) {
     });
 }
 
-// The version of a request as the list shows it: one changed since is not approved unseen.
+// The version of a request as the list last showed it, also on another page of the list: one
+// changed since is not approved unseen.
+var punchFixSeen = {};
+
+function punchFixRemember() {
+    document.querySelectorAll("[data-fix-id]").forEach(function (row) {
+        punchFixSeen[row.getAttribute("data-fix-id")] = row.getAttribute("data-fix-version");
+    });
+}
+
+document.addEventListener("htmx:afterSettle", punchFixRemember);
+
 function punchFixVersions(ids) {
     var found = {};
+    punchFixRemember();
     ids.forEach(function (id) {
-        var row = document.querySelector('[data-fix-id="' + parseInt(id, 10) + '"]');
-        if (row) found[id] = row.getAttribute("data-fix-version");
+        if (punchFixSeen[id]) found[id] = punchFixSeen[id];
     });
     return found;
 }

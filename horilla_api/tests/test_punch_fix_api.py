@@ -78,9 +78,19 @@ class PunchFixApiTests(PunchFixBase):
             .json()
         )
         self.assertTrue(theirs["results"][0]["can_review"])
-        done = self.api(self.manager_user).post(
+        unseen = self.api(self.manager_user).post(
             reverse("api-punch-fix-detail", args=[pk]),
             {"action": "approve"},
+            format="json",
+        )
+        self.assertEqual(unseen.status_code, 400)
+        left = self.api(self.manager_user).post(
+            reverse("api-punch-fix-bulk"), {"ids": [pk]}, format="json"
+        )
+        self.assertEqual(left.json(), {"approved": [], "left": [pk]})
+        done = self.api(self.manager_user).post(
+            reverse("api-punch-fix-detail", args=[pk]),
+            {"action": "approve", "version": theirs["results"][0]["version"]},
             format="json",
         )
         self.assertEqual(done.status_code, 200, done.content)

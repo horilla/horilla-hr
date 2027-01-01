@@ -317,7 +317,10 @@ class PunchFixRequestsView(APIView):
 
 
 class PunchFixRequestDetailView(APIView):
-    """GET one request with its changes; POST an answer: approve, reject (employee's cancel and update included)."""
+    """
+    GET one request with its changes; POST an answer: approve (with its version, or the edited ops), reject
+    (employee's cancel and update included).
+    """
 
     permission_classes = [IsAuthenticated]
 
@@ -413,7 +416,10 @@ class PunchFixRequestDetailView(APIView):
 
 
 class PunchFixBulkApproveView(APIView):
-    """POST ids: approve the requests as they were asked for; those that conflict or are not the user's to answer are left."""
+    """
+    POST ids and versions ({id: version}, as the list gave them): approve the requests as they were asked for; those
+    that conflict, changed since, come without a version or are not the user's to answer are left.
+    """
 
     permission_classes = [IsAuthenticated]
 
