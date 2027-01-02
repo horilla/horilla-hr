@@ -32,6 +32,12 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Changed
+
+- **The notice on the registration page says how long your details are kept.** They are kept until you ask us
+  to delete them, even if the email address is never confirmed. The earlier text said that an unconfirmed
+  address was deleted after 30 days. Nobody has to register again.
+
 ## [2.7.1] — 2027-01-02
 
 Small release with four fixes: notifications for face registrations, amounts in the payslip editor, leave

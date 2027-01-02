@@ -129,8 +129,8 @@ Registration never applies in test runs, CI, or any edition other than community
 - **Controller:** Horilla (Cybrosys Technologies Pvt. Ltd.), privacy contact support@horilla.com. The full policy is at https://www.horilla.com/privacy-policy/.
 - **Sent:** the administrator's name, work email, optional phone, company name, country, size range, intended use, the Horilla version and edition, and a random installation ID. Never: employee, payroll or leave data, passwords, keys or settings, and the IP address is not stored.
 - **Where:** `telemetry.horilla.com` (AWS Mumbai), then Horilla's own CRM and helpdesk for follow-up. No advertising or analytics vendor receives it.
-- **How long:** an address that is never confirmed is deleted after 30 days. A confirmed registration is kept until the person asks for deletion. Messages sent through Support and chat are kept for up to a year.
-- **Deletion:** the team deletes on request (info@horilla.com or Support in the profile menu); the self-service button is off unless the operator sets `HORILLA_REGISTRATION_ALLOW_DELETE=1`.
+- **How long:** a registration is kept until the person asks for deletion, whether or not the email address was confirmed. `telemetry.horilla.com` deletes its own copy of an unconfirmed registration after 30 days; the record in Horilla's CRM stays. Messages sent through Support and chat are kept for up to a year.
+- **Deletion:** the team deletes on request (support@horilla.com or Support in the profile menu); the self-service button is off unless the operator sets `HORILLA_REGISTRATION_ALLOW_DELETE=1`.
 
 ## Process model
 

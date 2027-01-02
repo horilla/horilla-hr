@@ -400,14 +400,15 @@ class WizardStepTests(WebBase):
         self.sender.assert_not_called()
 
     def test_a_registration_made_under_the_previous_notice_stays_complete(self):
-        """2026-12-21 only removed the optional checkbox: nobody is sent back to the form or gated after upgrading."""
+        """The later notices ask nothing new: nobody is sent back to the form or gated after upgrading."""
         from django.utils import timezone
 
         row = InstallRegistration.load()
         row.record(DETAILS, MagicMock(get_username=lambda: "root"))
-        row.notice_version = "2026-12-20"
-        row.save()
-        self.assertTrue(InstallRegistration.load().is_complete)
+        for version in ("2026-12-20", "2026-12-21"):
+            row.notice_version = version
+            row.save()
+            self.assertTrue(InstallRegistration.load().is_complete, version)
         row.notice_version = "draft-1"
         row.save()
         self.assertFalse(
