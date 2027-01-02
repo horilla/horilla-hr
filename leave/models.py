@@ -18,6 +18,7 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.html import format_html
 from django.utils.translation import gettext_lazy as _
+from django.utils.translation import ngettext
 
 from base.horilla_company_manager import (
     AttachmentManager,
@@ -334,6 +335,14 @@ class LeaveType(HorillaModel):
         default="yes",
         verbose_name=_("Require Approval"),
     )
+    minimum_notice_days = models.PositiveSmallIntegerField(
+        blank=True,
+        null=True,
+        verbose_name=_("Minimum Notice (Days)"),
+        help_text=_(
+            "Calendar days required before leave starts. Leave blank or enter zero for no minimum."
+        ),
+    )
     require_attachment = models.CharField(
         max_length=30,
         choices=CHOICES,
@@ -412,6 +421,25 @@ class LeaveType(HorillaModel):
             if default_storage.exists(full_filename):
                 url = self.icon.url
         return url
+
+    def notice_error(self, employee, start, end, request_id=None):
+        """Check new requests and changed dates without invalidating an existing decision."""
+        days = self.minimum_notice_days
+        if not days or not start or (start - timezone.localdate()).days >= days:
+            return None
+        if request_id and LeaveRequest._base_manager.filter(
+            pk=request_id,
+            employee_id=employee,
+            leave_type_id=self,
+            start_date=start,
+            end_date=end,
+        ).exists():
+            return None
+        return ngettext(
+            "Request this leave at least %(days)d calendar day in advance.",
+            "Request this leave at least %(days)d calendar days in advance.",
+            days,
+        ) % {"days": days}
 
     def leave_type_next_reset_date(self):
         today = datetime.now().date()
@@ -2312,6 +2340,12 @@ class LeaveRequest(HorillaModel):
         # Date validations
         if self.start_date > self.end_date:
             raise ValidationError(_("End date should not be less than start date."))
+
+        notice = leave_type.notice_error(
+            self.employee_id, self.start_date, self.end_date, self.pk
+        )
+        if notice:
+            raise ValidationError({"start_date": notice})
 
         if (
             self.start_date == self.end_date

@@ -123,6 +123,7 @@ between steps.
             <div class="oh-component-form__heading"><h3>{% trans "Request rules" %}</h3><span class="rule"></span></div>
           </div>
           {% include "leave/leave_type/_leave_type_field.html" with field=form.require_approval switch_id="id_approval" label=_("Require Approval") help=_("When on, a leave request of this type must be approved by the reporting manager before it is confirmed.") %}
+          {% include "leave/leave_type/_leave_type_field.html" with field=form.minimum_notice_days label=form.minimum_notice_days.label help=form.minimum_notice_days.help_text %}
           {% include "leave/leave_type/_leave_type_field.html" with field=form.require_attachment switch_id="id_attachment" label=_("Require Attachment") help=_("When on, employees must upload a supporting document (for example a medical certificate) with the request.") %}
           {% include "leave/leave_type/_leave_type_field.html" with field=form.is_encashable label=_("Encashable") help=_("Allow the unused balance of this leave type to be converted into a cash payout.") %}
           <div class="oh-component-form__section col-12">

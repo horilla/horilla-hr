@@ -79,6 +79,12 @@ def leave_Validations(self, data):
             % {"leave_type": leave_type_id}
         )
 
+    notice = leave_type_id.notice_error(
+        employee, start_date, end_date, getattr(self.instance, "pk", None)
+    )
+    if notice:
+        raise serializers.ValidationError({"start_date": [notice]})
+
     requested_days = calculate_requested_days(
         start_date, end_date, start_date_breakdown, end_date_breakdown
     )

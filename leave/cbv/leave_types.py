@@ -191,6 +191,7 @@ class LeaveTypeDetailView(HorillaDetailedView):
         (_("Carryforward Type"), "carryforward_type"),
         (_("Payment Type"), "payment_type_display"),
         (_("Require Approval"), "require_approval"),
+        (_("Minimum Notice (Days)"), "minimum_notice_days"),
         (_("Require Attachment"), "require_attachment"),
         (_("Exclude company Leaves"), "exclude_company_leave"),
         (_("Exclude Holidays"), "exclude_holiday"),
