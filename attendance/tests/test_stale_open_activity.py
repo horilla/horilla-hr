@@ -6,8 +6,8 @@ from django.urls import reverse
 
 from attendance.models import Attendance, AttendanceActivity
 from attendance.templatetags.attendancefilters import is_clocked_in
-from geofencing.tests.test_legacy_contract import LegacyBase
 from base.models import EmployeeShiftDay
+from geofencing.tests.test_legacy_contract import LegacyBase
 
 
 class StaleOpenActivityTests(LegacyBase):

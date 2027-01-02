@@ -607,8 +607,8 @@ class ScheduleAndLiveTests(DeviceCase):
             with self.subTest(change=change):
                 started = self.host(
                     {
-                        "switch": lambda: rows.update(is_live=False),
-                        "type": lambda: rows.update(machine_type="dahua"),
+                        "switch": lambda rows=rows: rows.update(is_live=False),
+                        "type": lambda rows=rows: rows.update(machine_type="dahua"),
                         "delete": rows.delete,
                     }[change]
                 )

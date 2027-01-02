@@ -84,7 +84,7 @@ class PersonalLinkTests(MailLogCase):
             with self.subTest(route=route):
                 EmailLog.objects.all().delete()
                 sent = self.deliver(
-                    lambda: self.client_as("hr_manager").post(
+                    lambda route=route: self.client_as("hr_manager").post(
                         reverse(route, args=[survey.pk])
                     )
                 )

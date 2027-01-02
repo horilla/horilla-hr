@@ -118,7 +118,7 @@ class SwapTests(RequestCase):
             with self.subTest(way):
                 record = self.shift(self.report, reallocate_to=self.colleague)
 
-                def say_no():
+                def say_no(record=record):
                     request_decisions.answer_reallocation(
                         self.users["colleague"], record, available=False
                     )
@@ -197,7 +197,7 @@ class LateEditTests(RequestCase):
                 record = make(self.report)
                 model = type(record)
 
-                def approve():
+                def approve(model=model, record=record):
                     request_decisions.approve(
                         self.users["hr_manager"], model._base_manager.get(pk=record.pk)
                     )
@@ -237,7 +237,9 @@ class LateEditTests(RequestCase):
                 model = type(record)
                 locked = __import__(view, fromlist=["x"]).decided_request_locked
 
-                def approve_first(*args, **kwargs):
+                def approve_first(
+                    *args, model=model, record=record, locked=locked, **kwargs
+                ):
                     request_decisions.approve(
                         self.users["hr_manager"], model._base_manager.get(pk=record.pk)
                     )

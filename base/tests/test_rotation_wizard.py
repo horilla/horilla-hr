@@ -227,8 +227,12 @@ class CreateTests(WizardFixture):
         )
 
     def test_a_saved_name_with_copies_picks_the_newest(self):
-        RotatingShift.objects.create(name="Copied", shift1=self.morning, shift2=self.night)
-        newest = RotatingShift.objects.create(name="Copied", shift1=self.night, shift2=self.morning)
+        RotatingShift.objects.create(
+            name="Copied", shift1=self.morning, shift2=self.night
+        )
+        newest = RotatingShift.objects.create(
+            name="Copied", shift1=self.night, shift2=self.morning
+        )
         self.create(name="Copied")
         self.assertEqual(self.assigns()[0].rotating_shift_id, newest)
 
@@ -278,7 +282,10 @@ class ShiftScheduleWeekOffTests(WizardFixture):
     def setUp(self):
         super().setUp()
         self.wed_sat = make_shift(
-            "Wed-Sat", ("wednesday", "thursday", "friday", "saturday"), time(6, 0), time(18, 0)
+            "Wed-Sat",
+            ("wednesday", "thursday", "friday", "saturday"),
+            time(6, 0),
+            time(18, 0),
         )
         self.thu_sat = make_shift(
             "Thu-Sat", ("thursday", "friday", "saturday"), time(6, 0), time(18, 0)
@@ -298,11 +305,16 @@ class ShiftScheduleWeekOffTests(WizardFixture):
         employee = self.members[0]
         end = self.monday + timedelta(days=13)
         resolved = resolve_days([employee], self.monday, end)
-        return [resolved.day(employee, self.monday + timedelta(days=offset)) for offset in range(14)]
+        return [
+            resolved.day(employee, self.monday + timedelta(days=offset))
+            for offset in range(14)
+        ]
 
     def test_the_form_starts_on_following_each_shift(self):
         response = self.client.get(self.add_url, **HX)
-        self.assertContains(response, '<input type="hidden" name="weekoff" value="shift">', html=True)
+        self.assertContains(
+            response, '<input type="hidden" name="weekoff" value="shift">', html=True
+        )
 
     def test_the_review_promise_is_what_is_saved(self):
         self.create(**self.values())
@@ -314,17 +326,26 @@ class ShiftScheduleWeekOffTests(WizardFixture):
         working = [day.day.weekday() for day in days if day.kind == "working"]
         # week 1 on Wed-Sat, week 2 on Thu-Sat
         self.assertEqual(working, [2, 3, 4, 5, 3, 4, 5])
-        self.assertTrue(all(day.kind == "week_off" for day in days if day.day.weekday() in (0, 1, 6)))
-        self.assertTrue(all(day.start == time(6, 0) for day in days if day.kind == "working"))
+        self.assertTrue(
+            all(
+                day.kind == "week_off" for day in days if day.day.weekday() in (0, 1, 6)
+            )
+        )
+        self.assertTrue(
+            all(day.start == time(6, 0) for day in days if day.kind == "working")
+        )
         self.assertFalse(any(day.unscheduled for day in days))
 
     def test_the_forecast_shows_the_week_offs_without_schedule_warnings(self):
-        response = self.client.post(self.forecast_url, self.payload(**self.values()), **HX)
+        response = self.client.post(
+            self.forecast_url, self.payload(**self.values()), **HX
+        )
         forecast = response.context["forecast"]
         self.assertEqual(forecast["gaps"], [])
         cells = [cell for week in forecast["weeks"] for cell in week if cell][:14]
         self.assertEqual(
-            [cell["date"].weekday() for cell in cells if cell["kind"] == "shift"], [2, 3, 4, 5, 3, 4, 5]
+            [cell["date"].weekday() for cell in cells if cell["kind"] == "shift"],
+            [2, 3, 4, 5, 3, 4, 5],
         )
 
     def test_no_week_offs_can_still_be_chosen(self):
@@ -345,7 +366,9 @@ class ShiftScheduleWeekOffTests(WizardFixture):
             },
             **HX,
         )
-        self.assertEqual(RotatingShift.objects.get(name="Alternate Weeks").rule["weekoff"], "shift")
+        self.assertEqual(
+            RotatingShift.objects.get(name="Alternate Weeks").rule["weekoff"], "shift"
+        )
 
 
 class RefusalTests(WizardFixture):
@@ -796,7 +819,9 @@ class ReviseTests(WizardFixture):
         self.assertEqual(self.shift_on(7).shift, running)
 
     def edited(self):
-        return RotatingShiftAssign.objects.get(employee_id=self.members[0], is_active=True)
+        return RotatingShiftAssign.objects.get(
+            employee_id=self.members[0], is_active=True
+        )
 
     def test_an_edit_that_keeps_the_cycle_saves_no_copy(self):
         self.revise(name="Old")
@@ -805,19 +830,27 @@ class ReviseTests(WizardFixture):
 
     def test_an_edit_that_keeps_the_cycle_takes_the_new_name(self):
         self.revise()
-        self.assertEqual(list(RotatingShift.objects.values_list("name", flat=True)), ["New"])
+        self.assertEqual(
+            list(RotatingShift.objects.values_list("name", flat=True)), ["New"]
+        )
 
     def test_a_changed_cycle_keeps_the_name_and_dates_the_old_one(self):
         before = [self.shift_on(offset).shift for offset in range(-8, 7)]
         self.revise(name="Old", shifts=[self.night.pk, self.morning.pk])
         until = date_format(TODAY + timedelta(days=6), "j M Y")
         self.assertEqual(
-            sorted(RotatingShift.objects.values_list("name", flat=True)), ["Old", f"Old (Until {until})"]
+            sorted(RotatingShift.objects.values_list("name", flat=True)),
+            ["Old", f"Old (Until {until})"],
         )
         current = self.edited().rotating_shift_id
         self.assertEqual((current.name, current.shift1), ("Old", self.night))
-        self.assertEqual(RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).shift1, self.morning)
-        self.assertEqual([self.shift_on(offset).shift for offset in range(-8, 7)], before)
+        self.assertEqual(
+            RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).shift1,
+            self.morning,
+        )
+        self.assertEqual(
+            [self.shift_on(offset).shift for offset in range(-8, 7)], before
+        )
 
     def test_a_shared_rotation_keeps_its_name_and_the_edit_gets_a_number(self):
         RotatingShiftAssign.objects.create(
@@ -832,18 +865,25 @@ class ReviseTests(WizardFixture):
         )
         self.revise(name="Old", shifts=[self.night.pk, self.morning.pk])
         self.assertEqual(self.edited().rotating_shift_id.name, "Old (2)")
-        self.assertEqual(RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).name, "Old")
+        self.assertEqual(
+            RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).name, "Old"
+        )
 
     def test_repeated_edits_never_repeat_a_name(self):
         self.revise(name="Old", shifts=[self.night.pk, self.morning.pk])
         self.assign = self.edited()
-        self.url = reverse("rotating-shift-assign-update", kwargs={"pk": self.assign.pk})
+        self.url = reverse(
+            "rotating-shift-assign-update", kwargs={"pk": self.assign.pk}
+        )
         self.revise(
             name="Old",
             shifts=[self.morning.pk, self.night.pk],
             start_date=(TODAY + timedelta(days=9)).isoformat(),
         )
-        names = [name.lower() for name in RotatingShift.objects.values_list("name", flat=True)]
+        names = [
+            name.lower()
+            for name in RotatingShift.objects.values_list("name", flat=True)
+        ]
         self.assertEqual(len(names), len(set(names)))
         self.assertEqual(self.edited().rotating_shift_id.name, "Old")
 
@@ -863,12 +903,16 @@ class ReviseTests(WizardFixture):
     def test_a_kept_cycle_used_by_someone_else_keeps_its_name(self):
         self.share()
         self.revise()
-        self.assertEqual(list(RotatingShift.objects.values_list("name", flat=True)), ["Old"])
+        self.assertEqual(
+            list(RotatingShift.objects.values_list("name", flat=True)), ["Old"]
+        )
 
     def test_a_changed_cycle_never_renames_what_someone_else_worked(self):
         self.share(active=False)
         self.revise(name="Old", shifts=[self.night.pk, self.morning.pk])
-        self.assertEqual(RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).name, "Old")
+        self.assertEqual(
+            RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).name, "Old"
+        )
         self.assertEqual(self.edited().rotating_shift_id.name, "Old (2)")
 
     def test_without_the_rotating_shift_permission_nothing_existing_is_renamed(self):
@@ -883,11 +927,15 @@ class ReviseTests(WizardFixture):
 
         with mock.patch.object(HorillaUser, "has_perm", has_perm):
             self.revise(name="Old", shifts=[self.night.pk, self.morning.pk])
-        self.assertEqual(RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).name, "Old")
+        self.assertEqual(
+            RotatingShift.objects.get(pk=self.assign.rotating_shift_id_id).name, "Old"
+        )
         self.assertEqual(self.edited().rotating_shift_id.name, "Old (2)")
 
     def test_a_name_used_by_another_rotation_is_not_taken_by_a_kept_cycle(self):
-        RotatingShift.objects.create(name="Taken", shift1=self.night, shift2=self.morning)
+        RotatingShift.objects.create(
+            name="Taken", shift1=self.night, shift2=self.morning
+        )
         self.revise(name="Taken")
         self.assertEqual(self.edited().rotating_shift_id.name, "Old")
 

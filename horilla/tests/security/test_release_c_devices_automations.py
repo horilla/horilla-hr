@@ -122,7 +122,7 @@ class AutomationFieldTests(AutomationCase):
                 )
                 with self.assertLogs("horilla_automations.signals", "ERROR") as log:
                     mails = self.sent(
-                        lambda: signals.send_mail(
+                        lambda automation=automation: signals.send_mail(
                             self.request, automation, self.credential
                         )
                     )

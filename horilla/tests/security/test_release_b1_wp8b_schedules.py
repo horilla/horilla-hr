@@ -13,8 +13,8 @@ from django.urls import reverse
 
 from base.models import CompanyGroupAssignment, DynamicEmailConfiguration
 from employee.models import Employee
-from horilla.tests.security.base import SecurityProofCase
 from horilla.testkit.factories import make_payslip
+from horilla.tests.security.base import SecurityProofCase
 from report.delivery import deliver_subscription
 from report.models import ReportSubscription
 

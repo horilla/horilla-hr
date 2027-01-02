@@ -138,7 +138,7 @@ def values_in_scripts(text):
     for offset, code in scripts_in(text):
         literals = []
 
-        def walk(tokens):
+        def walk(tokens, literals=literals):
             for tok in tokens:
                 if tok.kind == "group":
                     walk(tok.parts)
