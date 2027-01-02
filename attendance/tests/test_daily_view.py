@@ -64,6 +64,16 @@ class DailyViewMixin:
 
 
 class DailyViewTests(DailyViewMixin, TestCase):
+    def test_one_column_per_date_in_the_range(self):
+        response = self.get(DAY, DAY + datetime.timedelta(days=4))
+        self.assertEqual(response.context["days"][0]["date"], DAY)
+        self.assertEqual(len(response.context["days"]), 5)
+        self.assertContains(response, 'class="dv-day', count=5)
+        for extra_days in (2, 9):  # the range follows the filter, short or long
+            with self.subTest(extra_days=extra_days):
+                other = self.get(DAY, DAY + datetime.timedelta(days=extra_days))
+                self.assertEqual(len(other.context["days"]), extra_days + 1)
+
     def test_each_cell_shows_the_days_status(self):
         self.punch()
         response = self.get(DAY, DAY + datetime.timedelta(days=1))

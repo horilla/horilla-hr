@@ -63,3 +63,20 @@ class ArchiveRoutePermissionTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateNotUsed(response, DENIED_TEMPLATE)
         self.assertTrue(self._active())
+
+
+class AllocationAllowanceListGateTests(TestCase):
+    """Same gate as the deduction list next to it."""
+
+    def setUp(self):
+        self.target = None
+
+    def _url(self, target):
+        return reverse("allocation-allowance-list") + f"?instance_id={target.pk}"
+
+    def test_a_signed_in_user_with_no_relationship_is_refused(self):
+        user, _employee, company = _actor([])
+        target = make_employee(company=company, email="target@test.horilla")
+        self.client.force_login(user)
+        response = self.client.get(self._url(target), **HX)
+        self.assertTemplateUsed(response, DENIED_TEMPLATE)
