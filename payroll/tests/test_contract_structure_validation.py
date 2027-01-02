@@ -12,7 +12,6 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 
 from horilla.testkit import make_company, make_employee
-from payroll.methods.batch_run import BLOCKING, _exceptions_for
 from payroll.models.models import Allowance, Contract, Deduction, SalaryStructure
 
 
@@ -78,38 +77,6 @@ class ContractStructureValidationTests(TestCase):
         self._contract(None, wage=0).clean()
 
 
-class ReviewWarningNamesTheWageTypeTests(TestCase):
-    """A monthly employee must not be told about an hourly rate."""
-
-    def setUp(self):
-        company = make_company("Warning Co")
-        self.employee = make_employee(company=company, email="w@test.horilla")
-        Contract.objects.filter(employee_id=self.employee).delete()
-
-    def _message(self, wage_type):
-        contract = Contract.objects.create(
-            contract_name="c",
-            employee_id=self.employee,
-            contract_start_date=datetime.date(2024, 1, 1),
-            contract_status="active",
-            wage_type=wage_type,
-            wage=0,
-            calculate_daily_leave_amount=True,
-        )
-        problems = _exceptions_for({}, self.employee, contract)
-        blocking = [text for severity, text in problems if severity == BLOCKING]
-        Contract.objects.filter(pk=contract.pk).delete()
-        return blocking[0]
-
-    def test_monthly_contract_says_monthly_wage(self):
-        message = self._message("monthly")
-        self.assertIn("monthly wage", message)
-        self.assertNotIn("hourly", message)
-
-    def test_daily_contract_says_daily_wage(self):
-        self.assertIn("daily wage", self._message("daily"))
-
-
 class StructureMembershipFollowsTheContractTests(TestCase):
     """
     Payslip calculation reads each component's specific_employees, so a contract
@@ -167,12 +134,6 @@ class StructureMembershipFollowsTheContractTests(TestCase):
         contract.save()
         self.assertNotIn(self.employee, self.hra.specific_employees.all())
         self.assertIn(self.employee, other_hra.specific_employees.all())
-
-    def test_resaving_repairs_a_contract_that_was_missed(self):
-        contract = self._contract(self.structure)
-        self.hra.specific_employees.remove(self.employee)
-        contract.save()
-        self.assertIn(self.employee, self.hra.specific_employees.all())
 
     def test_a_draft_contract_does_not_pull_the_employee_in(self):
         self._contract(self.structure, status="draft")

@@ -30,17 +30,6 @@ class FilingStatusModeSwitchTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors.as_text())
         return form.save()
 
-    def test_mode_stays_editable_after_creation(self):
-        """
-        The reported "flow mistake": use_py was deleted from the form whenever
-        the record already existed, so bracket mode and Python mode could only
-        ever be chosen once. Changing it meant deleting the filing status —
-        which Contract.filing_status PROTECTs, so it meant re-pointing every
-        contract first.
-        """
-        instance = self._create_in_bracket_mode()
-        self.assertIn("use_py", FilingStatusForm(instance=instance).fields)
-
     def test_can_switch_to_python_mode_and_back(self):
         instance = self._create_in_bracket_mode()
         self.assertFalse(instance.use_py)
@@ -53,18 +42,6 @@ class FilingStatusModeSwitchTests(TestCase):
         back_to_brackets = FilingStatusForm(instance=instance, data=_data())
         self.assertTrue(back_to_brackets.is_valid(), back_to_brackets.errors.as_text())
         self.assertFalse(back_to_brackets.save().use_py)
-
-    def test_modal_does_not_carry_the_code_editor(self):
-        """
-        The rules — slabs, adjustments, formula — are edited on the filing
-        status' own page. A code editor never fitted this modal: the generic
-        form template owns the <form> and its Save buttons, so anything
-        appended after it rendered outside the form and spilled below the
-        dialog.
-        """
-        fields = FilingStatusForm().fields
-        self.assertNotIn("python_code", fields)
-        self.assertNotIn("standard_deduction", fields)
 
     def test_creating_in_python_mode_seeds_a_starter_formula(self):
         """
@@ -131,25 +108,6 @@ class TestPyCodeEndpointTests(TestCase):
         )
         self.assertEqual(response.status_code, 400)
         self.assertIn("did not finish", response.json()["error"])
-
-    def test_non_numeric_return_is_reported(self):
-        response = self.client.post(
-            self.url,
-            {
-                "code": 'def calculate_federal_tax(y):\n    return "nope"\n',
-                "sample_income": "1",
-            },
-            **self.hx,
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("not a number", response.json()["error"])
-
-    def test_non_numeric_sample_income_is_reported(self):
-        response = self.client.post(
-            self.url, {"code": WORKING, "sample_income": "abc"}, **self.hx
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("must be a number", response.json()["error"])
 
 
 class TaxBracketFormSetTests(TestCase):

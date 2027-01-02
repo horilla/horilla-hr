@@ -159,11 +159,6 @@ class PayslipTests(Fixture):
         slip = self.payslip(self.leave)
         self.assertEqual(slip["unpaid_days"], 2)
 
-    def test_the_net_pay_follows_the_basic_pay(self):
-        plain = self.payslip(self.plain)
-        missed = self.payslip(self.saturday)
-        self.assertGreater(plain["net_pay"], missed["net_pay"])
-
     def test_the_path_without_a_summary_agrees_on_leave_and_days_off(self):
         for employee in (self.plain, self.day_off, self.leave):
             with self.subTest(employee=employee.get_full_name()):

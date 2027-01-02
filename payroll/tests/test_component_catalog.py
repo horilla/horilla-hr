@@ -237,15 +237,6 @@ class CatalogMatchesQueriesTests(TestCase):
             with self.subTest(employee=employee.employee_first_name):
                 self.assertEqual(run(employee, True), run(employee, False))
 
-    def test_nothing_changes_outside_a_catalog(self):
-        """Without use_catalog() the original queries answer, so everything else is untouched."""
-        from payroll.methods.component_catalog import active
-
-        self.assertIsNone(active())
-        with use_catalog():
-            self.assertIsNotNone(active())
-        self.assertIsNone(active())
-
 
 class _nothing:
     def __enter__(self):

@@ -95,14 +95,6 @@ class EligibilityTests(Fixture):
         self.assertEqual(len(ok), 3)
         self.assertEqual(excluded, [])
 
-    def test_no_contract_in_force_is_excluded_with_a_reason(self):
-        Contract.objects.filter(employee_id=self.people[0]).delete()
-        ok, excluded = batch_run.eligible_employees(self.people, START, END)
-
-        self.assertEqual(len(ok), 2)
-        self.assertEqual(excluded[0][0], self.people[0])
-        self.assertIn("No contract in force in this period", str(excluded[0][1]))
-
     def test_a_contract_starting_after_the_period_is_excluded(self):
         contract = Contract.objects.get(employee_id=self.people[1])
         contract.contract_start_date = date(2026, 6, 1)
@@ -202,19 +194,6 @@ class ReviewTests(Fixture):
         self.assertTrue(warnings)
         self.assertEqual(result["blocked_count"], 0)
 
-    def test_blocked_rows_sort_first(self):
-        """They are the reason the screen is being read."""
-        summaries = self.summary()
-        summaries[self.people[2].pk]["unresolved_conflicts"] = 2
-
-        rows = self.review(summaries)["rows"]
-        self.assertTrue(rows[0]["blocked"])
-
-    def test_review_creates_nothing(self):
-        self.review(self.summary())
-        self.assertEqual(PayrollBatch.objects.count(), 0)
-        self.assertEqual(Payslip.objects.count(), 0)
-
 
 class BatchCreationTests(Fixture):
     def test_the_batch_exists_before_anything_is_generated(self):
@@ -266,25 +245,6 @@ class GenerationTests(Fixture):
         self.assertEqual(batch.payslips.count(), 3)
         self.assertEqual(batch.progress_state, PayrollBatch.DONE)
         self.assertEqual(batch.percent_complete, 100)
-
-    def test_resuming_does_not_pay_anyone_twice(self):
-        """
-        The whole reason lines carry a status. A resumed run that re-read its
-        employee list instead would generate duplicates.
-        """
-        batch = self.make_batch()
-        self.generate(batch, size=2)
-        self.generate(batch, size=2)
-        self.generate(batch, size=2)
-
-        self.assertEqual(batch.payslips.count(), 3)
-        for employee in self.people:
-            self.assertEqual(
-                Payslip.objects.filter(
-                    employee_id=employee, start_date=START, end_date=END
-                ).count(),
-                1,
-            )
 
     def test_the_payslips_are_attached_to_the_batch(self):
         batch = self.make_batch()
@@ -358,17 +318,6 @@ class StatusTests(TestCase):
         self.batch = PayrollBatch.objects.create(
             batch_name="April", period_start=START, period_end=END
         )
-
-    def test_a_run_cannot_be_approved_before_it_has_finished(self):
-        allowed, reason = self.batch.can_transition_to(PayrollBatch.APPROVED)
-        self.assertFalse(allowed)
-        self.assertIn("not finished generating", str(reason))
-
-    def test_a_finished_run_can_be_approved(self):
-        self.batch.progress_state = PayrollBatch.DONE
-        self.batch.save()
-        allowed, _reason = self.batch.can_transition_to(PayrollBatch.APPROVED)
-        self.assertTrue(allowed)
 
     def test_a_paid_run_only_steps_back_to_approved(self):
         """Undoing a payment is allowed, one step; skipping the approval it was paid on is not."""

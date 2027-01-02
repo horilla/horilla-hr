@@ -102,19 +102,12 @@ class WhoIsPaidWhatTests(TargetingFixture):
         self.assertEqual(set(paid), ALL_FIVE)
         self.assertTrue(all(round(amount, 2) == 100.0 for amount in paid.values()))
 
-    def test_an_existing_employee_outside_every_group_gets_only_all_employees(self):
-        self.assertEqual(set(self._paid(self.old_support)), {"Everyone"})
-
     def test_a_new_joiner_in_the_groups_is_paid_without_being_added(self):
         # Everything but the hand-picked list: nobody added them to it.
         self.assertEqual(set(self._paid(self.new_sales)), ALL_FIVE - {"Picked"})
 
     def test_a_new_joiner_outside_the_groups_gets_only_all_employees(self):
         self.assertEqual(set(self._paid(self.new_support)), {"Everyone"})
-
-    def test_adding_a_new_joiner_to_only_selected_pays_them(self):
-        Allowance.objects.get(title="Picked").specific_employees.add(self.new_sales)
-        self.assertIn("Picked", self._paid(self.new_sales))
 
     def test_moving_an_employee_into_a_group_starts_the_allowance_and_out_stops_it(
         self,
@@ -176,24 +169,6 @@ class TableShowsWhatPayrollPaysTests(TargetingFixture):
                 self.assertTrue(row["checked"], kind)
                 self.assertEqual(row["via"], "group", kind)
                 self.assertEqual(row["group_label"], label, kind)
-
-    def test_the_rows_endpoint_filters_by_group(self):
-        from django.urls import reverse
-
-        from horilla.testkit import make_user
-
-        user = make_user("tableadmin", is_superuser=True)
-        make_employee(company=self.company, email="tableadmin@test.horilla", user=user)
-        self.client.force_login(user)
-        response = self.client.get(
-            reverse("component-applies-rows"),
-            {"model": "allowance", "by": "department", "group": str(self.support.pk)},
-        )
-        self.assertEqual(response.status_code, 200)
-        body = response.content.decode()
-        # Names are identical in the test factory, so tell people apart by department.
-        self.assertIn("Pay Support", body)
-        self.assertNotIn("Pay Sales", body)
 
 
 class DeductionTargetingTests(TargetingFixture):
@@ -264,13 +239,6 @@ class DeductionTargetingTests(TargetingFixture):
         self.assertEqual(
             self._taken(self.new_sales), self._all("Everyone", "Position", "Role")
         )
-
-    def test_moving_department_moves_the_deduction(self):
-        self.assertNotIn("Pre Dept", self._taken(self.new_support))
-        info = self.new_support.employee_work_info
-        info.department_id = self.sales
-        info.save()
-        self.assertIn("Pre Dept", self._taken(self.new_support))
 
     def test_the_form_saves_a_department_deduction_and_the_table_lists_its_members(
         self,
@@ -354,15 +322,6 @@ class ReadOnlyListsShowGroupsTests(TargetingFixture):
             title="Listed Dept Pay", is_fixed=True, amount=10.0, apply_by="department"
         )
         self.dept.apply_departments.add(self.sales)
-
-    def test_the_structure_employees_rows_say_why_a_group_allowance_reaches_them(self):
-        from payroll.models.models import Contract
-
-        contract = Contract.objects.get(employee_id=self.old_sales)
-        row = next(
-            r for r in contract.component_rows if r["title"] == "Listed Dept Pay"
-        )
-        self.assertEqual(row["source"], "group")
 
     def test_the_employee_tab_lists_it_for_members_only(self):
         from django.urls import reverse

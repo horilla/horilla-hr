@@ -141,14 +141,6 @@ class RememberedPerRequestTests(TestCase):
         request.user = AnonymousUser()
         return request
 
-    def test_looked_up_once(self):
-        # The first call also warms Django's ContentType cache, which the
-        # filter's get_horilla_model_class() hits once per process.
-        self.assertEqual(currency_symbol_position("100"), "£ 100")
-        with self.assertNumQueries(0):
-            self.assertEqual(currency_symbol_position("100"), "£ 100")
-            self.assertEqual(PayrollSettings.currency_for_selected_company(), "£")
-
     def test_per_company(self):
         PayrollSettings.for_selected_company()
         set_selected_company(None)

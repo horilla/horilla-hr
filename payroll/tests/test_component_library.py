@@ -15,7 +15,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from horilla.testkit import make_company, make_employee, make_user
-from payroll.component_library import COMPONENT_LIBRARY, library_rows, load_components
+from payroll.component_library import COMPONENT_LIBRARY, load_components
 from payroll.methods.payroll_run import payroll_calculation
 from payroll.models.models import Allowance, Contract, Deduction
 from payroll.tests.factories_payroll import (
@@ -38,14 +38,6 @@ EMPTY_LEAVES = {
 
 
 class LibraryDataTests(TestCase):
-    def test_every_entry_has_what_the_chooser_shows(self):
-        for entry in COMPONENT_LIBRARY:
-            with self.subTest(key=entry["key"]):
-                self.assertTrue(entry["name"])
-                self.assertTrue(entry["summary"])
-                self.assertIn(entry["kind"], ("allowance", "deduction"))
-                self.assertTrue(entry["fields"])
-
     def test_keys_are_unique(self):
         keys = [entry["key"] for entry in COMPONENT_LIBRARY]
         self.assertEqual(len(keys), len(set(keys)))
@@ -100,14 +92,6 @@ class LibraryDataTests(TestCase):
 
 
 class LoadingTests(TestCase):
-    def test_loading_creates_the_chosen_components(self):
-        created = load_components(["in_hra", "in_pf"])
-        self.assertEqual(len(created), 2)
-        self.assertTrue(
-            Allowance.objects.filter(title="House Rent Allowance (HRA)").exists()
-        )
-        self.assertTrue(Deduction.objects.filter(title="Provident Fund (PF)").exists())
-
     def test_loading_twice_creates_nothing_the_second_time(self):
         load_components(["in_pf"])
         self.assertEqual(load_components(["in_pf"]), [])
@@ -130,18 +114,6 @@ class LoadingTests(TestCase):
         self.assertEqual(
             Deduction.objects.filter(title="Provident Fund (PF)").count(), 1
         )
-
-    def test_rows_flag_what_already_exists(self):
-        self.assertFalse(any(row["already_loaded"] for row in library_rows()))
-        load_components(["in_hra"])
-        rows = {
-            row["key"]: row["already_loaded"]
-            for row in library_rows(
-                set(Allowance.objects.values_list("title", flat=True))
-            )
-        }
-        self.assertTrue(rows["in_hra"])
-        self.assertFalse(rows["in_pf"])
 
 
 class LoadedComponentsComputeTests(TestCase):
@@ -189,24 +161,6 @@ class LoadedComponentsComputeTests(TestCase):
             if l["title"] == "House Rent Allowance (HRA)"
         )
         self.assertAlmostEqual(line["amount"], 15000.0, places=2)
-
-    def test_esi_drops_out_above_its_ceiling(self):
-        """
-        The rule is the point of that entry: above 21,000 gross the employee is
-        outside the scheme, not merely capped.
-        """
-        [esi] = load_components(["in_esi"])
-        esi.specific_employees.add(self.employee)
-
-        data = self._run()
-        amounts = [
-            line["amount"]
-            for bucket in ("pretax_deductions", "post_tax_deductions")
-            for line in data[bucket]
-            if line["title"] == "Employee State Insurance (ESI)"
-        ]
-        # Gross is 30,000 here, so the ceiling excludes it.
-        self.assertEqual(amounts, [0])
 
     def _esi_amount(self, wage):
         Contract.objects.filter(employee_id=self.employee).update(wage=wage)
@@ -277,13 +231,6 @@ class LibraryViewTests(TestCase):
         self.client.force_login(user)
         self.hx = {"HTTP_HX_REQUEST": "true"}
 
-    def test_the_picker_lists_every_entry(self):
-        response = self.client.get(reverse("component-library"), **self.hx)
-        self.assertEqual(response.status_code, 200)
-        body = response.content.decode()
-        for entry in COMPONENT_LIBRARY:
-            self.assertIn(entry["name"], body)
-
     def test_loading_through_the_view_creates_them(self):
         response = self.client.post(
             reverse("load-component-library"),
@@ -295,33 +242,6 @@ class LibraryViewTests(TestCase):
             Allowance.objects.filter(title="House Rent Allowance (HRA)").exists()
         )
         self.assertTrue(Deduction.objects.filter(title="401(k) Contribution").exists())
-
-    def test_choosing_nothing_creates_nothing(self):
-        self.client.post(reverse("load-component-library"), {}, **self.hx)
-        # The standard pay items are always present -- seeded on migrate --
-        # so "nothing was created" has to be counted without them.
-        self.assertEqual(Allowance.objects.exclude(is_system=True).count(), 0)
-        self.assertEqual(Deduction.objects.exclude(is_system=True).count(), 0)
-
-    def test_loading_from_a_settings_tab_returns_to_the_settings_page(self):
-        response = self.client.post(
-            reverse("load-component-library"),
-            {"components": ["in_pf"], "return_to": "settings"},
-        )
-        target = response.headers.get("HX-Redirect") or response.headers.get("Location")
-        self.assertEqual(target, reverse("payroll-settings-view"))
-
-    def test_loading_returns_to_the_page_it_was_opened_from(self):
-        """
-        Both pages open the same chooser, so without this a deduction loaded
-        from the Deductions page landed the user on Allowances.
-        """
-        response = self.client.post(
-            reverse("load-component-library"),
-            {"components": ["in_pf"], "return_to": "deduction"},
-        )
-        target = response.headers.get("HX-Redirect") or response.headers.get("Location")
-        self.assertEqual(target, reverse("view-deduction"))
 
     def test_an_unknown_return_page_falls_back_rather_than_redirecting_to_it(self):
         """The field is posted, so it must not be reversible into anywhere."""

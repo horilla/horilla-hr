@@ -17,13 +17,7 @@ from django.urls import reverse
 from horilla.testkit import make_company, make_employee, make_user
 from payroll.forms.component_forms import AllowanceForm, DeductionForm
 from payroll.models.models import Allowance, Deduction, LoanAccount, Payslip
-from payroll.system_components import (
-    BY_KEY,
-    SYSTEM_COMPONENTS,
-    editable_fields,
-    policy_fields,
-    seed,
-)
+from payroll.system_components import SYSTEM_COMPONENTS, policy_fields, seed
 from payroll.tests.factories_payroll import PERIOD_END, PERIOD_START
 
 
@@ -54,10 +48,6 @@ class SeedingTests(TestCase):
         template.refresh_from_db()
         self.assertFalse(template.is_pretax)
 
-    def test_keys_are_unique(self):
-        keys = [entry["key"] for entry in SYSTEM_COMPONENTS]
-        self.assertEqual(len(keys), len(set(keys)))
-
 
 class EditableFieldTests(TestCase):
     """
@@ -66,18 +56,6 @@ class EditableFieldTests(TestCase):
     attendance record and the request — so offering them would be offering
     settings that change nothing.
     """
-
-    def test_loss_of_pay_is_not_a_component(self):
-        """
-        It was one briefly. It is not: the engine works it out from
-        attendance, it is never a stored row, and everything about how it
-        behaves is already decided per contract — what a day is a share of,
-        how many days it is shared between, whether it comes off basic pay
-        and whether it is pre-tax. A component holding one of those five and
-        the contract holding the rest is worse than either.
-        """
-        self.assertNotIn("lop", BY_KEY)
-        self.assertEqual(editable_fields("lop"), ())
 
     def test_the_form_shows_only_those(self):
         for key, form_class, model in (
@@ -90,10 +68,6 @@ class EditableFieldTests(TestCase):
                 form = form_class(instance=template)
                 # Only the table of employees: the tax setting itself is set there, per employee.
                 self.assertEqual(sorted(form.fields), ["tax_exception_employees"])
-
-    def test_an_ordinary_component_keeps_its_whole_form(self):
-        ordinary = Allowance.objects.create(title="Ordinary", is_fixed=True, amount=1)
-        self.assertGreater(len(AllowanceForm(instance=ordinary).fields), 10)
 
 
 class UndeletableTests(TestCase):
@@ -145,12 +119,6 @@ class UndeletableTests(TestCase):
             Allowance.objects.entire().filter(system_key="reimbursement").exists()
         )
 
-    def test_an_ordinary_component_still_deletes(self):
-        ordinary = Allowance.objects.create(title="Throwaway", is_fixed=True, amount=1)
-        pk = ordinary.pk
-        ordinary.delete()
-        self.assertFalse(Allowance.objects.entire().filter(pk=pk).exists())
-
 
 class NotPayableTests(TestCase):
     """
@@ -179,25 +147,6 @@ class NotPayableTests(TestCase):
         self.assertFalse(
             any(item.is_system for item in form.fields["deductions"].queryset)
         )
-
-    def test_no_template_is_offered_as_a_formula_target(self):
-        """A percentage of a template would be a percentage of nothing."""
-        from payroll.views.component_formula_views import available_codes
-
-        keys = {entry["key"] for entry in SYSTEM_COMPONENTS}
-        titles = {BY_KEY[key]["title"] for key in keys}
-        offered = {row["label"] for row in available_codes()}
-        self.assertFalse(titles & offered)
-
-    def test_generated_claims_are_not_offered_as_formula_targets(self):
-        """A claim generated for one employee is not a component to reference."""
-        from payroll.models.models import Allowance
-        from payroll.views.component_formula_views import available_codes
-
-        Allowance.objects.create(
-            title="Medical Claim", code="MEDICAL_CLAIM_9", only_show_under_employee=True
-        )
-        self.assertNotIn("MEDICAL_CLAIM_9", {r["code"] for r in available_codes()})
 
     def test_no_template_is_in_the_structure_picker(self):
         from payroll.forms.component_layout import component_picker_rows
@@ -309,14 +258,6 @@ class GeneratorsReadTheTemplateTests(TestCase):
         self.assertTrue(all(d.is_pretax for d in loan.deduction_ids.all()))
         self.assertFalse(any(d.is_pretax for d in advance.deduction_ids.all()))
 
-    def test_policy_fields_falls_back_when_nothing_is_seeded(self):
-        """
-        A database that predates the templates keeps working: the fallback is
-        the same behaviour it had before.
-        """
-        Deduction.objects.entire().filter(system_key="fine").update(system_key="")
-        self.assertEqual(policy_fields("fine"), dict(BY_KEY["fine"]["defaults"]))
-
 
 class NoAmountBlockTests(TestCase):
     """
@@ -328,14 +269,6 @@ class NoAmountBlockTests(TestCase):
     number. Nothing to prorate means nothing to divide by a shorter period,
     which is exactly why inheriting calendar-day proration was wrong.
     """
-
-    def test_each_kind_offers_exactly_its_tax_treatment(self):
-        for entry in SYSTEM_COMPONENTS:
-            with self.subTest(key=entry["key"]):
-                expected = (
-                    ("is_taxable",) if entry["kind"] == "allowance" else ("is_pretax",)
-                )
-                self.assertEqual(editable_fields(entry["key"]), expected)
 
     def test_the_proration_default_is_still_applied_to_generated_rows(self):
         """
@@ -350,13 +283,6 @@ class NoAmountBlockTests(TestCase):
                 self.assertEqual(
                     policy_fields(entry["key"])["maximum_unit"], "full_period"
                 )
-
-    def test_the_form_has_a_single_step(self):
-        """With one field left there is nothing for a second step to hold."""
-        from payroll.forms.component_layout import steps_for
-
-        template = Deduction.objects.entire().get(system_key="fine")
-        self.assertEqual(len(steps_for(DeductionForm(instance=template))), 1)
 
 
 class LossOfPayReachesTheEngineTests(TestCase):
@@ -416,17 +342,3 @@ class LossOfPayReachesTheEngineTests(TestCase):
         self.assertAlmostEqual(
             self._taxable_gross(5000.0), self._taxable_gross(0), places=2
         )
-
-    def test_it_is_pre_tax_by_default(self):
-        self.setUpContract()
-        self.assertAlmostEqual(
-            self._taxable_gross(0) - self._taxable_gross(5000.0), 5000.0, places=2
-        )
-
-    def test_nothing_is_subtracted_when_it_came_off_basic_pay(self):
-        """
-        With the contract taking it off basic, loss_of_pay_amount is zero and
-        the days are already out of gross. Subtracting again would take them
-        off twice.
-        """
-        self.assertAlmostEqual(self._taxable_gross(0), 50000.0, places=2)

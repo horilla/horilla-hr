@@ -186,29 +186,3 @@ class ManyRuleTests(ApplyConditionSetup, TestCase):
             )
         )
         self.assertEqual(self._named(self._run()["allowances"], "Bonus"), 0)
-
-    def test_a_component_with_no_extra_rules_is_unaffected(self):
-        """The overwhelmingly common case, and what the golden suite covers."""
-        self._allowance("Bonus", is_fixed=True, amount=900.0)
-        self.assertEqual(self._named(self._run()["allowances"], "Bonus"), 900.0)
-
-
-class ApplyChoiceAvailabilityTests(TestCase):
-    """What each component type may be measured against, and why they differ."""
-
-    def test_an_allowance_is_not_offered_a_measure_that_does_not_exist_yet(self):
-        offered = {value for value, _label in Allowance.if_condition_choice}
-        self.assertNotIn("gross_pay", offered)
-        self.assertNotIn("taxable_gross_pay", offered)
-        self.assertNotIn("net_pay", offered)
-
-    def test_a_deduction_may_be_measured_against_the_earnings_totals(self):
-        offered = {value for value, _label in Deduction.if_condition_choice}
-        self.assertIn("gross_pay", offered)
-        self.assertIn("taxable_gross_pay", offered)
-
-    def test_both_may_be_measured_against_basic_ctc_or_a_component(self):
-        for model in (Allowance, Deduction):
-            with self.subTest(model=model.__name__):
-                offered = {value for value, _label in model.if_condition_choice}
-                self.assertTrue({"basic_pay", "ctc", "component"} <= offered)

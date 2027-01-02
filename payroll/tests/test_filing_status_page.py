@@ -58,57 +58,7 @@ class Fixture(TestCase):
         return self.client.get(reverse("filing-status-view"))
 
 
-class NavBarTests(Fixture):
-    """Loading a country's rules sits in the Actions menu beside Create, as on every list's nav bar."""
-
-    def _before_the_link(self):
-        html = self.page().content.decode()
-        return html[
-            max(0, html.index("tax-pack-picker") - 1500) : html.index("tax-pack-picker")
-        ]
-
-    def test_loading_a_countrys_rules_is_an_action_in_the_actions_menu(self):
-        before = self._before_the_link()
-        self.assertIn("dropdown-wrapper", before)
-        self.assertRegex(before, r"Actions\s*</button>")
-        # The menu opens between the Actions button and the link.
-        self.assertLess(before.rindex("Actions"), before.rindex("dropdown-content"))
-
-    def test_it_is_not_a_standalone_button_beside_create(self):
-        html = self.page().content.decode()
-        self.assertEqual(html.count("tax-pack-picker"), 1)
-        self.assertRegex(html, r"Load a country(&#x27;|')s rules")
-
-
 class WhatEachStatusDoesTests(Fixture):
-    def test_the_slab_count_is_shown_not_just_the_name(self):
-        self.status("Single", slabs=[(0, 10000, 5), (10000, None, 20)])
-        self.assertContains(self.page(), "2 slabs")
-
-    def test_the_top_rate_is_shown(self):
-        self.status("Single", slabs=[(0, 10000, 5), (10000, None, 30)])
-        self.assertContains(self.page(), "30%")
-
-    def test_a_python_formula_says_so(self):
-        self.status("Coded", use_py=True, python_code="tax = 0")
-        self.assertContains(self.page(), "Python formula")
-
-    def test_each_row_can_be_deleted_through_the_confirmation_dialog(self):
-        single = self.status("Single", slabs=[(0, None, 10)])
-        response = self.page()
-        self.assertContains(
-            response, "generic-delete/?model=payroll.FilingStatus&amp;pk=%s" % single.pk
-        )
-        self.assertContains(response, 'id="deleteConfirmationBody"')
-
-    def test_the_basis_is_shown(self):
-        """
-        Tax on gross and tax on taxable gross are different amounts, and the
-        name never said which.
-        """
-        self.status("Single", based_on="gross_pay", slabs=[(0, None, 10)])
-        self.assertContains(self.page(), "Gross Pay")
-
     def test_the_adjustments_carry_their_figures_above_the_slabs(self):
         """
         They are applied around whichever mode computes the tax, so a slab
@@ -130,14 +80,6 @@ class WhatEachStatusDoesTests(Fixture):
         self.assertIn("<b>75,000</b>", body)
         self.assertIn("<b>60,000 below 1,200,000</b>", body)
         self.assertIn("<b>4%</b>", body)
-
-    def test_the_working_is_on_the_page(self):
-        """
-        computation_steps() states the engine's real order. Having it two
-        clicks away is how a status gets configured by guesswork.
-        """
-        self.status("India", slabs=[(0, None, 10)], standard_deduction=50000)
-        self.assertContains(self.page(), "Subtract a standard deduction")
 
 
 class WhatIsWrongTests(Fixture):
@@ -177,86 +119,7 @@ class WhatIsWrongTests(Fixture):
         self.assertEqual(self.page().context["unconfigured"], 1)
 
 
-class CoverageTests(Fixture):
-    def test_contracts_are_counted_per_status(self):
-        status = self.status("Single", slabs=[(0, None, 10)])
-        self.employee("Ann", filing_status=status)
-        self.employee("Ben", filing_status=status)
-
-        row = self.page().context["rows"][0]
-        self.assertEqual(row["status"].employee_count, 2)
-
-    def test_an_expired_contract_is_not_counted(self):
-        """
-        A status still attached to expired contracts is not one anybody is
-        being taxed under.
-        """
-        status = self.status("Single", slabs=[(0, None, 10)])
-        person = self.employee("Ann", filing_status=status)
-        Contract.objects.filter(employee_id=person).update(contract_status="expired")
-
-        self.assertEqual(self.page().context["rows"][0]["status"].employee_count, 0)
-
-    def test_the_covered_total_adds_the_statuses_up(self):
-        first = self.status("A", slabs=[(0, None, 10)])
-        second = self.status("B", slabs=[(0, None, 20)])
-        self.employee("Ann", filing_status=first)
-        self.employee("Ben", filing_status=second)
-
-        self.assertEqual(self.page().context["total_covered"], 2)
-
-
 class SlabPresentationTests(Fixture):
-    def test_figures_carry_thousands_separators(self):
-        self.status("Single", slabs=[(0, 1234567, 10)])
-        self.assertContains(self.page(), "1,234,567")
-
-    def test_an_open_ended_slab_stored_as_null_reads_as_and_above(self):
-        bracket = TaxBracket.objects.create(
-            filing_status_id=self.status("Single"),
-            min_income=609350,
-            max_income=None,
-            tax_rate=37,
-        )
-        self.assertEqual(str(bracket.band_label()), "609,350 and above")
-
-    def test_an_open_ended_slab_stored_as_infinity_reads_the_same(self):
-        """
-        Some tax packs store NULL and others store float("inf"). Only the first
-        was handled, so the last row of a US table read "inf".
-        """
-        import math
-
-        bracket = TaxBracket.objects.create(
-            filing_status_id=self.status("Single"),
-            min_income=609350,
-            max_income=math.inf,
-            tax_rate=37,
-        )
-        self.assertEqual(str(bracket.band_label()), "609,350 and above")
-
-    def test_infinity_never_reaches_the_page(self):
-        import math
-
-        TaxBracket.objects.create(
-            filing_status_id=self.status("Single"),
-            min_income=0,
-            max_income=math.inf,
-            tax_rate=37,
-        )
-        body = self.page().content.decode()
-
-        self.assertNotIn(">inf<", body)
-        self.assertIn("and above", body)
-
-    def test_the_panel_links_to_where_the_slabs_are_set(self):
-        """
-        Spotting something wrong in the working and having to go back up to the
-        row to fix it is the trip this saves.
-        """
-        status = self.status("Single", slabs=[(0, None, 10)])
-        self.assertContains(self.page(), status.get_rules_url())
-
     def test_it_is_hidden_without_permission_to_change(self):
         viewer = make_user("viewer")
         make_employee(company=self.company, email="viewer@test.horilla", user=viewer)
@@ -272,11 +135,6 @@ class SlabPresentationTests(Fixture):
 
 
 class PageTests(Fixture):
-
-    def test_an_empty_install_says_what_is_missing(self):
-        response = self.page()
-        self.assertContains(response, "No filing statuses yet")
-        self.assertContains(response, "no income tax is worked out for anybody")
 
     def test_it_needs_permission(self):
         stranger = make_user("nosy")

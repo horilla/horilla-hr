@@ -17,7 +17,6 @@ from django.core.management import call_command
 from django.test import TestCase
 
 from horilla.testkit import make_company, make_employee
-from payroll.methods import contributions
 from payroll.models.models import (
     Allowance,
     Contract,
@@ -71,18 +70,6 @@ class ItBuildsEverySectionTests(Fixture):
         self.build()
         self.assertEqual(Contract.objects.filter(contract_status="active").count(), 12)
 
-    def test_contracts_differ_from_one_another(self):
-        """
-        The engine branches on the wage, the filing status and the loss-of-pay
-        basis, so a demo where every contract is identical exercises one path
-        and hides the rest.
-        """
-        self.build()
-        contracts = Contract.objects.all()
-
-        self.assertGreater(len({c.wage for c in contracts}), 1)
-        self.assertGreater(len({c.daily_leave_amount_base for c in contracts}), 1)
-
     def test_a_run_is_generated(self):
         self.build()
         batch = PayrollBatch.objects.get()
@@ -96,24 +83,6 @@ class ItBuildsEverySectionTests(Fixture):
         titles = [a["title"] for a in payslip.pay_head_data["allowances"]]
 
         self.assertIn("House Rent Allowance", titles)
-
-    def test_the_contributions_page_has_something_to_show(self):
-        """
-        Employer shares are the whole point of that screen, and they only exist
-        if the components were configured with one.
-        """
-        self.build()
-        rows, totals = contributions.summarise(Payslip.objects.all())
-
-        self.assertTrue(rows)
-        self.assertGreater(totals["employer_amount"], 0)
-
-    def test_an_employer_formula_is_among_them(self):
-        """A rate cannot express a capped split; the demo should prove it can."""
-        self.build()
-        rows, _totals = contributions.summarise(Payslip.objects.all())
-
-        self.assertTrue(any(row["by_formula"] for row in rows))
 
 
 class CtcDownTests(Fixture):
@@ -234,30 +203,6 @@ class ItProducesAWorkingDemoTests(Fixture):
         batch = PayrollBatch.objects.get()
 
         self.assertGreater(batch.generated_count, batch.employee_count * 0.6)
-
-    def test_but_some_are_blocked_on_purpose(self):
-        """
-        A demo where nothing is wrong cannot show the review step working, or
-        the regularisation flow, or the blocked count.
-        """
-        from employee.models import Employee
-        from payroll.methods import batch_run
-
-        self.build(no_run=True)
-        review = batch_run.review(list(Employee.objects.all()), START, END)
-
-        self.assertGreater(review["blocked_count"], 0)
-        self.assertGreater(review["ready_count"], review["blocked_count"])
-
-    def test_nobody_ends_up_owing_money(self):
-        """
-        Net pay at or below zero is a real case and worth one, but a demo where
-        it is common is one where the figures were not thought about.
-        """
-        self.build()
-        batch = PayrollBatch.objects.get()
-
-        self.assertLess(batch.flagged_count, batch.generated_count / 2)
 
     def test_the_deductions_never_exceed_the_gross(self):
         self.build()

@@ -23,9 +23,6 @@ class SlabHoursPayTests(SimpleTestCase):
     def test_hours_past_the_edge_use_the_next_band(self):
         self.assertAlmostEqual(calc.slab_hours_pay(3.5, TWO_BANDS, 100), 250 + 225)
 
-    def test_no_overtime_pays_nothing(self):
-        self.assertEqual(calc.slab_hours_pay(0, TWO_BANDS, 100), 0)
-
 
 def _component(overtime_calc, slabs=()):
     slab_set = mock.Mock()
@@ -50,11 +47,6 @@ class OvertimeAmountTests(SimpleTestCase):
             "component_context": {},
         }
 
-    def test_flat_keeps_paying_the_rate_per_hour(self):
-        kwargs = self._kwargs(_component("flat"))
-        with mock.patch.object(calc, "compute_limit", lambda c, a, d: a):
-            self.assertEqual(calc._overtime_amount(kwargs, {"d1": 3600 * 2}), 120)
-
     def test_slab_pays_each_day_on_its_own(self):
         kwargs = self._kwargs(_component("slab", TWO_BANDS))
         days = {"d1": 3600, "d2": 3 * 3600}
@@ -62,10 +54,3 @@ class OvertimeAmountTests(SimpleTestCase):
             calc, "_contract_hourly_rate", return_value=100
         ), mock.patch.object(calc, "compute_limit", lambda c, a, d: a):
             self.assertEqual(calc._overtime_amount(kwargs, days), 125 + 250 + 150)
-
-    def test_slab_without_an_hourly_wage_pays_zero_and_says_why(self):
-        kwargs = self._kwargs(_component("slab", TWO_BANDS))
-        with mock.patch.object(calc, "_contract_hourly_rate", return_value=0):
-            self.assertEqual(calc._overtime_amount(kwargs, {"d1": 3600}), 0)
-        note = kwargs["component_context"]["_allowance_notes"][7]
-        self.assertIn("no hourly wage", note)

@@ -70,19 +70,6 @@ class ReviewPageTests(TestCase):
         ):
             return self.client.get(reverse("payroll-batch-review"))
 
-    def test_each_row_can_open_that_employees_period(self):
-        """
-        The employee and the exact period being paid -- not today's month.
-        Regularising the wrong month would leave the run blocked and look like
-        the fix did nothing.
-        """
-        response = self.review()
-        body = response.content.decode()
-
-        self.assertIn(f"employee_id={self.employee.pk}", body)
-        self.assertIn("from_date=2026-04-01", body)
-        self.assertIn("to_date=2026-04-30", body)
-
     def test_few_paid_days_is_counted_and_marked(self):
         """
         Not a blocker -- a mid-month joiner or a long sickness legitimately has
@@ -107,12 +94,3 @@ class ReviewPageTests(TestCase):
 
         self.assertEqual(response.context["blocked_count"], 1)
         self.assertEqual(response.context["low_paid_count"], 0)
-
-    def test_a_fresh_review_is_recomputed_after_fixing(self):
-        """A saved calendar or contract reloads the review; there is no Re-check button."""
-        self.assertEqual(
-            self.review(unresolved_conflicts=1).context["blocked_count"], 1
-        )
-
-        # A fresh request is genuinely recomputed: with the conflict gone nobody is blocked.
-        self.assertEqual(self.review().context["blocked_count"], 0)

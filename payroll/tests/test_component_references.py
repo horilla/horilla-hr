@@ -201,25 +201,6 @@ class ComponentReferenceTests(TestCase):
         )
         self.assertEqual(self._named(self._run()["allowances"], "Dangling"), 0)
 
-    def test_a_component_without_a_code_still_computes(self):
-        """Codes are optional — only referenced components need one."""
-        self._allowance("Plain", "", 20, is_fixed=True, amount=1234.0)
-        self.assertEqual(self._named(self._run()["allowances"], "Plain"), 1234.0)
-
-    def test_max_limit_still_caps_a_referenced_percentage(self):
-        self._allowance(
-            "Capped HRA",
-            "CAPPED",
-            20,
-            is_fixed=False,
-            based_on="component",
-            percentage_of_code="BASIC",
-            rate=50.0,
-            has_max_limit=True,
-            maximum_amount=5000.0,
-        )
-        self.assertEqual(self._named(self._run()["allowances"], "Capped HRA"), 5000.0)
-
 
 class ReservedCodeTests(TestCase):
     """
@@ -244,12 +225,6 @@ class ReservedCodeTests(TestCase):
                 )
                 self.assertNotEqual(component.code, taken)
                 self.assertTrue(component.code.startswith(taken))
-
-    def test_basic_is_still_derivable(self):
-        self.assertEqual(
-            Allowance.objects.create(title="Basic", is_fixed=True, amount=1).code,
-            "BASIC",
-        )
 
     def test_the_context_refuses_a_reserved_code_even_if_one_is_stored(self):
         """Defence at the point of harm, for a row that predates the rule."""

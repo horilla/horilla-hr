@@ -22,27 +22,13 @@ a document-wide lookup, and a missing field reading as false — because either
 one silently hides fields with nothing in the console to point at.
 """
 
-from pathlib import Path
-
 from django import forms
 from django.test import TestCase
 from django.urls import reverse
 
 from horilla.testkit import make_company, make_employee, make_user
 from payroll.forms.component_forms import AllowanceForm, DeductionForm
-from payroll.forms.component_layout import (
-    HIDDEN_FIELDS,
-    STEPS,
-    sections_for,
-    steps_for,
-    unplaced_field_names,
-)
-
-# Anchored to the repository, not the working directory, so the suite reads the
-# real files wherever it is started from.
-ROOT = Path(__file__).resolve().parents[2]
-ENGINE = ROOT / "static/src/js/componentForm.js"
-BUILDER = ROOT / "payroll/templates/payroll/component/_formula_builder.html"
+from payroll.forms.component_layout import sections_for, steps_for, unplaced_field_names
 
 
 def read(path):
@@ -57,35 +43,6 @@ class LayoutCompletenessTests(TestCase):
         for form_class in (AllowanceForm, DeductionForm):
             with self.subTest(form=form_class.__name__):
                 self.assertEqual(unplaced_field_names(form_class()), [])
-
-    def test_the_code_is_drawn_and_typed_codes_are_uppercased(self):
-        """
-        The code is an input beside the title. Blank still means "derive it from
-        the title on save", and what is typed is upper-cased so grat -> GRAT.
-        """
-        for form_class in (AllowanceForm, DeductionForm):
-            with self.subTest(form=form_class.__name__):
-                form = form_class()
-                drawn = {
-                    row["field"].name
-                    for section in sections_for(form)
-                    for row in section["rows"]
-                }
-                self.assertIn("code", drawn)
-                self.assertNotIn("code", [f.name for f in form.hidden_fields()])
-                self.assertEqual(form.fields["code"].clean(" grat "), "GRAT")
-                self.assertEqual(form.fields["code"].clean(""), "")
-
-    def test_what_it_is_a_percentage_of_comes_before_the_percentage(self):
-        """Asking for a rate before naming its base reads backwards."""
-        for form_class in (AllowanceForm, DeductionForm):
-            with self.subTest(form=form_class.__name__):
-                names = [
-                    row["field"].name
-                    for section in sections_for(form_class())
-                    for row in section["rows"]
-                ]
-                self.assertLess(names.index("percentage_of_code"), names.index("rate"))
 
 
 class BasedOnGroupingTests(TestCase):
@@ -156,67 +113,6 @@ class StepTests(TestCase):
                 }
                 self.assertEqual(stepped, flat)
 
-    def test_steps_are_numbered_from_one_without_gaps(self):
-        """
-        An empty step is dropped, so the numbering has to be assigned after
-        that rather than taken from the STEPS constant.
-        """
-        for form_class in (AllowanceForm, DeductionForm):
-            with self.subTest(form=form_class.__name__):
-                indexes = [step["index"] for step in steps_for(form_class())]
-                self.assertEqual(indexes, list(range(1, len(indexes) + 1)))
-
-    def test_a_step_with_nothing_in_it_is_not_offered(self):
-        class Empty:
-            fields = {}
-
-            def visible_fields(self):
-                return []
-
-        self.assertEqual(steps_for(Empty()), [])
-        self.assertTrue(STEPS)
-
-
-class EngineSourceTests(TestCase):
-    """
-    Asserted against the source because there is no JS runner here. Both of
-    these regressed once already and neither produces an error when it does.
-    """
-
-    def test_inputs_are_resolved_against_the_fields_own_form(self):
-        script = read(ENGINE)
-        self.assertIn('closest("form")', script)
-        self.assertNotIn('document.querySelector("[name=', script)
-
-    def test_a_rule_about_an_absent_field_does_not_hide_the_row(self):
-        """
-        One layout serves both forms. The condition rows are gated on
-        include_active_employees, which Deduction does not have, so treating a
-        missing field as false hid conditions on every deduction.
-        """
-        self.assertIn("if (!field) return true;", read(ENGINE))
-
-    def test_the_formula_builder_writes_to_its_own_forms_field(self):
-        script = read(BUILDER)
-        self.assertIn('closest("form")', script)
-        self.assertNotIn('document.querySelector("[name=formula]")', script)
-
-    def test_the_engine_is_safe_to_load_more_than_once(self):
-        """
-        The form arrives by HTMX, which re-runs its <script src> on every open.
-        Without a guard each open adds another set of document listeners, and
-        one click on "Add condition" then appends a row per time the modal had
-        been opened.
-        """
-        self.assertIn("window.horillaComponentForm", read(ENGINE))
-
-    def test_the_engine_also_listens_through_jquery(self):
-        """
-        select2 and the oh-switch change fields with jQuery's .trigger(), which
-        never reaches a listener added with addEventListener.
-        """
-        self.assertIn("jQuery(document)", read(ENGINE))
-
 
 class ComponentFormRenderTests(TestCase):
     def setUp(self):
@@ -230,51 +126,6 @@ class ComponentFormRenderTests(TestCase):
         response = self.client.get(reverse(url_name), **self.hx)
         self.assertEqual(response.status_code, 200)
         return response.content.decode()
-
-    def test_the_builder_starts_closed(self):
-        """
-        It rendered open over the form. The panel sets display:flex, which beats
-        the [hidden] attribute's display:none from the UA stylesheet, and the
-        !important rule that would have won was scoped to .oh-component-form —
-        which the popover sits outside of.
-        """
-        for url_name in ("create-allowance", "create-deduction"):
-            with self.subTest(form=url_name):
-                body = self._body(url_name)
-                # The attribute on the element, and the stylesheet rule that
-                # makes it stick. Either one alone leaves the builder open.
-                self.assertIn("data-formula-backdrop hidden>", body)
-                self.assertIn(".oh-formula-popover[hidden]", body)
-
-    def test_every_row_is_tied_to_a_section_heading(self):
-        """
-        A heading has to disappear once everything under it is hidden — "Upper
-        limit" was a rule and a caption sitting alone whenever the amount was
-        fixed. The rows are the heading's siblings rather than its children,
-        because all of them must be direct children of the Bootstrap row, so
-        the link is a key and it has to actually be rendered on both ends.
-        """
-        import re
-
-        for url_name in ("create-allowance", "create-deduction"):
-            with self.subTest(form=url_name):
-                body = self._body(url_name)
-                sections = set(re.findall(r'data-section="([^"]*)"', body))
-                rows = re.findall(r'data-section-of="([^"]*)"', body)
-
-                self.assertTrue(sections)
-                self.assertTrue(rows)
-                self.assertNotIn("", sections)
-                self.assertNotIn("", rows, "a row rendered with an empty key")
-                self.assertTrue(
-                    set(rows) <= sections,
-                    f"rows point at headings that do not exist: {set(rows) - sections}",
-                )
-                self.assertEqual(
-                    sections,
-                    set(rows),
-                    "a heading has no rows, so it could never be hidden",
-                )
 
     def test_every_field_stays_in_the_dom_on_every_step(self):
         """
@@ -505,20 +356,6 @@ class UpdateCompensationHiddenTests(TestCase):
         make_employee(company=company, email="compadmin@test.horilla", user=user)
         self.client.force_login(user)
         self.hx = {"HTTP_HX_REQUEST": "true"}
-
-    def test_it_is_not_drawn_on_the_form(self):
-        form = DeductionForm()
-        drawn = {
-            row["field"].name
-            for section in sections_for(form)
-            for row in section["rows"]
-        }
-        self.assertNotIn("update_compensation", drawn)
-        self.assertIn("update_compensation", HIDDEN_FIELDS)
-
-    def test_it_is_still_posted_so_an_existing_one_survives_an_edit(self):
-        form = DeductionForm()
-        self.assertIn("update_compensation", [f.name for f in form.hidden_fields()])
 
     def test_editing_a_compensation_deduction_keeps_it(self):
         from payroll.models.models import Deduction

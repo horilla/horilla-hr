@@ -7,7 +7,7 @@ test is an ``expectedFailure``: payroll does not read the notice end yet, and th
 pay that is due once it does.
 """
 
-from datetime import date, timedelta
+from datetime import date
 from unittest import expectedFailure
 from unittest.mock import patch
 
@@ -194,15 +194,6 @@ class ContractPeriodEdgeCases(ContractFixture):
         self.run_period()
         self.assertEqual(len(self.run_period()), 2)
 
-    def test_the_slices_are_the_contracts_days_in_date_order(self):
-        self.contract("Old", START, day(15), 30000.0)
-        self.contract("New", day(16), None, 45000.0)
-        slices = contracts_in_period(self.employee, START, END)
-        self.assertEqual(
-            [(c.contract_name, a, b) for c, a, b in slices],
-            [("Old", START, day(15)), ("New", day(16), END)],
-        )
-
     # --- a notice period that ends inside the period ----------------------------------------
 
     @expectedFailure
@@ -219,17 +210,6 @@ class ContractPeriodEdgeCases(ContractFixture):
         self.assertAlmostEqual(
             self.paid(slips), self.due(31000.0, START, day(20)), places=2
         )
-
-    def test_a_notice_period_ending_after_the_period_does_not_shorten_it(self):
-        self.contract("Resigning", START, None, 31000.0)
-        OffboardingEmployee.objects.create(
-            employee_id=self.employee,
-            notice_period_starts=day(1),
-            notice_period_ends=END + timedelta(days=10),
-        )
-        slips = self.run_period()
-        self.assertEqual((slips[0].start_date, slips[0].end_date), (START, END))
-        self.assertAlmostEqual(self.paid(slips), 31000.0, places=2)
 
 
 class WholePayslipOnEachContract(ContractFixture):

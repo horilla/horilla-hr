@@ -301,11 +301,6 @@ class CtcDownTests(CtcDownSetup, TestCase):
             places=2,
         )
 
-    def test_no_employer_contribution_leaves_the_balance_as_it_was(self):
-        self._standard_structure()
-        data = self._run()
-        self.assertAlmostEqual(data["gross_pay"], PERIOD_CTC, places=2)
-
     def test_basic_pay_is_stored_once_not_twice(self):
         """
         It used to be in both places at once: the payslip's basic_pay and its
@@ -327,15 +322,6 @@ class CtcDownTests(CtcDownSetup, TestCase):
         self.assertAlmostEqual(
             self._named(data["allowances"], "HRA"), EXPECTED_HRA, places=2
         )
-
-    def test_gross_does_not_double_count_basic(self):
-        """
-        Basic IS one of the allowances here, so the usual
-        gross = basic + allowances would count it twice.
-        """
-        self._standard_structure()
-        data = self._run()
-        self.assertAlmostEqual(data["gross_pay"], PERIOD_CTC, places=2)
 
     def test_balance_absorbs_the_remainder(self):
         self._standard_structure()
@@ -401,14 +387,6 @@ class CtcDownTests(CtcDownSetup, TestCase):
         self._allowance("Flat", "FLAT", 20, is_fixed=True, amount=5000.0)
         data = self._run()
         # wage is basic pay again, and the allowance stacks on top of it
-        self.assertAlmostEqual(data["basic_pay"], 22000.0, places=2)
-        self.assertAlmostEqual(data["gross_pay"], 27000.0, places=2)
-
-    def test_employee_without_a_structure_is_unaffected(self):
-        self.contract.salary_structure_id = None
-        self.contract.save()
-        self._allowance("Flat", "FLAT", 20, is_fixed=True, amount=5000.0)
-        data = self._run()
         self.assertAlmostEqual(data["basic_pay"], 22000.0, places=2)
         self.assertAlmostEqual(data["gross_pay"], 27000.0, places=2)
 

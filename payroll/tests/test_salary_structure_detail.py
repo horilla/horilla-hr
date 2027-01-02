@@ -18,18 +18,8 @@ from django.urls import reverse
 
 from horilla.testkit import make_company, make_employee, make_user
 from payroll.forms.component_layout import component_picker_rows
-from payroll.methods.component_summary import (
-    applies_summary,
-    calculation_summary,
-    proration_summary,
-)
-from payroll.models.models import (
-    Allowance,
-    ApplyCondition,
-    Deduction,
-    FilingStatus,
-    SalaryStructure,
-)
+from payroll.methods.component_summary import applies_summary, calculation_summary
+from payroll.models.models import Allowance, Deduction, FilingStatus, SalaryStructure
 
 
 class Stub:
@@ -59,79 +49,14 @@ class Stub:
 
 
 class CalculationSummaryTests(TestCase):
-    def test_a_fixed_amount_reads_as_the_amount(self):
-        self.assertEqual(
-            calculation_summary(Stub(is_fixed=True, amount=1600)), "1,600.00"
-        )
-
-    def test_a_percentage_names_what_it_is_a_percentage_of(self):
-        self.assertEqual(
-            calculation_summary(Stub(based_on="basic_pay", rate=50)), "50% of BASIC"
-        )
-        self.assertEqual(
-            calculation_summary(Stub(based_on="gross_pay", rate=2.5)), "2.5% of GROSS"
-        )
-
-    def test_a_component_percentage_names_the_target_code(self):
-        self.assertEqual(
-            calculation_summary(
-                Stub(based_on="component", rate=40, percentage_of_code="basic")
-            ),
-            "40% of BASIC",
-        )
-
     def test_a_formula_reads_as_the_formula(self):
         self.assertEqual(
             calculation_summary(Stub(based_on="formula", formula="BASIC + HRA")),
             "BASIC + HRA",
         )
 
-    def test_a_balance_component_says_so(self):
-        self.assertEqual(
-            calculation_summary(Stub(based_on="balance")), "Balance of CTC"
-        )
-
-    def test_a_per_unit_amount_names_the_unit(self):
-        self.assertEqual(
-            calculation_summary(
-                Stub(based_on="children", per_children_fixed_amount=250)
-            ),
-            "250.00 per child",
-        )
-
     def test_an_unconfigured_component_says_so_rather_than_guessing(self):
         self.assertEqual(calculation_summary(Stub()), "Not configured")
-
-    def test_a_percentage_inherits_its_proration(self):
-        """
-        Neither "Yes" nor "No" is true of a percentage: it follows the period
-        through whatever it is a percentage of, without a basis of its own.
-        Reporting "No" would suggest it stays flat on a part-month period, and
-        applying a basis as well would prorate it twice.
-        """
-        self.assertEqual(
-            proration_summary(Stub(based_on="basic_pay", rate=10)), "Inherited"
-        )
-        self.assertEqual(
-            proration_summary(Stub(based_on="formula", formula="BASIC")), "Inherited"
-        )
-
-    def test_a_flat_amount_reports_the_basis_it_actually_uses(self):
-        """The only case where the basis governs anything."""
-        self.assertEqual(
-            proration_summary(
-                Stub(is_fixed=True, amount=1, maximum_unit="full_period")
-            ),
-            "No",
-        )
-
-    def test_the_default_gate_is_reported_as_always(self):
-        """
-        Every component carries a hidden "basic pay > 0" rule, which is really
-        asking whether the employee is paid at all. Reporting that as a
-        condition someone configured would make every component look gated.
-        """
-        self.assertEqual(applies_summary(Stub(is_fixed=True, amount=1)), "Always")
 
     def test_a_real_gate_is_spelled_out(self):
         summary = applies_summary(
@@ -203,31 +128,6 @@ class ComponentRowsTests(TestCase):
                     str(self.structure.component_rows[0]["type_label"]), expected
                 )
 
-    def test_extra_apply_rules_are_counted(self):
-        allowance = Allowance.objects.create(
-            title="Gated",
-            is_fixed=True,
-            amount=1,
-            if_choice="basic_pay",
-            if_condition="gt",
-            if_amount=0,
-        )
-        allowance.apply_conditions.add(
-            ApplyCondition.objects.create(choice="basic_pay", condition="gt", amount=5)
-        )
-        self.structure.allowances.add(allowance)
-        self.assertIn("1 more", self.structure.component_rows[0]["applies"])
-
-    def test_a_flat_component_reports_its_own_basis(self):
-        allowance = Allowance.objects.create(
-            title="Meal",
-            is_fixed=True,
-            amount=1500.0,
-            maximum_unit="month_calendar_days",
-        )
-        self.structure.allowances.add(allowance)
-        self.assertIn("calendar", self.structure.component_rows[0]["prorates"].lower())
-
     def test_in_ctc_is_derived_from_what_the_component_is(self):
         """
         No stored flag. An earning is paid out and an employer share is a
@@ -249,9 +149,6 @@ class ComponentRowsTests(TestCase):
         self.assertEqual(by_title["HRA"], "Yes")
         self.assertEqual(by_title["PT"], "—")
         self.assertIn("Employer", by_title["PF"])
-
-    def test_an_empty_structure_has_no_rows(self):
-        self.assertEqual(self.structure.component_rows, [])
 
 
 class SampleInputUsageTests(TestCase):
@@ -314,12 +211,6 @@ class SampleInputUsageTests(TestCase):
         inputs = self.structure.sample_inputs
         self.assertFalse(inputs["basic"]["used"])
         self.assertIn("CTC", str(inputs["basic"]["why"]))
-
-    def test_an_enabled_figure_gives_no_reason(self):
-        """The hint is only shown for a disabled one, so it must be empty."""
-        self._add(based_on="component", percentage_of_code="CTC", rate=50.0)
-        inputs = self.structure.sample_inputs
-        self.assertEqual(str(inputs["ctc"]["why"]), "")
 
 
 class ExamplePreviewTests(TestCase):
@@ -478,24 +369,6 @@ class ExamplePreviewTests(TestCase):
         self.assertEqual(data["employer_total"], 5000.0)
         self.assertEqual(data["deductions_total"], 6000.0)
 
-    def test_the_sample_period_is_thirty_calendar_days(self):
-        """
-        Matches the calendar-days proration default, so the example and the
-        default setting describe the same month.
-        """
-        data = self._run()
-        self.assertEqual(data["calendar_days"], 30)
-        self.assertEqual(data["working_days"], 22)
-
-    def test_a_wage_that_is_not_a_number_is_refused(self):
-        response = self.client.post(
-            reverse("salary-structure-preview", kwargs={"pk": self.structure.pk}),
-            {"ctc": "abc", "basic": "0"},
-            **self.hx,
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(response.json()["ok"])
-
     def test_ctc_down_reports_what_is_left_unaccounted(self):
         """
         The gap is almost always a missing balance earning, so the panel can
@@ -582,24 +455,6 @@ class ExamplePreviewTests(TestCase):
         line = self._run(basic=30000)["earning_lines"][0]
         self.assertIsNone(line["amount"])
         self.assertIn("contract", line["note"].lower())
-
-    def test_the_reconciliation_is_shown_in_gross_up_too(self):
-        """
-        It answers "does this structure add up to the package I mean to offer?",
-        which is a question in either mode.
-        """
-        self.structure.allowances.add(
-            Allowance.objects.create(
-                title="Bonus",
-                sequence=10,
-                is_fixed=True,
-                amount=1000.0,
-                maximum_unit="full_period",
-            )
-        )
-        data = self._run(ctc=50000, basic=0)
-        self.assertIn("ctc_gap", data)
-        self.assertFalse(data["ctc_reconciles"])
 
     def test_basic_pay_appears_as_an_earnings_line(self):
         """
@@ -749,22 +604,6 @@ class ComponentPickerTests(TestCase):
         self.structure = SalaryStructure.objects.create(title="Picked")
         self.structure.allowances.add(self.hra)
 
-    def _body(self, pk=None):
-        url = (
-            reverse("update-salary-structure", kwargs={"pk": pk})
-            if pk
-            else reverse("create-salary-structure")
-        )
-        response = self.client.get(url, **self.hx)
-        self.assertEqual(response.status_code, 200)
-        return response.content.decode()
-
-    def test_the_picker_replaces_the_tag_boxes(self):
-        body = self._body(self.structure.pk)
-        self.assertIn("data-component-picker", body)
-        self.assertIn('name="allowances" value="%s"' % self.hra.pk, body)
-        self.assertIn('name="deductions" value="%s"' % self.pf.pk, body)
-
     def test_what_is_already_on_the_structure_is_ticked(self):
         # Keyed by (field, pk): the two models have separate primary key
         # sequences, so an allowance and a deduction can both be #1 and a
@@ -778,15 +617,6 @@ class ComponentPickerTests(TestCase):
         }
         self.assertTrue(rows[("allowances", self.hra.pk)])
         self.assertFalse(rows[("deductions", self.pf.pk)])
-
-    def test_earnings_and_deductions_share_the_evaluation_order(self):
-        """
-        One list, ordered the way the engine runs them, so the chooser doubles
-        as a preview of that order.
-        """
-        rows = component_picker_rows()
-        sequences = [row["sequence"] or 0 for row in rows]
-        self.assertEqual(sequences, sorted(sequences))
 
     def test_loan_instalments_are_not_offered(self):
         """

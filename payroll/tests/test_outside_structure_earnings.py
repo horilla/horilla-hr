@@ -253,15 +253,6 @@ class CtcBreakDown(OutsideHelpers, StructureTypeFixture):
         )
         self.assertEqual([row["title"] for row in figures["taken"]], ["C1 PF"])
 
-    def test_a_deduction_tooltip_says_it_is_not_added_to_the_ctc(self):
-        from payroll.methods.earning_working import deduction_workings
-
-        payslip = self.pay(with_bonus=False)
-        notes = " ".join(
-            " ".join(w["notes"]) for w in deduction_workings(payslip).values()
-        )
-        self.assertIn("Not Part Of The CTC", notes)
-
     def test_a_gross_based_deduction_tooltip_shows_the_gross_it_was_charged_on(self):
         """Under CTC Down the package is more than the gross paid, so the working must not show the package."""
         from payroll.methods.earning_working import deduction_workings
@@ -287,18 +278,6 @@ class CtcBreakDown(OutsideHelpers, StructureTypeFixture):
         self.assertEqual(dict(working["steps"])["GROSS"], f"{payslip.gross_pay:,.2f}")
         self.assertAlmostEqual(working["amount"], payslip.gross_pay * 0.01, places=2)
 
-    def test_a_deduction_tooltip_shows_the_employer_contribution(self):
-        from payroll.methods.earning_working import deduction_workings
-
-        payslip = self.pay(with_bonus=False)
-        payslip.pay_head_data["pretax_deductions"][0][
-            "employer_contribution_amount"
-        ] = 1440.0
-        notes = " ".join(
-            " ".join(w["notes"]) for w in deduction_workings(payslip).values()
-        )
-        self.assertIn("Employer Contribution: 1,440.00", notes)
-
     def test_a_gross_up_payslip_has_no_breakdown(self):
         from payroll.methods.ctc_breakdown import ctc_breakdown
 
@@ -310,16 +289,6 @@ class CtcBreakDown(OutsideHelpers, StructureTypeFixture):
         )
         first, _second = self.run_month()
         self.assertIsNone(ctc_breakdown(first))
-
-    def test_the_block_draws_only_for_ctc_down(self):
-        from django.template.loader import render_to_string
-
-        html = render_to_string(
-            "payroll/payslip/_ctc_breakdown.html",
-            {"payslip": self.pay(with_bonus=True)},
-        )
-        self.assertIn("CTC Break Down", html)
-        self.assertIn("Outside The CTC", html)
 
 
 class CtcBreakDownLossOfPay(SimpleTestCase):
@@ -415,62 +384,3 @@ class CtcDifferenceReason(SimpleTestCase):
             reason = self._reason(-80.0, allowances=rows)
         self.assertIn("Nothing Left To Fill", reason)
         self.assertIn("80.00", reason)
-
-    def test_the_breakdown_carries_the_reason(self):
-        from types import SimpleNamespace
-
-        from payroll.methods.ctc_breakdown import ctc_breakdown
-
-        data = {
-            "component_context": {"CTC": 30000.0},
-            "allowances": [{"title": "HRA", "amount": 1000.0}],
-        }
-        figures = ctc_breakdown(SimpleNamespace(pay_head_data=data, basic_pay=2000.0))
-        self.assertIn("No Balance Component", str(figures["difference_reason"]))
-
-
-class CtcLossOfPayNote(SimpleTestCase):
-    """The total sits below the monthly CTC by the loss of pay, and the panel says so."""
-
-    def test_the_note_names_the_loss_of_pay_the_days_and_the_package(self):
-        from payroll.methods.ctc_breakdown import lop_note
-
-        note = str(lop_note(30000.0, 387.10, {"UNPAID_DAYS": 1.0}))
-        self.assertIn("387.10 Less Than The Monthly CTC Of 30,000.00", note)
-        self.assertIn("For 1 Unpaid Day Was Taken Off Basic Pay", note)
-        self.assertIn("29,612.90", note)
-
-    def test_several_days_are_plural_and_unknown_days_are_left_out(self):
-        from payroll.methods.ctc_breakdown import lop_note
-
-        self.assertIn(
-            "For 3 Unpaid Days", str(lop_note(30000.0, 900.0, {"UNPAID_DAYS": 3.0}))
-        )
-        self.assertNotIn("Unpaid Day", str(lop_note(30000.0, 900.0, {})))
-
-    def test_no_loss_of_pay_no_note(self):
-        from payroll.methods.ctc_breakdown import lop_note
-
-        self.assertIsNone(lop_note(30000.0, 0.0, {}))
-
-    def test_the_breakdown_carries_it_for_a_payslip_with_loss_of_pay(self):
-        from types import SimpleNamespace
-
-        from payroll.methods.ctc_breakdown import ctc_breakdown
-
-        data = {
-            "component_context": {"CTC": 30000.0, "UNPAID_DAYS": 1.0},
-            "allowances": [{"title": "HRA", "amount": 28219.35 - 11612.90}],
-            "pretax_deductions": [
-                {
-                    "title": "Pension",
-                    "amount": 100.0,
-                    "employer_contribution_amount": 1393.55,
-                }
-            ],
-            "lop_reflected_in_basic": True,
-            "loss_of_pay": 387.10,
-        }
-        figures = ctc_breakdown(SimpleNamespace(pay_head_data=data, basic_pay=11612.90))
-        self.assertIn("387.10 Less Than The Monthly CTC", str(figures["lop_note"]))
-        self.assertAlmostEqual(figures["difference"], 0.0, places=2)

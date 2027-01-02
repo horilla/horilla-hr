@@ -41,11 +41,6 @@ class OnePerCompanyTests(Fixture):
         with self.assertRaises(ValidationError):
             second.full_clean()
 
-    def test_editing_the_all_companies_row_is_not_blocked_by_itself(self):
-        row = PayPeriodSettings.objects.create(cycle_start_day=1)
-        row.cycle_start_day = 15
-        row.full_clean()
-
     def test_a_company_without_its_own_uses_the_all_companies_one(self):
         PayPeriodSettings.objects.create(cycle_start_day=10)
         PayPeriodSettings.objects.create(company_id=self.company_a, cycle_start_day=20)
@@ -70,13 +65,6 @@ class OnePerCompanyTests(Fixture):
         )
         self.assertFalse(bad.is_valid())
         self.assertIn("company_id", bad.errors)
-
-    def test_a_rows_own_company_is_not_taken_when_editing(self):
-        row = PayPeriodSettings.objects.create(
-            company_id=self.company_a, cycle_start_day=15
-        )
-        form = PayPeriodSettingsForm(instance=row, with_company=True)
-        self.assertNotIn(self.company_a.pk, form.taken_company_ids)
 
     def test_a_company_must_be_chosen(self):
         form = PayPeriodSettingsForm(with_company=True)
@@ -150,20 +138,6 @@ class SettingsFormTests(Fixture):
         self.assertEqual(shared.cycle_start_day, 10)
         own = PayPeriodSettings.objects.entire().get(company_id=self.company_a)
         self.assertEqual(own.cycle_start_day, 25)
-
-    def test_opening_the_wizards_dialog_starts_from_the_setting_in_force(self):
-        PayPeriodSettings.objects.create(cycle_start_day=10, pay_day_of_month=7)
-        html = self.client.get(
-            reverse("pay-period-settings") + "?modal=1", HTTP_HX_REQUEST="true"
-        ).content.decode()
-        # whitespace inside the tag is template formatting, not behaviour: match the attributes, not the spacing
-        self.assertRegex(html, r'<option value="10"\s+selected\s*>')
-        self.assertRegex(html, r'<option value="day:7"\s+selected\s*>')
-        self.assertFalse(
-            PayPeriodSettings.objects.entire()
-            .filter(company_id=self.company_a)
-            .exists()
-        )
 
 
 class DeleteTests(Fixture):

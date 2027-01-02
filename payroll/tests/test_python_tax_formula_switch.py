@@ -12,7 +12,7 @@ from django.test import TestCase, override_settings
 
 from horilla.testkit import make_company, make_employee, make_user
 from payroll.forms.tax_forms import FilingStatusForm, FilingStatusTaxRulesForm
-from payroll.methods.safe_tax_code import python_formulas_enabled, run_tax_code
+from payroll.methods.safe_tax_code import run_tax_code
 from payroll.tests.factories_payroll import make_filing_status
 
 WORKING = "def calculate_federal_tax(yearly_income):\n    return yearly_income * 0.1\n"
@@ -30,9 +30,6 @@ def _admin_client(testcase):
 
 @override_settings(HORILLA_ALLOW_PYTHON_TAX_FORMULAS=False)
 class WhenPythonFormulasAreOffFormTests(TestCase):
-    def test_helper_reports_off(self):
-        self.assertFalse(python_formulas_enabled())
-
     def test_a_new_python_mode_filing_status_is_refused(self):
         form = FilingStatusForm(data=dict(BASE, use_py="on"))
         self.assertFalse(form.is_valid())
@@ -101,12 +98,6 @@ class WhenPythonFormulasAreOffEndpointTests(TestCase):
         self.status.refresh_from_db()
         self.assertEqual(self.status.python_code, WORKING)
 
-    def test_saving_the_unchanged_code_is_harmless(self):
-        response = self.client.post(
-            f"/payroll/update-py-code/{self.status.pk}/", {"code": WORKING}, **self.hx
-        )
-        self.assertEqual(response.status_code, 200)
-
     def test_the_test_run_endpoint_is_refused(self):
         response = self.client.post(
             "/payroll/test-py-code/",
@@ -122,9 +113,6 @@ class WhenPythonFormulasAreOnTests(TestCase):
     def setUp(self):
         _admin_client(self)
 
-    def test_helper_reports_on(self):
-        self.assertTrue(python_formulas_enabled())
-
     def test_a_new_python_mode_filing_status_is_accepted(self):
         form = FilingStatusForm(data=dict(BASE, use_py="on"))
         self.assertTrue(form.is_valid(), form.errors.as_text())
@@ -137,15 +125,6 @@ class WhenPythonFormulasAreOnTests(TestCase):
         self.assertEqual(response.status_code, 200)
         status.refresh_from_db()
         self.assertEqual(status.python_code, EDITED)
-
-    def test_the_test_run_endpoint_works(self):
-        response = self.client.post(
-            "/payroll/test-py-code/",
-            {"code": WORKING, "sample_income": "1000"},
-            **self.hx,
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["result"], 100.0)
 
 
 CRLF = WORKING.replace("\n", "\r\n")

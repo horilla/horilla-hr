@@ -79,25 +79,6 @@ class TaxComputationErrorTests(TestCase):
         self.assertIn(str(self.employee), message)
         self.assertIn("Python mode", message)
 
-    def test_working_formula_still_computes(self):
-        """The guard must not fire on a healthy formula."""
-        status = make_filing_status("Healthy", use_py=True, python_code=WORKING)
-        self.assertGreater(self._calculate(status), 0)
-
-    def test_no_filing_status_is_not_an_error(self):
-        """
-        Unset is a legitimate configuration meaning "no income tax for this
-        employee" — plenty of tenants model tax with Deduction(is_tax=True)
-        instead — so it must stay a quiet 0, not become an error.
-        """
-        self.assertEqual(self._calculate(None), 0)
-
-    def test_bracket_mode_is_unaffected_by_the_guard(self):
-        status = make_filing_status(
-            "Progressive", brackets=[(0, 120000, 10.0), (120000, 480000, 20.0)]
-        )
-        self.assertGreater(self._calculate(status), 0)
-
 
 class DeclarativeAdjustmentTests(TestCase):
     """

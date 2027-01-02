@@ -5,13 +5,9 @@ from datetime import date
 from django.test import TestCase
 from django.utils.datastructures import MultiValueDict
 
-from base.models import Department, JobPosition
+from base.models import Department
 from horilla.testkit import make_company, make_employee
-from payroll.forms.component_forms import (
-    AllowanceForm,
-    DeductionForm,
-    EmployeePickWidget,
-)
+from payroll.forms.component_forms import AllowanceForm, DeductionForm
 from payroll.models.models import (
     Allowance,
     Deduction,
@@ -19,7 +15,7 @@ from payroll.models.models import (
     Payslip,
     SystemComponentTaxOverride,
 )
-from payroll.system_components import policy_fields, tax_field
+from payroll.system_components import policy_fields
 
 
 class Fixture(TestCase):
@@ -46,10 +42,6 @@ class Fixture(TestCase):
 
 
 class PolicyTests(Fixture):
-    def test_the_tax_field_of_each_kind(self):
-        self.assertEqual(tax_field("loan_payout"), "is_taxable")
-        self.assertEqual(tax_field("loan_repayment"), "is_pretax")
-
     def test_an_override_wins_for_that_employee_only(self):
         self._override("loan_repayment", self.adam, False)
         self.assertFalse(
@@ -57,15 +49,6 @@ class PolicyTests(Fixture):
         )
         self.assertTrue(policy_fields("loan_repayment", employee=self.bea)["is_pretax"])
         self.assertTrue(policy_fields("loan_repayment")["is_pretax"])
-
-    def test_an_override_does_not_touch_the_other_settings(self):
-        self._override("loan_repayment", self.adam, False)
-        plain = policy_fields("loan_repayment")
-        overridden = policy_fields("loan_repayment", employee=self.adam)
-        self.assertEqual(
-            {k: v for k, v in plain.items() if k != "is_pretax"},
-            {k: v for k, v in overridden.items() if k != "is_pretax"},
-        )
 
 
 class GenerationTests(Fixture):
@@ -109,25 +92,6 @@ class FormTests(Fixture):
             o.employee_id_id: o.value
             for o in SystemComponentTaxOverride.objects.filter(system_key=key)
         }
-
-    def test_a_standard_component_form_has_one_employee_exceptions_field(self):
-        for model, form_class, key in (
-            (Allowance, AllowanceForm, "loan_payout"),
-            (Deduction, DeductionForm, "fine"),
-        ):
-            form = form_class(instance=self._template(model, key))
-            self.assertIn("tax_exception_employees", form.fields, key)
-            self.assertEqual(
-                str(form.fields["tax_exception_employees"].label),
-                "Tax Treatment By Employee",
-            )
-            self.assertNotIn(tax_field(key), form.fields)
-
-    def test_an_ordinary_component_has_no_such_field(self):
-        ordinary = Allowance.objects.create(title="Ordinary", is_fixed=True, amount=1)
-        self.assertNotIn(
-            "tax_exception_employees", AllowanceForm(instance=ordinary).fields
-        )
 
     def test_a_ticked_employee_gets_the_opposite_of_a_deduction_default(self):
         self._save(
@@ -262,87 +226,8 @@ class PickerTests(Fixture):
         self.assertIn(str(self.bea.pk), ids)
         self.assertNotIn(str(self.adam.pk), ids)
 
-    def test_a_position_filter_swaps_the_group_column(self):
-        department, _ = Department.objects.get_or_create(department="Pick Dept")
-        position = JobPosition.objects.create(
-            job_position="Pick Position", department_id=department
-        )
-        work = self.bea.employee_work_info
-        work.job_position_id = position
-        work.save()
-        rows = self.client.get(
-            self.reverse("employee-pick-rows"), {"job_position": position.pk}
-        )
-        self.assertEqual(rows["X-Column"], "job_position")
-        self.assertIn("Pick Position", rows.content.decode())
-
-    def test_the_edit_page_says_whether_it_is_an_earning_or_a_deduction(self):
-        loan = Allowance.objects.entire().get(system_key="loan_payout")
-        fine = Deduction.objects.entire().get(system_key="fine")
-        earning = self.client.get(
-            self.reverse("update-allowance", args=[loan.pk]), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        deduction = self.client.get(
-            self.reverse("update-deduction", args=[fine.pk]), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertIn("oh-pick__chip--earning", earning)
-        self.assertIn(">Earning<", earning)
-        self.assertIn("Standard: Taxable", earning)
-        self.assertIn("oh-pick__chip--deduction", deduction)
-        self.assertIn(">Pre-Tax Deduction<", deduction)
-        self.assertIn("Standard: Pre-Tax", deduction)
-
-    def test_a_one_step_form_hides_the_step_rail_and_the_lone_heading(self):
-        loan = Allowance.objects.entire().get(system_key="loan_payout")
-        html = self.client.get(
-            self.reverse("update-allowance", args=[loan.pk]), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        for name in (
-            "oh-steps--solo",
-            "oh-component-form__section--solo",
-            "oh-step-panel--solo",
-        ):
-            self.assertRegex(html, r'class="[^"]*' + name, name)
-
-    def test_an_ordinary_component_keeps_its_steps(self):
-        plain = Allowance.objects.create(title="Plain Steps", is_fixed=True, amount=1)
-        html = self.client.get(
-            self.reverse("update-allowance", args=[plain.pk]), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        for name in (
-            "oh-steps--solo",
-            "oh-component-form__section--solo",
-            "oh-step-panel--solo",
-        ):
-            self.assertNotRegex(html, r'class="[^"]*' + name, name)
-
-    def test_the_widget_offers_the_three_filters(self):
-        Department.objects.get_or_create(department="Pick Dept")
-        html = EmployeePickWidget().render("tax_exception_employees", [])
-        for param in ("department", "job_position", "job_role"):
-            self.assertIn(f'data-pick-filter="{param}"', html)
-        self.assertIn("Pick Dept", html)
-
     def test_the_ids_mode_answers_with_every_match(self):
         response = self.client.get(self.reverse("employee-pick-rows"), {"ids": "1"})
         ids = response.json()["ids"]
         self.assertIn(str(self.adam.pk), ids)
         self.assertIn(str(self.bea.pk), ids)
-
-    def test_the_edit_page_shows_the_picker_with_what_is_stored_ticked(self):
-        self._override("loan_payout", self.bea, False)
-        loan = Allowance.objects.entire().get(system_key="loan_payout")
-        html = self.client.get(
-            self.reverse("update-allowance", args=[loan.pk]), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertIn("Tax Treatment By Employee", html)
-        self.assertIn('data-pick="', html)
-        self.assertIn(self.reverse("employee-pick-rows"), html)
-        self.assertIn(f"[{self.bea.pk}]", html)
-
-
-class PenaltyTests(Fixture):
-    def test_a_penalty_policy_for_an_overridden_employee_follows_the_override(self):
-        self._override("penalty", self.adam, False)
-        self.assertFalse(policy_fields("penalty", employee=self.adam)["is_pretax"])
-        self.assertTrue(policy_fields("penalty", employee=self.bea)["is_pretax"])

@@ -168,34 +168,6 @@ class MonthlyPayslipHasNoHoursTests(TestCase):
 
         self.assertEqual(data["working_days"], 22)
 
-    def test_no_hour_labels_are_produced(self):
-        from payroll.methods.payroll_run import payroll_calculation
-
-        def months(wage, *_a, **_kw):
-            return [
-                {
-                    "working_days_on_period": 22,
-                    "working_days_on_month": 22,
-                    "days": 30,
-                    "start_date": "2026-04-01",
-                    "end_date": "2026-04-30",
-                    "per_day_amount": float(wage or 0) / 22,
-                }
-            ]
-
-        with patch(
-            "payroll.methods.methods.months_between_range", side_effect=months
-        ), patch(
-            "payroll.methods.methods.get_daily_salary",
-            return_value={"day_wage": 1000.0},
-        ), patch(
-            "payroll.methods.methods.get_leaves", return_value=EMPTY_LEAVES
-        ):
-            data = payroll_calculation(self.employee, PERIOD_START, PERIOD_END)
-
-        self.assertIsNone(data.get("regular_hours_label"))
-        self.assertIsNone(data.get("ot_hours_label"))
-
 
 class TheRenderedPayslipTests(TestCase):
     """

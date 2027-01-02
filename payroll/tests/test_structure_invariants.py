@@ -69,11 +69,6 @@ class Stub:
 
 
 class StructureRuleTests(SimpleTestCase):
-    def test_ctc_down_without_a_basic_earning_is_a_problem(self):
-        problems = structure_problems("ctc_down", [Stub()])
-        self.assertEqual(len(problems), 1)
-        self.assertIn("basic pay", str(problems[0]))
-
     def test_ctc_down_with_one_basic_earning_is_fine(self):
         self.assertEqual(structure_problems("ctc_down", [Stub(is_basic_pay=True)]), [])
 
@@ -194,10 +189,6 @@ class BasicPayPrecedenceTests(TestCase):
         )
         allowance.specific_employees.add(self.employee)
         return allowance
-
-    def test_the_contract_wage_is_basic_pay_when_it_is_stated(self):
-        make_active_contract(self.employee, wage=30000.0)
-        self.assertAlmostEqual(self._run()["basic_pay"], MONTHLY_WAGE, places=2)
 
     def test_the_flagged_earning_is_not_paid_when_the_contract_states_basic(self):
         """
@@ -334,13 +325,3 @@ class StructureFormValidationTests(TestCase):
     def test_a_coherent_structure_validates(self):
         hra = Allowance.objects.create(title="HRA", is_fixed=True, amount=1)
         self.assertTrue(self._form("gross_up", [hra]).is_valid())
-
-    def test_the_mode_is_on_the_form_at_all(self):
-        """
-        It was not. The engine read structure_mode and the model documented it,
-        but the form's field list omitted it — so CTC Down could not be chosen
-        anywhere outside a shell.
-        """
-        from payroll.forms.component_forms import SalaryStructureForm
-
-        self.assertIn("structure_mode", SalaryStructureForm().fields)

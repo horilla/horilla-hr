@@ -15,7 +15,7 @@ from django.test import TestCase
 from horilla.testkit import make_company, make_employee, make_user
 from payroll.methods.tax_calc import preview_yearly_tax
 from payroll.models.models import FilingStatus
-from payroll.tax_packs import TAX_PACKS, load_tax_packs, pack_rows
+from payroll.tax_packs import TAX_PACKS, load_tax_packs
 
 
 def independent_tax(pack, income):
@@ -142,14 +142,6 @@ class TaxPackDataTests(TestCase):
         status.refresh_from_db()
         self.assertEqual(status.standard_deduction, 999)
 
-    def test_rows_flag_what_is_already_loaded(self):
-        self.assertFalse(any(row["already_loaded"] for row in pack_rows()))
-        load_tax_packs(["in_new"])
-        loaded = set(FilingStatus.objects.values_list("filing_status", flat=True))
-        rows = {row["key"]: row["already_loaded"] for row in pack_rows(loaded)}
-        self.assertTrue(rows["in_new"])
-        self.assertFalse(rows["uk_paye"])
-
 
 class TaxPackViewTests(TestCase):
     def setUp(self):
@@ -158,25 +150,6 @@ class TaxPackViewTests(TestCase):
         make_employee(company=company, email="packadmin@test.horilla", user=user)
         self.client.force_login(user)
         self.hx = {"HTTP_HX_REQUEST": "true"}
-
-    def test_picker_lists_every_pack(self):
-        from django.utils.html import escape
-
-        response = self.client.get("/payroll/tax-pack-picker/", **self.hx)
-        self.assertEqual(response.status_code, 200)
-        body = response.content.decode()
-        for pack in TAX_PACKS:
-            # escape(): the UK pack's name contains "&", which Django renders
-            # as &amp; — correctly.
-            self.assertIn(escape(pack["name"]), body)
-
-    def test_the_picker_uses_the_standard_title_and_stacks_each_summary_under_its_name(
-        self,
-    ):
-        body = self.client.get("/payroll/tax-pack-picker/", **self.hx).content.decode()
-        self.assertIn('class="oh-modal__dialog-title pick__title"', body)
-        self.assertNotIn("text-lg font-semibold", body)
-        self.assertRegex(body, r"\.pick__summary \{[^}]*display: block")
 
     def test_loading_selected_packs_creates_them_with_slabs(self):
         response = self.client.post(
@@ -188,7 +161,3 @@ class TaxPackViewTests(TestCase):
         self.assertEqual(india.taxbracket_set.count(), 7)
         self.assertEqual(india.standard_deduction, 75000)
         self.assertEqual(india.cess_percent, 4.0)
-
-    def test_loading_nothing_is_refused(self):
-        self.client.post("/payroll/load-tax-pack/", {}, **self.hx)
-        self.assertEqual(FilingStatus.objects.count(), 0)

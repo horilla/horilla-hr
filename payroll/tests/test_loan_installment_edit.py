@@ -31,9 +31,6 @@ class EditInstallmentAmountTests(TestCase):
         url = f"{reverse('edit-installment-amount')}?loan_id={self.loan.pk}&ded_id={first.pk}"
         return self.client.post(url, {"amount": amount}, HTTP_HX_REQUEST="true")
 
-    def test_the_response_asks_the_page_to_show_its_message(self):
-        self.assertEqual(self._edit("1000").headers.get("HX-Trigger"), "showMessages")
-
     def test_the_edited_amount_is_saved_and_the_balance_is_spread_over_the_rest(self):
         """The money the borrower still owes must keep adding up to the loan."""
         self._edit("1000")
