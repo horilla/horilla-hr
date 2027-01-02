@@ -360,6 +360,86 @@ class AuthorizationTests(FaceTestBase):
         self.assertEqual(self.refused(self.alice), "authorization_required")
 
 
+class RequestNoticeTests(FaceTestBase):
+    """Who is told that a registration waits: the people who can decide it, and nobody else."""
+
+    def setUp(self):
+        super().setUp()
+        self.set_policy(
+            require_authorization=True, authorization_method=FaceDetection.REQUEST
+        )
+
+    def told(self):
+        from notifications.models import Notification
+
+        return sorted(
+            Notification.objects.filter(verb=services.REQUEST_VERB).values_list(
+                "recipient__username", flat=True
+            )
+        )
+
+    def person(self, name, company=None, **user):
+        return make_employee(
+            company=company or self.company,
+            email=f"{name}@test.horilla",
+            user=make_user(name, **user),
+        )
+
+    def test_the_manager_and_the_admin_are_told_once(self):
+        with self.assertNoLogs("facedetection.services", level="ERROR"):
+            services.request_registration(self.alice)
+            services.request_registration(self.alice)
+        self.assertEqual(self.told(), ["face_admin", "face_mgr"])
+
+    def test_a_scan_sent_for_approval_tells_them_too(self):
+        with self.assertNoLogs("facedetection.services", level="ERROR"):
+            services.register(
+                self.alice,
+                photo("alice"),
+                photo("alice", yaw=0.4),
+                self.challenge(self.alice, FaceChallenge.REGISTER),
+                hold=True,
+            )
+        self.assertEqual(self.told(), ["face_admin", "face_mgr"])
+
+    def test_the_notice_names_the_employee_and_opens_the_page(self):
+        from django.urls import reverse
+
+        from notifications.models import Notification
+
+        services.request_registration(self.alice)
+        notice = Notification.objects.get(recipient=self.manager.employee_user_id)
+        self.assertEqual(notice.actor, self.alice.employee_user_id)
+        self.assertEqual(notice.data["verb_params"], {"employee": str(self.alice)})
+        self.assertEqual(notice.data["redirect"], reverse("face-registrations"))
+
+    def test_someone_holding_the_face_permission_is_told(self):
+        from django.contrib.auth.models import Permission
+
+        helper = self.person("face_helper")
+        helper.employee_user_id.user_permissions.add(
+            Permission.objects.get(
+                codename="change_facedetection",
+                content_type__app_label="facedetection",
+            )
+        )
+        services.request_registration(self.bob)
+        self.assertEqual(self.told(), ["face_admin", "face_helper"])
+
+    def test_admins_who_do_not_see_the_request_are_not_told(self):
+        self.person("other_admin", make_company("Other Face Co"), is_superuser=True)
+        gone = self.person("gone_admin", is_superuser=True)
+        type(gone.employee_user_id).objects.filter(pk=gone.employee_user_id_id).update(
+            is_active=False
+        )
+        services.request_registration(self.bob)
+        self.assertEqual(self.told(), ["face_admin"])
+
+    def test_an_admin_is_not_told_about_their_own_request(self):
+        services.request_registration(self.admin)
+        self.assertEqual(self.told(), [])
+
+
 class VerifyTests(FaceTestBase):
     def setUp(self):
         super().setUp()

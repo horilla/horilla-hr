@@ -11,6 +11,7 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.db import transaction
 from django.db.models import Q
@@ -768,34 +769,46 @@ def decided_requests_for(actor, limit=20, search="", decision=""):
     ]
 
 
+def _users_to_notify(employee):
+    """The active users who can decide a request of ``employee``: the reporting manager and the admins who see it."""
+    User = get_user_model()
+    company = company_of(employee)
+    admins = (
+        User.objects.filter(
+            Q(is_superuser=True)
+            | Q(groups__permissions__codename="change_facedetection")
+            | Q(user_permissions__codename="change_facedetection"),
+            is_active=True,
+            employee_get__is_active=True,
+        )
+        .select_related("employee_get")
+        .distinct()
+    )
+    ids = {
+        user.pk
+        for user in admins
+        if company_of(user.employee_get) in (None, company)
+        and can_authorize(user.employee_get, employee)
+    }
+    work = getattr(employee, "employee_work_info", None)
+    manager = work.reporting_manager_id if work else None
+    if manager is not None and manager.pk != employee.pk:
+        ids.add(manager.employee_user_id_id)
+    return User.objects.filter(pk__in=ids, is_active=True)
+
+
 def _notify_managers(employee, verb):
     try:
-        from django.contrib.auth.models import User
-        from django.db.models import Q
         from django.urls import reverse
 
         from notifications.signals import notify
 
-        recipients = set()
-        work = getattr(employee, "employee_work_info", None)
-        manager = work.reporting_manager_id if work else None
-        if manager is not None and manager.employee_user_id_id:
-            recipients.add(manager.employee_user_id_id)
-        recipients.update(
-            User.objects.filter(
-                Q(is_superuser=True)
-                | Q(groups__permissions__codename="change_facedetection")
-                | Q(user_permissions__codename="change_facedetection"),
-                is_active=True,
-            )
-            .exclude(pk=employee.employee_user_id_id)
-            .values_list("pk", flat=True)
-        )
+        recipients = _users_to_notify(employee)
         if not recipients:
             return
         notify.send(
             employee.employee_user_id,
-            recipient=User.objects.filter(pk__in=recipients),
+            recipient=recipients,
             verb=verb,
             verb_params={"employee": str(employee)},
             icon="camera-outline",
