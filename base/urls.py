@@ -371,6 +371,16 @@ urlpatterns = [
         name="employee-reset-password",
     ),
     path("reset-send-success/", views.reset_send_success, name="reset-send-success"),
+    path(
+        "accounts/reset/<uidb64>/<token>/",
+        views.HorillaPasswordResetConfirmView.as_view(),
+        name="password_reset_confirm",
+    ),
+    path(
+        "accounts/reset/done/",
+        views.password_reset_complete,
+        name="password_reset_complete",
+    ),
     path("change-password/", views.change_password, name="change-password"),
     path("change-username/", views.change_username, name="change-username"),
     path("two-factor/", views.two_factor_auth, name="two-factor"),
