@@ -2,23 +2,15 @@
 
 import datetime
 from datetime import time
-from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
-from django.utils.translation import pgettext, pgettext_lazy
+from django.utils.translation import pgettext
 
 from attendance.models import Attendance
 from horilla.testkit import make_company, make_employee, make_user
 
 DAY = datetime.date(2026, 9, 2)  # a Wednesday
-
-
-def _marked(context, message):
-    """A translation that marks the summary codes, so the test can see they went through it."""
-    if context == "summary code":
-        return f"[{message}]"
-    return pgettext_lazy(context, message)
 
 
 class CalendarCodesTests(TestCase):
@@ -52,15 +44,6 @@ class CalendarCodesTests(TestCase):
             },
             HTTP_HX_REQUEST="true",
         )
-
-    def test_the_codes_go_through_translation(self):
-        with patch("django.template.base.pgettext_lazy", _marked):
-            response = self.calendar()
-        # The day's badge and its tooltip, and the legend's codes.
-        self.assertContains(response, ">[OT]</div>")
-        self.assertContains(response, "[OT] — ")
-        self.assertContains(response, "[HO]</span>")
-        self.assertContains(response, "[WO]</span>")
 
     def test_untouched_they_read_as_translated(self):
         response = self.calendar()

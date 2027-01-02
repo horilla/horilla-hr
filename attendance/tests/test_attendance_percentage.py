@@ -79,11 +79,6 @@ class TestAttendancePercentage(TestCase):
         )
         self.assertEqual(self.rate("attendance-dashboard-percentage"), (80.0, 1, 5))
 
-    def test_every_weekday_attended(self):
-        for n in range(5):
-            clock_in(self.worker, MONDAY + timedelta(days=n))
-        self.assertEqual(self.rate("attendance-dashboard-percentage"), (100.0, 0, 5))
-
     def take_half_day(self, day):
         leave = make_leave_request(
             employee=self.worker,

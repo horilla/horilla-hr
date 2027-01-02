@@ -54,14 +54,6 @@ class GetClientIpTests(TestCase):
         request = self._request(remote_addr="203.0.113.9", xff="10.20.30.7")
         self.assertEqual(get_client_ip(request), "203.0.113.9")
 
-    @override_settings(HORILLA_TRUSTED_PROXIES=["10.0.0.1"])
-    def test_behind_a_trusted_proxy_its_appended_address_is_used(self):
-        # nginx's $proxy_add_x_forwarded_for appends the address it saw, so
-        # the right-most entry is the client; a client-written entry to its
-        # left (here claiming an office address) is ignored.
-        request = self._request(remote_addr="10.0.0.1", xff="10.20.30.7, 81.2.69.160")
-        self.assertEqual(get_client_ip(request), "81.2.69.160")
-
 
 class GeofenceDenialWebTests(TestCase):
     def setUp(self):

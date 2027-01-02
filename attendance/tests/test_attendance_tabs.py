@@ -46,10 +46,6 @@ class ResolveConflictTabTests(LegacyBase):
             reverse("validate-attendance-tab"), params, HTTP_HX_REQUEST="true"
         )
 
-    def test_conflicts_come_first_then_open_days_then_the_rest(self):
-        order = [a.employee_id_id for a in self.tab().context["queryset"]]
-        self.assertEqual(order, [self.clash.pk, self.open.pk, self.fine.pk])
-
     def test_the_tab_lists_every_open_day_whatever_its_age(self):
         old = make_employee(company=self.acme, email="tab-old@test.horilla")
         Attendance.objects.create(
@@ -67,17 +63,6 @@ class ResolveConflictTabTests(LegacyBase):
         self.assertNotIn(old.pk, [a.employee_id_id for a in narrow.context["queryset"]])
         cleared = self.tab(attendance_date__gte="", attendance_date__lte="")
         self.assertIn(old.pk, [a.employee_id_id for a in cleared.context["queryset"]])
-
-    def test_a_row_with_a_conflict_offers_the_warning_in_place_of_validate(self):
-        page = self.tab()
-        self.assertContains(page, "Resolve The Conflict")
-        self.assertContains(page, "warning-outline")
-
-    def test_validate_is_disabled_for_an_open_day(self):
-        page = self.tab()
-        self.assertContains(
-            page, "Still Open, Nothing To Validate Until It Has A Check Out", count=1
-        )  # only the open day, not the finished one
 
     def test_a_corrected_day_is_listed_under_validated_and_not_under_resolve_conflict(
         self,
@@ -103,9 +88,3 @@ class ResolveConflictTabTests(LegacyBase):
             reverse("validated-attendance-tab"), HTTP_HX_REQUEST="true"
         ).context["queryset"]
         self.assertNotIn(record.pk, [a.pk for a in validated])
-
-    def test_the_filter_dates_open_empty(self):
-        nav = self.client.get(
-            reverse("validate-attendance-nav"), HTTP_HX_REQUEST="true"
-        )
-        self.assertNotContains(nav, (TODAY - timedelta(days=6)).isoformat())

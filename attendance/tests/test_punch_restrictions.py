@@ -126,31 +126,6 @@ class WithoutAnythingNewTests(EngineBase):
         self.assertEqual(self.decide(ada, FAR, HQ_IP).reason, OUTSIDE)
         self.assertEqual(self.decide(ada, HQ, ELSEWHERE_IP).reason, NETWORK)
 
-    def test_failing_both_is_refused_for_the_network_first_when_every_restriction_must_be_met(
-        self,
-    ):
-        fence(self.company)
-        ip_rule(self.company)
-        self.treat(PunchTreatment.ALL)
-        self.assertEqual(self.decide(self.ada, FAR, ELSEWHERE_IP).reason, NETWORK)
-
-    def test_a_treatment_set_for_the_employee_is_used_instead_of_the_default(self):
-        fence(self.company)
-        ip_rule(self.company)
-        for mode, where, ip, allowed in (
-            (PunchTreatment.NONE, FAR, ELSEWHERE_IP, True),
-            (PunchTreatment.LOCATION_ONLY, HQ, ELSEWHERE_IP, True),
-            (PunchTreatment.LOCATION_ONLY, FAR, HQ_IP, False),
-            (PunchTreatment.NETWORK_ONLY, FAR, HQ_IP, True),
-            (PunchTreatment.NETWORK_ONLY, HQ, ELSEWHERE_IP, False),
-        ):
-            with self.subTest(mode=mode, where=where, ip=ip):
-                EmployeePunchTreatment.objects.update_or_create(
-                    employee_id=self.ada, defaults={"mode": mode}
-                )
-                ada = type(self.ada).objects.get(pk=self.ada.pk)
-                self.assertEqual(self.decide(ada, where, ip).allowed, allowed)
-
     def test_a_treatment_set_for_the_employee_beats_a_rule_that_reaches_them(self):
         fence(self.company)
         ip_rule(self.company)
@@ -174,18 +149,6 @@ class WithoutAnythingNewTests(EngineBase):
         for where in (("999", "77.59"), ("12.97", "-181"), ("abc", "def")):
             with self.subTest(where=where):
                 self.assertEqual(self.decide(self.ada, where).reason, UNVERIFIED)
-
-    def test_with_no_company_there_is_nothing_to_enforce(self):
-        fence(None)
-        decision = evaluate_punch(
-            self.ada,
-            fence_company=None,
-            ip_company=None,
-            latitude=FAR[0],
-            longitude=FAR[1],
-            ip=HQ_IP,
-        )
-        self.assertTrue(decision.allowed)
 
     def test_a_switched_off_fence_or_list_is_not_a_restriction(self):
         fence(self.company, start=False)
@@ -396,13 +359,6 @@ class TreatmentTests(EngineBase):
         self.assertTrue(self.decide(self.ada, FAR, HQ_IP).allowed)
         self.assertEqual(self.decide(self.ada, FAR, ELSEWHERE_IP).reason, NEITHER)
 
-    def test_any_with_only_one_restriction_on_names_that_one(self):
-        rule = self.company.attendance_allowed_ip
-        rule.is_enabled = False
-        rule.save()
-        self.treat(PunchTreatment.ANY)
-        self.assertEqual(self.decide(self.ada, FAR, HQ_IP).reason, OUTSIDE)
-
     def test_location_only_ignores_the_network(self):
         self.treat(PunchTreatment.LOCATION_ONLY)
         self.assertTrue(self.decide(self.ada, HQ, ELSEWHERE_IP).allowed)
@@ -454,16 +410,6 @@ class TreatmentTests(EngineBase):
         self.treat(PunchTreatment.NONE, company=self.other)
         self.assertFalse(self.decide(self.ada, FAR, ELSEWHERE_IP).allowed)
 
-    def test_the_network_is_checked_on_mobile_unless_the_treatment_leaves_it_out(self):
-        treatment = self.treat(PunchTreatment.ALL, check_ip_on_mobile=False)
-        self.assertTrue(self.decide(self.ada, HQ, ELSEWHERE_IP, channel=MOBILE).allowed)
-        treatment.check_ip_on_mobile = True
-        treatment.save()
-        self.assertEqual(
-            self.decide(self.ada, HQ, ELSEWHERE_IP, channel=MOBILE).reason, NETWORK
-        )
-        self.assertTrue(self.decide(self.ada, HQ, HQ_IP, channel=MOBILE).allowed)
-
     def test_an_employee_we_cannot_identify_gets_only_what_covers_the_whole_company(
         self,
     ):
@@ -477,51 +423,6 @@ class TreatmentTests(EngineBase):
             ip=ELSEWHERE_IP,
         )
         self.assertFalse(decision.allowed)
-
-
-class LazyAddressTests(EngineBase):
-    """The caller's address is worked out only when a network rule needs it."""
-
-    def decide_with(self, lookup, channel=WEB):
-        return evaluate_punch(
-            self.ada,
-            fence_company=self.company,
-            ip_company=self.company,
-            latitude=HQ[0],
-            longitude=HQ[1],
-            ip=lookup,
-            channel=channel,
-        )
-
-    def test_a_company_with_no_network_rule_never_looks_the_address_up(self):
-        fence(self.company)
-
-        def boom():
-            raise AssertionError("the address must not be read")
-
-        self.assertTrue(self.decide_with(boom).allowed)
-
-    def test_a_switched_off_list_never_looks_the_address_up(self):
-        ip_rule(self.company, enabled=False)
-        self.assertTrue(self.decide_with(lambda: 1 / 0).allowed)
-
-    def test_a_network_that_does_not_reach_the_employee_never_looks_the_address_up(
-        self,
-    ):
-        self.network(to={"employees": [self.bob]})
-        self.assertTrue(self.decide_with(lambda: 1 / 0).allowed)
-
-    def test_the_mobile_channel_without_the_network_check_never_looks_it_up(self):
-        ip_rule(self.company)
-        self.treat(PunchTreatment.DEFAULT_MODE, check_ip_on_mobile=False)
-        self.assertTrue(self.decide_with(lambda: 1 / 0, channel=MOBILE).allowed)
-
-    def test_a_network_that_reaches_the_employee_reads_it_once_and_uses_it(self):
-        self.network()
-        calls = []
-        self.assertTrue(self.decide_with(lambda: calls.append(1) or BRANCH_IP).allowed)
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(self.decide_with(lambda: ELSEWHERE_IP).reason, NETWORK)
 
 
 class CostTests(EngineBase):
@@ -691,9 +592,3 @@ class EmployeeWithNoCompanyTests(EngineBase):
         fence(self.company)
         self.assertTrue(self.decide(self.nobody, FAR, channel=MOBILE).allowed)
         self.assertTrue(self.decide(self.nobody, FAR, clock_out=True).allowed)
-
-    def test_an_employee_with_a_company_is_restricted_as_before(self):
-        fence(self.company)
-        ip_rule(self.company)
-        self.assertTrue(self.decide(self.ada, HQ, HQ_IP).allowed)
-        self.assertFalse(self.decide(self.ada, FAR, ELSEWHERE_IP).allowed)

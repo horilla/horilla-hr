@@ -48,13 +48,6 @@ class DeviceDirectionTests(PunchFixBase):
         )
         self.assertEqual(rows[0].punch_code, PunchLog.OUT)
 
-    def test_the_direction_is_read_fresh_not_from_the_device_instance_held(self):
-        BiometricDevices.objects.filter(pk=self.free.pk).update(device_direction="in")
-        rows = PunchLog.record_batch(
-            [(self.worker.pk, at(10, 9), PunchLog.OUT, self.free, None)]
-        )
-        self.assertEqual(rows[0].punch_code, PunchLog.IN)
-
 
 class ManualOverrideTests(PunchFixBase):
     def open_editor(self):

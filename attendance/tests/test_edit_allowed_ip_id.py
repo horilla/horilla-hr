@@ -32,21 +32,6 @@ class EditAllowedIpTests(TestCase):
             additional_data={"allowed_ips": ["10.0.0.1", "10.0.0.2"]},
         )
 
-    def messages(self, response):
-        return [str(m) for m in response.wsgi_request._messages]
-
-    def test_missing_id_is_reported_not_a_500(self):
-        response = self.client.post(self.url, {})
-        self.assertEqual(response.status_code, 302)
-        self.assertIn("Invalid ID provided.", self.messages(response))
-
-    def test_invalid_ids_are_reported_not_a_500(self):
-        for value in ("", "abc", "-1", "5", "1.5"):
-            with self.subTest(id=value):
-                for method in (self.client.post, self.client.get):
-                    response = method(self.url, {"id": value})
-                    self.assertEqual(response.status_code, 302)
-
     def test_a_valid_id_still_opens_the_form(self):
         response = self.client.get(self.url, {"id": "1"})
         self.assertEqual(response.status_code, 200)

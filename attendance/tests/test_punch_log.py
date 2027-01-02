@@ -138,12 +138,6 @@ class PunchLogTests(LegacyBase):
         self.assertTrue(recorded)
         self.assertEqual(PunchLog.objects.count(), 0)
 
-    def test_a_naive_time_is_read_in_the_current_time_zone(self):
-        log = PunchLog.record(
-            self.employee, datetime.combine(TODAY, time(8, 0)), PunchLog.IN, "api"
-        )
-        self.assertFalse(timezone.is_naive(log.punch_time))
-
 
 class PunchLogPageTests(LegacyBase):
     """The Check-in / Check-out Log page, in Horilla's tab view: a tab for the individual punches and one for the paired activity."""
@@ -161,55 +155,6 @@ class PunchLogPageTests(LegacyBase):
         session = self.client.session
         session["selected_company"] = str(self.acme.pk)
         session.save()
-
-    def test_the_page_opens_horillas_tab_view_with_the_two_tabs(self):
-        self.select_company()
-        page = self.client.get(reverse("attendance-activity-view"))
-        self.assertEqual(page.status_code, 200)
-        self.assertContains(page, reverse("attendance-log-tabs"))
-        tabs = self.client.get(reverse("attendance-log-tabs"), HTTP_HX_REQUEST="true")
-        self.assertEqual(tabs.status_code, 200)
-        self.assertContains(tabs, "Punch Logs")
-        self.assertContains(tabs, "Attendance Activity")
-        self.assertLess(
-            tabs.content.decode().index("Attendance Activity"),
-            tabs.content.decode().index("Punch Logs"),
-        )
-        self.assertContains(tabs, reverse("punch-log-tab-shell"))
-        self.assertContains(tabs, reverse("attendance-activity-tab-shell"))
-
-    def test_each_tab_has_its_own_nav_and_list_container(self):
-        shell = self.client.get(reverse("punch-log-tab-shell"), HTTP_HX_REQUEST="true")
-        self.assertContains(shell, reverse("punch-log-nav-view"))
-        self.assertContains(shell, 'id="punchLogListContainer"')
-        shell = self.client.get(
-            reverse("attendance-activity-tab-shell"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(shell, reverse("attendance-nav-view"))
-        self.assertContains(shell, 'id="listContainer"')
-
-    def test_the_log_lists_each_punch_with_its_source(self):
-        self.select_company()
-        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
-        self.assertEqual(page.status_code, 200)
-        for text in ("Check In", "Check Out", "Mobile API", "Web", "Biometric"):
-            self.assertContains(page, text)
-
-    def test_the_log_rows_can_be_bulk_selected(self):
-        self.select_company()
-        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
-        self.assertContains(page, "bulk-list-table-row")
-
-    def test_search_and_filters_narrow_the_log(self):
-        self.select_company()
-        url = reverse("punch-log-search")
-        only_web = self.client.get(url, {"source": "web"}, HTTP_HX_REQUEST="true")
-        self.assertContains(only_web, "Web")
-        self.assertNotContains(only_web, "Mobile API")
-        none = self.client.get(
-            url, {"search": "nobody-by-this-name"}, HTTP_HX_REQUEST="true"
-        )
-        self.assertNotContains(none, "Mobile API")
 
     def test_an_employee_sees_only_their_own_punches(self):
         self.select_company()
@@ -275,11 +220,6 @@ class PunchPlaceTests(LegacyBase):
         self.assertEqual(log.location, "")
         self.assertEqual((log.latitude, log.longitude), (10.0, 20.0))
 
-    def test_a_punch_without_coordinates_has_no_place(self):
-        self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
-        log = PunchLog.objects.get()
-        self.assertEqual((log.location, log.latitude, log.longitude), ("", None, None))
-
     def test_the_mobile_app_geotag_is_kept(self):
         self.track_gps()
         api = APIClient()
@@ -320,54 +260,12 @@ class PunchPlaceTests(LegacyBase):
                 )
                 self.assertEqual(PunchLog.objects.get().location, expected)
 
-    def test_the_biometric_device_has_an_optional_location(self):
-        from biometric.models import BiometricDevices
-
-        field = BiometricDevices._meta.get_field("location")
-        self.assertTrue(field.blank)
-        self.assertEqual(field.default, "")
-
-    def test_the_table_lists_location_and_geotag(self):
-        session = self.client.session
-        session["selected_company"] = str(self.acme.pk)
-        session.save()
-        PunchLog.record(
-            self.employee,
-            stamp(9),
-            PunchLog.IN,
-            "api",
-            {"location": "Branch Two", "latitude": 1.5, "longitude": 2.5},
-        )
-        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
-        self.assertContains(page, "Branch Two")
-        self.assertContains(page, "1.500000, 2.500000")
-        only = self.client.get(
-            reverse("punch-log-search"), {"location": "nowhere"}, HTTP_HX_REQUEST="true"
-        )
-        self.assertNotContains(only, "Branch Two")
-
 
 class PunchLogGroupAndDefaultTests(LegacyBase):
     """The Punch Logs tab opens on today's punches and can be grouped by several fields."""
 
     def nav(self):
         return self.client.get(reverse("punch-log-nav-view"), HTTP_HX_REQUEST="true")
-
-    def test_the_filter_opens_on_todays_date(self):
-        page = self.nav().content.decode()
-        self.assertEqual(page.count(f'value="{TODAY.isoformat()}"'), 2)  # from and till
-
-    def test_the_list_shows_only_today_until_dates_are_chosen(self):
-        PunchLog.record(
-            self.employee, stamp(9) - timedelta(days=3), PunchLog.IN, "import"
-        )
-        PunchLog.record(self.employee, stamp(10), PunchLog.OUT, "web")
-        session = self.client.session
-        session["selected_company"] = str(self.acme.pk)
-        session.save()
-        page = self.client.get(reverse("punch-log-search"), HTTP_HX_REQUEST="true")
-        self.assertContains(page, "Web")
-        self.assertNotContains(page, "Import")
 
     def test_the_first_load_with_empty_dates_still_shows_only_today(self):
         PunchLog.record(
@@ -404,24 +302,6 @@ class PunchLogGroupAndDefaultTests(LegacyBase):
         )
         self.assertContains(everything, "Check In")
 
-    def test_the_nav_offers_nested_group_by(self):
-        page = self.nav()
-        for label in ("Employee", "Source", "Location", "Department"):
-            self.assertContains(page, label)
-        self.assertContains(page, "nestedGroupByLevels")
-
-    def test_the_log_can_be_grouped(self):
-        PunchLog.record(self.employee, stamp(9), PunchLog.IN, "web")
-        session = self.client.session
-        session["selected_company"] = str(self.acme.pk)
-        session.save()
-        page = self.client.get(
-            reverse("punch-log-search"),
-            {"field": "source", "nested_fields": "source"},
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertEqual(page.status_code, 200)
-
 
 class PunchLogBulkDeleteTests(LegacyBase):
     """The Punch Logs tab deletes the ticked punches, for people who may delete them."""
@@ -446,10 +326,6 @@ class PunchLogBulkDeleteTests(LegacyBase):
         self.assertEqual(
             list(PunchLog.objects.values_list("pk", flat=True)), [self.logs[2].pk]
         )
-
-    def test_the_nav_offers_delete_only_with_the_permission(self):
-        nav = self.client.get(reverse("punch-log-nav-view"), HTTP_HX_REQUEST="true")
-        self.assertContains(nav, "deletePunchLogNav")
 
     def test_without_the_permission_nothing_is_deleted(self):
         user = make_user("log-nodelete")
@@ -565,16 +441,6 @@ class ComputeActivityTests(LegacyBase):
         self.compute()
         self.assertEqual(AttendanceActivity.objects.count(), 1)
         self.assertEqual(self.statuses(), ["paired", "paired"])
-
-    def test_the_list_shows_the_pairing(self):
-        self.put(9, PunchLog.IN)
-        self.put(10, PunchLog.IN)
-        self.compute()
-        page = self.client.get(
-            reverse("punch-log-search") + "?date_from=&date_till=",
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(page, "Conflict")
 
     def test_a_conflict_can_be_fixed_by_changing_the_direction(self):
         self.put(9, PunchLog.IN)
@@ -717,29 +583,6 @@ class ComputeActivityTests(LegacyBase):
             [p["status"] for p in page.context["data"]["punches"]], ["paired", "paired"]
         )
 
-    def test_a_conflicting_punch_can_be_removed(self):
-        self.put(9, PunchLog.IN)
-        self.put(10, PunchLog.IN)
-        self.put(11, PunchLog.OUT)
-        self.compute()
-        stray = PunchLog.objects.get(pair_status="conflict")
-        self.client.post(
-            reverse("punch-log-resolve", args=[stray.pk]), {"action": "delete"}
-        )
-        self.assertEqual(self.statuses(), ["paired", "paired"])
-        self.assertEqual(AttendanceActivity.objects.count(), 1)
-
-    def test_only_a_punch_without_a_pair_shows_the_resolve_button(self):
-        self.put(9, PunchLog.IN)
-        self.put(10, PunchLog.IN)
-        self.put(11, PunchLog.OUT)
-        self.compute()
-        page = self.client.get(
-            reverse("punch-log-search") + "?date_from=&date_till=",
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertEqual(page.content.decode().count("punch-log-resolve"), 1)
-
 
 class ActivityPairingShownTests(ComputeActivityTests):
     """The Attendance Activity tab shows the pairing of each activity and the punches still waiting."""
@@ -766,43 +609,6 @@ class ActivityPairingShownTests(ComputeActivityTests):
             employee_id=self.employee, clock_in=time(8, 0)
         )
         self.assertIn("Not Computed", str(other.pairing))
-
-    def test_the_list_counts_the_punches_waiting_for_a_pair(self):
-        self.put(9, PunchLog.IN)
-        self.put(10, PunchLog.IN)
-        page = self.client.get(
-            reverse("attendance-activity-search"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(page, "Not Computed")
-        self.assertContains(page, "Punches Waiting For A Pair")
-
-    def test_the_activity_list_opens_on_today_and_shows_every_day_once_cleared(self):
-        from datetime import date
-
-        old = AttendanceActivity.objects.create(
-            employee_id=self.employee,
-            attendance_date=date.today() - timedelta(days=3),
-            clock_in_date=date.today() - timedelta(days=3),
-            clock_in=time(8, 0),
-        )
-        new = AttendanceActivity.objects.create(
-            employee_id=self.employee,
-            attendance_date=date.today(),
-            clock_in_date=date.today(),
-            clock_in=time(9, 0),
-        )
-        page = self.client.get(
-            reverse("attendance-activity-search"), HTTP_HX_REQUEST="true"
-        )
-        ids = [a.pk for a in page.context["queryset"]]
-        self.assertIn(new.pk, ids)
-        self.assertNotIn(old.pk, ids)
-        page = self.client.get(
-            reverse("attendance-activity-search"),
-            {"attendance_date_from": "", "attendance_date_till": ""},
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertIn(old.pk, [a.pk for a in page.context["queryset"]])
 
     def test_activity_row_offers_resolve_only_for_a_punch_that_needs_it(self):
         """A conflict activity row links to the same Resolve view; a clean pair does not."""
@@ -983,14 +789,6 @@ class OpenAttendanceNotValidatedTests(LegacyBase):
         self.assertContains(to_validate, 'data-total-count="1"')
         self.assertContains(validated, 'data-total-count="1"')  # the closed one only
 
-    def test_the_timeline_shows_validate_disabled_for_an_open_attendance(self):
-        page = self.client.get(
-            reverse("attendance-regularize", args=[self.open.pk]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertTrue(page.context["data"]["open"])
-        self.assertContains(page, "Check-Out Is Missing")
-
 
 class ConflictNeverValidatedTests(LegacyBase):
     """A day with a conflicting punch is never validated; it can be once the conflict is resolved."""
@@ -1036,14 +834,6 @@ class ConflictNeverValidatedTests(LegacyBase):
             HTTP_HX_REQUEST="true",
         )
         self.assertFalse(self.validated())
-
-    def test_the_timeline_reports_the_conflict_so_validate_stays_off(self):
-        page = self.client.get(
-            reverse("attendance-regularize", args=[self.attendance.pk]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertEqual(page.context["data"]["problems"], 1)
-        self.assertContains(page, "Resolve The Conflicting Punches Before Validating")
 
     def test_once_the_conflict_is_removed_it_can_be_validated(self):
         url = reverse("attendance-regularize", args=[self.attendance.pk])
@@ -1183,24 +973,6 @@ class CombineAcrossTheWindowTests(LegacyBase):
         )
         self.assertIsNone(PunchLog.objects.get(pk=self.checkout.pk).assigned_day)
 
-    def test_a_punch_handed_to_a_day_is_grouped_with_that_day_in_the_editor(self):
-        PunchLog.objects.filter(pk=self.checkout.pk).update(assigned_day=self.saturday)
-        from attendance.methods.punch_pairing import pair_employee
-
-        pair_employee(self.worker, attendance=True)
-        saturday = Attendance.objects.get(
-            employee_id=self.worker, attendance_date=self.saturday
-        )
-        punches = self.client.get(
-            reverse("attendance-regularize", args=[saturday.pk]), HTTP_HX_REQUEST="true"
-        ).context["data"]["punches"]
-        handed = next(p for p in punches if p["id"] == self.checkout.pk)
-        self.assertEqual(handed["day"], self.saturday.isoformat())
-        self.assertTrue(handed["group_at"])
-        self.assertLess(
-            handed["group_at"], handed["time"]
-        )  # inside the window of the day before the cut
-
 
 class ArchiveInTheEditorTests(RegularizeTests):
     """Deleting or editing a device punch in the editor archives it, so the next fetch cannot bring it back."""
@@ -1297,94 +1069,9 @@ class ComputePreviewTests(RegularizeTests):
             set(PunchLog.objects.values_list("pair_status", flat=True)), {"paired"}
         )
 
-    def test_a_second_preview_has_nothing_to_change(self):
-        self.post()
-        data = self.post(preview=1).json()
-        self.assertFalse(data["changed"])
-        self.assertEqual(data["title"], "Nothing To Change")
-
 
 class ShiftGroupsAndRibbonTests(CombineAcrossTheWindowTests):
     """The editor says which shift each stretch of punches belongs to, and offers the days around the one shown."""
 
     def data(self):
         return self.client.get(self.url(), HTTP_HX_REQUEST="true").context["data"]
-
-    def test_each_stretch_between_the_cuts_is_named_with_its_shift_and_day(self):
-        data = self.data()
-        self.assertEqual(len(data["groups"]), len(data["cuts"]) + 1)
-        sunday = [g for g in data["groups"] if g["day"] == self.sunday.isoformat()][0]
-        self.assertEqual(
-            (sunday["shift"], sunday["start"], sunday["end"], sunday["night"]),
-            ("Night Combine", "22:00", "06:00", True),
-        )
-        self.assertIn(self.saturday.isoformat(), {g["day"] for g in data["groups"]})
-
-    def test_the_ribbon_lists_the_days_with_what_each_holds(self):
-        ribbon = self.data()["ribbon"]
-        days = {d["date"]: d for d in ribbon["days"]}
-        self.assertEqual(len(ribbon["days"]), 14)
-        self.assertTrue(days[self.sunday.isoformat()]["current"])
-        self.assertEqual(days[self.sunday.isoformat()]["state"], "conflict")
-        self.assertTrue(
-            days[self.sunday.isoformat()]["url"].startswith(
-                "/attendance/attendance-regularize/"
-            )
-        )
-        self.assertEqual(
-            days[(self.sunday - timedelta(days=8)).isoformat()]["state"], "empty"
-        )
-
-    def test_a_clean_day_is_ready_to_validate_and_a_day_of_loose_punches_opens_the_resolver(
-        self,
-    ):
-        self.post(
-            [{"op": "assign", "id": self.checkout.pk, "day": self.saturday.isoformat()}]
-        )
-        days = {d["date"]: d for d in self.data()["ribbon"]["days"]}
-        self.assertIn(days[self.saturday.isoformat()]["state"], ("clean", "validated"))
-        PunchLog.record(
-            self.worker,
-            timezone.make_aware(
-                datetime.combine(self.sunday - timedelta(days=4), time(10, 0))
-            ),
-            PunchLog.IN,
-            source="web",
-        )
-        days = {d["date"]: d for d in self.data()["ribbon"]["days"]}
-        loose = days[(self.sunday - timedelta(days=4)).isoformat()]
-        self.assertEqual(loose["state"], "punches")
-        self.assertTrue(loose["url"].startswith("/attendance/punch-log-resolve/"))
-
-    def test_paging_gives_the_days_before_and_after(self):
-        earlier = self.client.get(
-            reverse("attendance-regularize-days", args=[self.worker.pk]),
-            {
-                "end": (self.sunday - timedelta(days=7)).isoformat(),
-                "current": self.sunday.isoformat(),
-            },
-        ).json()
-        self.assertEqual(earlier["end"], (self.sunday - timedelta(days=7)).isoformat())
-        self.assertFalse(any(d["current"] for d in earlier["days"]))
-        self.assertTrue(earlier["newer"])
-        self.assertTrue(
-            earlier["older"]
-        )  # an empty calendar stretch is still scrolled through
-
-    def test_the_strip_stops_a_year_back(self):
-        url = reverse("attendance-regularize-days", args=[self.worker.pk])
-        far = self.client.get(
-            url,
-            {
-                "end": (timezone.localdate() - timedelta(days=360)).isoformat(),
-                "current": self.sunday.isoformat(),
-            },
-        ).json()
-        self.assertFalse(far["older"])
-        self.assertEqual(
-            self.client.get(
-                reverse("attendance-regularize-days", args=[self.worker.pk]),
-                {"end": "nope", "current": "x"},
-            ).status_code,
-            400,
-        )

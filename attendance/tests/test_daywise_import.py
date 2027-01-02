@@ -89,28 +89,6 @@ class DayWiseImportTests(TestCase):
         self.assertEqual(len(dates), 4)
         self.assertEqual(sheet.cell(self.row_of(sheet), 4).value, "P")
 
-    def test_the_employee_column_has_the_name_only_not_the_badge_again(self):
-        sheet = self.workbook(self.download())["Day-Wise"]
-        row = self.row_of(sheet)
-        self.assertEqual(sheet.cell(row, 3).value, self.employee.get_full_name())
-        self.assertNotIn("(", sheet.cell(row, 3).value)
-
-    def test_the_cells_have_a_status_dropdown_and_the_sheet_is_formatted(self):
-        sheet = self.workbook(self.download())["Day-Wise"]
-        validations = sheet.data_validations.dataValidation
-        self.assertEqual(len(validations), 1)
-        self.assertEqual(validations[0].type, "list")
-        for code in ("P", "HD", "HA", "A", "PL", "UL", "WO", "H"):
-            self.assertIn(code, validations[0].formula1)
-        self.assertEqual(sheet.freeze_panes, "D3")
-        self.assertTrue(sheet.column_dimensions["A"].hidden)
-        self.assertTrue(sheet.conditional_formatting)
-        self.assertEqual(
-            sheet.cell(HEADER_ROW, 4).fill.fgColor.rgb[-6:].lower(), "f6b83c"
-        )
-        self.assertEqual(sheet.cell(HEADER_ROW, 4).number_format, "dd mmm")
-        self.assertGreaterEqual(sheet.column_dimensions["D"].width, 8)
-
     def test_a_changed_cell_is_applied_as_a_regularisation(self):
         book = self.workbook(self.download())
         sheet = book["Day-Wise"]

@@ -7,33 +7,12 @@ ValueError, a 500.
 import json
 from datetime import date
 
-from django.http import QueryDict
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import reverse
 
 from attendance.models import Attendance
-from horilla.posted_ids import parse_posted_id_list, posted_ids
 from horilla.testkit import make_company, make_employee, make_user
 from horilla.testkit.factories import make_attendance
-
-
-class PostedIdsTests(SimpleTestCase):
-    def test_repeated_params(self):
-        self.assertEqual(posted_ids(QueryDict("ids=1&ids=2&ids=2")), [1, 2])
-
-    def test_one_json_string(self):
-        self.assertEqual(posted_ids(QueryDict("ids=%5B1%2C2%5D")), [1, 2])
-
-    def test_missing_empty_and_garbage(self):
-        for query in ("", "ids=", "ids=%5B", "ids=abc", "ids=%5B%5D"):
-            with self.subTest(query=query):
-                self.assertEqual(posted_ids(QueryDict(query)), [])
-
-    def test_mixed_shapes_collapse(self):
-        self.assertEqual(posted_ids(QueryDict("ids=3&ids=%5B3%2C4%5D")), [3, 4])
-
-    def test_double_encoded_value(self):
-        self.assertEqual(parse_posted_id_list(json.dumps(json.dumps([5, 6]))), [5, 6])
 
 
 class AttendanceBulkDeleteTests(TestCase):

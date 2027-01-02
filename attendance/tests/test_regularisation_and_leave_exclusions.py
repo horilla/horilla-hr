@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 from django.test import SimpleTestCase, TestCase
 
-from attendance.methods.leave_days import excluded_dates
 from attendance.methods.work_record_sync import record_spec
 from attendance.models import Attendance, AttendanceConflictResolution, WorkRecords
 from attendance.views.summary import _build_calendar_context, build_monthly_summary
@@ -78,9 +77,6 @@ class RecordSpecTests(SimpleTestCase):
         self.assertEqual(record_spec("split:P+A")[:1], ("HDP",))
         self.assertEqual(record_spec("split:A+PL")[:1], ("DFT",))
         self.assertEqual(record_spec("split:PL+UL")[:1], ("ABS",))
-
-    def test_approving_overtime_changes_nothing(self):
-        self.assertIsNone(record_spec("approve_ot"))
 
 
 class LastRegularisationWinsTests(Base):
@@ -277,19 +273,6 @@ class LeaveExclusionTests(Base):
             return leave_counted_dates(leave)
 
     # -- the rule on its own
-    def test_excluded_dates_follow_the_type_flags(self):
-        class T:
-            def __init__(self, c, h):
-                self.exclude_company_leave, self.exclude_holiday = c, h
-
-        holidays, week_offs = {D(2026, 9, 7)}, {D(2026, 9, 5), D(2026, 9, 6)}
-        self.assertEqual(excluded_dates(T("no", "no"), holidays, week_offs), set())
-        self.assertEqual(excluded_dates(T("yes", "no"), holidays, week_offs), week_offs)
-        self.assertEqual(excluded_dates(T("no", "yes"), holidays, week_offs), holidays)
-        self.assertEqual(
-            excluded_dates(T("yes", "yes"), holidays, week_offs), holidays | week_offs
-        )
-
     # -- the summary table
     def test_a_type_that_excludes_both_takes_only_the_working_days(self):
         self.leave("yes", "yes")

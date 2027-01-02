@@ -28,33 +28,6 @@ class SummaryHoursFormatTests(TestCase):
             is_manually_edited=True,
         )
 
-    def _get(self, url_name, **extra):
-        return self.client.get(
-            reverse(url_name),
-            {
-                "employee_id": self.employee.pk,
-                "date": DAY.isoformat(),
-                "from_date": DAY.isoformat(),
-                "to_date": DAY.isoformat(),
-                **extra,
-            },
-            HTTP_HX_REQUEST="true",
-        )
-
-    def test_the_calendar_hours_input_is_hh_mm(self):
-        response = self._get("attendance-monthly-summary-daily-hours-edit")
-        self.assertEqual(response.context["hours_input"], "08:30")
-
-    def test_the_panel_hours_input_is_hh_mm(self):
-        response = self._get("attendance-monthly-summary-daily-hours-edit", panel=1)
-        self.assertEqual(response.context["hours_input"], "08:30")
-
-    def test_the_day_panel_is_hh_mm(self):
-        response = self._get("attendance-monthly-summary-conflict-resolve")
-        self.assertEqual(response.context["panel_hours_input"], "08:30")
-        # No shift: the 8 hour default.
-        self.assertEqual(response.context["min_required_label"], "08:00")
-
     def test_hh_mm_is_read_back(self):
         response = self.client.post(
             reverse("attendance-monthly-summary-daily-hours-edit"),

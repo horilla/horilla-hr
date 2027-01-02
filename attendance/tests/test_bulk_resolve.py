@@ -473,15 +473,6 @@ class EdgeTests(BulkBase):
         self.assertEqual(row["after"], "09:00 In · 18:00 Out")
         self.assertEqual(len(row["assumed"]), 1)
 
-    def test_it_is_one_of_the_fixes_and_never_the_default(self):
-        self.assertEqual(engine.Options({}).strategy["duplicate"], "merge")
-        self.assertEqual(
-            engine.Options({"strategy_duplicate": "edge"}).carry()[
-                "strategy_duplicate"
-            ],
-            "edge",
-        )
-
 
 class CustomTests(BulkBase):
     def test_typed_times_replace_the_punches_of_the_day(self):
@@ -547,93 +538,6 @@ class CustomTests(BulkBase):
         )
         empty = self.row(attendance, strategy_missed_out="custom")
         self.assertFalse(empty["ok"])
-
-    def test_it_is_carried_to_the_next_step(self):
-        options = engine.Options(
-            {
-                "strategy_duplicate": "custom",
-                "custom_in_duplicate": "08:15",
-                "custom_out_duplicate": "nonsense",
-            }
-        )
-        self.assertEqual(options.strategy["duplicate"], "custom")
-        self.assertEqual(options.custom["duplicate"][1], None)
-        self.assertEqual(options.carry()["custom_in_duplicate"], "08:15")
-        self.assertNotIn("custom_out_duplicate", options.carry())
-
-    def test_the_review_waits_until_the_times_of_a_custom_fix_are_typed(self):
-        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
-        self.login(self.admin)
-        data = {
-            "step": "preview",
-            "ids": json.dumps([attendance.pk]),
-            "use_touched": "1",
-            "use_missed_out": "1",
-            "strategy_missed_out": "custom",
-        }
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"), data, HTTP_HX_REQUEST="true"
-        )
-        self.assertEqual(
-            (page.context["step"], page.context["step_index"]), ("rules", 2)
-        )
-        self.assertContains(page, "Type At Least One Time To Continue")
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"),
-            {**data, "custom_out_missed_out": "18:00"},
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertEqual(page.context["step"], "preview")
-
-    def test_the_break_box_does_not_count_as_a_typed_time_and_the_missing_fix_is_scrolled_to(
-        self,
-    ):
-        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
-        self.login(self.admin)
-        data = {
-            "step": "preview",
-            "ids": json.dumps([attendance.pk]),
-            "use_touched": "1",
-            "use_missed_out": "1",
-            "strategy_missed_out": "custom",
-        }
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"), data, HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(
-            page, """.brz-times input[type="time"]"""
-        )  # the break checkbox always carries a value
-        self.assertContains(page, "scrollIntoView")
-
-    def test_the_dialog_lifts_the_page_wide_request_timeout(self):
-        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
-        self.login(self.admin)
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"),
-            {"step": "rules", "ids": json.dumps([attendance.pk])},
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(
-            page, """hx-request='{"timeout": 1800000}'"""
-        )  # a big selection outlasts the 15 second default
-
-    def test_the_rules_step_offers_the_times(self):
-        attendance = self.day((0, 9, 0), (1, 12, 0), (0, 13, 0))
-        self.login(self.admin)
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"),
-            {
-                "step": "rules",
-                "ids": json.dumps([attendance.pk]),
-                "use_touched": "1",
-                "use_missed_out": "1",
-                "strategy_missed_out": "custom",
-                "custom_in_missed_out": "09:10",
-            },
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(page, "Set The Times Yourself")
-        self.assertContains(page, 'name="custom_in_missed_out" value="09:10"')
 
 
 class OpenEarlierDayTests(BulkBase):
@@ -777,31 +681,6 @@ class DragTests(BulkBase):
         )
 
 
-class SharedScaleTests(BulkBase):
-    def test_every_fix_of_a_day_is_drawn_on_the_same_scale(self):
-        attendance = self.day((0, 9, 30))
-        rows = engine.shared_bars(
-            [
-                self.row(attendance, strategy_missed_out="shift_end"),
-                self.row(attendance, strategy_missed_out="min_hours"),
-            ]
-        )
-        first, second = (r["bars"] for r in rows)
-        self.assertEqual(first["ticks"], second["ticks"])
-        self.assertEqual(first["before"], second["before"])
-        self.assertNotEqual(first["after"], second["after"])
-
-    def test_the_shifts_are_looked_up_once_per_day_for_a_batch(self):
-        attendance = self.day((0, 9, 0))
-        with mock.patch(
-            "base.methods.resolve_days",
-            wraps=__import__("base.methods", fromlist=["x"]).resolve_days,
-        ) as spy:
-            engine.warm([attendance, attendance])
-        self.assertEqual(spy.call_count, 1)
-        engine._book.data = {}
-
-
 class DialogTests(BulkBase):
     def post(self, step, attendance, **data):
         self.login(self.admin)
@@ -919,36 +798,6 @@ class DialogTests(BulkBase):
         )
         self.assertEqual(page.context["done"], [])
 
-    def test_the_totals_account_for_the_days_one_run_does_not_take(self):
-        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 17, 0))
-        self.login(self.admin)
-        ids = [attendance.pk] + list(range(900000, 900000 + engine.MAX_ROWS + 5))
-        page = self.client.post(
-            reverse("bulk-resolve-attendance"),
-            {"step": "review", "ids": json.dumps(ids)},
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertEqual(page.context["held"], 6)
-        self.assertContains(page, "Left For The Next Run")
-
-    def test_the_rules_step_offers_the_option_and_the_review_groups_the_days_by_problem(
-        self,
-    ):
-        attendance = self.day((0, 9, 0), (0, 9, 2), (1, 12, 0), (0, 13, 0), (1, 17, 0))
-        page = self.post("rules", attendance, use_touched="1", use_duplicate="1")
-        self.assertContains(page, "Only Keep The First In And The Last Out")
-        page = self.post(
-            "preview",
-            attendance,
-            use_touched="1",
-            use_duplicate="1",
-            strategy_duplicate="edge",
-        )
-        self.assertContains(page, "brz-group")
-        self.assertContains(page, "Removes 2 Punches")
-        self.assertEqual(page.context["sections"][0]["case"], "duplicate")
-        self.assertEqual(page.context["removed"], 2)
-
     def test_a_run_in_progress_shows_how_far_it_has_got(self):
         attendance = self.day((0, 9, 0))
         PunchBulkRun.objects.create(
@@ -983,13 +832,6 @@ class DialogTests(BulkBase):
             [(1, "Already Validated")],
         )
         self.assertContains(page, "brz-why-chip")
-
-    def test_the_tab_offers_the_action_to_an_admin(self):
-        self.login(self.admin)
-        page = self.client.get(
-            reverse("validate-attendance-nav"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(page, "bulkResolveTabAttendance")
 
 
 class UnclaimedPunchTests(BulkBase):

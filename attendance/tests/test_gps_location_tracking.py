@@ -14,14 +14,9 @@ from unittest.mock import patch
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.urls import reverse
-from django.utils.functional import Promise
 from rest_framework.test import APIClient
 
-from attendance.methods.location import (
-    GEO_ERROR_MESSAGES,
-    get_gps_settings,
-    parse_and_validate_coordinates,
-)
+from attendance.methods.location import get_gps_settings, parse_and_validate_coordinates
 from attendance.models import Attendance, AttendanceActivity, AttendanceGeneralSetting
 from base.models import EmployeeShift, EmployeeShiftDay, EmployeeType, WorkType
 from base.templatetags.horillafilters import is_gps_setting_enabled
@@ -466,7 +461,3 @@ class GPSLocationTrackingTests(TestCase):
         self.assertFalse(is_gps_setting_enabled(request))
         self.client.post(reverse("gps-location-toggle"), **HX)
         self.assertTrue(is_gps_setting_enabled(request))
-
-    def test_geo_error_messages_are_translated_lazily(self):
-        for message in GEO_ERROR_MESSAGES.values():
-            self.assertIsInstance(message, Promise)

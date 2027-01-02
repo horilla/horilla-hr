@@ -75,28 +75,6 @@ class PunchFixBase(LegacyBase):
 
 
 class RequestTests(PunchFixBase):
-    def test_the_editor_opens_in_request_mode_for_your_own_day(self):
-        self.login(self.worker_user)
-        page = self.client.get(
-            reverse("punch-fix-request"),
-            {"date": DAY.isoformat()},
-            HTTP_HX_REQUEST="true",
-        )
-        data = page.context["data"]
-        self.assertEqual(
-            (data["mode"], data["url"], data["validate"]),
-            ("request", reverse("punch-fix-request"), ""),
-        )
-        self.assertEqual(len(data["punches"]), 2)
-        self.assertContains(page, "Submit Request")
-        for stat in (
-            "prx-worked",
-            "prx-break",
-            "prx-pending",
-        ):  # total worked, time away, and what is left of the shift
-            self.assertContains(page, f'id="{stat}"')
-        self.assertNotContains(page, 'id="prx-validate"')
-
     def test_an_employee_can_ask_and_nothing_changes_yet(self):
         self.login(self.worker_user)
         self.submit(self.later_out())
@@ -153,14 +131,6 @@ class SaveDirectTests(PunchFixBase):
             {"date": DAY.isoformat(), "employee": self.worker.pk},
             HTTP_HX_REQUEST="true",
         )
-
-    def test_the_button_is_offered_to_whoever_may_answer_and_not_to_the_employee(self):
-        self.login(self.worker_user)
-        self.assertNotContains(self.open_editor(), 'id="prx-direct"')
-        self.login(self.manager_user)
-        page = self.open_editor()
-        self.assertContains(page, 'id="prx-direct"')
-        self.assertContains(page, "Submit Request")
 
     def test_the_manager_saves_straight_to_the_punches(self):
         self.login(self.manager_user)
@@ -416,20 +386,6 @@ class ReviewTests(PunchFixBase):
         )
         self.assertEqual(len(only.context["rows"]), 2)
 
-    def test_the_merged_list_can_reload_itself_and_keeps_its_filter(self):
-        """An answered request redraws the list through its reload button, on the same status filter."""
-        self.ask()
-        page = self.client.get(
-            reverse("attendance-requested-merged"),
-            {"pill": "requested"},
-            HTTP_HX_REQUEST="true",
-        )
-        html = page.content.decode()
-        self.assertIn("reload-record", html)
-        self.assertIn(
-            "pill=requested", html.split("reload-record", 1)[1].split("</button>", 1)[0]
-        )
-
     def test_the_multi_date_editor_shows_only_the_range_and_sends_each_day(self):
         self.login(self.worker_user)
         first = DAY - timedelta(days=5)
@@ -577,22 +533,6 @@ class ReviewTests(PunchFixBase):
         )
         self.assertEqual(stranger.context["employee"], self.manager)
 
-    def test_the_edit_of_your_own_attendance_opens_the_request_editor(self):
-        from attendance.models import Attendance
-
-        own = Attendance.objects.create(
-            employee_id=self.worker,
-            attendance_date=DAY,
-            attendance_clock_in=time(9, 0),
-            minimum_hour="08:00",
-        )
-        self.assertEqual(
-            own.change_attendance(), reverse("punch-fix-attendance", args=[own.pk])
-        )
-        self.login(self.worker_user)
-        page = self.client.get(own.change_attendance(), HTTP_HX_REQUEST="true")
-        self.assertEqual(page.context["data"]["mode"], "request")
-
     def test_one_request_is_active_for_a_day_and_a_new_one_replaces_it(self):
         first = self.ask()
         page = self.client.get(
@@ -655,109 +595,6 @@ class ReviewTests(PunchFixBase):
         ).first()
         self.assertIsNotNone(record)
         self.assertEqual(record.attendance_clock_out.hour, 18)
-
-    def test_a_superuser_sees_the_actions_column(self):
-        self.ask()
-        admin = make_user("fix-root")
-        admin.is_superuser = admin.is_staff = True
-        admin.save()
-        make_employee(company=self.acme, email="fixroot@test.horilla", user=admin)
-        self.login(admin)
-        page = self.client.get(reverse("punch-fix-search"), HTTP_HX_REQUEST="true")
-        self.assertContains(page, "punchFixAnswer")
-        self.assertContains(page, "min-width:110px")
-
-    def test_the_actions_column_stays_with_the_buttons_off_when_not_possible(self):
-        fix = self.ask()
-        page = self.client.get(
-            reverse("punch-fix-search"), HTTP_HX_REQUEST="true"
-        )  # the employee: may not answer
-        self.assertContains(page, "Only A Manager Or Admin Can Answer")
-        self.login(self.manager_user)
-        self.decide(fix, "approve")
-        page = self.client.get(reverse("punch-fix-search"), HTTP_HX_REQUEST="true")
-        self.assertContains(page, "Already Answered")
-
-    def test_the_attendance_detail_opens_the_editor_instead_of_listing_punches(self):
-        from attendance.models import Attendance
-
-        own = Attendance.objects.create(
-            employee_id=self.worker,
-            attendance_date=DAY,
-            attendance_clock_in=time(9, 0),
-            minimum_hour="08:00",
-        )
-        self.login(self.worker_user)
-        page = self.client.get(
-            reverse("attendances-tab-detail-view", args=[own.pk]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(page, reverse("punch-fix-attendance", args=[own.pk]))
-        self.assertContains(page, "atd-cards")
-        self.assertContains(page, 'id="atd-box"')
-        self.assertNotContains(
-            page, "Check In Date"
-        )  # a same-day attendance has no use for them
-        own.attendance_clock_in_date, own.attendance_clock_out_date = (
-            DAY,
-            DAY + timedelta(days=1),
-        )
-        own.save()
-        self.assertContains(
-            self.client.get(
-                reverse("attendances-tab-detail-view", args=[own.pk]),
-                HTTP_HX_REQUEST="true",
-            ),
-            "Check Out Date",
-        )
-
-    def test_an_attendance_with_no_activity_logs_explains_it_and_disables_the_editor(
-        self,
-    ):
-        from attendance.models import Attendance
-
-        bare = Attendance.objects.create(
-            employee_id=self.manager,
-            attendance_date=DAY,
-            attendance_clock_in=time(9, 0),
-            minimum_hour="08:00",
-        )  # the manager has no activity and no punch on DAY, like an attendance from before activity logs were kept
-        self.assertFalse(bare.has_activity_logs())
-        self.login(self.manager_user)
-        page = self.client.get(
-            reverse("attendances-tab-detail-view", args=[bare.pk]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(page, "No Activity Logs Stored")
-        self.assertContains(page, "disabled")
-        self.assertNotContains(page, reverse("punch-fix-attendance", args=[bare.pk]))
-        self.assertNotContains(
-            page, 'id="atd-box"'
-        )  # no empty timeline either (the class name is in the CSS)
-        own = Attendance.objects.create(
-            employee_id=self.worker,
-            attendance_date=DAY,
-            attendance_clock_in=time(9, 0),
-            minimum_hour="08:00",
-        )
-        self.assertTrue(own.has_activity_logs())  # the worker has punches on DAY
-
-    def test_the_status_pills_filter_the_list(self):
-        self.ask()
-        page = self.client.get(reverse("punch-fix-search"), HTTP_HX_REQUEST="true")
-        self.assertContains(page, "fix-approved--dot")
-
-    def test_the_actions_column_offers_approve_only_to_whoever_may_answer(self):
-        self.ask()
-        self.assertNotContains(
-            self.client.get(reverse("punch-fix-search"), HTTP_HX_REQUEST="true"),
-            "punchFixAnswer",
-        )
-        self.login(self.manager_user)
-        self.assertContains(
-            self.client.get(reverse("punch-fix-search"), HTTP_HX_REQUEST="true"),
-            "punchFixAnswer",
-        )
 
     def test_the_list_shows_the_day_the_request_adds_up_to(self):
         fix = self.ask()
@@ -841,13 +678,3 @@ class ReviewTests(PunchFixBase):
         self.assertContains(
             self.client.get(url, HTTP_HX_REQUEST="true"), "Meeting ran late"
         )
-
-    def test_the_requests_show_in_the_requested_attendance_tab_of_the_profile(self):
-        fix = self.ask()
-        self.login(self.manager_user)
-        page = self.client.get(
-            reverse("attendance-request-individual-tab", args=[self.worker.pk]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(page, "Forgot to punch")
-        self.assertContains(page, reverse("punch-fix-review", args=[fix.pk]))

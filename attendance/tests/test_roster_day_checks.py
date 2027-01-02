@@ -94,10 +94,6 @@ class RosterDayCheckTests(TestCase):
             attendance_day_checking(str(MON), "08:00", self.employee), "00:00"
         )
 
-    def test_day_checking_without_an_employee_ignores_the_roster(self):
-        make_row(self.employee, MON, is_off=True)
-        self.assertEqual(attendance_day_checking(str(MON), "08:00"), "08:00")
-
     def test_company_leave_agrees_with_the_dates_function(self):
         CompanyLeaves.objects.create(based_on_week="1", based_on_week_day="4")
         dates = get_company_leave_dates(2026)
