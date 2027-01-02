@@ -585,7 +585,7 @@
         		note.textContent = total === 0 ? pill.dataset.tNone
         			: pending ? pending + " " + pill.dataset.tToPublish : pill.dataset.tAll;
         		var past = parseInt(pill.dataset.past, 10) || 0;
-        		pill.title = pill.dataset.tTitle + (past ? " (" + past + " " + "{% trans 'Past Drafts' %}" + ")" : "");
+        		pill.title = pill.dataset.tTitle + (past ? " (" + past + " " + "{% trans 'Past Drafts'|escapejs %}" + ")" : "");
         	}
         	window.rosterPillAdjust = function (before, after) {
         		var pill = document.getElementById("rosterPublishPill");

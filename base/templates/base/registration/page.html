@@ -48,7 +48,7 @@
             <p class="rg-danger__text">{% trans "Removes your details from Horilla and from this installation. You can register again at any time." %}</p>
         </div>
         <form method="post" action="{% url 'registration-delete' %}"
-            onsubmit="return confirm('{% trans "Delete your registration from Horilla and from this installation?" %}');">
+            onsubmit="return confirm('{% trans "Delete your registration from Horilla and from this installation?"|escapejs %}');">
             {% csrf_token %}
             <button type="submit" class="rg-btn rg-btn--danger">{% trans "Delete My Registration" %}</button>
         </form>
