@@ -38,6 +38,11 @@ date and open a fresh Unreleased above it.
   to delete them, even if the email address is never confirmed. The earlier text said that an unconfirmed
   address was deleted after 30 days. Nobody has to register again.
 
+### Fixed
+
+- **The employee import closes its database connection when it is done.** The first passwords of imported
+  employees are set in the background over a connection of its own, which was left open.
+
 ## [2.7.1] — 2027-01-02
 
 Small release with four fixes: notifications for face registrations, amounts in the payslip editor, leave

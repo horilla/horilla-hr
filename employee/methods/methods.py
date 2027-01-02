@@ -593,17 +593,22 @@ def bulk_create_employee_import(success_lists):
 
 def set_initial_password(employees):
     """
-    method to set initial password
+    Give each of the employees a random password. Run it in a thread of its own:
+    it closes the database connection when it is done, because nothing else does
+    that for a thread.
     """
 
     logger.info("started to set initial password")
-    for employee in employees:
-        try:
-            employee.employee_user_id.set_password(generate_random_password())
-            employee.employee_user_id.save()
-        except Exception as e:
-            logger.error(f"falied to set initial password for {employee}")
-    logger.info("initial password configured")
+    try:
+        for employee in employees:
+            try:
+                employee.employee_user_id.set_password(generate_random_password())
+                employee.employee_user_id.save()
+            except Exception as e:
+                logger.error(f"falied to set initial password for {employee}")
+        logger.info("initial password configured")
+    finally:
+        connection.close()
 
 
 def send_employee_invitation(employee, host, is_secure):
