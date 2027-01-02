@@ -32,6 +32,12 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+### Fixed
+
+- **Managers and admins are now notified when a face registration waits for approval.** The notice was
+  never sent; the request only showed on the Face Registrations page. It goes to the reporting manager and
+  to the admins who can decide the request.
+
 ## [2.7.0] — 2027-01-02
 
 **This release includes important security improvements. Please upgrade soon.** It tightens who may see,
