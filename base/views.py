@@ -50,6 +50,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.translation import gettext as _
 from django.utils.translation import gettext_lazy, gettext_noop
 from django.views import View
+from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST
 from django.views.generic import RedirectView, TemplateView
 from rest_framework_simplejwt.authentication import JWTAuthentication
@@ -1477,9 +1478,20 @@ class EmployeePasswordResetView(PasswordResetView):
             return HorillaRedirect(self.request)
 
 
-setattr(PasswordResetConfirmView, "template_name", "reset_password.html")
-setattr(PasswordResetConfirmView, "form_class", ResetPasswordForm)
-setattr(PasswordResetConfirmView, "success_url", "/")
+class HorillaPasswordResetConfirmView(PasswordResetConfirmView):
+    """Keep Django's redirect to password_reset_complete after a successful reset."""
+
+    template_name = "reset_password.html"
+    form_class = ResetPasswordForm
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD"])
+def password_reset_complete(request):
+    """An invitation can be opened in a browser signed in to another account."""
+    if not request.user.is_authenticated:
+        return redirect("login")
+    return render(request, "password_reset_complete.html")
 
 
 @login_required

@@ -19,10 +19,6 @@ import logging
 from django.conf import settings as django_settings
 from django.conf.urls.static import static
 from django.contrib import admin
-from django.contrib.auth.views import (
-    PasswordResetCompleteView,
-    PasswordResetConfirmView,
-)
 from django.core.cache import cache
 from django.db import connection
 from django.http import Http404, JsonResponse
@@ -147,19 +143,6 @@ urlpatterns = [
         "accounts/login/",
         RedirectView.as_view(url=settings.LOGIN_URL, permanent=False),
         name="accounts-login-redirect",
-    ),
-    # The two routes behind the link of a password reset mail. The page that asks
-    # for such a mail is /forgot-password/; the rest of django.contrib.auth.urls
-    # is left out, because Horilla has its own pages for it.
-    path(
-        "accounts/reset/<uidb64>/<token>/",
-        PasswordResetConfirmView.as_view(),
-        name="password_reset_confirm",
-    ),
-    path(
-        "accounts/reset/done/",
-        PasswordResetCompleteView.as_view(),
-        name="password_reset_complete",
     ),
     path("import-errors/<uuid:token>/", import_error_sheet, name="import-error-sheet"),
     path("breadcrumbs-fragment/", breadcrumbs_fragment, name="breadcrumbs-fragment"),
