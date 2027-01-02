@@ -7,11 +7,13 @@ from horilla.signals import post_scheduler, pre_scheduler
 
 def leave_reset():
     pre_scheduler.send(sender=leave_reset)
+    from leave.compensatory_credits import expire_due
     from leave.methods import run_missed_resets
     from leave.models import LeaveType
 
     today = timezone.localtime()
     today_date = timezone.localdate()
+    expire_due(today_date)
     leave_types = LeaveType.objects.filter(reset=True)
     for leave_type in leave_types:
         run_missed_resets(

@@ -64,7 +64,7 @@ class CompensatoryListView(HorillaListView):
         # The caller's own requests and their reports'; all with the permission.
         return filtersubordinates(
             self.request,
-            super().get_queryset(*args, **kwargs),
+            super().get_queryset(*args, **kwargs).select_related("credit"),
             "leave.view_compensatoryleaverequest",
         )
 

@@ -14,7 +14,7 @@ from django.utils.translation import gettext_noop
 
 from horilla.company_scope import holds_permission_on
 from horilla.own_request import OWN_REQUEST, decide, employee_of, is_own_request
-from leave import forecast
+from leave import compensatory_credits, forecast
 
 
 def evaluate_leave_type_conditions(leave_type, employee):
@@ -211,16 +211,19 @@ def charge_leave_request(
         if cycle:
             leave_request.provided_cycle = cycle
             available_leave._change_reason = f"{PROVIDED_TAKEN}: {cycle.isoformat()}"
+    usable = available_leave.available_days
+    if compensatory_credits.tracked(available_leave.leave_type_id):
+        usable = min(usable, result.balance.available)
     if carryforward_first:
         from_carryforward = min(days, available_leave.carryforward_days)
         available_leave.carryforward_days -= from_carryforward
         available_leave.available_days -= days - from_carryforward
         leave_request.approved_carryforward_days = from_carryforward
         leave_request.approved_available_days = days - from_carryforward
-    elif days > available_leave.available_days:
-        rest = days - available_leave.available_days
-        leave_request.approved_available_days = available_leave.available_days
-        available_leave.available_days = 0
+    elif days > usable:
+        rest = days - usable
+        leave_request.approved_available_days = usable
+        available_leave.available_days -= usable
         available_leave.carryforward_days -= rest
         leave_request.approved_carryforward_days = rest
     else:
@@ -238,7 +241,9 @@ def refund_leave_days(leave_request, available_leave):
     resets taken in advance are taken back with it. Otherwise the days are simply added back.
     """
     if not rewind_provided(leave_request, available_leave):
-        available_leave.available_days += leave_request.approved_available_days
+        available_leave.available_days += compensatory_credits.refundable(
+            leave_request, restore=True
+        )
         available_leave.carryforward_days += leave_request.approved_carryforward_days
         if leave_request.provided_cycle:
             # Dated by the cycle it was charged to, so the ledger puts it after that leave's own row.
@@ -513,6 +518,7 @@ def approve_leave_request(
     )
     leave_request.status = "approved"
     leave_request.save()
+    compensatory_credits.consume(leave_request, available_leave)
     available_leave.save()
     outcome.finished = True
     return outcome
@@ -585,6 +591,7 @@ def approve_without_decision(leave_request):
         charge_leave_request(leave_request, available_leave, result=result)
         leave_request.status = "approved"
         leave_request.save()
+        compensatory_credits.consume(leave_request, available_leave)
         available_leave.save()
     return True
 
@@ -674,6 +681,7 @@ def _give_days(record, days):
         )
     available_leave.available_days = (available_leave.available_days or 0) + days
     available_leave.save()
+    return available_leave
 
 
 def _take_days_back(record, days):
@@ -681,6 +689,11 @@ def _take_days_back(record, days):
     carried forward, and never below zero."""
     available_leave = lock_balance(record)
     if available_leave is None:
+        return
+    days = compensatory_credits.revoke(record, available_leave, days)
+    if days is None:
+        return _("Cancel the leave using this credit before rejecting the award.")
+    if not days:
         return
     from_available = min(days, max(available_leave.available_days, 0))
     available_leave.available_days = max(available_leave.available_days - days, 0)
@@ -706,7 +719,7 @@ def _approve_days(user, record):
         outcome.message = OWN_REQUEST
     if outcome.message:
         return outcome
-    _give_days(stored, days)
+    outcome.available_leave = _give_days(stored, days)
     stored.status = "approved"
     stored.save()
     outcome.done = outcome.finished = True
@@ -727,9 +740,12 @@ def _reject_days(user, record, reason, take_back):
     if stored.status not in ("requested", "approved"):
         outcome.message = _("This request is already decided.")
         return outcome
-    decide(user, stored, "rejected")
     if was_approved:
-        take_back(stored, stored.requested_days or 0)
+        error = take_back(stored, stored.requested_days or 0)
+        if error:
+            outcome.message = error
+            return outcome
+    decide(user, stored, "rejected")
     stored.status = "rejected"
     if reason:
         stored.reject_reason = reason
@@ -781,7 +797,10 @@ def approve_compensatory(user, compensatory_request):
             record=compensatory_request,
             message=_("This attendance is already converted to compensatory leave."),
         )
-    return _approve_days(user, compensatory_request)
+    outcome = _approve_days(user, compensatory_request)
+    if outcome.done:
+        compensatory_credits.award(outcome.record, outcome.available_leave)
+    return outcome
 
 
 @transaction.atomic

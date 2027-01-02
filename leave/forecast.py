@@ -13,6 +13,8 @@ from datetime import date, datetime
 
 from django.utils import timezone
 
+from leave import compensatory_credits
+
 MAX_RESETS = 400  # stops a stale reset date from looping for years
 OK_NOW = "ok_now"  # fits the balance the employee has now
 OK_FORECAST = (
@@ -343,6 +345,9 @@ def balance_on(available_leave, on_date, exclude=None, include_pending=False):
     """
     on_date = as_date(on_date)
     balance = _balance_after(available_leave, steps_until(available_leave, on_date))
+    if compensatory_credits.tracked(available_leave.leave_type_id):
+        unavailable = compensatory_credits.unavailable(available_leave, on_date)
+        balance.available = max(0, balance.available - unavailable)
     if include_pending:
         balance.pending = pending_in_cycle(available_leave, on_date, exclude)
     return balance
@@ -407,6 +412,11 @@ def left_after(available_leave, balance, needed, steps=()):
 
 def _held_now(available_leave, end_date, exclude, include_pending):
     """What is held now, before any reset, less the days that belong to a cycle after ``end_date``."""
+    kind = available_leave.leave_type_id
+    if compensatory_credits.tracked(kind) and not kind.reset:
+        # No resets to project, but each credit must last through the final day.
+        end_date = end_date or getattr(exclude, "start_date", None)
+        return balance_on(available_leave, end_date, exclude, include_pending)
     now = balance_on(  # date.min: no reset has come yet
         available_leave, date.min, exclude=exclude, include_pending=include_pending
     )

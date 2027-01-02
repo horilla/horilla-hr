@@ -35,7 +35,7 @@ from employee.models import Employee, EmployeeWorkInformation
 from horilla import horilla_middlewares
 from horilla.horilla_middlewares import _thread_locals
 from horilla.methods import get_horilla_model_class
-from horilla.models import HorillaModel, upload_path
+from horilla.models import HorillaModel, NoPermissionModel, upload_path
 from horilla.own_request import may_decide
 from horilla_audit.methods import get_diff
 from horilla_audit.models import HorillaAuditInfo, HorillaAuditLog
@@ -2400,7 +2400,11 @@ class LeaveRequest(HorillaModel):
             leave_type_id=leave_type,
         ).first()
         if taken:
-            available_leave.available_days += taken.approved_available_days or 0
+            from leave.compensatory_credits import refundable
+
+            available_leave.available_days += refundable(
+                taken, self.end_date or self.start_date
+            )
             available_leave.carryforward_days += taken.approved_carryforward_days or 0
 
         if not forecast.check(
@@ -2464,14 +2468,29 @@ class LeaveRequest(HorillaModel):
 
     def no_approval(self):
         """
-        Take the days of this request from the balance and mark it approved. The caller saves the request.
+        Take the days of this request from the balance and mark it approved.
+        The caller saves the request. Dated credits also need the request saved
+        here so the charge and the reference to it commit together.
         """
-        from leave.services import charge_leave_request, lock_balance
+        from leave.compensatory_credits import tracked
+        from leave.services import (
+            approve_without_decision,
+            charge_leave_request,
+            lock_balance,
+        )
 
         with transaction.atomic():
             available_leave = lock_balance(self)
             if available_leave is None:
                 raise AvailableLeave.DoesNotExist
+            # A dated charge needs a saved request in this transaction.
+            if (
+                tracked(self.leave_type_id)
+                and available_leave.compensatorycredit_set.exists()
+            ):
+                if not approve_without_decision(self):
+                    raise ValidationError(_("Insufficient compensatory leave."))
+                return
             charge_leave_request(self, available_leave)
             self.status = "approved"
             available_leave.save()
@@ -3184,6 +3203,34 @@ if apps.is_installed("attendance"):
                 is_compensatory_leave=True
             ).first()
             super().save(*args, **kwargs)
+
+    class CompensatoryCredit(models.Model, NoPermissionModel):
+        """Unspent part of one award. The first invalid day is fixed at approval."""
+
+        claim = models.OneToOneField(
+            CompensatoryLeaveRequest, on_delete=models.CASCADE, related_name="credit"
+        )
+        balance = models.ForeignKey(AvailableLeave, on_delete=models.CASCADE)
+        expires_on = models.DateField(db_index=True)
+        remaining = models.FloatField()
+
+        class Meta:
+            default_permissions = ()
+
+    class CompensatoryDebit(models.Model, NoPermissionModel):
+        """The part of a leave request charged to one dated award."""
+
+        credit = models.ForeignKey(CompensatoryCredit, on_delete=models.CASCADE)
+        request = models.ForeignKey(LeaveRequest, on_delete=models.CASCADE)
+        days = models.FloatField()
+
+        class Meta:
+            default_permissions = ()
+            constraints = [
+                models.UniqueConstraint(
+                    fields=("credit", "request"), name="unique_compensatory_debit"
+                )
+            ]
 
 
 class LeaveGeneralSetting(HorillaModel):

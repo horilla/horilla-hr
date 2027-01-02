@@ -10,6 +10,7 @@ from pathlib import Path
 
 import environ
 from django.contrib.messages import constants as messages
+from django.core.exceptions import ImproperlyConfigured
 from django.core.files.storage import FileSystemStorage
 
 from horilla.upload_limits import DEFAULTS as UPLOAD_LIMITS
@@ -621,6 +622,11 @@ HORILLA_SURVEY_MIN_ANONYMOUS_ANSWERS = env.int(
 # The API documentation (/api/swagger/, /api/redoc/) is for signed-in administrators.
 # True opens it to everybody, for a development server.
 HORILLA_API_DOCS_PUBLIC = env.bool("HORILLA_API_DOCS_PUBLIC", default=False)
+
+# Calendar days from approval. Zero leaves new awards undated.
+HORILLA_COMP_OFF_EXPIRY_DAYS = env.int("HORILLA_COMP_OFF_EXPIRY_DAYS", default=0)
+if HORILLA_COMP_OFF_EXPIRY_DAYS < 0:
+    raise ImproperlyConfigured("HORILLA_COMP_OFF_EXPIRY_DAYS cannot be negative.")
 
 # What one tax formula may use before it is stopped.
 HORILLA_TAX_FORMULA_SECONDS = env.float("HORILLA_TAX_FORMULA_SECONDS", default=2.0)
