@@ -2,9 +2,20 @@
 Documentation helpers for API views
 """
 
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.shortcuts import render
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
 from rest_framework import authentication
+
+
+@login_required
+def api_documentation_settings_view(request):
+    """Render the REST API & Documentation settings page for admins/staff."""
+    if not (request.user.is_superuser or request.user.is_staff):
+        raise PermissionDenied
+    return render(request, "settings/api_documentation.html")
 
 # Module tags for organizing endpoints
 MODULE_TAGS = {
