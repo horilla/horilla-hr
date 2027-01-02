@@ -9,6 +9,7 @@ from django.urls import reverse_lazy
 from django.utils.translation import gettext_lazy as _
 
 from accessibility.methods import can_view_organisation_chart, check_is_accessible
+from accessibility.module_access import can_enter
 from base.templatetags.basefilters import is_reportingmanager
 from horilla.horilla_middlewares import _thread_locals
 
@@ -126,19 +127,23 @@ def dashboard_accessibility(request, submenu, user_perms, *args, **kwargs):
     Employee dashboard is limited to what the dashboard views allow:
     employee view permission holders and reporting managers.
     """
-    return request.user.has_perm("employee.view_employee") or is_reportingmanager(
-        request.user
+    return can_enter(request.user, "directory") and (
+        request.user.has_perm("employee.view_employee") or is_reportingmanager(request.user)
     )
 
 
 def organisation_chart_accessibility(request, submenu, user_perms, *args, **kwargs):
-    return can_view_organisation_chart(request.user)
+    return can_enter(request.user, "directory") and can_view_organisation_chart(
+        request.user
+    )
 
 
 def employee_accessibility(request, submenu, user_perms, *args, **kwargs):
     """
     Employee accessibility method
     """
+    if not can_enter(request.user, "directory"):
+        return False
     cache_key = request.session.session_key + "accessibility_filter"
     employee = getattr(request.user, "employee_get", None)
     return (

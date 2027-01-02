@@ -40,6 +40,7 @@ from rest_framework.exceptions import AuthenticationFailed, PermissionDenied
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken
 
+from accessibility.module_access import can_open
 from horilla.horilla_middlewares import set_selected_company
 from horilla_api.sessions import session_ended
 
@@ -119,6 +120,8 @@ class TenantScopedJWTAuthentication(JWTAuthentication):
         company_id = resolve_company_id(user)
         if company_id is not None:
             set_selected_company(company_id)
+            if not can_open(user, request):
+                raise PermissionDenied(_("You do not have access to this module."))
         elif not user.is_superuser:
             # None means "cannot place this user", never "no restriction".
             # Proceeding would run HorillaCompanyManager with no predicate.

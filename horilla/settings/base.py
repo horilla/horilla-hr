@@ -236,6 +236,7 @@ MIDDLEWARE = [
     "horilla.horilla_middlewares.BulkDeleteSummaryMiddleware",
     "horilla.horilla_middlewares.ExportDownloadCookieMiddleware",
     "horilla.horilla_middlewares.ExportOptionsMiddleware",
+    "accessibility.module_access.ModuleAccessMiddleware",
     "auditlog.middleware.AuditlogMiddleware",
     # Last: needs request.user from AuthenticationMiddleware, and
     # converts a PermissionDenied from the Axes backend into the
@@ -522,6 +523,8 @@ HORILLA_REQUIRE_SCHEDULER = env.bool("HORILLA_REQUIRE_SCHEDULER", default=False)
 # Days of scheduler job-run history (django_apscheduler's DjangoJobExecution)
 # kept by the daily trim_scheduler_history job; older rows are deleted.
 HORILLA_SCHEDULER_HISTORY_DAYS = env.int("HORILLA_SCHEDULER_HISTORY_DAYS", default=7)
+
+HORILLA_RESTRICTED_MODULES = env.list("HORILLA_RESTRICTED_MODULES", default=[])
 
 SIDEBARS = [
     "employee",
