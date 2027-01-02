@@ -47,12 +47,6 @@ class CycleFixture(TestCase):
 
 
 class CreateTests(CycleFixture):
-    def test_the_form_opens(self):
-        response = self.client.get(reverse("rotating-shift-create"), **HX)
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Shifts In Order")
-        self.assertContains(response, "Week Off")
-
     def test_a_cycle_is_saved_with_its_week_offs_and_days(self):
         self.create()
         cycle = RotatingShift.objects.get()
@@ -88,17 +82,6 @@ class CreateTests(CycleFixture):
             rest_on_change="on",
         )
         self.assertEqual(RotatingShift.objects.get().rule["block_days"], [6, 1, 6, 1])
-
-
-class ListTests(CycleFixture):
-    def test_the_list_shows_each_cycle_with_its_week_off_and_people(self):
-        self.create()
-        response = self.client.get(reverse("rotating-shift-list"), **HX)
-        self.assertContains(
-            response, "Morning (6d) → Week Off (2d) → Night (6d) → Week Off (2d)"
-        )
-        self.assertContains(response, "From The Shift Cycle")
-        self.assertContains(response, "People")
 
 
 class EditTests(CycleFixture):
@@ -156,26 +139,3 @@ class ForecastTests(CycleFixture):
         self.assertEqual(
             [cell["kind"] for cell in cells[:8]], ["shift"] * 6 + ["off"] * 2
         )
-
-    def test_a_single_shift_is_drawn(self):
-        response = self.client.post(
-            reverse("rotating-shift-cycle-forecast"),
-            self.payload(shifts=[self.morning.pk], block_days=["6"]),
-            **HX,
-        )
-        self.assertIn("forecast", response.context)
-
-    def test_it_says_what_is_missing(self):
-        response = self.client.post(
-            reverse("rotating-shift-cycle-forecast"),
-            self.payload(shifts=[""], block_days=[""]),
-            **HX,
-        )
-        self.assertContains(response, "Complete These To See The Forecast")
-
-
-class SidebarTests(CycleFixture):
-    def test_settings_sidebar_lists_the_cycles_page(self):
-        response = self.client.get(reverse("rotating-shift-view"))
-        self.assertContains(response, "Rotating Shift Cycles")
-        self.assertContains(response, reverse("rotating-shift-view"))

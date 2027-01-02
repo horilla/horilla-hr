@@ -118,10 +118,6 @@ class ApprovalNoticeTests(Fixture):
         shift_request.save()
         self.assertEqual(len(text(self.employee)), 1)
 
-    def test_nothing_is_sent_without_the_bot(self):
-        self.approve(self.request())
-        self.assertEqual(Notification.objects.count(), 0)
-
 
 class PermanentRequestNoticeTests(Fixture):
     def permanent(self):

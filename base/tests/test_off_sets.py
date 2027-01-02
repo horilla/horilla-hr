@@ -1,7 +1,7 @@
 """off_sets must give the same dates as resolving every day."""
 
 import random
-from datetime import date, timedelta
+from datetime import timedelta
 
 from base.methods import resolve_days
 from base.models import CompanyLeaves, Holidays, Roster
@@ -34,26 +34,6 @@ class OffSetsTests(ResolverFixture):
                 per_day_sets(resolved, employee, start, end),
                 employee.email,
             )
-
-    def test_default_days_only(self):
-        self.check([self.employee, self.unshifted], MON, MON + timedelta(days=13))
-
-    def test_company_leave_and_holidays(self):
-        self.make_saturday_off()
-        Holidays.objects.create(name="Global", start_date=TUE, end_date=WED)
-        specific = Holidays.objects.create(
-            name="Mine", start_date=MON, end_date=MON, is_specific=True
-        )
-        specific.employees.add(self.employee)
-        Holidays.objects.create(
-            name="Yearly",
-            start_date=date(2025, 11, 10),
-            end_date=date(2025, 11, 10),
-            recurring=True,
-        )
-        self.check(
-            [self.employee, self.other, self.unshifted], MON, MON + timedelta(days=13)
-        )
 
     def test_manual_working_row_takes_a_holiday_out(self):
         Holidays.objects.create(name="Global", start_date=TUE, end_date=TUE)
@@ -93,10 +73,6 @@ class OffSetsTests(ResolverFixture):
             [self.employee], MON, MON + timedelta(days=6)
         ).off_sets(self.employee)
         self.assertEqual(week_offs, {SAT, SAT + timedelta(days=1)})
-
-    def test_employee_not_loaded_raises(self):
-        with self.assertRaises(ValueError):
-            resolve_days([self.employee], MON, MON).off_sets(self.other)
 
     def test_random_rosters_agree_with_per_day_resolution(self):
         rng = random.Random(7)

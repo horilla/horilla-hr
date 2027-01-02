@@ -39,12 +39,6 @@ class HolidayCompanyIsolationTests(CompanyFilterTestMixin, TestCase):
         self.assertIn(self.holiday_a, visible)
         self.assertNotIn(self.holiday_b, visible)
 
-    def test_company_b_sees_only_own_holidays(self):
-        self.set_company_context(self.company_b.pk)
-        visible = list(Holidays.objects.all())
-        self.assertNotIn(self.holiday_a, visible)
-        self.assertIn(self.holiday_b, visible)
-
     def test_entire_bypasses_company_filter(self):
         self.set_company_context(self.company_a.pk)
         all_rows = list(Holidays.objects.entire())

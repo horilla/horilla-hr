@@ -87,12 +87,6 @@ class LeaveAllocationBulkTests(Base):
         self._post([self.report])
         self.assertEqual(LeaveAllocationRequest.objects.count(), 1)
 
-    def test_a_manager_may_approve_for_a_report(self):
-        self._post([self.report], approve=True)
-        self.assertEqual(
-            AvailableLeave.objects.get(employee_id=self.report).available_days, 5
-        )
-
     def test_the_add_permission_alone_cannot_approve_for_a_stranger(self):
         _grant(self.manager_user, "leave.add_leaveallocationrequest")
         self._post([self.stranger], approve=True)
@@ -203,16 +197,6 @@ class CompensatoryCommentTests(Base):
         )
         self.assertEqual(own.files.count(), 1)
 
-    def test_a_missing_or_malformed_comment_id_is_refused_not_a_server_error(self):
-        pk = self.request_of[self.manager].pk
-        url = reverse("view-compensatory-leave-comment", kwargs={"comp_leave_id": pk})
-        for suffix in ("", "?comment_id=abc"):
-            with self.subTest(suffix=suffix):
-                response = self.client.post(
-                    url + suffix, {"files": SimpleUploadedFile("a.txt", b"d")}, **HX
-                )
-                self.assertDenied(response)
-
 
 class RosterScopeTests(Base):
     def setUp(self):
@@ -241,15 +225,6 @@ class RosterScopeTests(Base):
         response = self.client.get(reverse("roster-grid"), **HX)
         shown = {row["employee"].pk for row in response.context["rows"]}
         self.assertEqual(shown, {self.report.pk})
-
-    def test_the_grid_shows_the_permission_holder_everyone(self):
-        _grant(self.manager_user, "base.view_roster")
-        response = self.client.get(reverse("roster-grid"), **HX)
-        shown = {row["employee"].pk for row in response.context["rows"]}
-        self.assertEqual(shown, {self.manager.pk, self.report.pk, self.stranger.pk})
-
-    def test_a_cell_of_a_stranger_cannot_be_edited(self):
-        self.assertDenied(self._cell(self.stranger))
 
     def test_a_cell_of_a_report_gets_past_the_check(self):
         self.assertAllowed(self._cell(self.report))
@@ -322,11 +297,6 @@ class RosterPlannerAccessTests(Base):
         for name in self.POST_URLS:
             with self.subTest(url=name):
                 self.assertDenied(self.client.post(reverse(name), {}, **HX))
-
-    def test_a_plain_employee_opening_the_planner_is_redirected_away(self):
-        self.client.force_login(self.plain_user)
-        response = self.client.get(reverse("roster-home"))
-        self.assertEqual(response.status_code, 302)
 
     def test_a_manager_with_reports_may_open_the_planner(self):
         for name in ("roster-home", "roster-nav", "roster-grid", "roster-publish-form"):

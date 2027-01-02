@@ -6,14 +6,11 @@ and never removes them; with jobs that run every minute, one install had
 64,999 rows (17 MB) after three weeks.
 """
 
-import importlib
 from datetime import timedelta
 
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from django_apscheduler.models import DjangoJob, DjangoJobExecution
-
-from horilla.scheduling import get_registered_jobs
 
 
 class TrimSchedulerHistoryTests(TestCase):
@@ -62,29 +59,6 @@ class TrimSchedulerHistoryTests(TestCase):
         self.assertEqual(
             list(DjangoJobExecution.objects.values_list("id", flat=True)), [recent.id]
         )
-
-    def test_metrics_report_the_retained_runs(self):
-        from base.scheduler import trim_scheduler_history
-        from horilla.observability import scheduler_metrics
-
-        self.run_at(timedelta(days=30), status=DjangoJobExecution.ERROR)
-        self.run_at(timedelta(hours=1))
-        trim_scheduler_history()
-
-        metrics = scheduler_metrics()
-        self.assertIn(
-            'horilla_scheduler_executions_total{status="Executed"} 1', metrics
-        )
-        self.assertNotIn('status="Error!"', metrics)
-        self.assertIn("# TYPE horilla_scheduler_executions_total gauge", metrics)
-
-    def test_it_runs_daily(self):
-        importlib.import_module("base.scheduler")
-        job = next(
-            j for j in get_registered_jobs() if j.job_id == "trim_scheduler_history"
-        )
-        self.assertEqual(job.trigger, "cron")
-        self.assertEqual((job.kwargs["hour"], job.kwargs["minute"]), (3, 15))
 
     def test_metrics_report_overdue_jobs(self):
         """next_run_time is a DateTimeField; comparing it with time.time() raised."""

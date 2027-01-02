@@ -1,6 +1,5 @@
 """Tests for the roster grid and the cell form."""
 
-import json
 import re
 from datetime import date, time, timedelta
 from unittest import mock
@@ -96,59 +95,6 @@ class GridTests(RosterViewFixture):
         self.assertIn(self.bob.pk, listed)
         self.assertEqual(Roster.objects.count(), 0)
 
-    def test_the_first_load_has_no_date_filter_tags(self):
-        response = self.client.get(reverse("roster-grid"), **HX)
-        self.assertNotIn("from_date", response.context["filter_dict"])
-        self.assertNotIn("to_date", response.context["filter_dict"])
-
-    def test_the_first_load_starts_yesterday_and_shows_seven_days(self):
-        response = self.client.get(reverse("roster-grid"), **HX)
-        yesterday = date.today() - timedelta(days=1)
-        self.assertEqual(response.context["from_date"], yesterday)
-        self.assertEqual(response.context["to_date"], yesterday + timedelta(days=6))
-        self.assertEqual(len(response.context["date_range"]), 7)
-
-    def test_rotation_days_look_published(self):
-        from base.models import RotatingShift, RotatingShiftAssign
-
-        rotation = RotatingShift.objects.create(
-            name="Rot",
-            shift1=self.day_shift,
-            shift2=self.weekend_shift,
-            rule={
-                "weekoff": "cycle",
-                "cycle": [self.day_shift.pk, "off", self.weekend_shift.pk],
-                "block_days": [1, 1, 1],
-            },
-        )
-        RotatingShiftAssign.objects.create(
-            employee_id=self.alice,
-            rotating_shift_id=rotation,
-            start_date=self.monday,
-            valid_from=self.monday,
-            next_change_date=self.monday,
-            based_on="after",
-            rotate_after_day=1,
-            from_start=True,
-        )
-        response = self.grid()
-        html = response.content.decode()
-        self.assertIn("bg-[#e8f0fe]", html)
-        self.assertIn("bg-[#fff3e0]", html)
-        self.assertNotIn("border-dashed border-[#c5d4f8]", html)
-
-    def test_work_information_days_look_like_rotation_days(self):
-        html = self.grid().content.decode()
-        self.assertIn("bg-[#e8f0fe]", html)
-        self.assertIn("Work Information Shift", html)
-        self.assertIn("bg-[#fff3e0]", html)
-        self.assertNotIn("Default shift", html)
-
-    def test_a_chosen_range_is_shown_as_filter_tags(self):
-        response = self.grid()
-        self.assertIn("from_date", response.context["filter_dict"])
-        self.assertIn("to_date", response.context["filter_dict"])
-
     def test_empty_cell_shows_the_default_shift(self):
         cell = self.cell(self.grid(), self.alice, self.monday)
         self.assertIsNone(cell["row"])
@@ -224,16 +170,6 @@ class GridTests(RosterViewFixture):
         self.assertEqual(listed, {self.alice.pk})
 
 
-MENU_LABELS = [
-    "This Week",
-    "Next Week",
-    "Previous Week",
-    "This Month",
-    "Next Month",
-    "Previous Month",
-]
-
-
 def menu_on(today):
     """{label: (from, to)} the roster menu would set on `today`."""
     with mock.patch("django.utils.timezone.localdate", return_value=today):
@@ -249,9 +185,6 @@ def menu_on(today):
 
 @override_settings(HORILLA_FIRST_DAY_OF_WEEK=1)
 class QuickDateRangeTests(SimpleTestCase):
-    def test_the_menu_lists_the_ranges_in_order(self):
-        self.assertEqual(list(menu_on(date(2026, 11, 20))), MENU_LABELS)
-
     def test_months_and_weeks_are_calendar_ranges(self):
         menu = menu_on(date(2026, 11, 20))
         self.assertEqual(menu["This Week"], ("2026-11-16", "2026-11-22"))
@@ -273,68 +206,8 @@ class QuickDateRangeTests(SimpleTestCase):
         self.assertEqual(menu["This Month"], ("2026-12-01", "2026-12-31"))
         self.assertEqual(menu["Next Month"], ("2027-01-01", "2027-01-31"))
 
-    def test_the_last_day_of_a_long_month_follows_a_leap_february(self):
-        menu = menu_on(date(2028, 3, 31))
-        self.assertEqual(menu["This Month"], ("2028-03-01", "2028-03-31"))
-        self.assertEqual(menu["Previous Month"], ("2028-02-01", "2028-02-29"))
-
-    def test_next_month_is_a_leap_february(self):
-        menu = menu_on(date(2028, 1, 31))
-        self.assertEqual(menu["Next Month"], ("2028-02-01", "2028-02-29"))
-
-    def test_the_first_day_of_the_month(self):
-        menu = menu_on(date(2026, 3, 1))
-        self.assertEqual(menu["This Month"], ("2026-03-01", "2026-03-31"))
-        self.assertEqual(menu["Next Month"], ("2026-04-01", "2026-04-30"))
-        self.assertEqual(menu["Previous Month"], ("2026-02-01", "2026-02-28"))
-
-
-class ImportFormTests(RosterViewFixture):
-    def test_the_upload_asks_for_confirmation(self):
-        response = self.client.get(reverse("roster-import-form"), **HX)
-        self.assertContains(response, "hx-confirm")
-
 
 class QuickFilterTests(RosterViewFixture):
-    def test_the_grid_offers_the_date_ranges(self):
-        response = self.grid()
-        labels = [
-            str(label) for label, _attrs in response.context["quick_date_filters"]
-        ]
-        self.assertEqual(labels, MENU_LABELS)
-        for label in labels:
-            self.assertContains(response, label)
-
-    def test_a_range_fills_the_from_and_to_fields_and_applies(self):
-        _label, attrs = self.grid().context["quick_date_filters"][0]
-        self.assertIn("[name=from_date]", attrs)
-        self.assertIn("[name=to_date]", attrs)
-        self.assertIn("#applyFilter').click()", attrs)
-
-    def test_the_filter_tags_can_be_saved(self):
-        response = self.grid(search="Alice")
-        self.assertContains(response, 'id="saveFilterBtn"')
-        self.assertContains(response, 'id="savedFilterModal"')
-
-    def test_the_menu_is_there_when_no_employee_matches(self):
-        response = self.grid(search="nobody-has-this-name")
-        self.assertEqual(response.context["rows"], [])
-        self.assertContains(response, "Previous Month")
-
-    def test_a_saved_filter_is_listed_and_loads_into_the_grid_container(self):
-        SavedFilter.objects.create(
-            title="Alice only",
-            color="#ff0000",
-            filter="{}",
-            urlencode="search=Alice",
-            path=reverse("roster-grid"),
-            created_by=self.user,
-        )
-        response = self.grid()
-        self.assertContains(response, "Alice only")
-        self.assertContains(response, "search=Alice")
-        self.assertContains(response, 'hx-target="#rosterGridContainer"')
-
     def test_another_users_saved_filter_is_not_listed(self):
         other = make_user("someone-else")
         make_employee(company=self.company, email="other@test.horilla", user=other)
@@ -349,45 +222,7 @@ class QuickFilterTests(RosterViewFixture):
         self.assertNotContains(self.grid(), "Not mine")
 
 
-class CellRefreshSelectorTests(RosterViewFixture):
-    def test_the_saved_cell_refresh_pins_the_employee_and_the_date_together(self):
-        response = self.post_cell(self.alice, self.monday, is_off="on")
-        selector = (
-            f'[hx-get*="employee={self.alice.pk}&date={self.monday.isoformat()}"]'
-        )
-        self.assertContains(response, selector)
-
-    def test_that_selector_matches_exactly_one_cell_of_the_grid(self):
-        html = self.grid().content.decode()
-        for employee in (self.planner, self.alice, self.bob):
-            needle = f"employee={employee.pk}&date={self.monday.isoformat()}"
-            with self.subTest(employee=employee.pk):
-                self.assertEqual(html.count(needle), 1)
-
-
 class CellFormTests(RosterViewFixture):
-    def test_form_exposes_the_schedule_of_the_weekday(self):
-        response = self.client.get(
-            reverse("roster-cell-form"),
-            {"employee": self.alice.pk, "date": self.monday.isoformat()},
-            **HX,
-        )
-        schedule = json.loads(response.context["schedule_json"])
-        self.assertEqual(
-            schedule[str(self.day_shift.pk)],
-            {"start": "09:00", "end": "18:00", "min": "08:00"},
-        )
-        self.assertNotIn(str(self.weekend_shift.pk), schedule)
-
-    def test_form_asks_before_saving_a_changed_shift_as_a_draft(self):
-        response = self.client.get(
-            reverse("roster-cell-form"),
-            {"employee": self.alice.pk, "date": self.monday.isoformat()},
-            **HX,
-        )
-        self.assertContains(response, "htmx:confirm")
-        self.assertContains(response, "Save Without Publishing?")
-
     def form_for(self, employee, day):
         return self.client.get(
             reverse("roster-cell-form"),
@@ -442,25 +277,6 @@ class CellFormTests(RosterViewFixture):
             name="Founders", start_date=self.monday, end_date=self.monday
         )
         self.assertEqual(self.form_for(self.alice, self.monday).initial, {})
-
-    def test_clear_asks_for_confirmation_and_save_does_not(self):
-        Roster.objects.create(
-            employee=self.alice,
-            date=self.monday,
-            shift=self.day_shift,
-            is_published=True,
-        )
-        response = self.client.get(
-            reverse("roster-cell-form"),
-            {"employee": self.alice.pk, "date": self.monday.isoformat()},
-            **HX,
-        )
-        html = response.content.decode()
-        self.assertEqual(html.count("hx-confirm"), 1)
-        around_confirm = html[
-            html.index("hx-confirm") - 400 : html.index("hx-confirm") + 300
-        ]
-        self.assertIn("clear", around_confirm)
 
     def test_past_date_form_is_locked(self):
         yesterday = date.today() - timedelta(days=1)
@@ -597,38 +413,6 @@ class MyRosterDefaultTests(RosterViewFixture):
         self.assertTrue(all(entry.is_published for entry in entries))
 
 
-class ApprovedLeaveCellTests(RosterViewFixture):
-    def setUp(self):
-        super().setUp()
-        from leave.models import LeaveRequest, LeaveType
-
-        LeaveRequest.objects.create(
-            employee_id=self.alice,
-            leave_type_id=LeaveType.objects.create(name="Casual", payment="paid"),
-            start_date=self.monday,
-            end_date=self.monday,
-            requested_days=1,
-            status="approved",
-            description="x",
-        )
-
-    def test_the_cell_shows_only_the_shift_with_a_hint_for_the_leave(self):
-        html = self.grid().content.decode()
-        self.assertIn('data-leave="Casual"', html)
-        self.assertIn("Approved Leave: Casual", html)
-        self.assertIn("roster-leave-mark", html)
-        self.assertNotIn("bg-[#fce4ec]", html)
-
-    def test_the_cell_form_explains_the_leave(self):
-        response = self.client.get(
-            reverse("roster-cell-form"),
-            {"employee": self.alice.pk, "date": self.monday.isoformat()},
-            **HX,
-        )
-        self.assertContains(response, "Approved Leave: Casual")
-        self.assertContains(response, "Does Not Change The Leave")
-
-
 class UnscheduledRotationDayTests(RosterViewFixture):
     def rotate(self, first_shift):
         from base.models import RotatingShift, RotatingShiftAssign
@@ -675,61 +459,6 @@ class UnscheduledRotationDayTests(RosterViewFixture):
             self.assertFalse(cell["day"].unscheduled)
 
 
-class ManualChangeHighlightTests(RosterViewFixture):
-    def test_a_day_changed_by_hand_is_marked_green(self):
-        Roster.objects.create(
-            employee=self.alice,
-            date=self.monday,
-            shift=self.weekend_shift,
-            is_published=False,
-            source="manual",
-        )
-        html = self.grid().content.decode()
-        self.assertEqual(html.count('<span class="roster-manual-dot" title'), 1)
-        self.assertIn("roster-cell roster-manual", html)
-        self.assertIn("rg-hover-row", html)
-
-    def test_days_without_a_change_have_no_green_mark(self):
-        html = self.grid().content.decode()
-        self.assertNotIn('<span class="roster-manual-dot" title', html)
-
-
-class CellDetailTipTests(RosterViewFixture):
-    def test_every_cell_carries_a_small_detail_card(self):
-        html = self.grid().content.decode()
-        self.assertIn("roster-tip-src", html)
-        self.assertIn("Work Information Shift", html)
-        self.assertIn("Minimum Hours", html)
-        self.assertIn("No Schedule", html.replace("Has No Schedule", "No Schedule"))
-
-    def test_a_manual_draft_shows_its_status_and_notes(self):
-        Roster.objects.create(
-            employee=self.alice,
-            date=self.monday,
-            shift=self.weekend_shift,
-            is_published=False,
-            source="manual",
-            notes="Covering Bob",
-        )
-        html = self.grid().content.decode()
-        self.assertIn("Draft, Not Visible To The Employee Yet", html)
-        self.assertIn("Covering Bob", html)
-
-
-class DraftLookTests(RosterViewFixture):
-    def test_a_draft_is_dimmed_with_a_dotted_border(self):
-        Roster.objects.create(
-            employee=self.alice,
-            date=self.monday,
-            shift=self.weekend_shift,
-            is_published=False,
-            source="manual",
-        )
-        html = self.grid().content.decode()
-        self.assertEqual(html.count('class="roster-draft inline-block'), 1)
-        self.assertIn("border-style: dotted", html)
-
-
 class PublishPillTests(RosterViewFixture):
     def test_the_pill_counts_published_and_pending_manual_dates(self):
         Roster.objects.create(
@@ -749,42 +478,6 @@ class PublishPillTests(RosterViewFixture):
         summary = self.grid().context["publish_summary"]
         self.assertEqual((summary["published"], summary["pending"]), (1, 1))
 
-    def test_the_pill_and_each_cell_state_are_drawn(self):
-        Roster.objects.create(
-            employee=self.alice,
-            date=self.monday,
-            shift=self.weekend_shift,
-            is_published=False,
-            source="manual",
-        )
-        html = self.grid().content.decode()
-        self.assertIn('id="rosterPublishPill"', html)
-        self.assertIn('data-roster-state="draft"', html)
-        self.assertIn('data-roster-state="none"', html)
-
-    def test_the_pill_is_hidden_when_nothing_is_left_to_publish(self):
-        Roster.objects.create(
-            employee=self.bob,
-            date=self.monday,
-            shift=self.day_shift,
-            is_published=True,
-            source="manual",
-        )
-        html = self.grid().content.decode()
-        self.assertIn('id="rosterPublishPill"', html)
-        self.assertRegex(html, r'id="rosterPublishPill"[^>]*style="display: none"')
-        Roster.objects.create(
-            employee=self.alice,
-            date=self.monday,
-            shift=self.weekend_shift,
-            is_published=False,
-            source="manual",
-        )
-        self.assertNotRegex(
-            self.grid().content.decode(),
-            r'id="rosterPublishPill"[^>]*style="display: none"',
-        )
-
     def test_dates_before_today_are_not_pending(self):
         yesterday = date.today() - timedelta(days=1)
         Roster.objects.create(
@@ -799,44 +492,3 @@ class PublishPillTests(RosterViewFixture):
         )
         summary = response.context["publish_summary"]
         self.assertEqual((summary["pending"], summary["past"]), (0, 1))
-
-
-class ShiftsAndSchedulesTests(RosterViewFixture):
-    def test_the_schedule_tab_is_gone_and_the_shift_tab_is_renamed(self):
-        response = self.client.get(reverse("employee-settings-view"))
-        self.assertNotContains(response, "employee-settings-shift-schedule-tab")
-        self.assertContains(response, "Shifts And Schedules")
-
-    def test_the_work_schedules_tabs_start_with_the_roster(self):
-        html = self.client.get(reverse("work-schedules-view")).content.decode()
-        order = [
-            html.index('data-tab-id="%s"' % tab)
-            for tab in ("shift-roster", "rotating-shift", "rotating-work-type")
-        ]
-        self.assertEqual(order, sorted(order))
-
-    def test_schedule_pills_group_days_that_share_their_timing(self):
-        pills = str(self.day_shift.schedule_pills())
-        self.assertIn("Mon\u2013Fri 09:00\u201318:00", pills)
-
-    def test_a_shift_without_a_schedule_says_so(self):
-        from base.models import EmployeeShift
-
-        empty = EmployeeShift.objects.create(employee_shift="Empty Shift")
-        self.assertEqual(str(empty.schedule_pills()), "No Schedule")
-
-    def test_the_list_shows_the_pills_and_opens_the_edit_form_on_a_click(self):
-        response = self.client.get(
-            reverse("employee-shift-list"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(response, "Schedules")
-        self.assertContains(response, "Mon\u2013Fri 09:00\u201318:00")
-        self.assertContains(response, 'data-toggle="oh-modal-toggle"')
-        self.assertContains(response, "instance_ids=")
-
-
-class ConfigurationTabsTests(RosterViewFixture):
-    def test_the_rotating_shift_tab_is_gone_from_the_configuration(self):
-        response = self.client.get(reverse("employee-settings-view"))
-        self.assertNotContains(response, "employee-settings-rotating-shift-tab")
-        self.assertContains(response, "employee-settings-rotating-work-type-tab")

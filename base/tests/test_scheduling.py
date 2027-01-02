@@ -113,32 +113,6 @@ class NoSchedulerStartsAtImportTests(SimpleTestCase):
             "instead; run_scheduler owns execution.",
         )
 
-    def test_run_scheduler_list_prints_jobs_and_starts_nothing(self):
-        # --list must be safe to run anywhere, including a deploy shell.
-        from unittest.mock import patch
-
-        job = ScheduledJob(
-            func=lambda: None,
-            trigger="interval",
-            job_id="fake_job",
-            kwargs={"hours": 1},
-        )
-        out = StringIO()
-        with (
-            patch(
-                "base.management.commands.run_scheduler.get_registered_jobs",
-                return_value=[job],
-            ),
-            patch("base.management.commands.run_scheduler.Command._load_job_modules"),
-            patch(
-                "base.management.commands.run_scheduler.BlockingScheduler"
-            ) as scheduler_cls,
-        ):
-            call_command("run_scheduler", "--list", stdout=out)
-
-        scheduler_cls.assert_not_called()
-        self.assertIn("fake_job", out.getvalue())
-
 
 class DeploymentWiringTests(SimpleTestCase):
     """

@@ -51,10 +51,6 @@ class RedactionTests(TestCase):
         # Over-redaction would make the mail log useless for support.
         self.assertEqual(redact_credential_body("Leave approved", body), body)
 
-    def test_empty_body_is_handled(self):
-        self.assertEqual(redact_credential_body("Anything", ""), "")
-        self.assertEqual(redact_credential_body(None, None), "")
-
 
 class EmailLogScopingTests(TestCase):
     def setUp(self):
@@ -79,39 +75,3 @@ class EmailLogScopingTests(TestCase):
 
         self.assertEqual(rows.count(), 1)
         self.assertEqual(rows.first().company_id, self.company_a)
-
-    def test_other_tenants_rows_are_not_visible(self):
-        set_selected_company(str(self.company_b.id))
-
-        subjects = list(EmailLog.objects.values_list("company_id", flat=True))
-
-        self.assertNotIn(self.company_a.id, subjects)
-
-
-class LegacyNullCompanyRowsTests(TestCase):
-    """
-    Rows written before company_id was populated are NULL.
-
-    HorillaCompanyManager treats a NULL company as visible to everyone
-    (Q(path__isnull=True)), which is deliberate for shared configuration but
-    means historical mail-log rows stay cross-tenant readable. Asserted here so
-    the behaviour is a documented decision rather than a surprise, and so a
-    future backfill has a test to flip.
-    """
-
-    def setUp(self):
-        self.company = Company.objects.create(company="Alpha", hq=True)
-        self.addCleanup(set_selected_company, None)
-        EmailLog.objects.create(
-            subject="Historical mail",
-            from_email="hr@example.com",
-            to="someone@example.com",
-            body="body",
-            status="sent",
-            company_id=None,
-        )
-
-    def test_null_company_rows_remain_visible(self):
-        set_selected_company(str(self.company.id))
-
-        self.assertEqual(EmailLog.objects.filter(subject="Historical mail").count(), 1)

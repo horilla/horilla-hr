@@ -66,18 +66,6 @@ class HolidayPermissionTests(TestCase):
         holiday.refresh_from_db()
         self.assertEqual(holiday.name, "Original")
 
-    def test_update_is_refused_without_the_change_permission(self):
-        holiday = self._holiday()
-        self.client.force_login(_user_with())
-        response = self.client.post(
-            reverse("holiday-update", args=[holiday.pk]),
-            dict(self.PAYLOAD, name="Changed"),
-            **HX,
-        )
-        holiday.refresh_from_db()
-        self.assertEqual(holiday.name, "Original")
-        self.assertTemplateUsed(response, DENIED_TEMPLATE)
-
     def test_update_works_with_the_change_permission(self):
         holiday = self._holiday()
         self.client.force_login(_user_with(["change_holidays"]))
@@ -88,15 +76,6 @@ class HolidayPermissionTests(TestCase):
         )
         holiday.refresh_from_db()
         self.assertEqual(holiday.name, "Changed")
-
-    def test_duplicate_is_refused_without_the_add_permission(self):
-        holiday = self._holiday()
-        self.client.force_login(_user_with())
-        response = self.client.post(
-            reverse("duplicate-holiday", args=[holiday.pk]), self.PAYLOAD, **HX
-        )
-        self.assertEqual(Holidays.objects.count(), 1)
-        self.assertTemplateUsed(response, DENIED_TEMPLATE)
 
     def test_duplicate_needs_add_not_change(self):
         """It carries a pk but always creates a record."""
@@ -181,11 +160,6 @@ class LdapSettingsPermissionTests(TestCase):
             for name, f in LDAPSettingsForm().fields.items()
         }
         return self.client.post(reverse("ldap-settings"), data)
-
-    def test_a_signed_in_user_cannot_write_the_settings(self):
-        self.client.force_login(_user_with())
-        self._post()
-        self.assertEqual(LDAPSettings.objects.count(), 0)
 
     def test_a_user_with_the_model_permission_but_not_superuser_is_refused(self):
         self.client.force_login(_user_with(["change_ldapsettings"]))

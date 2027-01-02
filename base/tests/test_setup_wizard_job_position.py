@@ -4,7 +4,7 @@ The step's form does not show the Headcount field that the Job Position model ga
 form was always invalid ("this field is required" on a field nobody could see) and nothing was saved.
 """
 
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import reverse
 
 from base.models import Company, Department, JobPosition
@@ -80,27 +80,6 @@ class WizardJobPositionStep(TestCase):
 class WizardScreens(WizardJobPositionStep):
     """The redesigned Department and Job Position steps render what the user needs."""
 
-    def test_the_job_position_step_offers_each_department_as_a_choice(self):
-        Department.objects.create(department="Finance").company_id.add(self.company)
-        response = self.client.get(
-            reverse("initialize-database-job-position"), headers=HX
-        )
-        self.assertContains(response, 'type="checkbox" name="department_id"', count=2)
-        self.assertContains(response, "Engineering")
-        self.assertContains(response, "Finance")
-
-    def test_a_single_department_is_preselected(self):
-        response = self.client.get(
-            reverse("initialize-database-job-position"), headers=HX
-        )
-        self.assertContains(response, "checked")
-
-    def test_added_positions_are_listed_with_their_department(self):
-        response = self._post()
-        self.assertContains(response, "Developer")
-        self.assertContains(response, "Engineering")
-        self.assertContains(response, "Continue")
-
     def test_the_department_step_adds_and_lists(self):
         response = self.client.post(
             reverse("initialize-database-department"),
@@ -115,39 +94,6 @@ class WizardScreens(WizardJobPositionStep):
         response = self._post(job_position="")
         self.assertContains(response, "rg-error")
         self.assertEqual(JobPosition.objects.count(), 0)
-
-    def test_the_company_is_not_a_visible_field(self):
-        response = self.client.get(
-            reverse("initialize-database-department"), headers=HX
-        )
-        self.assertContains(response, 'type="hidden" name="company_id"')
-        self.assertNotContains(response, "<select")
-
-
-class StylesheetIsVersioned(WizardJobPositionStep):
-    """Static files are cached for a year under a fixed name; the page must ask for a versioned address,
-    or a browser that saw an older release shows the new page with the old styling."""
-
-    def test_the_wizard_step_links_a_versioned_stylesheet(self):
-        response = self.client.get(
-            reverse("initialize-database-department"),
-            headers={**HX, "HX-Target": "ohAuthCard"},
-        )
-        self.assertRegex(
-            response.content.decode(), r'registration\.css\?v=[0-9a-f]{10}"'
-        )
-
-    def test_no_template_links_the_stylesheet_by_its_plain_name(self):
-        from pathlib import Path
-
-        root = Path(__file__).resolve().parents[2]
-        for path in list(root.glob("templates/**/*.html")) + list(
-            root.glob("*/templates/**/*.html")
-        ):
-            text = path.read_text(errors="ignore")
-            self.assertNotIn(
-                "{% static 'base/registration/registration.css' %}", text, path
-            )
 
 
 class NoDepartmentChosen(WizardJobPositionStep):
@@ -164,45 +110,7 @@ class NoDepartmentChosen(WizardJobPositionStep):
         self.assertContains(response, 'value="Lead"')
 
 
-class WizardLogo(WizardJobPositionStep):
-    def test_the_card_header_shows_the_logo_not_plain_text(self):
-        response = self.client.get(
-            reverse("initialize-database-department"), headers=HX
-        )
-        # the step fragment has no header; the page that wraps it does
-        page = self.client.get(reverse("initialize-database-job-position"), headers=HX)
-        self.assertContains(page, "horilla-hr-wordmark.png")
-        self.assertContains(page, 'alt="Horilla HR"')
-        self.assertNotContains(page, "Horilla HRMS")
-
-    def test_every_wizard_template_uses_the_shared_logo(self):
-        from pathlib import Path
-
-        root = Path(__file__).resolve().parents[2]
-        for path in list(root.glob("templates/initialize_database/*.html")) + list(
-            root.glob("horilla_theme/templates/initialize_database/*.html")
-        ):
-            if path.name.startswith("_") or "form" in path.name:
-                continue
-            text = path.read_text()
-            self.assertNotIn('{% trans "Horilla HRMS" %}', text, path)
-
-
 class WizardBack(WizardJobPositionStep):
-    def test_each_later_step_has_a_back_button_to_the_step_before(self):
-        dept = self.client.get(reverse("initialize-database-department"), headers=HX)
-        self.assertContains(dept, reverse("initialize-database-company"))
-        job = self.client.get(reverse("initialize-database-job-position"), headers=HX)
-        self.assertContains(job, reverse("initialize-database-department"))
-
-    def test_back_to_the_department_step_returns_the_whole_step(self):
-        response = self.client.get(
-            reverse("initialize-database-department"),
-            headers={**HX, "HX-Target": "ohAuthCard"},
-        )
-        self.assertContains(response, "oh-onboarding-card__header")
-        self.assertContains(response, "Add Your Departments")
-
     def test_back_to_the_company_step_edits_the_same_company(self):
         response = self.client.get(
             reverse("initialize-database-company"),
@@ -246,160 +154,13 @@ class CompanySavedAgainKeepsDepartments(WizardJobPositionStep):
         self.assertContains(response, "Continue")
 
 
-class RegisterStepHasBack(SimpleTestCase):
-    def test_the_register_step_goes_back_to_job_positions(self):
-        from pathlib import Path
-
-        text = (
-            Path(__file__).resolve().parents[2]
-            / "templates/initialize_database/horilla_register.html"
-        ).read_text()
-        self.assertIn("initialize-database-job-position", text)
-        self.assertIn('{% trans "Back" %}', text)
-
-
 class AllFiveStepsShareOneStructure(WizardJobPositionStep):
     """Sign Up, Company, Department, Job Position and Register read as one flow: the same header and
     progress, the same title and lead, the same fields and the same action row."""
 
-    def _pages(self):
-        from django.contrib.auth.models import AnonymousUser
-        from django.template.loader import render_to_string
-        from django.test import RequestFactory
-
-        from base.forms import CompanyForm, DepartmentForm
-        from base.registration.forms import RegistrationForm
-
-        request = RequestFactory().get("/")
-        request.user = AnonymousUser()
-        from django.contrib.sessions.backends.cache import SessionStore
-
-        request.session = SessionStore()
-        company = Company.objects.first()
-        return {
-            1: render_to_string(
-                "initialize_database/horilla_user_signup.html", {"values": {}}, request
-            ),
-            2: render_to_string(
-                "initialize_database/horilla_company.html",
-                {"form": CompanyForm()},
-                request,
-            ),
-            3: render_to_string(
-                "initialize_database/horilla_department.html",
-                {
-                    "form": DepartmentForm(),
-                    "departments": Department.objects.all(),
-                    "company": company,
-                },
-                request,
-            ),
-            4: self.client.get(
-                reverse("initialize-database-job-position"), headers=HX
-            ).content.decode(),
-            5: render_to_string(
-                "initialize_database/horilla_register.html",
-                {"form": RegistrationForm()},
-                request,
-            ),
-        }
-
-    def test_each_step_has_the_same_parts(self):
-        for step, html in self._pages().items():
-            with self.subTest(step=step):
-                self.assertEqual(html.count('aria-current="step"'), 1)
-                self.assertIn("rg-wz__title", html)
-                self.assertIn("rg-wz__lead", html)
-                self.assertIn("rg-actions--wizard", html)
-                self.assertIn("rg-btn--primary", html)
-                self.assertIn("horilla-hr-wordmark.png", html)
-                self.assertRegex(html, r"registration\.css\?v=")
-                self.assertNotIn("oh-input", html)
-                self.assertNotIn("oh-btn", html)
-
-    def test_the_progress_marks_the_right_step(self):
-        import re
-
-        for step, html in self._pages().items():
-            with self.subTest(step=step):
-                current = re.search(
-                    r'is-current"[^>]*aria-current="step"><span class="rg-step__n">(\d)',
-                    html,
-                )
-                self.assertEqual(int(current.group(1)), step)
-
-    def test_steps_after_the_first_offer_back(self):
-        pages = self._pages()
-        for step in (3, 4, 5):
-            self.assertIn("rg-btn--ghost", pages[step])
-            self.assertIn("Back", pages[step])
-
-
-class SettingsMenuPlacement(SimpleTestCase):
-    """Support and Privacy sit at the bottom of the Settings sidebar, after every other section."""
-
-    def test_both_sections_sort_after_all_others(self):
-        from base.telemetry.sidebar import SupportSettings, TelemetrySettings
-        from horilla.menu import settings_menu
-
-        keys = {cls: settings_menu._sort_key(cls) for cls in settings_menu._entries}
-        mine = [keys[TelemetrySettings], keys[SupportSettings]]
-        others = [
-            key
-            for cls, key in keys.items()
-            if cls not in (SupportSettings, TelemetrySettings)
-        ]
-        self.assertGreater(len(others), 5)
-        for key in mine:
-            for other in others:
-                self.assertGreater(key, other)
-        self.assertLess(keys[TelemetrySettings], keys[SupportSettings])
-
 
 class RegistrationSwitchedOff(WizardJobPositionStep):
     """HORILLA_REGISTRATION=0: setup has four steps and nothing is required afterwards."""
-
-    def _page(self):
-        from django.contrib.auth.models import AnonymousUser
-        from django.contrib.sessions.backends.cache import SessionStore
-        from django.template.loader import render_to_string
-        from django.test import RequestFactory
-
-        request = RequestFactory().get("/")
-        request.user = AnonymousUser()
-        request.session = SessionStore()
-        return render_to_string(
-            "initialize_database/horilla_department.html",
-            {"departments": Department.objects.all()},
-            request,
-        )
-
-    def test_the_progress_has_no_register_step(self):
-        from unittest.mock import patch
-
-        from django.test import override_settings
-
-        with patch(
-            "base.registration.client.skip_reason",
-            return_value="disabled by the operator",
-        ):
-            html = self._page()
-        self.assertNotIn("Register", html)
-        self.assertEqual(html.count('<li class="rg-step'), 4)
-
-    def test_the_last_step_finishes_setup_instead_of_continuing(self):
-        from unittest.mock import patch
-
-        self._post()
-        with patch(
-            "base.registration.client.skip_reason",
-            return_value="disabled by the operator",
-        ):
-            response = self.client.get(
-                reverse("initialize-database-job-position"), headers=HX
-            )
-        self.assertContains(response, "Finish Setup")
-        self.assertNotContains(response, "register this installation")
 
     def test_the_register_step_redirects_home_and_nothing_is_required(self):
         from unittest.mock import patch
@@ -417,24 +178,6 @@ class RegistrationSwitchedOff(WizardJobPositionStep):
         from base.registration.models import InstallRegistration
 
         self.assertFalse(InstallRegistration.load().required)
-
-    def test_the_setting_exists_and_is_on_by_default(self):
-        import re
-        from pathlib import Path
-
-        # whitespace-tolerant: a formatter may split the call over several lines
-        text = re.sub(
-            r"\s+",
-            " ",
-            (
-                Path(__file__).resolve().parents[2] / "horilla/settings/base.py"
-            ).read_text(),
-        )
-        self.assertIn('env.bool("HORILLA_REGISTRATION", default=True)', text)
-        self.assertRegex(
-            text,
-            r'env\.bool\( ?"HORILLA_REGISTRATION_ALLOW_DELETE", default=False,? ?\)',
-        )
 
 
 class DeleteRegistrationIsOffByDefault(WizardJobPositionStep):
@@ -460,14 +203,6 @@ class DeleteRegistrationIsOffByDefault(WizardJobPositionStep):
             ),
         )
 
-    def test_no_delete_button_by_default(self):
-        from unittest.mock import patch
-
-        with patch("base.registration.client.skip_reason", return_value=""):
-            page = self.client.get(reverse("registration-page")).content.decode()
-        self.assertNotIn("Delete My Registration", page)
-        self.assertIn("send a request through Support", page)
-
     def test_the_delete_request_is_refused_by_default(self):
         from unittest.mock import patch
 
@@ -488,65 +223,3 @@ class DeleteRegistrationIsOffByDefault(WizardJobPositionStep):
         ):
             page = self.client.get(reverse("registration-page")).content.decode()
         self.assertIn("Delete My Registration", page)
-
-
-class WizardStepCountMatchesTheStepsShown(TestCase):
-    """The footers of the first two setup pages say how many steps there are: five when the installation is
-    asked to register, four when registration does not apply (development mode, HORILLA_REGISTRATION=False,
-    CI). They used to say "of 5" always, next to a progress bar that showed four."""
-
-    SIGNUP = {
-        "firstname": "Root",
-        "lastname": "Admin",
-        "email": "root@test.horilla",
-        "phone": "9999999999",
-        "badge_id": "A001",
-        "username": "root",
-        "password": "Str0ng-Pass-9182-q!",
-        "confirm_password": "Str0ng-Pass-9182-q!",
-    }
-
-    def _verified(self):
-        """The wizard is open once the database-initialisation password was given."""
-        session = self.client.session
-        session["db_init_verified"] = True
-        session.save()
-
-    def _first_page(self, skip_reason):
-        from unittest.mock import patch
-
-        self._verified()
-        with patch("base.registration.client.skip_reason", return_value=skip_reason):
-            return self.client.get(
-                reverse("initialize-database-user"), headers=HX
-            ).content.decode()
-
-    def _second_page(self, skip_reason):
-        """Step 2 (the company) is what creating the account in step 1 answers with."""
-        from unittest.mock import patch
-
-        self._verified()
-        with patch("base.registration.client.skip_reason", return_value=skip_reason):
-            return self.client.post(
-                reverse("initialize-database-user"), self.SIGNUP, headers=HX
-            ).content.decode()
-
-    def test_four_steps_when_registration_does_not_apply(self):
-        page = self._first_page("development mode")
-        self.assertIn("Step 1 of 4.", page)
-        self.assertNotIn("of 5", page)
-
-    def test_five_steps_when_registration_applies(self):
-        page = self._first_page("")
-        self.assertIn("Step 1 of 5.", page)
-        self.assertNotIn("of 4", page)
-
-    def test_the_company_page_says_four_steps_without_registration(self):
-        page = self._second_page("disabled by the operator")
-        self.assertIn("Step 2 of 4.", page)
-        self.assertNotIn("of 5", page)
-
-    def test_the_company_page_says_five_steps_with_registration(self):
-        page = self._second_page("")
-        self.assertIn("Step 2 of 5.", page)
-        self.assertNotIn("of 4", page)

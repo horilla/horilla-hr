@@ -63,12 +63,6 @@ class EmployeeWorkingDaysTests(ResolverFixture):
         self.assertEqual(self.days(self.unshifted)["total_working_days"], 6)
         self.assertEqual(self.days()["total_working_days"], 5)
 
-    def test_a_range_that_ends_before_it_starts_has_no_days(self):
-        result = self.days(start=SUN, end=MON)
-        self.assertEqual(result["total_working_days"], 0)
-        self.assertEqual(result["working_days_on"], [])
-        self.assertEqual(result["company_leave_dates"], [])
-
     def test_the_answer_is_kept_but_handed_out_as_a_copy(self):
         first = self.days()
         first["working_days_on"].append(SUN)

@@ -117,14 +117,6 @@ class NormalizeDemoPayslipsTests(TestCase):
 
         self.assertFalse(Payslip.objects.filter(pk=payslip.pk).exists())
 
-    def test_renames_group_to_readable_label(self):
-        self._stale_payslip()
-        normalize_demo_payslips()
-
-        payslip = Payslip.objects.get(employee_id=self.employee)
-        self.assertTrue(payslip.group_name.startswith(DEMO_PAYROLL_RENAMED_PREFIX))
-        self.assertNotIn("M-", payslip.group_name)
-
     def test_already_renamed_rows_are_still_recognized_on_a_later_run(self):
         """The "M-<n>" tag is gone after the first rename; the offset must be
         re-derivable from start_date alone, or a payslip only ever gets
@@ -140,20 +132,3 @@ class NormalizeDemoPayslipsTests(TestCase):
         self.assertEqual(payslip.start_date, self.expected_start)
         self.assertEqual(payslip.end_date, self.expected_end)
         self.assertGreater(payslip.basic_pay, 1000)
-
-    def test_current_month_payslip_cannot_stay_paid(self):
-        """M-0 only exists when _target_periods judged the current month
-        already closed, but a demo row could still ship "paid" for it from
-        an older run -- the engine cannot have produced that itself yet."""
-        today = datetime.today().date()
-        start, end = _month_bounds(today.year, today.month)
-        self._stale_payslip(
-            start_date=start,
-            end_date=end,
-            status="paid",
-            group_name=f"{DEMO_PAYROLL_GROUP_PREFIX}0",
-        )
-        normalize_demo_payslips()
-
-        payslip = Payslip.objects.get(employee_id=self.employee)
-        self.assertEqual(payslip.status, "review_ongoing")

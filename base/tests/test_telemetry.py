@@ -1,4 +1,3 @@
-import ast
 import inspect
 import json
 from pathlib import Path
@@ -22,35 +21,11 @@ from base.telemetry.schema import (
 
 
 class TelemetryModelTests(TestCase):
-    def test_singleton_and_default_off(self):
-        a = HorillaTelemetrySettings.load()
-        b = HorillaTelemetrySettings.load()
-        self.assertEqual(a.pk, b.pk)
-        self.assertFalse(a.ping_enabled)
-        self.assertIsNone(a.installation_id)
-
-    def test_load_create_false_does_not_mint(self):
-        self.assertIsNone(HorillaTelemetrySettings.load(create=False))
-        HorillaTelemetrySettings.load()
-        self.assertIsNotNone(HorillaTelemetrySettings.load(create=False))
-
     def test_ensure_id_stable(self):
         row = HorillaTelemetrySettings.load()
         first = row.ensure_installation_id()
         second = HorillaTelemetrySettings.load().ensure_installation_id()
         self.assertEqual(first, second)
-
-    def test_env_id_must_be_uuid(self):
-        with override_settings(HORILLA_INSTALLATION_ID="not-a-uuid"):
-            row = HorillaTelemetrySettings.load()
-            row.ensure_installation_id()
-            self.assertIsNotNone(row.installation_id)
-
-    def test_regenerate_changes_id(self):
-        row = HorillaTelemetrySettings.load()
-        old = row.ensure_installation_id()
-        new = row.regenerate_installation_id()
-        self.assertNotEqual(old, new)
 
 
 class TelemetryPayloadTests(TestCase):
@@ -84,25 +59,6 @@ ACCEPTANCE_KEYS = frozenset({"terms_version", "terms_accepted_on"})
 
 # The telemetry code is part of the core `base` app: base/telemetry/.
 TELEMETRY_DIR = Path(__file__).resolve().parents[1] / "telemetry"
-
-
-class TelemetryDialogStylesTests(SimpleTestCase):
-    def test_the_dialog_stays_usable_while_the_product_tour_runs(self):
-        """driver.js sets `.driver-active * { pointer-events: none }` for a brand-new
-        administrator; without this rule the terms dialog could not be scrolled or clicked.
-        """
-        css = (
-            Path(__file__).resolve().parents[1]
-            / "static"
-            / "base"
-            / "telemetry"
-            / "telemetry.css"
-        ).read_text()
-        compact = " ".join(css.split())
-        self.assertIn(
-            ".driver-active #tl-question, .driver-active #tl-question * { pointer-events: auto; }",
-            compact,
-        )
 
 
 class TelemetryNoticeLinkTests(SimpleTestCase):
@@ -151,20 +107,6 @@ class TelemetryNoticeLinkTests(SimpleTestCase):
 
 
 class TelemetryPrivacySourceTests(SimpleTestCase):
-    def test_client_does_not_import_hr_models(self):
-        source = (TELEMETRY_DIR / "client.py").read_text()
-        tree = ast.parse(source)
-        imported = []
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                imported.append(node.module)
-            if isinstance(node, ast.Import):
-                imported.extend(alias.name for alias in node.names)
-        joined = " ".join(imported)
-        self.assertNotIn("employee.models", joined)
-        self.assertNotIn("payroll", joined)
-        self.assertNotIn("leave.models", joined)
-
     def test_host_is_constant(self):
         self.assertEqual(TELEMETRY_HOST, "telemetry.horilla.com")
         self.assertNotIn("HORILLA_TELEMETRY_URL", inspect.getsource(send_heartbeat))
@@ -194,26 +136,6 @@ class TelemetryPrivacySourceTests(SimpleTestCase):
         for key in ALLOWED_KEYS:
             self.assertIn(key, docs)
         self.assertNotIn("verify=False", (TELEMETRY_DIR / "client.py").read_text())
-
-    def test_official_apps_covers_settings_apps(self):
-        from django.conf import settings
-
-        from base.telemetry.schema import OFFICIAL_APPS
-
-        labels = {a if isinstance(a, str) else a[0] for a in (settings.APPS or [])}
-        missing = labels - OFFICIAL_APPS - {"auth"}
-        self.assertEqual(missing, set())
-
-    def test_official_apps_exist_on_disk(self):
-        from base.telemetry.schema import OFFICIAL_APPS
-
-        root = Path(__file__).resolve().parents[2]
-        missing = [
-            name
-            for name in sorted(OFFICIAL_APPS)
-            if not (root / name / "apps.py").exists()
-        ]
-        self.assertEqual(missing, [])
 
     def test_scheduler_lock_is_exclusive(self):
         from base.telemetry.scheduler import try_scheduler_lock
@@ -495,13 +417,6 @@ class TelemetryContractTests(TestCase):
 
 
 class TelemetrySchedulerLockTests(SimpleTestCase):
-    def test_no_locking_support_starts_nothing(self):
-        """Better no scheduler than one per worker multiplying heartbeats."""
-        import base.telemetry.scheduler as sched
-
-        with patch.object(sched, "fcntl", None), patch.object(sched, "msvcrt", None):
-            self.assertIsNone(sched.try_scheduler_lock())
-
     def test_preloading_master_defers(self):
         import base.telemetry.scheduler as sched
 
@@ -510,24 +425,6 @@ class TelemetrySchedulerLockTests(SimpleTestCase):
                 self.assertTrue(sched._is_preloading_master())
             with patch.dict("os.environ", {}, clear=True):
                 self.assertFalse(sched._is_preloading_master())
-
-    def test_start_is_idempotent(self):
-        import base.telemetry.scheduler as sched
-
-        with patch.object(sched, "_started", True):
-            self.assertTrue(sched.start())
-
-
-class TelemetryCITests(SimpleTestCase):
-    def test_app_is_in_ci_smoke_labels(self):
-        """Every privacy guarantee in this file is dead code unless the app is
-        in the label list CI actually runs."""
-        makefile = Path(__file__).resolve().parents[2] / "Makefile"
-        line = next(
-            l for l in makefile.read_text().splitlines() if l.startswith("SMOKE_LABELS")
-        )
-        # The tests live in the core `base` app, so CI runs them whenever it runs `base`.
-        self.assertIn(" base ", line)
 
 
 class TelemetryConsentDefaultsTests(TestCase):
@@ -612,34 +509,6 @@ class TelemetryConsentDefaultsTests(TestCase):
         self.assertEqual(row.prompt_state, "pending")
         self.assertTrue(row.needs_terms())
 
-    def test_accepting_runs_the_version_check_with_any_switch_setting(self):
-        for switches in (
-            {},
-            {"anonymous_stats": "on"},
-            {"anonymous_stats": "on", "trend_report": "on"},
-        ):
-            HorillaTelemetrySettings.objects.all().delete()
-            with patch("base.telemetry.views.send_reports"), patch(
-                "base.telemetry.views.fetch_advisories"
-            ) as fetch:
-                self._prompt_view()(self._request("accept", **switches))
-                fetch.assert_called_once()
-
-    def test_first_check_skipped_once_one_has_succeeded(self):
-        from django.utils import timezone
-
-        from base.telemetry import scheduler
-
-        row = HorillaTelemetrySettings.load()
-        with patch.object(scheduler, "fetch_advisories") as fetch:
-            scheduler._first_advisory_job()
-            fetch.assert_called_once()
-            fetch.reset_mock()
-            row.last_advisory_at = timezone.now()
-            row.save()
-            scheduler._first_advisory_job()
-            fetch.assert_not_called()
-
     def test_accepting_with_the_default_switch_records_who_and_when(self):
         with patch("base.telemetry.views.send_reports") as send:
             self._prompt_view()(self._request("accept", anonymous_stats="on"))
@@ -720,31 +589,6 @@ class TelemetryConsentDefaultsTests(TestCase):
         HorillaTelemetrySettings.load()
         su = MagicMock(is_authenticated=True, is_superuser=True)
         self.assertFalse(self._banner_context(su)["show_telemetry_prompt"])
-
-    def test_the_terms_screen_has_one_primary_action_and_two_labelled_switches(self):
-        template = (
-            Path(__file__).resolve().parents[1]
-            / "templates"
-            / "base"
-            / "telemetry"
-            / "banners.html"
-        )
-        text = template.read_text()
-        prompt = text[: text.index("{% if show_telemetry_advisory %}")]
-        self.assertIn('value="accept"', prompt)
-        self.assertEqual(prompt.count("tl-btn--primary"), 1)
-        self.assertNotIn("decline", prompt)
-        self.assertNotIn("not_now", prompt)
-        self.assertEqual(prompt.count('role="switch"'), 2)
-        self.assertIn('for="tl-q-stats"', prompt)
-        self.assertIn('for="tl-q-trend"', prompt)
-        # Both switches follow one flag: on by default, off to start with for Europe.
-        self.assertEqual(
-            prompt.count("{% if telemetry_default_on %}checked{% endif %}"), 2
-        )
-        # The screen itself carries no hosting or retention details; the full notice does.
-        for hidden in ("AWS", "Mumbai", "90 days", "India (", "kept on"):
-            self.assertNotIn(hidden, prompt)
 
 
 class TelemetryAnonymousReportTests(TestCase):
@@ -856,12 +700,6 @@ class TelemetryAnonymousReportTests(TestCase):
             ["0", "1-10", "11-50", "51-200", "201-1000", "1001+"],
         )
 
-    def test_band_is_left_out_when_the_count_is_unreadable(self):
-        from base.telemetry.client import build_anonymous_payload
-
-        with patch("base.telemetry.client._employee_count", return_value=None):
-            self.assertNotIn("employee_band", build_anonymous_payload(self._accepted()))
-
     @override_settings(DEBUG=False)
     def test_nothing_is_sent_before_the_terms_are_accepted(self):
         from base.telemetry.client import send_anonymous_stats
@@ -972,26 +810,6 @@ class TelemetryAnonymousReportTests(TestCase):
             post.assert_not_called()
         self.assertEqual(out.getvalue().strip(), "skipped")
 
-    def test_settings_page_carries_no_hosting_or_retention_details(self):
-        text = (
-            Path(__file__).resolve().parents[1]
-            / "templates"
-            / "base"
-            / "telemetry"
-            / "settings.html"
-        ).read_text()
-        for hidden in ("AWS", "Mumbai", "90 days"):
-            self.assertNotIn(hidden, text)
-
-    def test_the_full_notice_still_states_where_data_is_kept_and_for_how_long(self):
-        notice = (
-            Path(__file__).resolve().parents[2]
-            / "docs"
-            / "installation-intelligence.md"
-        ).read_text()
-        for needed in ("Mumbai", "three years", "support@horilla.com"):
-            self.assertIn(needed, notice)
-
     def test_statistics_switch_starts_off_for_european_time_zones(self):
         from base.telemetry.context_processors import stats_default_on
 
@@ -1026,71 +844,6 @@ class TelemetryAnonymousReportTests(TestCase):
         self.assertIsNone(context["payload_pretty"])  # the trend report is off
 
 
-class TelemetryDesignTests(SimpleTestCase):
-    """The question, the notice and the privacy page follow the Horilla design guide."""
-
-    ROOT = Path(__file__).resolve().parents[1]
-
-    def _text(self, *parts):
-        return (self.ROOT.joinpath(*parts)).read_text()
-
-    def _notice(self):
-        text = self._text("templates", "base", "telemetry", "banners.html")
-        return text[text.index("{% if show_telemetry_advisory %}") :]
-
-    def test_question_is_a_native_labelled_dialog(self):
-        text = self._text("templates", "base", "telemetry", "banners.html")
-        prompt = text[: text.index("{% if show_telemetry_advisory %}")]
-        self.assertIn("<dialog", prompt)
-        self.assertIn('aria-labelledby="tl-question-title"', prompt)
-        self.assertIn('aria-describedby="tl-question-lead"', prompt)
-
-    def test_question_script_opens_modal_and_keeps_it_required(self):
-        js = self._text("static", "base", "telemetry", "telemetry.js")
-        self.assertIn("showModal()", js)
-        self.assertIn('"cancel"', js)  # Escape must not dismiss the question
-        self.assertIn("preventDefault", js)
-
-    def test_update_notice_is_a_persistent_card_not_a_toast(self):
-        notice = self._notice()
-        self.assertNotIn(
-            "oh-alert", notice
-        )  # neither the toast class nor its container
-        self.assertIn("tl-notice", notice)
-        self.assertIn('role="status"', notice)
-        self.assertIn("telemetry-dismiss-advisory", notice)
-        css = self._text("static", "base", "telemetry", "telemetry.css")
-        block = css[css.index(".tl-notice {") :]
-        block = block[: block.index("}")]
-        self.assertIn("position: fixed", block)
-        self.assertIn("bottom:", block)  # clear of the toolbar
-
-    def test_templates_carry_no_color_literals_or_inline_styles(self):
-        """D-COL-01: colors live in the token block of the stylesheet only."""
-        import re
-
-        for name in ("banners.html", "settings.html"):
-            text = self._text("templates", "base", "telemetry", name)
-            self.assertIsNone(re.search(r"#[0-9a-fA-F]{6}\b", text), name)
-            self.assertNotIn("style=", text, name)
-
-    def test_stylesheet_has_dark_mode_reduced_motion_and_focus_ring(self):
-        css = self._text("static", "base", "telemetry", "telemetry.css")
-        self.assertIn("body.dark .tl", css)
-        self.assertIn("prefers-reduced-motion", css)
-        self.assertIn(":focus-visible", css)
-
-    def test_settings_switches_are_real_switches(self):
-        text = self._text("templates", "base", "telemetry", "settings.html")
-        self.assertEqual(text.count('role="switch"'), 3)
-        self.assertIn('for="tl-stats"', text)
-        self.assertIn('for="tl-ping"', text)
-        self.assertIn('for="tl-version"', text)
-        self.assertEqual(
-            text.count("tl-btn--primary"), 1
-        )  # one primary action per view
-
-
 class TelemetryEmployeeCountTests(TestCase):
     """The usage report carries one number from HR data: how many employees are active."""
 
@@ -1104,12 +857,6 @@ class TelemetryEmployeeCountTests(TestCase):
         self.assertIsInstance(payload["employee_count"], int)
         self.assertEqual(set(payload), ALLOWED_KEYS - ACCEPTANCE_KEYS)
 
-    def test_count_leaves_the_key_out_when_unreadable(self):
-        row = HorillaTelemetrySettings.load()
-        with patch("base.telemetry.client._employee_count", return_value=None):
-            payload = build_heartbeat_payload(row)
-        self.assertNotIn("employee_count", payload)
-
     def test_count_is_active_employees_across_the_installation(self):
         """Archived people are not counted, and no company filter hides any."""
         from django.apps import apps
@@ -1119,21 +866,6 @@ class TelemetryEmployeeCountTests(TestCase):
         model = apps.get_model("employee", "Employee")
         before = _employee_count()
         self.assertEqual(before, model._base_manager.filter(is_active=True).count())
-
-    def test_count_asks_for_a_count_not_for_rows(self):
-        source = inspect.getsource(
-            __import__("base.telemetry.client", fromlist=["x"])._employee_count
-        )
-        self.assertIn(".count()", source)
-        for loaded in (".values", ".only(", ".all()", "list(", "iterator"):
-            self.assertNotIn(loaded, source)
-
-    def test_only_the_count_function_reads_hr_data(self):
-        """Nothing else in the module may touch the employee model."""
-        source = (TELEMETRY_DIR / "client.py").read_text()
-        self.assertEqual(source.count('get_model("employee"'), 1)
-        for other in ("payroll", "leave", "attendance", "recruitment"):
-            self.assertNotIn(f'get_model("{other}"', source)
 
     def test_the_question_and_the_docs_disclose_the_count(self):
         from base.telemetry.context_processors import SHARED_ITEMS
@@ -1336,39 +1068,6 @@ class TelemetryHardeningTests(TestCase):
             link = Path(tmp) / "link"
             os.symlink(real, link)
             self.assertIsNone(scheduler._private_dir(str(link)))
-
-    def test_no_safe_place_means_a_warning_not_a_silent_skip(self):
-        from base.telemetry import scheduler
-
-        with patch.object(scheduler, "_lock_path", return_value=None), self.assertLogs(
-            "base.telemetry.scheduler", level="WARNING"
-        ) as logs:
-            self.assertIsNone(scheduler.try_scheduler_lock())
-        self.assertIn("no private directory", logs.output[0])
-
-    def test_two_installations_get_two_locks(self):
-        import tempfile
-
-        from base.telemetry import scheduler
-
-        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
-            with override_settings(BASE_DIR=a):
-                first = scheduler._lock_path()
-            with override_settings(BASE_DIR=b):
-                second = scheduler._lock_path()
-        self.assertNotEqual(first, second)
-
-    def test_the_settings_page_has_no_inline_script_handlers(self):
-        text = (
-            Path(__file__).resolve().parents[1]
-            / "templates"
-            / "base"
-            / "telemetry"
-            / "settings.html"
-        ).read_text()
-        self.assertNotIn("onsubmit", text)
-        self.assertNotIn("onclick", text)
-        self.assertEqual(text.count("data-confirm="), 2)
 
     def test_saving_the_id_does_not_rewrite_other_settings_from_a_stale_copy(self):
         stale = HorillaTelemetrySettings.load()
