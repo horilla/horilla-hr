@@ -17,6 +17,7 @@ from django.utils import timezone
 from django.utils.html import format_html, format_html_join
 from django.utils.translation import gettext_lazy as _
 
+from accessibility.module_access import MODULE_PERMISSIONS
 from base.horilla_company_manager import (
     AttachmentManager,
     CompanyRowsManager,
@@ -124,6 +125,7 @@ class Company(HorillaModel):
 
         verbose_name = _("Company")
         verbose_name_plural = _("Companies")
+        permissions = MODULE_PERMISSIONS
         unique_together = ["company", "address"]
         app_label = "base"
 

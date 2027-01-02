@@ -11,6 +11,8 @@ from django.apps import apps
 from django.conf import settings
 from django.contrib.auth.context_processors import PermWrapper
 
+from accessibility.module_access import can_enter
+
 logger = logging.getLogger(__name__)
 
 
@@ -37,6 +39,8 @@ def sidebar(request):
         MENUS = request.MENUS
 
         for app in base_dir_apps:
+            if not can_enter(request.user, app):
+                continue
             if apps.is_installed(app):
                 try:
                     sidebar = importlib.import_module(app + ".sidebar")
