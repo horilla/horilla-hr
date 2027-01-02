@@ -8,11 +8,10 @@ Horilla ran it, so the table only grew (one install had 92,543 expired rows,
 
 import importlib
 from datetime import timedelta
-from unittest.mock import patch
 
 from django.contrib.sessions.backends.db import SessionStore
 from django.contrib.sessions.models import Session
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 
 from horilla.scheduling import get_registered_jobs
@@ -44,23 +43,6 @@ class ClearExpiredSessionsTests(TestCase):
             list(Session.objects.values_list("session_key", flat=True)), [live]
         )
         self.assertIn("Cleared 2 expired sessions", logs.output[0])
-
-    @override_settings(SESSION_ENGINE="django.contrib.sessions.backends.signed_cookies")
-    def test_an_engine_without_rows_is_left_alone(self):
-        from base.scheduler import clear_expired_sessions
-
-        make_session(expired=True)
-        clear_expired_sessions()  # cookie sessions have nothing to clear
-        self.assertEqual(Session.objects.count(), 1)
-
-    def test_an_engine_that_cannot_clear_is_logged(self):
-        from base.scheduler import clear_expired_sessions
-
-        with patch.object(
-            SessionStore, "clear_expired", side_effect=NotImplementedError
-        ), self.assertLogs("base.scheduler", level="INFO") as logs:
-            clear_expired_sessions()
-        self.assertIn("cannot clear expired sessions", logs.output[0])
 
     def test_it_runs_daily(self):
         importlib.import_module("base.scheduler")

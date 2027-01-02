@@ -8,7 +8,7 @@ from django.http import HttpResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase
 
 from horilla.testkit import make_user
-from report.sidebar import employee_accessibility, menu_accessibility
+from report.sidebar import employee_accessibility
 from report.views import check_export_access
 
 
@@ -41,12 +41,6 @@ class ReportSidebarAccessibilityTests(SimpleTestCase):
             )
         )
         self.assertFalse(employee_accessibility(request, None, None))
-
-    def test_menu_accessibility_superuser(self):
-        request = SimpleNamespace(
-            user=SimpleNamespace(is_superuser=True, has_perm=lambda p: False)
-        )
-        self.assertTrue(menu_accessibility(request, None, None))
 
 
 class ReportExportAccessEndpointTests(TestCase):

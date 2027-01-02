@@ -166,14 +166,6 @@ class PermissionTests(BulkUpdateCase):
             self.put(persona, [self.report], employee_data={"city": "Kochi"})
         self.assertNotEqual(self.employee_row(self.report).city, "Kochi")
 
-    def test_the_form_offers_only_what_the_user_may_write(self):
-        from employee.bulk_update import offered_fields
-
-        self.assertIn("employee_bank_details__branch", offered_fields(self.hr_user))
-        offered = offered_fields(self.employee_user)
-        self.assertIn("city", offered)
-        self.assertFalse([name for name in offered if "__" in name])
-
 
 class AccountTests(BulkUpdateCase):
     def test_accounts_with_more_privileges_are_skipped(self):

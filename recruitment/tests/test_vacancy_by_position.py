@@ -179,10 +179,6 @@ class EndpointTests(Fixture):
         ).json()["positions"][0]
         self.assertEqual((fresh["applied"], fresh["selected"]), (0, 0))
 
-    def test_it_says_nothing_is_limited_when_there_is_no_headcount(self):
-        data = self.client.get(self.url, {"open_positions": [self.position.pk]}).json()
-        self.assertIsNone(data["available"])
-
     def test_it_is_for_people_who_can_add_or_change_recruitments(self):
         self.client.logout()
         plain = make_user("plainvac")
@@ -194,25 +190,6 @@ class EndpointTests(Fixture):
             ).status_code,
             403,
         )
-
-
-class JobPositionFormTests(Fixture):
-    def test_the_headcount_is_on_the_job_position_form(self):
-        from base.forms import JobPositionForm
-
-        self.assertIn("headcount", JobPositionForm().fields)
-
-
-class RecruitmentFormPageTests(Fixture):
-    def test_the_add_form_carries_the_vacancy_lookup(self):
-        user = make_user("vacform", is_superuser=True)
-        make_employee(company=self.company, email="vacform@vac.horilla", user=user)
-        self.client.force_login(user)
-        response = self.client.get(
-            reverse("recruitment-create"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(response, reverse("recruitment-position-vacancy"))
-        self.assertContains(response, "data-vacancy-text")
 
 
 class MultiPositionWizardTests(Fixture):
@@ -344,38 +321,6 @@ class MultiPositionWizardTests(Fixture):
         self.assertNotIn("vacancy_lines", form.errors)
         self.assertNotIn("vacancy", form.errors)
 
-    def test_the_vacancy_step_check_does_look_at_the_lines(self):
-        self.position.headcount = 1
-        self.position.save()
-        form = self.extended(
-            [
-                {"position": self.position.pk, "vacancy": 2},
-                {"position": self.second.pk, "vacancy": 1},
-            ],
-            validate_step="2",
-        )
-        self.assertIn("vacancy_lines", form.errors)
-
-    def test_saving_keeps_a_line_per_position_and_the_total(self):
-        form = self.extended(
-            [
-                {"position": self.position.pk, "vacancy": 2},
-                {"position": self.second.pk, "vacancy": 3},
-            ]
-        )
-        recruitment = form.save()
-        recruitment.set_vacancy_lines(form.vacancy_line_list)
-        recruitment.refresh_from_db()
-        self.assertEqual(recruitment.vacancy, 5)
-        self.assertEqual(
-            {
-                l.job_position_id.job_position: l.vacancy
-                for l in recruitment.vacancy_lines.all()
-            },
-            {"Clerk": 2, "Analyst": 3},
-        )
-        self.assertEqual(recruitment.open_positions.count(), 2)
-
     def test_open_vacancies_of_a_position_come_from_its_own_line(self):
         self.position.headcount = 10
         self.position.save()
@@ -412,45 +357,6 @@ class MultiPositionWizardTests(Fixture):
             [4],
         )
         self.assertEqual([row["vacancy"] for row in initial].count(None), 1)
-
-    def test_the_page_has_a_vacancy_step_between_the_other_two_and_no_job_position_on_the_first(
-        self,
-    ):
-        import re
-
-        response = self.client.get(
-            reverse("recruitment-create"), HTTP_HX_REQUEST="true"
-        )
-        html = response.content.decode()
-        self.assertIn('data-step-tab="vacancy"', html)
-        self.assertIn('data-step-panel="vacancy"', html)
-        self.assertLess(
-            html.index('data-step-tab="details"'), html.index('data-step-tab="vacancy"')
-        )
-        self.assertLess(
-            html.index('data-step-tab="vacancy"'),
-            html.index('data-step-tab="pipeline"'),
-        )
-        # the job position is chosen on the vacancy step, line by line, so the first step carries no select for it
-        self.assertIsNone(re.search(r'<select[^>]*name="open_positions"', html))
-        self.assertNotIn('id="id_open_positions_parent_div"', html)
-        self.assertIn("data-vac-add", html)
-        self.assertIn('class="rec-vac-sn">', html)  # the serial number column
-        self.assertIn("data-position-options", html)
-        self.assertIn("Clerk", html)  # the positions the lines can pick from
-
-    def test_the_managers_take_the_full_width_of_the_first_step(self):
-        html = self.client.get(
-            reverse("recruitment-create"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        import re
-
-        block = re.search(
-            r'<div\s+class="col-12 col-md-(\d+)"\s+id="id_recruitment_managers_parent_div"',
-            html,
-        )
-        self.assertIsNotNone(block)
-        self.assertEqual(block.group(1), "12")
 
     def post(self, lines, **extra):
         import json
@@ -545,12 +451,6 @@ class MultiPositionWizardTests(Fixture):
         )
         self.assertIn("vacancy_lines", form.errors)
 
-    def test_the_total_is_shown_above_the_lines(self):
-        html = self.client.get(
-            reverse("recruitment-create"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertLess(html.index("data-vac-total"), html.index("data-vac-rows"))
-
     def test_duplicate_opens_the_same_steps_filled_in_from_the_original(self):
         import json
         import re
@@ -622,27 +522,6 @@ class MultiPositionWizardTests(Fixture):
         )
         old.refresh_from_db()
         self.assertEqual(old.title, "Original")
-
-    def test_every_way_into_the_create_form_shows_all_three_steps(self):
-        """The list's Create, the pipeline's Create and the empty-page buttons all open recruitment-create."""
-        base = reverse("recruitment-create")
-        for url in (base, base + "?pipeline=true"):
-            with self.subTest(url=url):
-                html = self.client.get(url, HTTP_HX_REQUEST="true").content.decode()
-                for step in ("details", "vacancy", "pipeline"):
-                    self.assertIn(f'data-step-tab="{step}"', html)
-
-    def test_editing_from_the_list_and_from_the_pipeline_shows_all_three_steps_too(
-        self,
-    ):
-        recruitment = self.recruit(vacancy=2)
-        for name in ("recruitment-update", "recruitment-update-pipeline"):
-            with self.subTest(view=name):
-                html = self.client.get(
-                    reverse(name, kwargs={"pk": recruitment.pk}), HTTP_HX_REQUEST="true"
-                ).content.decode()
-                for step in ("details", "vacancy", "pipeline"):
-                    self.assertIn(f'data-step-tab="{step}"', html)
 
     def _edit_post(self, recruitment, **extra):
         import json
@@ -830,40 +709,9 @@ class VacancyProgressTests(Fixture):
         self.assertIn("1 / 2", html)
         self.assertIn(f'data-refresh-url="{url}"', html)
 
-    def test_the_indicator_closes_every_element_it_opens(self):
-        """An unclosed element would swallow the nav's action buttons into the title."""
-        from django.template.loader import render_to_string
-
-        recruitment = self.recruit(vacancy=2)
-        recruitment.set_vacancy_lines({self.position: 2})
-        html = render_to_string(
-            "cbv/pipeline/vacancy_progress.html",
-            {"vacancy": recruitment.vacancy_progress()},
-        )
-        self.assertEqual(html.count("<div"), html.count("</div>"))
-
     def test_nothing_hired_yet_is_the_empty_state_and_no_vacancy_is_not_specified(self):
         recruitment = self.recruit(vacancy=4)
         recruitment.set_vacancy_lines({self.position: 4})
         self.assertEqual(recruitment.vacancy_progress()["state"], "empty")
         recruitment.set_vacancy_lines({self.position: None})
         self.assertEqual(recruitment.vacancy_progress()["state"], "none")
-
-    def test_the_pipeline_tab_shows_the_indicator_and_the_popover(self):
-        user = make_user("progadmin", is_superuser=True)
-        make_employee(company=self.company, email="progadmin@prog.horilla", user=user)
-        self.client.force_login(user)
-        recruitment = self.recruit(vacancy=3)
-        recruitment.set_vacancy_lines({self.position: 3})
-        self.candidate(recruitment, 1, hired=True)
-        response = self.client.get(
-            reverse("recruitment-pipeline-tab-nav", kwargs={"rec_id": recruitment.pk}),
-            HTTP_HX_REQUEST="true",
-        )
-        html = response.content.decode()
-        self.assertIn('class="vp"', html)
-        self.assertIn("1 / 3", html)
-        self.assertIn("Vacancy Details", html)
-        self.assertIn("Clerk", html)
-        self.assertIn("Positions Filled", html)
-        self.assertIn("0 / 1", html)

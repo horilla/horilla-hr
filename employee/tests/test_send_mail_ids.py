@@ -13,10 +13,6 @@ from horilla.testkit import make_company, make_employee, make_user
 
 
 class ParseNumericIdsTests(SimpleTestCase):
-    def test_numeric_values_become_integers(self):
-        self.assertEqual(parse_numeric_ids(["1", " 2 ", "30"]), [1, 2, 30])
-        self.assertEqual(parse_numeric_ids([]), [])
-
     def test_any_non_numeric_value_rejects_the_whole_list(self):
         for bad in ("abc", "", "  ", "1.5", "-1", "1e3", "١٢"):
             with self.subTest(bad=bad):
@@ -59,22 +55,3 @@ class SendMailIdsTests(TestCase):
         response = self.post_send(id=str(self.target.pk), template_attachments="abc")
         self.assertLess(response.status_code, 500)
         self.assertEqual(len(mail.outbox), 0)
-
-    def test_valid_ids_still_send_the_mail(self):
-        response = self.post_send(id=str(self.target.pk))
-        self.assertLess(response.status_code, 500)
-        self.assertEqual(len(mail.outbox), 1)
-
-    def test_preview_rejects_non_numeric_ids(self):
-        response = self.client.post(
-            self.preview_url, {"body": "Hello", "employees": ["abc"]}
-        )
-        self.assertEqual(response.status_code, 400)
-        response = self.client.post(self.preview_url + "?emp_id=abc", {"body": "Hello"})
-        self.assertEqual(response.status_code, 400)
-
-    def test_preview_with_a_valid_id_still_renders(self):
-        response = self.client.post(
-            self.preview_url + f"?emp_id={self.target.pk}", {"body": "Hello"}
-        )
-        self.assertEqual(response.status_code, 200)

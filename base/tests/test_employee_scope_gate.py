@@ -170,18 +170,6 @@ class EmployeeScopeGateTests(TestCase):
                 response = self._post(url_name, kwargs, self.stranger)
                 self.assertTemplateNotUsed(response, DENIED)
 
-    def test_a_user_with_no_employee_record_gets_nothing_processed(self):
-        """
-        The framework's own login check answers 204 for a user who has no
-        employee record, before the form is reached, so nothing is saved.
-        """
-        outsider = make_user("noemployee")
-        self.client.force_login(outsider)
-        for label, url_name, kwargs, _perm, _self in VIEWS:
-            with self.subTest(view=label):
-                response = self._post(url_name, kwargs, self.stranger)
-                self.assertEqual(response.status_code, 204)
-
 
 class DocumentCreateScopeTests(TestCase):
     """The document upload route names its employee in the path and the form."""

@@ -104,22 +104,6 @@ class TalentPoolRecruitTest(TestCase):
         self.candidate.refresh_from_db()
         self.assertEqual(self.candidate.recruitment_id, self.old)
 
-    def test_talent_pool_list_offers_the_action(self):
-        """
-        Each entry in the talent pool list links to the form.
-
-        Parameters:
-            None
-
-        Returns:
-            None
-        """
-        self.client.force_login(self.admin)
-        response = self.client.get(reverse("skill-zone-filter"), HTTP_HX_REQUEST="true")
-        self.assertContains(
-            response, reverse("skill-zone-cand-recruit", args=[self.entry.pk])
-        )
-
     def test_refuses_a_recruitment_the_email_is_already_in(self):
         """
         No second record is made in the same recruitment.

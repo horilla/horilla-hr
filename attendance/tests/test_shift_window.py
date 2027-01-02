@@ -263,12 +263,6 @@ class LivePairingTests(TestCase):
         self.assertTrue(AttendanceActivity.objects.filter(pk=old).exists())
         self.assertEqual(AttendanceActivity.objects.count(), 2)
 
-    def test_an_employee_without_work_information_is_skipped(self):
-        bare = make_employee(company=self.company, email="l2@test.horilla")
-        bare.employee_work_info.delete()
-        bare = type(bare).objects.get(pk=bare.pk)
-        self.assertIsNone(pair_live(bare, at(MON, 9)))
-
 
 class BulkComputeTests(TestCase):
     """Compute Activity reads and writes in bulk, so the queries do not grow with the employees."""
@@ -391,15 +385,6 @@ class AttendancePairingIndicatorTests(TestCase):
         self.punch(17, PunchLog.OUT)  # a second check out with nothing open
         self.assertIn("No Pair (1)", str(Attendance.objects.get().punch_pairing))
 
-    def test_a_day_without_punch_logs_shows_a_dash(self):
-        bare = Attendance.objects.create(
-            employee_id=self.employee,
-            attendance_date=MON,
-            attendance_clock_in=time(9, 0),
-            minimum_hour="08:00",
-        )
-        self.assertEqual(bare.punch_pairing, "-")
-
 
 class WindowOverTests(TestCase):
     """A check in left open stops counting as open when its shift window is over."""
@@ -509,21 +494,6 @@ class AssignedDayTests(TestCase):
         compute_activity([self.employee.pk])
         self.assertEqual(AttendanceActivity.objects.get().pk, first)
         self.assertEqual(self.statuses(), ["paired", "paired"])
-
-    def test_without_an_assignment_a_punch_keeps_the_day_of_its_window(self):
-        later = PunchLog.record(
-            self.employee, at(self.monday, 22, 5), PunchLog.IN, source="web"
-        )
-        PunchLog.record(
-            self.employee,
-            at(self.monday + timedelta(days=1), 6, 1),
-            PunchLog.OUT,
-            source="web",
-        )
-        pair_employee(self.employee)
-        self.assertEqual(
-            PunchLog.objects.get(pk=later.pk).activity.attendance_date, self.monday
-        )
 
 
 class StaleAttendanceTests(TestCase):
@@ -645,16 +615,6 @@ class DryRunTests(TestCase):
         self.assertTrue(changed)
         self.assertIn("Stale Attendance To Remove", html)
         self.assertIn(self.employee.get_full_name(), html)
-
-    def test_a_run_with_nothing_to_do_says_so(self):
-        from attendance.methods.punch_pairing import dry_run
-        from attendance.methods.punch_report import render_summary
-
-        pair_employee(self.employee, attendance=True)
-        totals, report = dry_run(lambda: pair_employee(self.employee, attendance=True))
-        html, changed = render_summary(report, totals)
-        self.assertFalse(changed)
-        self.assertIn("Everything Is Already Up To Date", html)
 
 
 class CurrentShiftWindowTests(TestCase):

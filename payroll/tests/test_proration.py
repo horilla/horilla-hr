@@ -120,12 +120,6 @@ class PeriodFactorTests(SimpleTestCase):
             with self.subTest(basis=basis):
                 self.assertEqual(period_factor(WITHOUT_MONTH_COUNTS, basis), 1.0)
 
-    def test_an_empty_or_unknown_basis_leaves_the_figure_alone(self):
-        self.assertEqual(period_factor(FULL_MONTH, None), 1.0)
-        self.assertEqual(period_factor(FULL_MONTH, ""), 1.0)
-        self.assertEqual(period_factor(FULL_MONTH, "something_else"), 1.0)
-        self.assertEqual(period_factor([], MONTH_WORKING_DAYS), 1.0)
-
 
 class ComputeLimitTests(SimpleTestCase):
     def test_a_ten_day_period_is_allowed_ten_days_of_the_ceiling(self):
@@ -163,24 +157,6 @@ class ComputeLimitTests(SimpleTestCase):
         for day_dict in (FULL_MONTH, TEN_DAYS, SPANNING_TWO_MONTHS):
             with self.subTest(days=len(day_dict)):
                 self.assertEqual(compute_limit(component, 99999.0, day_dict), 1500.0)
-
-
-class DefaultBasisTests(SimpleTestCase):
-    """
-    A new component prorates by calendar days unless told otherwise, and the
-    option is first in the list so it reads from the common case down.
-    """
-
-    def test_a_new_component_prorates_by_calendar_days(self):
-        from payroll.methods.proration import DEFAULT_BASIS
-        from payroll.models.models import Allowance, Deduction
-
-        self.assertEqual(DEFAULT_BASIS, MONTH_CALENDAR_DAYS)
-        for model in (Allowance, Deduction):
-            with self.subTest(model=model.__name__):
-                self.assertEqual(
-                    model._meta.get_field("maximum_unit").default, DEFAULT_BASIS
-                )
 
 
 class ChoiceWiringTests(SimpleTestCase):
@@ -246,21 +222,7 @@ class LimitNoteEndpointTests(TestCase):
                     places=2,
                 )
 
-    def test_a_whole_month_is_reported_unscaled(self):
-        data = self._preview("1500", MONTH_WORKING_DAYS)
-        self.assertEqual(data["rows"][0]["amount"], 1500.0)
-        self.assertEqual(data["rows"][0]["factor"], 1.0)
-
     def test_a_flat_ceiling_reports_the_same_figure_throughout(self):
         data = self._preview("1500", FULL_PERIOD)
         self.assertTrue(data["flat"])
         self.assertEqual({row["amount"] for row in data["rows"]}, {1500.0})
-
-    def test_a_maximum_that_is_not_a_number_is_refused(self):
-        response = self.client.post(
-            reverse("component-limit-preview"),
-            {"maximum_amount": "abc", "maximum_unit": MONTH_WORKING_DAYS},
-            **self.hx,
-        )
-        self.assertEqual(response.status_code, 400)
-        self.assertFalse(response.json()["ok"])

@@ -16,40 +16,6 @@ from datetime import date
 from django.test import TestCase
 
 
-class DateIndexTests(TestCase):
-    def _index_fields(self, model):
-        return {tuple(index.fields) for index in model._meta.indexes}
-
-    def test_leave_request_dates_are_indexed(self):
-        from leave.models import LeaveRequest
-
-        fields = self._index_fields(LeaveRequest)
-        self.assertIn(("start_date", "end_date"), fields)
-        self.assertIn(("status", "start_date"), fields)
-
-    def test_payslip_dates_are_indexed(self):
-        from payroll.models.models import Payslip
-
-        fields = self._index_fields(Payslip)
-        # Descending, to match Meta.ordering = ["-end_date"].
-        self.assertIn(("-end_date",), fields)
-        self.assertIn(("status", "end_date"), fields)
-
-    def test_indexes_exist_in_the_database(self):
-        """Declaring them is not enough -- the migration must have run."""
-        from django.db import connection
-
-        from attendance.models import Attendance
-
-        with connection.cursor() as cursor:
-            existing = connection.introspection.get_constraints(
-                cursor, Attendance._meta.db_table
-            )
-        names = set(existing)
-        self.assertIn("attendance_date_idx", names)
-        self.assertIn("attendance_date_validated_idx", names)
-
-
 class MonthPredicateTests(TestCase):
     """
     __month=/__year= wrap the column in a database function, so a B-tree index

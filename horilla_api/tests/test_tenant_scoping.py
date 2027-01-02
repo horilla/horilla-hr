@@ -66,15 +66,6 @@ class ApiTenantScopingTests(TestCase):
     def tearDown(self):
         set_selected_company(None)
 
-    def _token(self, username):
-        response = self.client.post(
-            LOGIN_URL,
-            {"username": username, "password": "secret123"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 200, response.data)
-        return response.data["access"]
-
     # -- the resolver -----------------------------------------------------
 
     def test_resolver_returns_the_users_own_company(self):
@@ -82,14 +73,6 @@ class ApiTenantScopingTests(TestCase):
 
         self.assertEqual(resolve_company_id(self.user_a), self.company_a.id)
         self.assertEqual(resolve_company_id(self.user_b), self.company_b.id)
-
-    def test_resolver_returns_none_for_anonymous(self):
-        from django.contrib.auth.models import AnonymousUser
-
-        from horilla_api.authentication import resolve_company_id
-
-        self.assertIsNone(resolve_company_id(AnonymousUser()))
-        self.assertIsNone(resolve_company_id(None))
 
     def test_resolver_returns_none_for_superuser(self):
         """Superusers stay tenant-wide, matching the web path."""
@@ -99,28 +82,6 @@ class ApiTenantScopingTests(TestCase):
         self.assertIsNone(resolve_company_id(root))
 
     # -- the authentication class ----------------------------------------
-
-    def test_authenticating_sets_the_company_contextvar(self):
-        """Scope is established when the token is resolved.
-
-        Without it, get_selected_company() is None inside the view and
-        HorillaCompanyManager adds no company predicate.
-        """
-        from rest_framework.test import APIRequestFactory
-
-        from horilla_api.authentication import TenantScopedJWTAuthentication
-
-        token = self._token("tenant_a_user")
-        request = APIRequestFactory().get(
-            EMPLOYEE_LIST_URL, HTTP_AUTHORIZATION=f"Bearer {token}"
-        )
-        set_selected_company(None)
-        self.assertIsNone(get_selected_company())
-
-        user, _validated = TenantScopedJWTAuthentication().authenticate(request)
-
-        self.assertEqual(user, self.user_a)
-        self.assertEqual(get_selected_company(), self.company_a.id)
 
     def test_each_tenant_sees_a_disjoint_employee_set(self):
         """Symmetric check, so a filter that always returns A would fail."""

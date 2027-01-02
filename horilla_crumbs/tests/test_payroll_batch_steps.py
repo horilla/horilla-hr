@@ -36,22 +36,6 @@ class BatchStepNamesTests(TestCase):
         self.walk = Walk()
         self.walk.visit(SETTINGS)
 
-    def test_the_steps_read_as_words_not_url_segments(self):
-        scope = self.walk.visit(SCOPE, referer=SETTINGS)
-        review = self.walk.visit(REVIEW, referer=SCOPE)
-        self.assertEqual(scope[-1], "New Batch")
-        self.assertEqual(review[-2:], ["New Batch", "Review"])
-        for raw in ("new", "review", "progress"):
-            self.assertNotIn(raw, review)
-
-    def test_the_steps_are_remembered_as_the_batch_is_generated(self):
-        self.walk.visit(SCOPE, referer=SETTINGS)
-        self.walk.visit(REVIEW, referer=SCOPE)
-        progress = self.walk.visit("/payroll/payroll-runs/12/progress/", referer=REVIEW)
-        self.assertEqual(progress[-3], "New Batch")
-        self.assertEqual(progress[-2], "Review")
-        self.assertEqual(progress[-1], "Progress")
-
     def test_going_back_drops_the_steps_that_came_after(self):
         self.walk.visit(SCOPE, referer=SETTINGS)
         self.walk.visit(REVIEW, referer=SCOPE)

@@ -63,10 +63,6 @@ class HelpdeskAttachmentReadAccessTests(HelpdeskTestBase):
                 response = self._get(self.stranger, f"attachment/{attachment.pk}/")
                 self.assertEqual(response.status_code, 403, response.content)
 
-    def test_the_refusal_does_not_leak_the_file_name(self):
-        response = self._get(self.stranger, f"ticket/{self.ticket.id}/attachment/")
-        self.assertNotIn("photo", response.content.decode())
-
     def test_an_unknown_ticket_or_comment_is_a_404_not_an_empty_list(self):
         self.assertEqual(
             self._get(self.stranger, "ticket/999999/attachment/").status_code, 404

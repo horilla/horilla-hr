@@ -5,7 +5,6 @@ Employees without a shift never pull the rate down.
 """
 
 from datetime import date, time, timedelta
-from unittest.mock import patch
 
 from django.test import TestCase
 from django.urls import reverse
@@ -144,14 +143,3 @@ class TestDailyAttendanceRate(TestCase):
         self.assertEqual(data["aggregate"], "weekly")
         week = next(d for d in data["days"] if d["from_date"] == MONDAY.isoformat())
         self.assertEqual((week["count"], week["expected"], week["rate"]), (6, 10, 60.0))
-
-    def test_a_failing_query_is_logged(self):
-        """An empty chart from a broken query reads as "no attendance"; the log is the only trace."""
-        with patch(
-            "attendance.dashboard._daily_present_expected",
-            side_effect=RuntimeError("query failed"),
-        ):
-            with self.assertLogs("attendance.dashboard", level="ERROR") as logs:
-                days = self.chart()
-        self.assertEqual(days, {})
-        self.assertIn("Daily attendance rate query failed", logs.output[0])

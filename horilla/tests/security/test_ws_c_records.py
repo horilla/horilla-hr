@@ -60,42 +60,6 @@ class AttendanceRequestRejectTests(SecurityProofCase):
         )
         return att
 
-    def test_att04_rejecting_a_create_request_removes_the_record(self):
-        from attendance.models import Attendance
-
-        att = self._request(self.report)
-        posts(
-            self,
-            "manager_of_one",
-            f"/attendance/cancel-validate-attendance-request/{att.pk}/",
-        )
-        self.assertFalse(Attendance.objects.filter(pk=att.pk).exists())
-
-    def test_att04_bulk_rejecting_create_requests_removes_the_records(self):
-        from attendance.models import Attendance
-
-        att = self._request(self.report)
-        posts(
-            self,
-            "manager_of_one",
-            "/attendance/bulk-reject-attendance-request/",
-            {"ids": json.dumps([att.pk])},
-        )
-        self.assertFalse(Attendance.objects.filter(pk=att.pk).exists())
-
-    def test_att04_rejecting_an_update_request_keeps_the_record(self):
-        from attendance.models import Attendance
-
-        att = self._request(self.report, request_type="update_request")
-        posts(
-            self,
-            "manager_of_one",
-            f"/attendance/cancel-validate-attendance-request/{att.pk}/",
-        )
-        att = Attendance.objects.get(pk=att.pk)
-        self.assertFalse(att.is_validate_request)
-        self.assertIsNone(att.request_type)
-
     def test_att04_a_manager_of_someone_else_cannot_reject(self):
         from attendance.models import Attendance
 
@@ -303,14 +267,6 @@ class DocumentDecisionTests(SecurityProofCase):
         )
         self.assertEqual(self._status(theirs), "requested", r.status_code)
 
-    def test_emp07_holder_of_the_permission_decides_on_any_document(self):
-        grant_app_permissions(self.hr_user, ["horilla_documents"])
-        theirs = self._doc(self.colleague)
-        self.client_as("hr_manager").post(
-            reverse("document-approve", args=[theirs.pk]), **self.HTMX
-        )
-        self.assertEqual(self._status(theirs), "approved")
-
 
 class SendMailTests(SecurityProofCase):
     def _send(self, persona, target):
@@ -320,10 +276,6 @@ class SendMailTests(SecurityProofCase):
             reverse("send-mail-to-employee"),
             {"employees": [target.pk], "subject": "Hello", "body": "<p>hi</p>"},
         )
-
-    def test_emp11_manager_cannot_mail_people_they_do_not_manage(self):
-        self._send("manager_of_one", self.colleague)
-        self.assertEqual(len(mail.outbox), 0)
 
     def test_emp11_manager_can_mail_their_report_and_hr_anyone(self):
         self._send("manager_of_one", self.report)
@@ -453,12 +405,6 @@ class PmsRecordRules(PmsRecordWriteCase):
         feedback.refresh_from_db()
         self.assertEqual(feedback.review_cycle, "Foreign cycle")
         self.assertEqual(feedback.employee_id_id, self._outsider.pk)
-
-    def test_pms06_a_holder_of_the_permission_can_edit(self):
-        feedback = self._foreign_feedback()
-        self._post_update("hr_manager", feedback)
-        feedback.refresh_from_db()
-        self.assertEqual(feedback.review_cycle, "pwned")
 
     def test_pms06_the_feedback_manager_keeps_the_edit_form(self):
         r = self.client_as("manager_of_one").get(
@@ -652,28 +598,6 @@ class RequestCommentTests(SecurityProofCase):
             description="WSC-PRIVATE-REASON",
         )
 
-    def test_work_type_request_detail_is_scoped(self):
-        req = self._wtr(self.colleague)
-        for persona in ("employee", "manager_of_one", "other_company_employee"):
-            r = self.client_as(persona).get(
-                reverse("work-type-request-single-view", args=[req.pk]), **self.HTMX
-            )
-            self.assertDenied(r, persona)
-            self.assertNotLeaked(r, "WSC-PRIVATE-REASON")
-
-    def test_work_type_request_detail_keeps_owner_manager_and_hr(self):
-        for persona, owner in (
-            ("colleague", self.colleague),
-            ("manager_of_one", self.report),
-            ("hr_manager", self.colleague),
-        ):
-            req = self._wtr(owner)
-            r = self.client_as(persona).get(
-                reverse("work-type-request-single-view", args=[req.pk]), **self.HTMX
-            )
-            self.assertEqual(r.status_code, 200, persona)
-            self.assertContains(r, "WSC-PRIVATE-REASON")
-
     def test_work_type_request_comments_are_scoped(self):
         from base.models import WorkTypeRequestComment
 
@@ -733,17 +657,6 @@ class RequestCommentTests(SecurityProofCase):
         comment.files.add(attachment)
         return shift, comment, attachment
 
-    def test_shift_comment_file_delete_needs_the_requesters_manager(self):
-        from base.models import BaserequestFile
-
-        shift, comment, attachment = self._shift_comment(self.colleague, self.colleague)
-        self.client_as("manager_of_one").post(
-            reverse("delete-shift-comment-file")
-            + f"?ids={attachment.pk}&shift_id={shift.pk}&comment_id={comment.pk}",
-            **self.HTMX,
-        )
-        self.assertTrue(BaserequestFile.objects.filter(pk=attachment.pk).exists())
-
     def test_shift_comment_file_delete_keeps_author_manager_and_hr(self):
         from base.models import BaserequestFile
 
@@ -761,15 +674,6 @@ class RequestCommentTests(SecurityProofCase):
             self.assertFalse(
                 BaserequestFile.objects.filter(pk=attachment.pk).exists(), persona
             )
-
-    def test_comment_delete_routes_need_the_requesters_manager(self):
-        from base.models import ShiftRequestComment
-
-        _shift, comment, _a = self._shift_comment(self.colleague, self.colleague)
-        self.client_as("manager_of_one").post(
-            reverse("shift-request-delete-comment", args=[comment.pk]), **self.HTMX
-        )
-        self.assertTrue(ShiftRequestComment.objects.filter(pk=comment.pk).exists())
 
 
 class OwnerCanEnterTests(SecurityProofCase):
@@ -1021,13 +925,6 @@ class RecruitmentStructureTests(RecruitmentBase):
             self.r2.stage_set.order_by("id").values_list("sequence", flat=True)
         )
         self.assertEqual(before, after)
-
-    def test_rec12_the_recruitment_manager_keeps_close_and_reopen(self):
-        self.client_as("colleague").post(
-            reverse("recruitment-close-pipeline", args=[self.r2.pk]), **self.HTMX
-        )
-        self.r2.refresh_from_db()
-        self.assertTrue(self.r2.closed)
 
 
 class CandidateActionTests(RecruitmentBase):

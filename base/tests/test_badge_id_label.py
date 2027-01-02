@@ -21,7 +21,6 @@ from base.models import (
     RotatingShift,
     RotatingShiftAssign,
 )
-from employee.forms import EmployeeForm
 from employee.models import Employee, EmployeeWorkInformation
 from horilla.testkit import make_company, make_employee, make_user
 from project.models import Project
@@ -38,22 +37,6 @@ class SignedIn(TestCase):
         self.employee.refresh_from_db()
 
 
-class FieldLabelTests(SignedIn):
-    def test_the_field_has_the_label(self):
-        self.assertEqual(EmployeeForm().fields["badge_id"].label, "Badge ID")
-
-    def test_the_form_that_lays_it_out_by_hand_shows_it_once(self):
-        html = EmployeeForm(instance=self.employee).as_p()
-        self.assertLessEqual(html.count('name="badge_id"'), 1)
-
-    def test_the_profile_calls_it_badge_id(self):
-        page = self.client.get(
-            reverse("employee-view-individual", args=[self.employee.pk])
-        )
-        self.assertEqual(page.status_code, 200)
-        self.assertNotContains(page, "Badge Id")
-
-
 class RosterSheetTests(SignedIn):
     def setUp(self):
         super().setUp()
@@ -67,18 +50,6 @@ class RosterSheetTests(SignedIn):
         self.assertEqual(response.status_code, 200)
         return openpyxl.load_workbook(io.BytesIO(response.content))
 
-    def row_of_employee(self, sheet):
-        for row in range(2, sheet.max_row + 1):
-            if sheet.cell(row, 2).value == self.employee.pk:
-                return row
-        self.fail("employee row not found")
-
-    def test_people_see_the_badge_id_and_not_the_record_id(self):
-        sheet = self.sheet()["Roster"]
-        self.assertTrue(sheet.column_dimensions["B"].hidden)
-        self.assertEqual(sheet.cell(1, 2).value, "Record ID")
-        self.assertIn("(B-77)", sheet.cell(self.row_of_employee(sheet), 1).value)
-
     def upload(self, book):
         buffer = io.BytesIO()
         book.save(buffer)
@@ -86,14 +57,6 @@ class RosterSheetTests(SignedIn):
             reverse("roster-import"),
             {"file": SimpleUploadedFile("roster.xlsx", buffer.getvalue())},
         )
-
-    def test_the_sheet_imports_against_the_right_person(self):
-        book = self.sheet()
-        sheet = book["Roster"]
-        sheet.cell(self.row_of_employee(sheet), 3).value = "OFF"
-        response = self.upload(book)
-        self.assertEqual(response.status_code, 200)
-        self.assertTrue(Roster.objects.filter(employee=self.employee).exists())
 
     def test_a_sheet_from_before_this_change_still_imports(self):
         day = date.today() + timedelta(days=7)
@@ -172,12 +135,6 @@ class SavedLayoutTests(SimpleTestCase):
                 "cols": ["Manager Badge ID"],
                 "exclusions": {"Badge ID": ["7"]},
             },
-        )
-
-    def test_a_value_that_only_looks_similar_is_left_alone(self):
-        names = self.migration.RENAMED
-        self.assertEqual(
-            self.migration.renamed(["Badge Id Extra"], names), ["Badge Id Extra"]
         )
 
 

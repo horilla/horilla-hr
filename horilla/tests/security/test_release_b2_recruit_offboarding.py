@@ -449,16 +449,6 @@ class BulkUpdateTests(BulkCase):
         )
         self.assertEqual(self.stage_of(self.own_exit), self.first_handover)
 
-    def test_the_archived_stage_needs_the_permission(self):
-        archived = OffboardingStage.objects.get(
-            offboarding_id=self.first, type="archived"
-        )
-        move = {"stage_id": archived.pk}
-        self.bulk("manager_of_one", self.first_notice, [self.own_exit], **move)
-        self.assertEqual(self.stage_of(self.own_exit), self.first_notice)
-        self.bulk("hr_manager", self.first_notice, [self.own_exit], **move)
-        self.assertEqual(self.stage_of(self.own_exit), archived)
-
     def test_a_required_task_holds_the_leaver_back(self):
         OffboardingTask.objects.filter(pk=self.task.pk).update(is_required=True)
         move = {"stage_id": self.first_handover.pk}

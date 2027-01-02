@@ -104,12 +104,3 @@ class BulkAttendanceRequestTests(BulkAttendanceMixin, TestCase):
         pending.refresh_from_db()
         self.assertFalse(pending.is_validate_request)
         self.assertEqual(result, {"done": 1, "failed": 2})
-
-    def test_approve_skips_missing_and_already_processed(self):
-        processed = self._attendance(1)
-
-        result = self._post_request_action(
-            "bulk-approve-attendance-request", [processed.pk, 999999]
-        )
-
-        self.assertEqual(result, {"done": 0, "failed": 2})

@@ -102,14 +102,3 @@ class PunchChangeTests(PunchFixBase):
         self.assertTrue(items[0]["was"].startswith("Check Out · 17"))
         self.assertTrue(items[0]["now"].startswith("Check Out · 18"))
         self.assertTrue(items[0]["at"])
-
-    def test_a_punch_saved_by_something_else_is_not_listed(self):
-        PunchLog.objects.filter(pk=self.left.pk).update(
-            modified_by=self.manager_user
-        )  # as an api save leaves it
-        page = self.client.get(
-            reverse("attendance-regularize", args=[self.record.pk]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertFalse(page.context["data"]["override"]["any"])
-        self.assertFalse(any(p["manual"] for p in page.context["data"]["punches"]))

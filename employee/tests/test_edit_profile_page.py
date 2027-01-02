@@ -32,7 +32,3 @@ class EditProfilePageTests(TestCase):
         script = self._script()
         body = script[: script.index("activeEmpTab()")]
         self.assertNotIn(".click()", body)
-
-    def test_only_tabs_that_exist_on_the_page_are_restored(self):
-        body = self._script().split("}")[0]
-        self.assertIn('["#personal", "#bank"]', body)

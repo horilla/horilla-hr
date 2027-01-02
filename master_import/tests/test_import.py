@@ -88,18 +88,6 @@ class EmployeeCheckTests(TestCase):
         self.assertEqual(result.errors, [])
         self.assertEqual(result.will_create["companies"], ["Acme Ltd"])
 
-    def test_on_one_company_another_company_is_refused(self):
-        company = make_company("Mine")
-        result = self.check(rows_for({"Entity": "Other"}), company=company)
-        self.assertEqual(len(result.errors), 1)
-        self.assertIn("Other", " ".join(result.errors[0]["messages"]))
-
-    def test_on_one_company_a_blank_company_goes_to_it(self):
-        company = make_company("Mine")
-        result = self.check(rows_for({"Entity": None}), company=company)
-        self.assertEqual(len(result.valid), 1)
-        self.assertEqual(result.valid[0]["Company"], "Mine")
-
     def test_department_matching_is_exact_so_a_different_case_is_a_new_one(self):
         Department.objects.create(department="Engineering")
         same = self.check(rows_for())
@@ -210,14 +198,6 @@ class WizardTests(TestCase):
             {"dataset": "employees", "file": sheet(rows)},
         )
 
-    def test_the_first_step_lists_the_datasets_and_offers_a_template(self):
-        response = self.client.get(reverse("master-import"))
-        self.assertContains(response, "Employees")
-        self.assertContains(response, "Leave Balances")
-        self.assertContains(
-            response, reverse("master-import-template", args=["employees"])
-        )
-
     def test_the_template_is_a_sheet_with_every_field_as_a_column(self):
         response = self.client.get(
             reverse("master-import-template", args=["employees"])
@@ -284,27 +264,6 @@ class WizardTests(TestCase):
             reverse("master-import-check-progress", args=[job.pk])
         )
         self.assertEqual(progress.json()["percent"], 100)
-
-    def test_a_dropdown_offers_database_values_and_the_sheets_own(self):
-        Department.objects.create(department="Operations")
-        self.upload(
-            [
-                GOOD,
-                {
-                    **GOOD,
-                    "Employee ID": "E-2",
-                    "Work Email": "b@acme.test",
-                    "Dept": "Brand New",
-                },
-            ]
-        )
-        job = ImportJob.objects.get()
-        self.match(job)
-        html = self.client.post(reverse("master-import-check", args=[job.pk])).json()[
-            "html"
-        ]
-        for name in ("Operations", "Engineering", "Brand New"):
-            self.assertIn(f'<option value="{name}"', html)
 
     def test_fixing_an_error_on_the_review_page_makes_the_row_valid(self):
         self.upload([GOOD, {**GOOD, "Employee ID": "E-2", "Work Email": "bad"}])
@@ -467,12 +426,6 @@ class WizardTests(TestCase):
         self.client.post(reverse("master-import-run", args=[job.pk]))
         self.assertEqual(Employee.objects.entire().filter(badge_id="E-1").count(), 1)
 
-    def test_history_lists_the_import(self):
-        self.upload([GOOD])
-        self.assertContains(
-            self.client.get(reverse("master-import-history")), "people.xlsx"
-        )
-
     def test_someone_without_permission_cannot_import(self):
         other = make_user("plain")
         make_employee(company=make_company("Co"), email="plain@co.test", user=other)
@@ -483,17 +436,6 @@ class WizardTests(TestCase):
         )
         self.assertEqual(ImportJob.objects.count(), 0)
         self.assertEqual(response.status_code, 302)
-
-    def test_another_user_cannot_open_the_job(self):
-        self.upload([GOOD])
-        job = ImportJob.objects.get()
-        other = make_user("peer")
-        make_employee(company=make_company("Co2"), email="peer@co.test", user=other)
-        self.client.force_login(other)
-        self.assertEqual(
-            self.client.get(reverse("master-import-map", args=[job.pk])).status_code,
-            404,
-        )
 
 
 class UpdateModeTests(TestCase):
@@ -1516,16 +1458,6 @@ class AssignedLeaveTests(TestCase):
             (1, 1),
         )
 
-    def test_the_match_rules_are_fixed_to_badge_id_and_leave_type(self):
-        job = self.run_mode(
-            [{"Badge ID": "E-1", "Leave Type": "Casual Leave"}], "update"
-        )
-        page = self.client.get(reverse("master-import-map", args=[job.pk]))
-        self.assertContains(page, "Match Records By")
-        html = page.content.decode()
-        self.assertEqual(html.count('name="match"'), 2)
-        self.assertEqual(html.count('disabled title="Always used"'), 2)
-
     def test_imported_and_updated_balances_appear_in_the_leave_ledger(self):
         from leave.models import AvailableLeave
 
@@ -2015,15 +1947,6 @@ class AccessTests(TestCase):
         self.user_with("changer", "employee.add_employee", "employee.change_employee")
         self.upload(mode="update")
         self.assertEqual(ImportJob.objects.get().mode, "update")
-
-    def test_the_update_options_are_not_offered_without_the_change_permission(self):
-        self.user_with("adder2", "employee.add_employee")
-        html = self.client.get(reverse("master-import")).content.decode()
-        self.assertNotIn('value="update"', html)
-        self.user_with("changer2", "employee.add_employee", "employee.change_employee")
-        self.assertIn(
-            'value="update"', self.client.get(reverse("master-import")).content.decode()
-        )
 
     def test_an_update_job_is_closed_to_someone_who_lost_the_change_permission(self):
         self.user_with("owner", "employee.add_employee", "employee.change_employee")

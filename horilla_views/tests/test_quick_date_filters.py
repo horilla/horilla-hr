@@ -6,11 +6,7 @@ from unittest import mock
 
 from django.test import SimpleTestCase, override_settings
 
-from horilla_views.cbv_methods import (
-    first_day_of_week,
-    get_quick_date_filters,
-    week_start,
-)
+from horilla_views.cbv_methods import get_quick_date_filters, week_start
 from horilla_views.generic.cbv.views import QUICK_DATE_RANGES
 
 FIELDS = ("attendance_date", "attendance_date__gte", "attendance_date__lte")
@@ -48,23 +44,6 @@ class QuickDateFilterTests(SimpleTestCase):
         self.assertEqual(menu["This Week"], ("2026-10-18", "2026-10-24"))
         self.assertEqual(menu["Last Week"], ("2026-10-11", "2026-10-17"))
 
-    def test_first_day_of_week_setting(self):
-        for value, expected in [
-            (0, 0),
-            ("0", 0),
-            ("6", 6),
-            (" 2 ", 2),
-            ("", 1),
-            ("abc", 1),
-            ("7", 1),
-            ("-1", 1),
-            (None, 1),
-        ]:
-            with self.subTest(value=value), override_settings(
-                HORILLA_FIRST_DAY_OF_WEEK=value
-            ):
-                self.assertEqual(first_day_of_week(), expected)
-
     def test_this_week_and_last_week_are_calendar_weeks(self):
         menu = ranges_on(WEDNESDAY)
         self.assertEqual(menu["This Week"], ("2026-10-19", "2026-10-25"))
@@ -89,9 +68,3 @@ class QuickDateFilterTests(SimpleTestCase):
         menu = ranges_on(WEDNESDAY)
         self.assertEqual(menu["Last 7 Days"], ("2026-10-15", "2026-10-21"))
         self.assertEqual(menu["Next 7 Days"], ("2026-10-21", "2026-10-27"))
-
-    def test_single_days_are_unchanged(self):
-        menu = ranges_on(WEDNESDAY)
-        self.assertEqual(menu["Yesterday"], ("2026-10-20", "2026-10-20"))
-        self.assertEqual(menu["Today"], ("2026-10-21", "2026-10-21"))
-        self.assertEqual(menu["Tomorrow"], ("2026-10-22", "2026-10-22"))

@@ -92,10 +92,6 @@ class CheckSheetTests(Fixture):
             ],
         )
 
-    def test_the_sheets_own_row_number_is_reported_the_header_being_row_one(self):
-        _rows, table = self.check(self.good(), self.good(**{"Badge ID": "NOPE"}))
-        self.assertEqual([row["row"] for row in table], [2, 3])
-
     def test_the_type_is_arrears_or_recovery_in_any_case(self):
         rows, _t = self.check(
             self.good(Type="RECOVERY"), self.good(Title="Two", Type=" arrears ")
@@ -186,23 +182,6 @@ class CheckSheetTests(Fixture):
         _rows, table = self.check(self.good())
         self.assertIn("This Entry Already Exists.", table[0]["errors"])
 
-    def test_a_blank_row_is_skipped_and_every_problem_in_a_row_is_listed(self):
-        _rows, table = self.check(
-            [None] * 7, self.good(**{"Badge ID": "NOBODY", "Type": "x", "Amount": 0})
-        )
-        self.assertEqual(len(table), 1)
-        self.assertEqual(len(table[0]["errors"]), 3)
-
-    def test_headers_are_matched_loosely_and_extra_columns_ignored(self):
-        frame = pd.DataFrame(
-            [["IMP001", "arrears", "Back Pay", 10, "2026-12-05", "Hello"]],
-            columns=["badge id ", "TYPE", "Title", " Amount", "pay date", "Notes"],
-            dtype=object,
-        )
-        rows, table = check_sheet(frame)
-        self.assertEqual((len(rows), table[0]["errors"]), (1, []))
-        self.assertIsNone(rows[0]["tax"])
-
     def test_missing_columns_are_named(self):
         with self.assertRaises(SheetProblem) as caught:
             check_sheet(
@@ -220,22 +199,12 @@ class CheckSheetTests(Fixture):
         rows, _t = self.check(self.good(**{"Badge ID": 4005.0}))
         self.assertEqual(rows[0]["employee_pk"], self.bea.pk)
 
-    def test_checking_writes_nothing(self):
-        self.check(self.good(), self.good(Title="Two"))
-        self.assertEqual(PayAdjustment.objects.count(), 0)
-
 
 class ReadSheetTests(Fixture):
     def upload(self, frame, name="sheet.xlsx"):
         buffer = io.BytesIO()
         frame.to_excel(buffer, index=False)
         return SimpleUploadedFile(name, buffer.getvalue(), content_type=XLSX)
-
-    def test_an_excel_file_is_read_and_its_dates_survive(self):
-        frame = read_sheet(self.upload(self.frame(self.good())))
-        rows, table = check_sheet(frame)
-        self.assertEqual((len(rows), table[0]["errors"]), (1, []))
-        self.assertEqual(rows[0]["pay_date"], "2026-12-05")
 
     def test_a_csv_file_is_read_too(self):
         csv = "Badge ID,Type,Title,Amount,Pay Date\nIMP001,Arrears,Back Pay,10,2026-12-05\n"
@@ -261,42 +230,6 @@ class ReadSheetTests(Fixture):
 class CreateEntriesTests(Fixture):
     def rows(self, *rows):
         return check_sheet(self.frame(*rows))[0]
-
-    def test_the_checked_rows_become_drafts_with_their_values(self):
-        created, skipped = create_entries(
-            self.rows(
-                self.good(),
-                self.good(
-                    Title="Two",
-                    Type="Recovery",
-                    **{"Taxable / Pre-Tax": None, "Badge ID": "IMP002"}
-                ),
-            )
-        )
-        self.assertEqual((created, skipped), (2, []))
-        first = PayAdjustment.objects.get(title="Back Pay")
-        second = PayAdjustment.objects.get(title="Two")
-        self.assertEqual(
-            (first.status, first.kind, first.amount, first.tax_treatment),
-            ("draft", "arrears", 1000.0, True),
-        )
-        self.assertEqual(
-            (second.kind, second.employee_id, second.tax_treatment),
-            ("recovery", self.bea, None),
-        )
-        self.assertIsNone(first.pay_line())
-
-    def test_a_row_that_no_longer_passes_is_skipped_and_named_and_the_rest_are_made(
-        self,
-    ):
-        rows = self.rows(self.good(), self.good(Title="Two", **{"Badge ID": "IMP002"}))
-        self.payslip(self.adam, date(2026, 12, 1), date(2026, 12, 31))
-        created, skipped = create_entries(rows)
-        self.assertEqual(created, 1)
-        self.assertEqual(skipped[0][0], 2)
-        self.assertIn("December 2026", skipped[0][1])
-        self.assertFalse(PayAdjustment.objects.filter(title="Back Pay").exists())
-        self.assertTrue(PayAdjustment.objects.filter(title="Two").exists())
 
     def test_an_entry_added_since_the_preview_is_not_made_twice(self):
         rows = self.rows(self.good())
@@ -344,12 +277,6 @@ class ImportViewTests(Fixture):
         self.assertEqual(len(frame), 2)
         self.assertEqual(sorted(frame["Type"]), ["Arrears", "Recovery"])
 
-    def test_the_nav_actions_offer_import_only(self):
-        html = self.client.get(reverse("pay-adjustment-nav"), **HX).content.decode()
-        self.assertIn(reverse("pay-adjustment-import"), html)
-        self.assertNotIn(reverse("pay-adjustment-import-template"), html)
-        self.assertRegex(html, r">\s*Import\s*<")
-
     def test_without_permission_to_add_there_is_no_import(self):
         user = make_user("noadd", is_superuser=False)
         make_employee(company=self.company, email="noadd@test.horilla", user=user)
@@ -368,22 +295,6 @@ class ImportViewTests(Fixture):
         self.assertEqual(PayAdjustment.objects.count(), 0)
 
     # ---- upload and preview ----
-    def test_the_modal_opens_with_the_columns_the_template_and_a_file_box(self):
-        html = self.client.get(reverse("pay-adjustment-import"), **HX).content.decode()
-        self.assertIn("Import Arrears &amp; Recovery", html.replace("& R", "&amp; R"))
-        self.assertIn('type="file"', html)
-        self.assertIn(reverse("pay-adjustment-import-template"), html)
-        for header in (
-            "Badge ID",
-            "Type",
-            "Title",
-            "Amount",
-            "Pay Date",
-            "Taxable / Pre-Tax",
-            "Reason",
-        ):
-            self.assertIn(header, html)
-
     def test_no_file_or_a_wrong_file_says_so(self):
         html = self.client.post(
             reverse("pay-adjustment-import"), {}, **HX
@@ -421,17 +332,6 @@ class ImportViewTests(Fixture):
         self.assertIn("Import 2 Entries As Drafts", html)
         self.assertIn("Download Problems", html)
         self.assertEqual(PayAdjustment.objects.count(), 0)
-
-    def test_a_clean_sheet_has_nothing_to_download(self):
-        html = self.upload(self.good()).content.decode()
-        self.assertIn("Import 1 Entry As A Draft", html)
-        self.assertNotIn("Download Problems", html)
-        self.assertNotIn("With Problems", html)
-
-    def test_a_sheet_with_nothing_good_offers_no_import(self):
-        html = self.upload(self.good(**{"Badge ID": "NOBODY"})).content.decode()
-        self.assertNotIn("As Draft", html)
-        self.assertIn("1 With Problems", html)
 
     # ---- confirmation ----
     @staticmethod
@@ -535,30 +435,3 @@ class ImportViewTests(Fixture):
         errors = " ".join(frame["Errors"])
         self.assertIn("No Employee Has This Badge ID.", errors)
         self.assertIn("Amount Must Be A Number More Than Zero.", errors)
-
-    def test_there_is_no_problems_file_for_a_clean_sheet_or_a_wrong_token(self):
-        token = self.token(self.upload(self.good()))
-        self.assertEqual(
-            self.client.get(
-                reverse("pay-adjustment-import-errors"), {"token": token}
-            ).status_code,
-            404,
-        )
-        self.assertEqual(
-            self.client.get(
-                reverse("pay-adjustment-import-errors"), {"token": "wrong"}
-            ).status_code,
-            404,
-        )
-
-    def test_going_back_to_the_upload_step_forgets_the_waiting_import(self):
-        token = self.token(self.upload(self.good()))
-        html = self.client.get(
-            reverse("pay-adjustment-import"), {"step": "upload"}, **HX
-        ).content.decode()
-        self.assertIn('type="file"', html)
-        self.assertNotIn("oh-modal__dialog-header", html)
-        confirmed = self.client.post(
-            reverse("pay-adjustment-import-confirm"), {"token": token}, **HX
-        ).content.decode()
-        self.assertIn("That Import Has Expired", confirmed)

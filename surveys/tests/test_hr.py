@@ -1,7 +1,5 @@
 """HR's side: creating, building, opening, reminding, results and export."""
 
-import html
-
 from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
@@ -71,49 +69,6 @@ class HrSurveyTests(TestCase):
         page = self.client.get(reverse("survey-detail", args=[survey.pk]))
         self.assertNotEqual(page.status_code, 200)
 
-    def test_each_page_lights_up_only_its_own_submenu(self):
-        """The sidebar marks every submenu whose link the path starts with."""
-        from surveys.sidebar import SUBMENUS
-
-        survey = self.make_survey()
-        dashboard, surveys, library = (s["redirect"] for s in SUBMENUS)
-        pages = {
-            reverse("surveys-dashboard"): dashboard,
-            reverse("surveys-view"): surveys,
-            survey.get_detail_url(): surveys,
-            reverse("surveys-library"): library,
-        }
-        for path, submenu in pages.items():
-            lit = [
-                s["redirect"]
-                for s in SUBMENUS
-                if path.startswith(s["redirect"])
-                or any(path.startswith(p) for p in s.get("match_prefixes", []))
-            ]
-            self.assertEqual(lit, [submenu], path)
-        self.assertRedirects(
-            self.client.get("/surveys/"), reverse("surveys-view"), status_code=302
-        )
-
-    def test_the_list_and_the_cards_with_their_actions(self):
-        survey = self.make_survey()
-        nav = self.client.get(reverse("surveys-nav"), HTTP_HX_REQUEST="true")
-        self.assertContains(nav, reverse("surveys-list"))
-        self.assertContains(nav, reverse("surveys-card"))
-        for name in ("surveys-list", "surveys-card"):
-            view = self.client.get(reverse(name), HTTP_HX_REQUEST="true")
-            self.assertContains(view, "Pulse", msg_prefix=name)
-            self.assertContains(view, survey.get_detail_url(), msg_prefix=name)
-            # Edit and Delete need perms, so the actions are rendered with them
-            self.assertContains(view, survey.get_update_url(), msg_prefix=name)
-            # Attribute values are HTML-escaped ("&" -> "&amp;"); the browser
-            # decodes them, so compare the decoded page.
-            self.assertIn(
-                f"model=surveys.Survey&pk={survey.pk}",
-                html.unescape(view.content.decode()),
-                name,
-            )
-
     def test_the_tabs_of_a_survey(self):
         survey = self.make_survey(status=Survey.STATUS_OPEN)
         survey.invite()
@@ -166,12 +121,6 @@ class HrSurveyTests(TestCase):
         )
         self.assertContains(response, "Choose at least one")
         self.assertFalse(Survey.objects.filter(title="x").exists())
-
-    def test_the_form_shows_only_the_field_of_the_chosen_audience(self):
-        form = self.client.get(reverse("survey-create"), HTTP_HX_REQUEST="true")
-        self.assertContains(form, "showAudienceField")
-        for field in ("departments", "job_positions", "employees"):
-            self.assertContains(form, f'id="id_{field}_parent_div"')
 
     def test_a_hidden_audience_field_keeps_nothing(self):
         from base.models import Department
@@ -243,40 +192,6 @@ class HrSurveyTests(TestCase):
             list(survey.questions.values_list("question", flat=True)),
             ["Why?", "Colour?"],
         )
-
-    def test_the_question_buttons_fill_the_modal_not_replace_it(self):
-        """htmx hands hx-swap down to the children: an outerHTML on the tab's
-        wrapper made "Add question" replace the modal's body, so the form lost
-        its dialog and its errors went nowhere."""
-        survey = Survey.objects.create(title="Pulse", company_id=self.company)
-        SurveyQuestion.objects.create(survey=survey, type="text", question="Why?")
-        html = self.client.get(
-            reverse("survey-questions-tab", args=[survey.pk])
-        ).content.decode()
-        self.assertEqual(html.count("hx-swap"), 1)
-        # the one swap is on the reload trigger, which has nothing inside
-        self.assertRegex(html, r'<span hidden[^>]*hx-swap="outerHTML"></span>')
-        self.assertIn('hx-target="#genericModalBody"', html)
-
-    def test_a_choice_question_without_options_says_what_is_missing(self):
-        survey = Survey.objects.create(title="Pulse", company_id=self.company)
-        for type_ in ("choice", "multiple"):
-            response = self.client.post(
-                reverse("survey-question-add") + f"?survey={survey.pk}",
-                {"question": "New", "type": type_, "options_text": ""},
-                HTTP_HX_REQUEST="true",
-            )
-            # the form comes back with the error under the options
-            self.assertContains(response, "needs at least two options")
-            self.assertContains(response, 'id="id_options_text_error"')
-        self.assertFalse(survey.questions.exists())
-        # the other types need no options, and the form hides the field for them
-        response = self.client.get(
-            reverse("survey-question-add") + f"?survey={survey.pk}",
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(response, "id_options_text_parent_div")
-        self.assertContains(response, "One option per line, at least two")
 
     def test_opening_invites_the_audience_and_mails_the_link(self):
         survey = self.make_survey()

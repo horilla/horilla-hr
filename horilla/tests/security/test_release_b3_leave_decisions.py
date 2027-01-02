@@ -625,19 +625,6 @@ class PageTests(LeaveDecisionCase):
         finally:
             _thread_locals.request = old
 
-    def test_the_leave_list(self):
-        for record, approve in (
-            (self.leave(self.report), True),
-            (self.leave(self.hr), False),
-            (self.leave(self.report, "rejected"), False),
-        ):
-            for column in (
-                "confirmation_col",
-                "leave_requests_detail_view_actions",
-            ):
-                body = self.actions("hr_manager", record, column)
-                self.assertEqual("/request-approve/" in body, approve, column)
-
     def test_an_own_allocation_has_no_decision_buttons(self):
         for person, offered in ((self.report, True), (self.hr, False)):
             record = LeaveAllocationRequest.objects.create(

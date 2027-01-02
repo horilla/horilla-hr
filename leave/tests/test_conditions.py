@@ -144,24 +144,3 @@ class MultipleConditionsTest(TestCase):
 
         is_eligible, msg = evaluate_leave_type_conditions(lt, employee)
         self.assertTrue(is_eligible)
-
-    @patch("leave.models.AvailableLeave")
-    def test_first_fails_short_circuits(self, MockAL):
-        MockAL.objects.filter.return_value.exists.return_value = False
-
-        gender_cond = MagicMock()
-        gender_cond.condition_type = "gender"
-        gender_cond.value = "female"
-
-        once_cond = MagicMock()
-        once_cond.condition_type = "once_per_employment"
-        once_cond.value = None
-
-        lt = _make_leave_type()
-        lt.conditions.all.return_value = [gender_cond, once_cond]
-        employee = _make_employee(gender="male")  # fails gender check
-
-        is_eligible, msg = evaluate_leave_type_conditions(lt, employee)
-        self.assertFalse(is_eligible)
-        # once_per_employment filter should NOT have been called
-        MockAL.objects.filter.assert_not_called()

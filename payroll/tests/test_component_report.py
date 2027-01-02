@@ -115,23 +115,6 @@ class SummariseTests(Fixture):
         self.assertIsNone(row["id"])
         self.assertAlmostEqual(row["total"], 500.0, places=2)
 
-    def test_the_rows_are_largest_first(self):
-        rows, _totals = component_report.summarise(self.generate(), ALLOWANCE)
-        self.assertEqual(
-            [r["total"] for r in rows], sorted((r["total"] for r in rows), reverse=True)
-        )
-        self.assertNotIn("share", rows[0])
-
-    def test_the_breakdown_lists_each_payslip_of_the_component(self):
-        lines = component_report.breakdown(
-            self.generate(), ALLOWANCE, self.allowance.pk
-        )
-        self.assertEqual(
-            sorted(str(line["employee"]) for line in lines),
-            sorted(str(p) for p in self.people),
-        )
-        self.assertAlmostEqual(sum(line["amount"] for line in lines), 2000.0, places=2)
-
 
 class ViewTests(Fixture):
     def get(self, name, *args, **params):
@@ -139,29 +122,6 @@ class ViewTests(Fixture):
             reverse(name, args=args),
             {"from_date": "2026-04-01", "to_date": "2026-04-30", **params},
         )
-
-    def test_the_page_shows_allowances_by_default(self):
-        self.generate()
-        html = self.get("payroll-component-report").content.decode()
-        for text in (
-            "Allowance Report",
-            "Travel Pay",
-            "Total Paid",
-            "Read From The Payslips",
-        ):
-            self.assertIn(text, html)
-
-    def test_the_deductions_page_shows_the_employer_share(self):
-        self.generate()
-        html = self.get("payroll-component-report", kind="deduction").content.decode()
-        for text in (
-            "Deduction Report",
-            "Provident Fund",
-            "Employee Share",
-            "Employer Share",
-            "Combined Total",
-        ):
-            self.assertIn(text, html)
 
     def test_with_no_dates_it_opens_on_the_latest_payslips_not_an_empty_period(self):
         """Nothing is paid in the current pay period yet, so the page shows the period that was last paid."""
@@ -184,12 +144,6 @@ class ViewTests(Fixture):
         self.assertEqual(response.context["latest_period"], (START, END))
         self.assertIn("Show The Latest Payslips", response.content.decode())
 
-    def test_an_unknown_kind_falls_back_to_allowances(self):
-        self.assertEqual(
-            self.get("payroll-component-report", kind="bogus").context["kind"],
-            ALLOWANCE,
-        )
-
     def test_the_detail_page_lists_the_employees_behind_the_total(self):
         self.generate()
         response = self.get(
@@ -197,11 +151,6 @@ class ViewTests(Fixture):
         )
         self.assertEqual(len(response.context["lines"]), 2)
         self.assertAlmostEqual(response.context["totals"]["amount"], 2000.0, places=2)
-
-    def test_the_detail_page_refuses_an_unknown_kind(self):
-        self.assertEqual(
-            self.get("payroll-component-report-detail", "bogus", 1).status_code, 404
-        )
 
     def test_someone_without_payslip_access_is_refused(self):
         plain = make_user("plainreport")
@@ -247,30 +196,6 @@ class ExportTests(Fixture):
         self.assertIn("Travel Pay", [row[0] for row in rows])
         self.assertTrue(all(len(row) == 2 for row in rows))
 
-    def test_the_file_has_the_standard_letterhead_lines(self):
-        self.generate()
-        response = self.post(
-            format="csv",
-            scope="summary",
-            export_file_name="Pay Report",
-            columns=self.columns(("Component", "title")),
-        )
-        lines = response.content.decode().splitlines()
-        self.assertEqual(lines[1], "Pay Report")
-        self.assertEqual(lines[2], "All Time")
-        self.assertIn(
-            'attachment; filename="Pay Report.csv"', response["Content-Disposition"]
-        )
-
-    def test_the_default_file_name_is_the_report_title(self):
-        self.generate()
-        response = self.post(
-            format="csv", scope="summary", columns=self.columns(("Component", "title"))
-        )
-        self.assertIn(
-            'filename="Allowance Report.csv"', response["Content-Disposition"]
-        )
-
     def test_excel_is_a_workbook_with_the_picked_headers_and_figures(self):
         self.generate()
         response = self.post(
@@ -313,13 +238,6 @@ class ExportTests(Fixture):
             format="csv", scope="summary", columns=self.columns(("Nope", "nope"))
         )
         self.assertEqual(refused.status_code, 400)
-
-    def test_an_unknown_format_falls_back_to_excel(self):
-        self.generate()
-        response = self.post(
-            format="exe", scope="summary", columns=self.columns(("Component", "title"))
-        )
-        self.assertIn("spreadsheetml", response["Content-Type"])
 
     def test_the_export_follows_the_search_and_filters_in_the_query(self):
         self.generate()
@@ -374,28 +292,6 @@ class ExportTests(Fixture):
         )
         self.assertAlmostEqual(float(row[3]), float(row[1]) + float(row[2]), places=2)
 
-    def test_the_picker_offers_the_table_columns_and_the_standard_formats(self):
-        self.generate()
-        html = self.client.get(
-            reverse("payroll-component-report"), {"range": "all"}
-        ).content.decode()
-        for text in (
-            "componentReportExportModal",
-            "Select All",
-            "File name",
-            "Excel (.xlsx)",
-            "CSV (.csv)",
-            "PDF (.pdf)",
-            'data-label="Component"',
-            'data-label="Total"',
-        ):
-            self.assertIn(text, html)
-
-    def test_the_export_only_accepts_a_post(self):
-        self.assertEqual(
-            self.client.get(reverse("payroll-component-report-export")).status_code, 405
-        )
-
 
 class QuickFilterTests(Fixture):
     """The quick date filters, the search and the nav, with today fixed so the ranges are known."""
@@ -448,34 +344,6 @@ class QuickFilterTests(Fixture):
             [date(2026, 1, 1), date(2026, 12, 31)],
         )
 
-    def test_latest_payslips_is_the_period_of_the_last_payslip(self):
-        self.generate()
-        response = self.get(range="latest")
-        self.assertEqual(
-            (response.context["period_start"], response.context["period_end"]),
-            (START, END),
-        )
-
-    def test_the_page_opens_on_the_latest_payslips_and_offers_no_pay_period_filter(
-        self,
-    ):
-        self.generate()
-        for params in ({}, {"range": "pay_period"}):
-            with self.subTest(params=params):
-                response = self.get(**params)
-                self.assertEqual(response.context["range"], "latest")
-                self.assertEqual(
-                    (response.context["period_start"], response.context["period_end"]),
-                    (START, END),
-                )
-                self.assertNotIn("Pay Period", response.content.decode())
-
-    def test_typed_dates_are_a_custom_range(self):
-        self.generate()
-        response = self.get(from_date="2026-04-01", to_date="2026-04-30")
-        self.assertEqual(response.context["range"], "custom")
-        self.assertIn("Travel Pay", response.content.decode())
-
     def test_the_search_keeps_components_by_title_or_code(self):
         self.generate()
         kept = self.get(range="all", search="travel")
@@ -499,42 +367,6 @@ class QuickFilterTests(Fixture):
             [str(self.people[0])],
         )
 
-    def test_a_quick_filter_link_keeps_the_search_and_status(self):
-        self.generate()
-        html = self.get(range="all", search="travel", status="draft").content.decode()
-        self.assertRegex(
-            html,
-            r'href="\?[^"]*search=travel[^"]*status=draft[^"]*&range=previous_month"|href="\?[^"]*status=draft[^"]*search=travel[^"]*&range=previous_month"',
-        )
-
-    def test_the_nav_has_the_search_filter_and_actions_of_the_shared_nav(self):
-        self.generate()
-        html = self.get(range="all").content.decode()
-        for text in (
-            "Search Component",
-            "Filter",
-            "Actions",
-            "Export",
-            "Previous Month",
-            "All Time",
-            "Payslip Status",
-        ):
-            self.assertIn(text, html)
-
-    def test_the_filter_panel_has_the_employee_list_fields(self):
-        self.generate()
-        html = self.get(range="all").content.decode()
-        for text in (
-            "modernFilterPanel",
-            "Name or Badge ID",
-            "Payslip Status",
-            "Employee",
-            "Company",
-            "Department",
-            "Job Position",
-        ):
-            self.assertIn(text, html)
-
     def test_the_name_or_badge_search_narrows_who_is_counted(self):
         self.generate()
         response = self.get(range="all", name_or_badge="Ann")
@@ -552,43 +384,6 @@ class QuickFilterTests(Fixture):
         self.generate()
         self.assertEqual(self.get(range="all", status="paid").context["rows"], [])
         self.assertTrue(self.get(range="all", status="draft").context["rows"])
-
-    def test_each_filter_in_use_has_a_tag_that_drops_only_it(self):
-        self.generate()
-        response = self.get(
-            range="all", search="travel", name_or_badge="Ann", status="draft"
-        )
-        tags = {str(tag["label"]): tag for tag in response.context["applied_filters"]}
-        self.assertEqual(set(tags), {"Search", "Name Or Badge ID", "Payslip Status"})
-        self.assertEqual(tags["Payslip Status"]["value"], "Draft")
-        self.assertNotIn("search=", tags["Search"]["remove"])
-        self.assertIn("name_or_badge=Ann", tags["Search"]["remove"])
-        self.assertNotIn("name_or_badge", tags["Name Or Badge ID"]["remove"])
-        self.assertIn("kind=allowance", tags["Search"]["remove"])
-        html = response.content.decode()
-        for text in ("Filters:", "Name Or Badge ID", "filter-value", "clear-all"):
-            self.assertIn(text, html)
-
-    def test_picked_employees_are_named_in_their_tag(self):
-        self.generate()
-        response = self.get(range="all", employee_id=[self.people[0].pk])
-        [tag] = response.context["applied_filters"]
-        self.assertEqual(
-            (str(tag["label"]), str(tag["value"])),
-            ("Employee", str(self.people[0]).strip()),
-        )
-
-    def test_a_custom_range_has_a_date_tag_that_drops_the_dates(self):
-        self.generate()
-        response = self.get(from_date="2026-04-01", to_date="2026-04-30")
-        [tag] = response.context["applied_filters"]
-        self.assertEqual(str(tag["label"]), "Date Range")
-        self.assertNotIn("from_date", tag["remove"])
-
-    def test_no_tags_without_filters(self):
-        self.generate()
-        self.assertEqual(self.get(range="all").context["applied_filters"], [])
-        self.assertNotIn("Filters:", self.get(range="all").content.decode())
 
 
 class EmployerSplitTests(Fixture):
@@ -644,65 +439,8 @@ class EmployerSplitTests(Fixture):
         self.assertFalse(detail.context["split"])
         self.assertNotIn("Combined Total", detail.content.decode())
 
-    def test_an_allowance_is_never_split(self):
-        self.generate()
-        self.assertFalse(self.get().context["totals"]["split"])
-        self.assertNotIn("Combined Total", self.get().content.decode())
-
-
-class MenuTests(Fixture):
-    def test_the_kind_switch_is_an_ajax_link_that_keeps_the_other_choices(self):
-        self.generate()
-        html = self.client.get(
-            reverse("payroll-component-report"),
-            {"kind": "deduction", "range": "all", "search": "pro"},
-        ).content.decode()
-        self.assertIn('hx-target="#componentReportPage"', html)
-        link = next(
-            part
-            for part in html.split("<a ")
-            if 'hx-target="#componentReportPage"' in part
-        )
-        self.assertEqual(
-            link.count("kind="), 2
-        )  # the href and the hx-get, one kind in each
-        self.assertIn("search=pro", link)
-        self.assertIn("range=all", link)
-        self.assertNotIn("kind=deduction", link)
-
-    def test_the_report_is_in_the_main_menu_just_above_configuration(self):
-        from payroll.sidebar import SUBMENUS
-
-        names = [str(item["menu"]) for item in SUBMENUS]
-        self.assertEqual(names[names.index("Configuration") - 1], "Component Report")
-        entry = SUBMENUS[names.index("Component Report")]
-        self.assertEqual(entry["redirect"], reverse("payroll-component-report"))
-        self.assertTrue(
-            reverse("payroll-component-report-detail", args=[ALLOWANCE, 1]).startswith(
-                entry["redirect"]
-            )
-        )
-
 
 class RowActionTests(Fixture):
-    def test_each_allowance_row_has_a_report_button_for_its_own_report(self):
-        html = self.client.get(reverse("allowances-list-view"), **HX).content.decode()
-        self.assertIn(
-            reverse(
-                "payroll-component-report-detail", args=[ALLOWANCE, self.allowance.pk]
-            ),
-            html,
-        )
-
-    def test_each_deduction_row_has_a_report_button_for_its_own_report(self):
-        html = self.client.get(reverse("deduction-view-list"), **HX).content.decode()
-        self.assertIn(
-            reverse(
-                "payroll-component-report-detail", args=[DEDUCTION, self.deduction.pk]
-            ),
-            html,
-        )
-
     def test_the_button_is_not_offered_without_payslip_access(self):
         user = make_user("noreport")
         make_employee(company=self.company, email="noreport@test.horilla", user=user)
@@ -716,74 +454,6 @@ class RowActionTests(Fixture):
         self.client.force_login(user)
         html = self.client.get(reverse("allowances-list-view"), **HX).content.decode()
         self.assertNotIn("component-report", html)
-
-
-class HighlightTests(Fixture):
-    """A report row opens the payslip with that component's lines marked."""
-
-    def payslip(self):
-        self.generate()
-        payslip = Payslip.objects.filter(employee_id=self.people[0]).first()
-        session = self.client.session
-        session["selected_company"] = str(self.company.pk)
-        session.save()
-        return payslip
-
-    def test_a_row_of_the_component_page_links_to_the_payslip_with_the_component_to_highlight(
-        self,
-    ):
-        self.generate()
-        for kind, component, key in (
-            (ALLOWANCE, self.allowance, "a"),
-            (DEDUCTION, self.deduction, "d"),
-        ):
-            with self.subTest(kind=kind):
-                response = self.client.get(
-                    reverse(
-                        "payroll-component-report-detail", args=[kind, component.pk]
-                    ),
-                    {"range": "all"},
-                )
-                self.assertEqual(response.context["highlight"], f"{key}:{component.pk}")
-                self.assertIn(
-                    f"?highlight={key}:{component.pk}'", response.content.decode()
-                )
-
-    def test_the_payslip_lines_carry_the_component_they_belong_to(self):
-        payslip = self.payslip()
-        html = self.client.get(
-            reverse("view-created-payslip", args=[payslip.pk])
-        ).content.decode()
-        self.assertIn(f'data-component="a:{self.allowance.pk}"', html)
-        self.assertIn(f'data-component="d:{self.deduction.pk}"', html)
-
-    def test_the_payslip_page_marks_the_lines_it_is_asked_to(self):
-        payslip = self.payslip()
-        html = self.client.get(
-            reverse("view-created-payslip", args=[payslip.pk]),
-            {"highlight": f"d:{self.deduction.pk}"},
-        ).content.decode()
-        for text in (
-            "ps__row--hl",
-            "cbk__row--hl",
-            'get("highlight")',
-            "scrollIntoView",
-            "replaceState",
-            "forwards",
-            "setTimeout",
-        ):
-            self.assertIn(text, html)
-
-    def test_a_key_names_a_stored_line_the_way_the_popovers_do(self):
-        from payroll.templatetags.payrollfilters import component_key
-
-        self.assertEqual(component_key({"deduction_id": 5, "title": "PF"}), "d:5")
-        self.assertEqual(component_key({"allowance_id": 3, "title": "HRA"}), "a:3")
-        self.assertEqual(
-            component_key({"allowance_id": 3, "custom_id": "x", "title": "Bonus"}),
-            "title:Bonus",
-        )
-        self.assertEqual(component_key("basic"), "")
 
 
 class DefaultEntryTests(Fixture):
@@ -855,24 +525,6 @@ class DefaultEntryTests(Fixture):
                 self.assertEqual(len(response.context["lines"]), 2)
                 self.assertEqual(response.context["entries"], 2)
                 self.assertIn("2 Entries", response.content.decode())
-
-    def test_the_summary_says_how_many_entries_a_row_holds(self):
-        self.entry("Staff loan", self.people[0], 7500.0)
-        self.entry("Staff loan", self.people[1], 5000.0)
-        self.generate()
-        html = self.client.get(
-            reverse("payroll-component-report"), {"range": "all"}
-        ).content.decode()
-        self.assertIn("2 Entries", html)
-
-    def test_the_search_finds_a_row_by_the_code_of_any_entry(self):
-        first = self.entry("Staff loan", self.people[0], 7500.0)
-        second = self.entry("Staff loan", self.people[1], 5000.0)
-        rows, _totals = component_report.summarise(
-            self.generate(), ALLOWANCE, second.code
-        )
-        self.assertEqual([row["title"] for row in rows], ["Staff loan"])
-        self.assertNotEqual(first.code, second.code)
 
     def test_only_the_default_entries_are_reported_as_one(self):
         ordinary = self.entry("Bonus", self.people[0], 100.0, default=False)

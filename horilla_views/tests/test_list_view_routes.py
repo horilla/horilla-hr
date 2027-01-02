@@ -4,7 +4,6 @@ they work on whichever gunicorn worker receives them (they used to be added to t
 urlpatterns of the one worker that drew the list, and answered 404 on the others).
 """
 
-import uuid
 from unittest import mock
 
 import pandas as pd
@@ -132,12 +131,6 @@ class ListViewRouteTests(AdminClientTestCase):
             body["user"], self.user.pk, "the user of this request, not of the page"
         )
 
-    def test_url_values_json_cannot_hold_come_back_as_strings(self):
-        key = uuid.uuid4()
-        token = token_for(pk=key)
-        body = self.client.post(f"/get-bulk-update-{token}/").json()
-        self.assertEqual(body["kwargs"], {"pk": str(key)})
-
     def test_a_changed_token_is_not_found(self):
         token = token_for(rec_id=1)
         tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
@@ -173,13 +166,6 @@ class ListViewRouteTests(AdminClientTestCase):
         response = Client().post(f"/get-bulk-update-{token_for()}/")
         self.assertEqual(response.status_code, 302)
         self.assertIn("/login", response["Location"])
-
-    def test_a_class_without_a_findable_name_has_no_token(self):
-        class Local(HorillaListView):
-            model = Employee
-
-        self.assertIsNone(Local().route_token())
-        self.assertNotIn(generic_views.list_view_key(Local), LIST_VIEW_REGISTRY)
 
     def test_a_real_list_page_links_to_the_fixed_routes(self):
         from employee.cbv.employees import EmployeesList

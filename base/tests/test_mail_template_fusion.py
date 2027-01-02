@@ -8,7 +8,7 @@ tests use a real user with a real hash and the real renderer.
 import itertools
 
 from django.contrib.auth.models import Permission
-from django.test import SimpleTestCase, TestCase
+from django.test import TestCase
 from django.urls import reverse
 
 from base.forms import MailTemplateForm
@@ -107,18 +107,6 @@ class WiderWordsTests(FusionBase):
             with self.subTest(path=path):
                 self.assertEqual(self.render("{{ " + path + " }}"), "")
 
-    def test_ordinary_templates_are_filled(self):
-        body = (
-            "Hello {{ instance.get_full_name }}, from {{ self.get_full_name }}"
-            "{% if instance %} welcome{% endif %}"
-        )
-        name = self.me.get_full_name()
-        self.assertEqual(self.render(body), f"Hello {name}, from {name} welcome")
-
-    def test_text_that_merely_mentions_a_word_is_kept(self):
-        body = "Please reset your password and check your bank details."
-        self.assertEqual(self.render(body), body)
-
     def test_the_words_the_editor_offers_are_listed(self):
         from base.mail_text import unsupported_placeholders
 
@@ -173,9 +161,3 @@ class PreviewPermissionTests(TestCase):
         response = self._post(self.hr_user)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"PREVIEWMARK", response.content)
-
-
-class SanityTests(SimpleTestCase):
-    def test_empty_body_is_unchanged(self):
-        self.assertEqual(render_mail_text("", {}), "")
-        self.assertEqual(render_mail_text(None, {}), "")

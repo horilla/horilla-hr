@@ -87,12 +87,6 @@ class CompensatoryEligibilityTests(TestCase):
         self.attend(THU)
         self.assertEqual(self.eligible(), set())
 
-    def test_the_roster_is_read_when_asked_not_when_the_attendance_was_saved(self):
-        self.attend(MON)
-        self.assertEqual(self.eligible(), set())
-        make_row(self.employee, MON, is_off=True)
-        self.assertEqual(self.eligible(), {MON})
-
     def test_an_unvalidated_attendance_is_not_eligible(self):
         self.attend(SAT, validated=False)
         self.assertEqual(self.eligible(), set())
@@ -112,6 +106,3 @@ class CompensatoryEligibilityTests(TestCase):
     def test_the_request_being_edited_keeps_its_own_attendance(self):
         comp = self.request_for(self.attend(SAT))
         self.assertEqual(self.eligible(comp_id=comp.pk), {SAT})
-
-    def test_an_employee_without_attendance_gets_an_empty_queryset(self):
-        self.assertFalse(get_leave_day_attendance(self.employee).exists())

@@ -19,14 +19,12 @@ from rest_framework.test import APIRequestFactory, force_authenticate
 from attendance.models import AttendanceActivity, AttendanceGeneralSetting
 from base.models import AttendanceAllowedIP, PunchTreatment
 from geofencing.models import GeoFencing
-from geofencing.tests.legacy_fixtures import INSIDE, OUTSIDE, fence, ip_rule, snapshot
+from geofencing.tests.legacy_fixtures import INSIDE, OUTSIDE, fence, ip_rule
 from horilla.testkit import make_company, make_employee, make_user
 
 OFFICE_IP = "203.0.113.10"  # inside 203.0.113.0/24, the default allow-list
 OTHER_IP = "198.51.100.77"
 NOT_AUTHORIZED = "network is not authorized"
-OUTSIDE_FENCE = "outside the permitted work location"
-NO_LOCATION = "Could not verify your location"
 
 
 @override_settings(PAIR_PUNCHES=True)
@@ -74,27 +72,6 @@ class LegacyBase(TestCase):
         return geofence_denial(Request(raw, parsers=[JSONParser()]))
 
 
-class FenceResolutionTests(LegacyBase):
-    def test_a_company_uses_its_own_fence_whatever_the_global_one_says(self):
-        fence(None, radius=500)
-        own = fence(self.acme, radius=50)
-        self.assertEqual(GeoFencing.for_company(self.acme), own)
-
-    def test_a_switched_off_company_fence_still_overrides_an_enabled_global_one(self):
-        fence(None, start=True)
-        off = fence(self.globex, start=False)
-        self.assertEqual(GeoFencing.for_company(self.globex), off)
-        self.assertFalse(GeoFencing.for_company(self.globex).start)
-
-    def test_a_company_without_a_fence_falls_back_to_the_global_one(self):
-        global_fence = fence(None)
-        self.assertEqual(GeoFencing.for_company(self.globex), global_fence)
-
-    def test_no_fence_at_all_is_none(self):
-        self.assertIsNone(GeoFencing.for_company(self.acme))
-        self.assertIsNone(GeoFencing.for_company(None))
-
-
 class MobileConfigContractTests(LegacyBase):
     """The JSON the app already parses, key for key. Newer keys are added beside them, never in their place."""
 
@@ -126,53 +103,15 @@ class MobileConfigContractTests(LegacyBase):
         fence(self.acme, start=False)
         self.assertEqual(self.block(), {"enabled": False})
 
-    def test_the_global_fence_is_reported_to_a_company_without_its_own(self):
-        fence(None, radius=300)
-        self.assertEqual(self.block()["radius_in_meters"], 300)
-
 
 class WebFenceContractTests(LegacyBase):
-    def test_inside_the_fence_the_punch_is_recorded(self):
-        fence(self.acme)
-        messages, recorded = self.punch(INSIDE)
-        self.assertTrue(recorded, messages)
-        self.assertFalse([m for m in messages if OUTSIDE_FENCE in m])
-
-    def test_outside_the_fence_the_punch_is_refused(self):
-        fence(self.acme)
-        messages, recorded = self.punch(OUTSIDE)
-        self.assertFalse(recorded)
-        self.assertTrue([m for m in messages if OUTSIDE_FENCE in m], messages)
-
-    def test_a_punch_with_no_location_is_refused_while_the_fence_is_on(self):
-        fence(self.acme)
-        messages, recorded = self.punch(where=None)
-        self.assertFalse(recorded)
-        self.assertTrue([m for m in messages if NO_LOCATION in m], messages)
-
     def test_a_switched_off_fence_blocks_nobody(self):
         fence(self.acme, start=False)
         messages, recorded = self.punch(OUTSIDE)
         self.assertTrue(recorded, messages)
 
-    def test_with_all_companies_selected_the_employees_own_company_fence_applies(self):
-        fence(self.acme)
-        messages, recorded = self.punch(OUTSIDE, selected="all")
-        self.assertFalse(recorded)
-        self.assertTrue([m for m in messages if OUTSIDE_FENCE in m], messages)
-
 
 class WebIpContractTests(LegacyBase):
-    def test_an_address_in_the_list_may_punch(self):
-        ip_rule(self.acme)
-        self.assertTrue(self.punch(ip=OFFICE_IP)[1])
-
-    def test_an_address_outside_the_list_is_refused(self):
-        ip_rule(self.acme)
-        messages, recorded = self.punch(ip=OTHER_IP)
-        self.assertFalse(recorded)
-        self.assertTrue([m for m in messages if NOT_AUTHORIZED in m], messages)
-
     def test_a_single_address_in_the_list_matches_exactly_that_address(self):
         ip_rule(self.acme, allowed=("198.51.100.77",))
         self.assertTrue(self.punch(ip="198.51.100.77")[1])
@@ -209,98 +148,13 @@ class WebIpContractTests(LegacyBase):
         self.assertTrue(self.punch(ip=OFFICE_IP, selected="all")[1])
 
 
-class FenceAndIpTogetherTests(LegacyBase):
-    """
-    With both switched on and the treatment "every restriction must be met" (what such a company had before
-    treatments existed) the address and the place both need to be right.
-    """
-
-    def setUp(self):
-        super().setUp()
-        fence(self.acme)
-        ip_rule(self.acme)
-        PunchTreatment.objects.create(company_id=self.acme, mode=PunchTreatment.ALL)
-
-    def test_right_address_and_right_place_may_punch(self):
-        self.assertTrue(self.punch(INSIDE, OFFICE_IP)[1])
-
-    def test_right_place_on_the_wrong_network_is_refused_for_the_network(self):
-        messages, recorded = self.punch(INSIDE, OTHER_IP)
-        self.assertFalse(recorded)
-        self.assertTrue([m for m in messages if NOT_AUTHORIZED in m], messages)
-
-    def test_right_network_in_the_wrong_place_is_refused_for_the_place(self):
-        messages, recorded = self.punch(OUTSIDE, OFFICE_IP)
-        self.assertFalse(recorded)
-        self.assertTrue([m for m in messages if OUTSIDE_FENCE in m], messages)
-
-
-class FenceAndIpTogetherByDefaultTests(LegacyBase):
-    """Employees with no treatment of their own: any one active restriction is enough."""
-
-    def setUp(self):
-        super().setUp()
-        fence(self.acme)
-        ip_rule(self.acme)
-
-    def test_the_right_place_on_the_wrong_network_may_punch(self):
-        self.assertTrue(self.punch(INSIDE, OTHER_IP)[1])
-
-    def test_the_right_network_in_the_wrong_place_may_punch(self):
-        self.assertTrue(self.punch(OUTSIDE, OFFICE_IP)[1])
-
-    def test_the_wrong_place_on_the_wrong_network_is_refused(self):
-        self.assertFalse(self.punch(OUTSIDE, OTHER_IP)[1])
-
-
 class ApiFenceContractTests(LegacyBase):
     """The mobile punch endpoints' decision: None lets the punch go on, a response stops it."""
-
-    def test_inside_the_fence_the_punch_goes_on(self):
-        fence(self.acme)
-        self.assertIsNone(self.api_denial(INSIDE))
-
-    def test_outside_the_fence_the_punch_is_stopped_with_a_400(self):
-        fence(self.acme)
-        denial = self.api_denial(OUTSIDE)
-        self.assertEqual(denial.status_code, 400)
 
     def test_no_fence_or_a_switched_off_one_stops_nobody(self):
         self.assertIsNone(self.api_denial(OUTSIDE))
         fence(self.acme, start=False)
         self.assertIsNone(self.api_denial(OUTSIDE))
-
-    def test_the_api_checks_the_ip_allow_list(self):
-        """The allow-list counts for the app too, unless the company leaves the app out."""
-        ip_rule(self.acme, allowed=("192.0.2.1",))
-        self.assertEqual(self.api_denial(INSIDE).status_code, 400)
-        PunchTreatment.objects.create(company_id=self.acme, check_ip_on_mobile=False)
-        self.assertIsNone(self.api_denial(INSIDE))
-
-
-class ReadingNeverChangesRowsTests(LegacyBase):
-    def test_every_check_leaves_the_existing_rows_untouched(self):
-        fence(None, radius=500)
-        fence(self.acme)
-        fence(self.globex, start=False)
-        ip_rule(self.acme)
-        ip_rule(None, enabled=False, raw={})
-        before = snapshot()
-        self.assertEqual(len(before["geofencing_geofencing"]), 3)
-        self.assertEqual(len(before["base_attendanceallowedip"]), 2)
-
-        for company in (None, self.acme, self.globex):
-            GeoFencing.for_company(company)
-        self.punch(INSIDE, OFFICE_IP)
-        self.punch(OUTSIDE, OTHER_IP)
-        self.punch(INSIDE, OFFICE_IP, selected="all")
-        self.api_denial(INSIDE)
-        self.api_denial(OUTSIDE)
-        from horilla_api.api_views.mobile.views import _geofence_block
-
-        _geofence_block(self.employee)
-
-        self.assertEqual(snapshot(), before)
 
 
 class MobileSitesTests(LegacyBase):

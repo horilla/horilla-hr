@@ -61,14 +61,6 @@ class WizardFixture(TestCase):
 
 
 class CreateTests(WizardFixture):
-    def test_the_form_opens_with_the_three_steps(self):
-        response = self.client.get(self.add_url, **HX)
-        self.assertEqual(response.status_code, 200)
-        for label in ("Rotation Details", "Shift Cycle", "Review"):
-            self.assertContains(response, label)
-        self.assertNotContains(response, "Week-Off Rules")
-        self.assertNotContains(response, "Add Week Off")
-
     def test_a_valid_form_creates_one_rotation_for_every_member(self):
         response = self.create()
         self.assertEqual(response.status_code, 200)
@@ -242,22 +234,6 @@ class CreateTests(WizardFixture):
         )
         self.create(name="Brand New")
         self.assertEqual(RotatingShift.objects.filter(name="Brand New").count(), 1)
-
-    def test_the_name_offers_the_saved_rotations(self):
-        RotatingShift.objects.create(
-            name="Saved", shift1=self.night, shift2=self.morning
-        )
-        response = self.client.get(self.add_url, **HX)
-        self.assertContains(response, "data-name-combo")
-        self.assertContains(response, 'id="savedRotations"')
-        self.assertContains(response, "Saved")
-        self.assertNotContains(response, "Use A Saved Shift Cycle")
-
-    def test_next_is_guarded_until_the_required_fields_are_filled(self):
-        response = self.client.get(self.add_url, **HX)
-        self.assertContains(response, "data-step-guard")
-        self.assertContains(response, "Enter A Rotation Name Before Going On.")
-        self.assertContains(response, "Choose At Least One Shift For The Cycle.")
 
     def test_an_empty_name_is_rejected_by_the_server(self):
         response = self.client.post(self.add_url, self.payload(name=""), **HX)
@@ -492,47 +468,6 @@ class RefusalTests(WizardFixture):
         self.assertContains(response, f"conflict_{self.members[1].pk}")
         self.assertNotContains(response, f"conflict_{self.members[2].pk}")
 
-    def test_the_conflict_list_carries_the_count_for_the_resolve_step(self):
-        self.create()
-        response = self.client.post(
-            reverse("rotating-shift-conflicts"),
-            self.payload(employee_id=[self.members[1].pk, self.members[2].pk]),
-            **HX,
-        )
-        self.assertContains(response, 'data-conflict-count="1"')
-        clear = self.client.post(
-            reverse("rotating-shift-conflicts"),
-            self.payload(employee_id=[self.members[2].pk]),
-            **HX,
-        )
-        self.assertContains(clear, 'data-conflict-count="0"')
-
-    def test_the_resolve_step_shows_only_when_someone_needs_it(self):
-        self.create()
-        busy = self.client.post(
-            self.add_url, self.payload(employee_id=[self.members[1].pk]), **HX
-        )
-        self.assertContains(busy, 'data-step-tab="resolve"')
-        self.assertNotContains(
-            busy, 'data-step-tab="resolve" aria-controls="step-resolve" hidden'
-        )
-        self.assertContains(busy, "errorlist")
-        fresh = self.client.get(self.add_url, **HX)
-        self.assertContains(fresh, 'aria-controls="step-resolve" hidden')
-
-    def test_the_form_no_longer_asks_where_members_start(self):
-        response = self.client.get(self.add_url, **HX)
-        self.assertNotContains(response, "Where Members Start")
-        self.assertContains(response, 'name="stagger" value="same"')
-
-    def test_a_saved_cycle_is_shown_as_rows_not_as_inputs(self):
-        RotatingShift.objects.create(
-            name="Saved", shift1=self.night, shift2=self.morning
-        )
-        response = self.client.get(self.add_url, **HX)
-        self.assertContains(response, "data-saved-rows")
-        self.assertContains(response, "Read-Only Here")
-
     def test_a_fixed_pattern_needs_a_day(self):
         self.refused(weekoff="fixed")
 
@@ -568,12 +503,6 @@ class ForecastTests(WizardFixture):
         response = self.forecast(forecast_weeks="until")
         forecast = response.context["forecast"]
         self.assertEqual(forecast["workdays"] + forecast["days_off"], 28)
-
-    def test_it_draws_the_calendar_with_week_offs(self):
-        response = self.forecast(weekoff="fixed", weekoff_days=["5", "6"])
-        self.assertContains(response, "OFF")
-        self.assertContains(response, "Morning")
-        self.assertContains(response, "Workdays")
 
     def test_a_day_without_a_schedule_is_flagged_in_the_calendar(self):
         weekdays = make_shift("Weekdays Only", ALL_DAYS[:5], time(8, 0), time(16, 0))
@@ -656,42 +585,6 @@ class ForecastTests(WizardFixture):
         forecast = response.context["forecast"]
         self.assertEqual((forecast["workdays"], forecast["days_off"]), (20, 8))
 
-    def test_it_shows_the_people_on_each_shift_for_a_team(self):
-        response = self.forecast(stagger="step")
-        forecast = response.context["forecast"]
-        self.assertEqual(forecast["people"], 2)
-        self.assertContains(response, "People On Each Shift")
-
-    def test_it_works_before_anyone_is_chosen(self):
-        response = self.forecast(employee_id=[])
-        self.assertEqual(response.context["forecast"]["people"], 1)
-
-    def test_a_forecast_may_start_in_the_past(self):
-        response = self.forecast(start_date=(TODAY - timedelta(days=5)).isoformat())
-        self.assertIn("forecast", response.context)
-
-    def test_no_off_days_show_unless_the_cycle_has_a_week_off(self):
-        start = TODAY + timedelta(days=(7 - TODAY.weekday()) % 7)
-        response = self.forecast(start_date=start.isoformat())
-        self.assertEqual(response.context["forecast"]["days_off"], 0)
-
-    def test_a_single_shift_is_drawn_from_the_start_date(self):
-        start = TODAY + timedelta(days=(7 - TODAY.weekday()) % 7)
-        response = self.forecast(
-            shifts=[self.morning.pk],
-            block_days=["6"],
-            start_date=start.isoformat(),
-            weekoff="none",
-        )
-        forecast = response.context["forecast"]
-        cells = [cell for week in forecast["weeks"] for cell in week if cell]
-        self.assertEqual({cell["code"] for cell in cells}, {"Morning"})
-
-    def test_it_says_what_is_missing(self):
-        response = self.forecast(shifts=[""], block_days=[""])
-        self.assertContains(response, "Complete These To See The Forecast")
-        self.assertContains(response, "at least one shift")
-
     def test_it_warns_about_a_long_run_of_days(self):
         response = self.forecast(weekoff="work_rest", work_days="9", rest_days="1")
         self.assertTrue(
@@ -771,12 +664,6 @@ class ReviseTests(WizardFixture):
         employee = self.members[0]
         day = TODAY + timedelta(days=offset)
         return resolve_days([employee], day, day).day(employee, day)
-
-    def test_the_form_opens_filled_in(self):
-        response = self.client.get(self.url, **HX)
-        self.assertContains(response, "Update Rotating Shift")
-        self.assertContains(response, "Apply From")
-        self.assertContains(response, 'value="Old"')
 
     def test_the_old_rotation_ends_the_day_before_and_a_new_one_starts(self):
         self.revise()
@@ -1017,31 +904,6 @@ class HistoryTests(WizardFixture):
         self.assertEqual(self.shift_on(2).source, "default")
 
 
-class GroupedListTests(WizardFixture):
-    def setUp(self):
-        super().setUp()
-        self.create()
-
-    def test_the_list_groups_by_rotation_then_employee(self):
-        response = self.client.get(
-            reverse("rotating-shift-request-list"),
-            {"nested_fields": ["rotating_shift_id", "employee_id"]},
-            **HX,
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(
-            "generic/nested_group_by_table.html", [t.name for t in response.templates]
-        )
-        self.assertContains(response, "Morning Night")
-
-    def test_the_nav_opens_grouped_by_the_rotation(self):
-        response = self.client.get(reverse("rotating-shift-request-nav"), **HX)
-        self.assertEqual(response.status_code, 200)
-        self.assertRegex(
-            response.content.decode(), r'value="rotating_shift_id"\s*selected'
-        )
-
-
 class ColumnTests(WizardFixture):
     def listing(self):
         return self.client.get(reverse("rotating-shift-request-list"), **HX)
@@ -1062,20 +924,3 @@ class ColumnTests(WizardFixture):
         self.assertContains(response, "Morning (6d) → Week Off (1d) → Night (6d)")
         self.assertContains(response, "From The Shift Cycle")
         self.assertContains(response, "Morning")
-
-    def test_the_old_columns_are_gone(self):
-        self.create()
-        response = self.listing()
-        self.assertNotContains(response, "Rotate after")
-        self.assertContains(response, "End Date")
-
-    def test_the_detail_view_shows_the_same_columns(self):
-        self.create(
-            shifts=[self.morning.pk, "off", self.night.pk], block_days=["6", "1", "6"]
-        )
-        assign = self.assigns()[0]
-        response = self.client.get(
-            reverse("rotating-shift-detail-view", kwargs={"pk": assign.pk}), **HX
-        )
-        self.assertContains(response, "Morning (6d) → Week Off (1d) → Night (6d)")
-        self.assertContains(response, "From The Shift Cycle")

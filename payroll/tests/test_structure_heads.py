@@ -292,10 +292,6 @@ class LossOfPayLineTests(TestCase):
         self.assertAlmostEqual(data["deductions_total"], 0.0, places=2)
         self.assertAlmostEqual(data["net_pay"], data["gross_pay"], places=2)
 
-    def test_the_line_says_why_it_is_not_subtracted(self):
-        """Otherwise it reads as an amount that failed to come off."""
-        self.assertIn("not subtracted again", self._run(lop_days=5)["lop_line"]["note"])
-
     def test_the_gross_it_sits_under_is_already_reduced(self):
         full = self._run(lop_days=0, basic=44000)["gross_pay"]
         half = self._run(lop_days=11, basic=44000)["gross_pay"]

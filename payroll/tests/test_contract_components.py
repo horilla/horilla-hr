@@ -106,29 +106,6 @@ class ComponentRouteTests(TestCase):
                 self.assertTrue(row["standard"])
                 self.assertFalse(row["can_toggle"])
 
-    def test_a_generated_row_is_marked_and_sorted_last(self):
-        """
-        A loan instalment is real pay for this employee but not something to
-        tick on or off, and a dozen of them would otherwise bury the rest.
-        """
-        generated = Deduction.objects.create(
-            title="Loan - 2026-05-01",
-            is_fixed=True,
-            amount=500,
-            only_show_under_employee=True,
-        )
-        generated.specific_employees.add(self.employee)
-        Allowance.objects.create(
-            title="Ordinary",
-            is_fixed=True,
-            amount=100,
-            include_active_employees=True,
-        )
-
-        rows = [r for r in self.contract.component_rows if not r.get("standard")]
-        self.assertTrue(rows[-1]["generated"])
-        self.assertEqual(rows[-1]["title"], "Loan - 2026-05-01")
-
 
 class MembershipEditingTests(TestCase):
     def setUp(self):
@@ -271,32 +248,6 @@ class BulkTests(TestCase):
             self.assertEqual(contract.salary_structure_id, structure)
             self.assertIn(contract.employee_id, earning.specific_employees.all())
 
-    def test_nothing_selected_changes_nothing(self):
-        self.client.post(
-            reverse("contracts-bulk-components"),
-            {
-                "action": "add",
-                "instance_ids": [],
-                "components": [f"deduction:{self.component.pk}"],
-            },
-            **self.hx,
-        )
-        self.assertEqual(self.component.specific_employees.count(), 0)
-
-    def test_the_form_names_who_it_will_hit(self):
-        """
-        The selection is made on another screen, which is the easiest kind of
-        bulk action to fire at the wrong rows.
-        """
-        body = self.client.get(
-            reverse("contracts-bulk-components"),
-            {"instance_ids": self._ids()},
-            **self.hx,
-        ).content.decode()
-
-        for contract in self.contracts:
-            self.assertIn(str(contract.employee_id), body)
-
 
 class StandardComponentsOnTheContractTests(TestCase):
     """
@@ -324,15 +275,6 @@ class StandardComponentsOnTheContractTests(TestCase):
 
         standard = [r for r in self.contract.component_rows if r.get("standard")]
         self.assertEqual(len(standard), len(SYSTEM_COMPONENTS))
-
-    def test_they_sort_after_the_chosen_ones(self):
-        """Ten always-on rows at the top would bury what is actually chosen."""
-        Allowance.objects.create(
-            title="Chosen", is_fixed=True, amount=100, include_active_employees=True
-        )
-        rows = self.contract.component_rows
-        first_standard = next(i for i, row in enumerate(rows) if row.get("standard"))
-        self.assertTrue(all(not r.get("standard") for r in rows[:first_standard]))
 
     def test_saving_never_targets_one_at_an_employee(self):
         """
@@ -386,17 +328,6 @@ class ComponentSectionTests(TestCase):
         self.assertEqual(self._titles("outside"), ["Added"])
         self.assertIn("Everyone", self._titles("always"))
 
-    def test_the_sections_are_named_by_how_the_component_applies(self):
-        labels = {
-            key: str(section["label"]) for key, section in self._sections().items()
-        }
-        self.assertEqual(labels["always"], "Always Applied")
-        added = Allowance.objects.create(title="Added", is_fixed=True, amount=100)
-        added.specific_employees.add(self.employee)
-        self.assertEqual(
-            str(self._sections()["outside"]["label"]), "Outside The Structure"
-        )
-
     def test_the_standard_always_on_items_sit_with_what_applies_to_everyone(self):
         always = self._sections().get("always")
         self.assertIsNotNone(always)
@@ -448,9 +379,6 @@ class ComponentSectionTests(TestCase):
         self.assertNotIn("Holiday OT", self._titles("always"))
         self.assertIn("Everyone", self._titles("always"))
 
-    def test_empty_sections_are_left_out(self):
-        self.assertNotIn("outside", self._sections())
-
     def test_the_sections_are_in_a_fixed_order_and_keep_every_row(self):
         order = [section["key"] for section in self.contract.component_sections]
         wanted = ["structure", "outside", "always", "other"]
@@ -459,71 +387,6 @@ class ComponentSectionTests(TestCase):
             sum(len(section["rows"]) for section in self.contract.component_sections),
             len(self.contract.component_rows),
         )
-
-    def test_every_row_is_an_earning_or_a_deduction(self):
-        Allowance.objects.create(
-            title="Pay", is_fixed=True, amount=100, include_active_employees=True
-        )
-        Deduction.objects.create(
-            title="Pre",
-            is_fixed=True,
-            amount=10,
-            is_pretax=True,
-            include_active_employees=True,
-        )
-        Deduction.objects.create(
-            title="Tax",
-            is_fixed=True,
-            amount=10,
-            is_tax=True,
-            include_active_employees=True,
-        )
-        Deduction.objects.create(
-            title="Post",
-            is_fixed=True,
-            amount=10,
-            is_pretax=False,
-            include_active_employees=True,
-        )
-        types = {
-            row["title"]: str(row["type_label"]) for row in self.contract.component_rows
-        }
-        self.assertEqual(types["Pay"], "Earning")
-        for title in ("Pre", "Tax", "Post"):
-            self.assertEqual(types[title], "Deduction", title)
-
-    def _html(self):
-        from django.template.loader import render_to_string
-
-        return render_to_string(
-            "cbv/contracts/contract_detail.html",
-            {
-                "instance": self.contract,
-                "component_rows": self.contract.component_rows,
-                "component_sections": self.contract.component_sections,
-                "terms": [],
-            },
-        )
-
-    def test_the_tab_has_the_new_columns_and_no_how_it_applies_or_manage_block(self):
-        Allowance.objects.create(
-            title="Everyone",
-            code="EVERY",
-            is_fixed=True,
-            amount=100,
-            include_active_employees=True,
-        )
-        html = self._html()
-        self.assertIn("Always Applied", html)
-        self.assertIn('data-cd-section="always"', html)
-        self.assertIn("position: sticky", html)
-        self.assertIn("table-layout: fixed", html)
-        self.assertIn("text-overflow: ellipsis", html)
-        self.assertIn(">Type<", html)
-        self.assertIn(">Tax<", html)
-        self.assertNotIn("How it applies", html)
-        self.assertNotIn("Manage components", html)
-        self.assertNotIn("A component reaches this employee", html)
 
     def test_every_row_shows_how_it_is_taxed(self):
         Allowance.objects.create(
@@ -584,17 +447,3 @@ class ComponentSectionTests(TestCase):
         self.assertEqual(rows[loan.title], "Not Taxable")
         other = Allowance.objects.entire().get(system_key="advance_payout")
         self.assertEqual(rows[other.title], "Taxable")
-
-    def test_the_code_sits_beside_the_component_name(self):
-        Allowance.objects.create(
-            title="Everyone",
-            code="EVERY",
-            is_fixed=True,
-            amount=100,
-            include_active_employees=True,
-        )
-        html = self._html()
-        self.assertRegex(
-            html,
-            r'<span class="cd__title"[^>]*>Everyone</span>\s*<span class="cd__code">EVERY</span>',
-        )

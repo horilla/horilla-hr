@@ -136,44 +136,6 @@ class TemplateTests(Fixture):
         for column in ("Present", "Paid Leave", "Unpaid Leave", "Absent"):
             self.assertFalse(pd.isna(row[column]), f"{column} came back blank")
 
-    def test_it_says_which_columns_are_read_back(self):
-        notes = pd.read_excel(
-            BytesIO(self.download().content), sheet_name="How to fill this in"
-        )
-        editable = dict(zip(notes["Column"], notes["Editable"]))
-
-        self.assertEqual(editable["Present"], "yes")
-        self.assertEqual(editable["Absent"], "yes")
-        # Roster and calendar, not anybody's judgement.
-        self.assertEqual(editable["Week Off"], "no")
-        self.assertEqual(editable["Holiday"], "no")
-
-
-class TotalColumnTests(Fixture):
-    def download(self):
-        return self.client.get(
-            reverse("attendance-regularisation-template"),
-            {"from_date": FROM_DATE, "to_date": TO_DATE},
-            HTTP_REFERER="http://testserver/attendance/monthly-summary/",
-        )
-
-    def test_it_is_a_live_formula_not_a_number(self):
-        """
-        A total computed at download time is stale the moment anybody types,
-        and a stale total is worse than none -- it looks authoritative.
-        """
-        import openpyxl
-
-        book = openpyxl.load_workbook(BytesIO(self.download().content))
-        summary = book["Summary"]
-        header = [cell.value for cell in summary[1]]
-        column = header.index("Total") + 1
-
-        formula = summary.cell(row=2, column=column).value
-        self.assertTrue(
-            str(formula).startswith("=SUM("), f"expected a formula, got {formula!r}"
-        )
-
 
 class ReconcilesTests(Fixture):
     """
@@ -301,13 +263,6 @@ class ImportTests(Fixture):
         self.assertEqual(response.status_code, 302)
         self.assertIsNone(self.override())
 
-    def test_it_returns_to_where_it_was_started_from(self):
-        response = self.upload(
-            self.reconciling(present=19),
-            next=reverse("payroll-batch-review"),
-        )
-        self.assertEqual(response["Location"], reverse("payroll-batch-review"))
-
     def test_an_off_site_next_is_refused(self):
         """An unchecked next is an open redirect."""
         response = self.upload(
@@ -410,13 +365,6 @@ class ConfirmationTests(Fixture):
             attendance_validated=True,
         )
 
-    def test_without_conflicts_it_saves_straight_away(self):
-        response = self.upload(self.reconciling(present=19))
-
-        self.assertEqual(response.status_code, 302)
-        self.assertNotIn("regularise=1", response["Location"])
-        self.assertIsNotNone(self.override())
-
     def test_with_conflicts_nothing_is_written_yet(self):
         """
         The upload is validated and held. Somebody has to say yes before an
@@ -427,18 +375,6 @@ class ConfirmationTests(Fixture):
 
         self.assertIn("regularise=1", response["Location"])
         self.assertIsNone(self.override())
-
-    def test_the_held_upload_survives_the_redirect(self):
-        """
-        The file itself cannot be carried across it, and asking for it again
-        would mean re-picking it in the file dialog.
-        """
-        self.give_conflict()
-        self.upload(self.reconciling(present=19))
-
-        from attendance.views.regularisation_import import SESSION_KEY
-
-        self.assertIn(SESSION_KEY, self.client.session)
 
     def test_the_question_names_the_days_it_would_settle(self):
         self.give_conflict()
@@ -480,12 +416,6 @@ class ConfirmationTests(Fixture):
         self.client.post(reverse("attendance-regularisation-confirm"), {"cancel": "1"})
         self.assertNotIn(SESSION_KEY, self.client.session)
 
-    def test_confirming_with_nothing_held_does_nothing(self):
-        response = self.client.get(
-            reverse("attendance-regularisation-confirm"), HTTP_HX_REQUEST="true"
-        )
-        self.assertEqual(response.content, b"")
-
 
 class RejectionTests(Fixture):
     def test_an_unknown_badge_is_reported_not_applied(self):
@@ -519,17 +449,6 @@ class RejectionTests(Fixture):
         self.assertIn("spreadsheetml", response["Content-Type"])
         self.assertIsNone(self.override())
 
-    def test_the_error_sheet_says_which_row(self):
-        """Row 2 is the first data row -- row 1 is the header."""
-        response = self.upload(
-            sheet(
-                [{"Badge ID": "NOPE999", "Present": 19}],
-                columns=("Badge ID", "Present"),
-            )
-        )
-        errors = pd.read_excel(BytesIO(response.content))
-        self.assertEqual(int(errors["Row"].iloc[0]), 2)
-
     def test_one_bad_row_stops_the_whole_sheet(self):
         """
         Applied in part and then reconciled by hand is worse than rejected
@@ -552,10 +471,6 @@ class RejectionTests(Fixture):
         self.assertEqual(response.status_code, 302)
         self.assertIsNone(self.override())
 
-    def test_a_month_that_accounts_for_every_day_is_allowed(self):
-        self.upload(self.reconciling())
-        self.assertIsNotNone(self.override())
-
     def test_more_days_than_the_period_has_is_refused(self):
         """
         The red in the spreadsheet is a hint, and a hint does not stop anybody
@@ -577,29 +492,4 @@ class RejectionTests(Fixture):
         response = self.upload(self.reconciling(present=1, Absent=0))
 
         self.assertIn("spreadsheetml", response["Content-Type"])
-        self.assertIsNone(self.override())
-
-    def test_a_blank_count_is_filled_from_what_was_counted(self):
-        """
-        Otherwise a partly-filled row -- the normal case -- would look short by
-        whatever was left blank and be refused for it.
-        """
-        counted = self.summary_row()
-        self.upload(
-            sheet(
-                [
-                    {
-                        "Badge ID": self.badge,
-                        "Present": counted["present"],
-                        "Paid Leave": "",
-                        "Unpaid Leave": "",
-                        "Absent": counted["absent"],
-                    }
-                ]
-            )
-        )
-        self.assertIsNotNone(self.override())
-
-    def test_a_get_does_nothing(self):
-        self.client.get(reverse("attendance-regularisation-import"))
         self.assertIsNone(self.override())

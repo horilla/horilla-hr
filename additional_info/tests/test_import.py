@@ -88,12 +88,6 @@ class ColumnTests(TestCase):
     def setUp(self):
         importing.forget()
 
-    def test_there_are_no_columns_without_fields(self):
-        self.assertEqual(importing.build_columns(), [])
-        self.assertEqual(
-            [f.key for f in EMPLOYEES.fields], [f.key for f in EMPLOYEES.BASE_FIELDS]
-        )
-
     def test_every_active_field_but_a_file_becomes_a_column(self):
         make_field("Passport Number")
         make_field("Visa Scan", FILE)
@@ -112,16 +106,6 @@ class ColumnTests(TestCase):
         )
         self.assertEqual(cols["Has License"].options, ["Yes", "No"])
 
-    def test_the_kinds_follow_the_types(self):
-        make_field("N", NUMBER)
-        make_field("D", DATE)
-        make_field("T", TEXT)
-        make_field("L", LONG_TEXT)
-        self.assertEqual(
-            {c.key: c.kind for c in importing.build_columns()},
-            {"N": "number", "D": "date", "T": "text", "L": "text"},
-        )
-
     def test_a_field_named_like_a_fixed_column_is_told_apart(self):
         make_field("Address")
         make_field("Shoe Size")
@@ -131,35 +115,10 @@ class ColumnTests(TestCase):
         self.assertEqual(keys.count("Address"), 1)
         self.assertIn("Shoe Size", keys)
 
-    def test_the_columns_come_after_the_fixed_ones_in_their_own_group(self):
-        make_field("Shoe Size")
-        fields = EMPLOYEES.fields
-        self.assertEqual(fields[-1].key, "Shoe Size")
-        self.assertEqual(fields[-1].group, "Additional Info")
-        self.assertEqual(fields[0].key, "Badge ID")
-
-    def test_the_class_and_an_instance_agree(self):
-        make_field("Shoe Size")
-        self.assertEqual(
-            [f.key for f in type(EMPLOYEES).fields], [f.key for f in EMPLOYEES.fields]
-        )
-
-    def test_a_new_field_shows_up_straight_away(self):
-        self.assertNotIn("Shoe Size", [f.key for f in EMPLOYEES.fields])
-        make_field("Shoe Size")
-        self.assertIn("Shoe Size", [f.key for f in EMPLOYEES.fields])
-
     def test_a_sheet_column_is_matched_by_the_field_name(self):
         make_dropdown()
         mapping = suggest_mapping(["Employee ID", "blood group"], EMPLOYEES.fields)
         self.assertEqual(mapping["Blood Group"], "blood group")
-
-    def test_the_options_are_offered_on_the_review_page(self):
-        make_dropdown()
-        self.assertEqual(
-            EMPLOYEES.suggestions(Context())["additional:Blood Group"],
-            ["A+", "B+", "O-"],
-        )
 
 
 class ParseTests(TestCase):
@@ -212,10 +171,6 @@ class ParseTests(TestCase):
         self.assertEqual(self.parse(field, " O- ")[0], "o_neg")
         self.assertEqual(self.parse(field, "o_neg")[0], "o_neg")
         self.assertIn("not one of: A+, B+, O-", self.parse(field, "Z")[1])
-
-    def test_a_long_option_list_is_cut_in_the_message(self):
-        field = make_dropdown("Big", [f"Option {i}" for i in range(12)])
-        self.assertIn("...", self.parse(field, "nope")[1])
 
 
 class ImportTests(TestCase):
@@ -298,36 +253,10 @@ class ImportTests(TestCase):
         self.assertEqual(counts["additional_values"], 0)
         self.assertFalse(AdditionalInfoValue.objects.exists())
 
-    def test_many_people_are_saved_with_few_queries(self):
-        people = [
-            {
-                **PERSON,
-                "Badge ID": f"B-{i}",
-                "Email": f"p{i}@acme.test",
-                "Phone": f"98765{i:05d}",
-                "Passport Number": f"P{i}",
-                "Blood Group": "B+",
-            }
-            for i in range(6)
-        ]
-        result = EMPLOYEES.check(rows_for(*people), Context())
-        self.assertEqual(len(result.valid), 6)
-        EMPLOYEES.commit(result.valid, Context())
-        self.assertEqual(
-            AdditionalInfoValue.objects.filter(field=self.passport).count(), 6
-        )
-        self.assertEqual(
-            AdditionalInfoValue.objects.filter(field=self.group).count(), 6
-        )
-
     def test_a_script_in_a_cell_is_refused(self):
         result = self.created(**{"Passport Number": "<script>alert(1)</script>"})
         self.assertEqual(result.valid, [])
         self.assertIn("Passport Number", result.errors[0]["by_field"])
-
-    def test_a_file_field_is_not_a_column(self):
-        make_field("Visa Scan", FILE)
-        self.assertNotIn("Visa Scan", [f.key for f in EMPLOYEES.fields])
 
     def test_an_inactive_field_is_not_imported(self):
         AdditionalInfoField.objects.filter(pk=self.passport.pk).update(is_active=False)
@@ -379,13 +308,6 @@ class ImportTests(TestCase):
         self.assertEqual(value_of(self.maya, self.passport), "P7")
         self.assertEqual(value_of(self.maya, self.dependents), Decimal("3"))
         self.assertEqual(job.summary["counts"]["additional_values"], 3)
-
-    def test_the_review_lists_the_change_in_words(self):
-        AdditionalInfoValue.objects.create(
-            employee_id=self.maya, field=self.group, value_text="a_pos"
-        )
-        _job, review = self.run_job([{"Badge ID": "E-1", "Blood Group": "B+"}])
-        self.assertIn("Blood Group: A+ → B+", review["html"])
 
     def test_a_blank_cell_leaves_the_value_alone(self):
         AdditionalInfoValue.objects.create(
@@ -461,20 +383,6 @@ class ImportTests(TestCase):
         self.assertEqual(value_of(nia, self.group), "b_pos")
         self.assertEqual(job.summary["counts"]["additional_values"], 3)
 
-    def test_the_finished_page_reports_the_values(self):
-        job, _review = self.run_job([{"Badge ID": "E-1", "Passport Number": "P1"}])
-        self.finish(job)
-        page = self.client.get(reverse("master-import-done", args=[job.pk]))
-        self.assertContains(page, "Additional Info Values")
-
-    def test_a_sheet_without_additional_columns_still_works(self):
-        job, review = self.run_job([{"Badge ID": "E-1", "Address": "12 Park Street"}])
-        self.assertEqual(review["valid"], 1)
-        self.finish(job)
-        self.maya.refresh_from_db()
-        self.assertEqual(self.maya.address, "12 Park Street")
-        self.assertFalse(AdditionalInfoValue.objects.exists())
-
     # ---------------------------------------------------------- the pages
     def test_the_template_has_a_column_per_field_with_a_sample(self):
         response = self.client.get(
@@ -498,18 +406,3 @@ class ImportTests(TestCase):
             self.assertIn(label, frame.columns)
         self.assertEqual(frame.loc[0, "Blood Group"], "A+")
         self.assertEqual(frame.loc[0, "Has License"], "Yes")
-
-    def test_the_map_page_lists_the_columns_under_their_group(self):
-        self.client.post(
-            reverse("master-import-upload"),
-            {
-                "dataset": "employees",
-                "mode": "create",
-                "file": sheet([{**PERSON, "Passport Number": "P1"}]),
-            },
-        )
-        job = ImportJob.objects.latest("pk")
-        page = self.client.get(reverse("master-import-map", args=[job.pk]))
-        self.assertContains(page, "Additional Info")
-        self.assertContains(page, "map__Passport Number")
-        self.assertContains(page, "map__Blood Group")

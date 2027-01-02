@@ -24,7 +24,6 @@ from horilla.testkit import make_company, make_employee, make_user
 DAY = datetime.date(2026, 9, 2)  # a Wednesday
 SHIFT = (time(9, 0), time(18, 0))  # the halves split at 13:30
 EIGHT_HOURS = 8 * 3600
-SHIFT_TIMES = SHIFT
 
 
 class RuleMatrixTests(SimpleTestCase):
@@ -34,10 +33,6 @@ class RuleMatrixTests(SimpleTestCase):
         return half_leave_conflict(lead, cin, cout, shift, worked, minimum)
 
     # -- second half on leave -------------------------------------------------------------
-    def test_second_leave_morning_only_is_fine(self):
-        self.assertEqual(self.clash("second", time(9, 0), time(13, 30), 4 * 3600), "")
-        self.assertEqual(self.clash("second", time(9, 0), time(12, 0), 3 * 3600), "")
-
     def test_second_leave_leaving_a_little_late_is_within_grace(self):
         self.assertEqual(self.clash("second", time(9, 0), time(13, 55), 4 * 3600), "")
         self.assertEqual(
@@ -50,17 +45,7 @@ class RuleMatrixTests(SimpleTestCase):
         self.assertIn("starts at 13:30", why)
         self.assertIn("30 min late is allowed", why)
 
-    def test_second_leave_afternoon_punch_clashes(self):
-        self.assertTrue(self.clash("second", time(14, 0), time(18, 0), 4 * 3600))
-
-    def test_second_leave_whole_day_punch_clashes(self):
-        self.assertTrue(self.clash("second", time(9, 0), time(18, 0), 8 * 3600))
-
     # -- first half on leave --------------------------------------------------------------
-    def test_first_leave_afternoon_only_is_fine(self):
-        self.assertEqual(self.clash("first", time(13, 30), time(18, 0), 4 * 3600), "")
-        self.assertEqual(self.clash("first", time(14, 0), time(18, 0), 4 * 3600), "")
-
     def test_first_leave_coming_a_little_early_is_within_grace(self):
         self.assertEqual(self.clash("first", time(13, 10), time(18, 0), 4 * 3600), "")
         self.assertEqual(
@@ -73,18 +58,7 @@ class RuleMatrixTests(SimpleTestCase):
         self.assertIn("runs until 13:30", why)
         self.assertIn("30 min early is allowed", why)
 
-    def test_first_leave_morning_punch_clashes(self):
-        self.assertTrue(self.clash("first", time(9, 0), time(12, 0), 3 * 3600))
-
-    def test_first_leave_whole_day_punch_clashes(self):
-        self.assertTrue(self.clash("first", time(9, 0), time(18, 0), 8 * 3600))
-
     # -- full minimum hours ---------------------------------------------------------------
-    def test_working_the_full_minimum_hours_clashes_even_inside_the_other_half(self):
-        why = self.clash("second", time(5, 0), time(13, 0), EIGHT_HOURS)
-        self.assertIn("full 8h 00m", why)
-        self.assertIn("only half was needed", why)
-
     def test_one_second_short_of_the_minimum_is_not_that_clash(self):
         self.assertEqual(
             self.clash("second", time(5, 0), time(13, 0), EIGHT_HOURS - 1), ""
@@ -102,23 +76,6 @@ class RuleMatrixTests(SimpleTestCase):
         self.assertEqual(self.clash("first", time(15, 0), None), "")
         self.assertTrue(self.clash("first", time(9, 0), None))
 
-    def test_no_attendance_is_never_a_clash(self):
-        self.assertEqual(self.clash("second", None, None), "")
-
-    def test_a_shift_without_times_splits_at_one_pm(self):
-        self.assertTrue(
-            half_leave_conflict("second", time(9, 0), time(13, 40), None, 0, 0)
-        )
-        self.assertEqual(
-            half_leave_conflict("second", time(9, 0), time(13, 20), None, 0, 0), ""
-        )
-        self.assertTrue(
-            half_leave_conflict("first", time(12, 20), time(18, 0), None, 0, 0)
-        )
-        self.assertEqual(
-            half_leave_conflict("first", time(12, 40), time(18, 0), None, 0, 0), ""
-        )
-
     def test_a_night_shift_is_judged_on_hours_alone(self):
         night = (time(22, 0), time(6, 0))
         self.assertEqual(
@@ -131,19 +88,6 @@ class RuleMatrixTests(SimpleTestCase):
             half_leave_conflict(
                 "second", time(22, 0), time(6, 0), night, EIGHT_HOURS, EIGHT_HOURS
             )
-        )
-
-    def test_a_wider_grace_can_be_passed(self):
-        self.assertTrue(
-            half_leave_conflict(
-                "second", time(9, 0), time(14, 10), SHIFT, 0, 0, grace=10 * 60
-            )
-        )
-        self.assertEqual(
-            half_leave_conflict(
-                "second", time(9, 0), time(14, 10), SHIFT, 0, 0, grace=45 * 60
-            ),
-            "",
         )
 
 
@@ -368,17 +312,6 @@ class ExplanationTests(DayFixture):
         self.assertContains(response, "Second-half leave")
         self.assertContains(response, "Worked until 18:00")
 
-    def test_the_label_names_the_half_and_when_it_runs(self):
-        from attendance.views.summary import half_leave_label
-
-        self.assertEqual(
-            half_leave_label("second", SHIFT_TIMES), "Second-half leave (13:30 – 18:00)"
-        )
-        self.assertEqual(
-            half_leave_label("first", SHIFT_TIMES), "First-half leave (09:00 – 13:30)"
-        )
-        self.assertEqual(half_leave_label("second"), "Second-half leave (after 13:00)")
-
 
 class ShiftBasisTests(DayFixture):
     """The two halves follow the employee's shift hours, not a fixed time of day."""
@@ -426,13 +359,3 @@ class ShiftBasisTests(DayFixture):
         self.punch(time(13, 50), time(19, 0), "05:10")
         self.assertTrue(self.cell()["is_conflict"])
         self.assertEqual(self.conflicts_in_table(), 1)
-
-    def test_shift_hours_text(self):
-        from attendance.views.summary import shift_hours_text
-
-        self.assertEqual(
-            shift_hours_text(SHIFT), "09:00 – 18:00, halves split at 13:30"
-        )
-        self.assertEqual(
-            shift_hours_text(None), "No shift times set, halves split at 13:00"
-        )

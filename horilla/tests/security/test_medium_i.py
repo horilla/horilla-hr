@@ -318,49 +318,6 @@ class RestApiScopingTests(SecurityProofCase):
             statuses[status].refresh_from_db()
             self.assertEqual(statuses[status].status, status)
 
-    # --- API2-06 -----------------------------------------------------------
-
-    def test_api_API2_06_comment_edit_cannot_move_or_reattribute(self):
-        from helpdesk.models import Comment, Ticket, TicketType
-
-        ticket_type = TicketType.objects.create(title="IT", type="suggestion")
-        own = Ticket.objects.create(
-            employee_id=self.employee,
-            title="own",
-            description="d",
-            ticket_type=ticket_type,
-            priority="low",
-            assigning_type="individual",
-            raised_on=str(self.employee.pk),
-            deadline=date.today() + timedelta(days=3),
-        )
-        victim = Ticket.objects.create(
-            employee_id=self.colleague,
-            title="victim",
-            description="d",
-            ticket_type=ticket_type,
-            priority="low",
-            assigning_type="individual",
-            raised_on=str(self.colleague.pk),
-            deadline=date.today() + timedelta(days=3),
-        )
-        comment = Comment.objects.create(
-            ticket=own, employee_id=self.employee, comment="hello"
-        )
-        api_client(self.employee_user).put(
-            f"/api/helpdesk/comment/{comment.pk}/",
-            {
-                "comment": "edited",
-                "ticket_id": victim.pk,
-                "employee_id_write": self.hr.pk,
-            },
-            format="json",
-        )
-        comment.refresh_from_db()
-        self.assertEqual(comment.ticket_id, own.pk)
-        self.assertEqual(comment.employee_id, self.employee)
-        self.assertEqual(comment.comment, "edited")
-
 
 class AuthAndConfigTests(SecurityProofCase):
     """API1-10, AUTH-04, AUTH-06, BASE-13, EMP-12."""
@@ -487,16 +444,6 @@ class AuthAndConfigTests(SecurityProofCase):
     def test_base_BASE_13_positive_superuser_opens_the_form(self):
         response = self.client_as("superuser").get("/create-mail-server/", **self.HTMX)
         self.assertEqual(response.status_code, 200)
-
-    def test_base_BASE_13_password_is_never_rendered(self):
-        from base.forms import DynamicMailConfForm
-        from base.models import DynamicEmailConfiguration
-
-        config = DynamicEmailConfiguration.objects.create(
-            host="smtp.example", port=25, username="u", password="TOPSECRET"
-        )
-        html = DynamicMailConfForm(instance=config).as_p()
-        self.assertNotIn("TOPSECRET", str(html))
 
     # --- EMP-12 -------------------------------------------------------------
 

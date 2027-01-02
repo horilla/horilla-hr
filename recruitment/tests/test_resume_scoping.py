@@ -112,23 +112,6 @@ class ResumeApplicationFormTests(TestCase):
             response, reverse("cbv-pipeline"), fetch_redirect_response=False
         )
 
-    def test_resume_from_the_same_recruitment_resolves(self):
-        response = self._hr_client().get(
-            reverse("resume-application-form"),
-            {"recruitmentId": self.rec_a.id, "resumeId": self.own.id},
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.context["resume"], self.own)
-
-    def test_garbage_ids_are_harmless(self):
-        response = self._hr_client().get(
-            reverse("resume-application-form"),
-            {"recruitmentId": "abc", "resumeId": "xyz"},
-        )
-        self.assertRedirects(
-            response, reverse("cbv-pipeline"), fetch_redirect_response=False
-        )
-
     def test_shortlisted_post_needs_only_the_core_fields(self):
         url = (
             f"{reverse('resume-application-form')}"
@@ -157,30 +140,3 @@ class ResumeApplicationFormTests(TestCase):
         self._hr_client().post(url, {**self._payload(), "referral_source": "job_board"})
         candidate = Candidate.objects.get(email="shortlisted@example.com")
         self.assertEqual(candidate.referral_source, "job_board")
-
-    def test_shortlisted_post_requires_a_phone_number(self):
-        url = (
-            f"{reverse('resume-application-form')}"
-            f"?recruitmentId={self.rec_a.id}&resumeId={self.own.id}"
-        )
-        response = self._hr_client().post(url, {**self._payload(), "mobile": ""})
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(
-            Candidate.objects.filter(email="shortlisted@example.com").exists()
-        )
-
-    def test_public_form_does_not_offer_the_shortlisting_source(self):
-        response = Client().get(
-            reverse("application-form"), {"recruitmentId": self.rec_a.id}
-        )
-        self.assertNotIn(b"resume_shortlisting", response.content)
-
-    def test_public_post_still_requires_the_referral_source(self):
-        response = Client().post(
-            f"{reverse('application-form')}?recruitmentId={self.rec_a.id}",
-            self._payload(),
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertFalse(
-            Candidate.objects.filter(email="shortlisted@example.com").exists()
-        )

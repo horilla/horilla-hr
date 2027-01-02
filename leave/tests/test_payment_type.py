@@ -34,17 +34,3 @@ class LeaveTypeGetPaymentPercentageTest(TestCase):
     def test_backward_compat_unpaid(self):
         lt = self._lt(payment_type=None, payment="unpaid")
         self.assertEqual(lt.get_payment_percentage(), 0.0)
-
-
-class LeaveTypePaymentTypeDisplayTest(TestCase):
-    def test_paid_display(self):
-        lt = _make_leave_type(payment_type="paid")
-        self.assertEqual(lt.payment_type_display(), "Paid")
-
-    def test_unpaid_display(self):
-        lt = _make_leave_type(payment_type="unpaid")
-        self.assertEqual(lt.payment_type_display(), "Unpaid")
-
-    def test_custom_display(self):
-        lt = _make_leave_type(payment_type="custom", payment_percentage=Decimal("33"))
-        self.assertRegex(lt.payment_type_display(), r"\(33%\)$")

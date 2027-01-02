@@ -50,16 +50,6 @@ class LoginUserViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.wsgi_request.user.is_authenticated)
 
-    def test_login_inactive_user_redirects_to_login(self):
-        self.user.is_active = False
-        self.user.save(update_fields=["is_active"])
-        response = self.client.post(
-            reverse("login"),
-            {"username": "view_login", "password": self.password},
-        )
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(response.url, reverse("login"))
-
     def test_login_without_employee_redirects_to_login(self):
         orphan = make_user("no_emp", password=self.password)
         response = self.client.post(

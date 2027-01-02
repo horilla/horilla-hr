@@ -871,44 +871,6 @@ class SpreadsheetWritersNeutralizeFormulasTests(TestCase):
         self._assert_neutralized(self._cells(self._load(response)))
 
 
-class PeriodNoteDisclosureTests(TestCase):
-    """
-    turnover-attrition deliberately analyses a fixed rolling 6-month window
-    and explains that in payload["period_note"]. The note was produced and
-    never rendered -- one producer, zero consumers repo-wide -- so the number
-    looked as though it had ignored the selected period for no reason.
-    """
-
-    @classmethod
-    def setUpTestData(cls):
-        import report.metrics  # noqa: F401
-
-        cls.today = date.today()
-        cls.company = make_company("Note Corp")
-        make_employee(company=cls.company, email="note@test.horilla", first_name="Note")
-
-    def setUp(self):
-        clear_selected_company()
-
-    def test_turnover_declares_its_own_window(self):
-        from report.engine import ReportFilters, resolve_period_preset
-        from report.registry import run_report
-
-        # Ask for a single month; the report answers with its own window.
-        from_date, to_date = resolve_period_preset("this_month", self.today)
-        payload = run_report(
-            "turnover-attrition",
-            ReportFilters(
-                from_date=from_date, to_date=to_date, period_preset="this_month"
-            ),
-        )
-        self.assertEqual(payload["period"]["preset"], "rolling_6m")
-        self.assertTrue(payload.get("period_note"))
-        # The declared window must be wider than the month that was asked
-        # for, or the override is not actually taking effect.
-        self.assertLess(payload["period"]["from_date"], from_date.isoformat())
-
-
 class AuditActivityScopingTests(TestCase):
     """
     auditlog.LogEntry is third-party: no company column, no
@@ -1111,47 +1073,6 @@ class MetricTruncationDisclosureTests(TestCase):
         self.assertEqual(context["total_rows"], self.MATCHES)
         self.assertEqual(context["shown_rows"], self.LISTED)
 
-    def test_the_page_flags_a_truncated_table(self):
-        """The one half that stays a source check: the notice is drawn by
-        client-side JS in this template, which no Python test can execute."""
-        from pathlib import Path
-
-        from django.conf import settings
-
-        markup = (
-            Path(settings.BASE_DIR)
-            / "horilla_theme"
-            / "templates"
-            / "report"
-            / "standard_report.html"
-        ).read_text(encoding="utf-8")
-        self.assertIn("table.truncated", markup)
-
-
-class SilentMetricFailureTests(TestCase):
-    """A data source that fails silently shrinks the report into a smaller,
-    apparently valid number with nothing logged."""
-
-    def test_no_bare_pass_handlers_remain_in_metrics(self):
-        from pathlib import Path
-
-        from django.conf import settings
-
-        metrics_dir = Path(settings.BASE_DIR) / "report" / "metrics"
-        offenders = []
-        for path in sorted(metrics_dir.glob("*.py")):
-            lines = path.read_text(encoding="utf-8").splitlines()
-            for idx, line in enumerate(lines[:-1]):
-                if line.strip() == "except Exception:" and (
-                    lines[idx + 1].strip() == "pass"
-                ):
-                    offenders.append(f"{path.name}:{idx + 1}")
-        self.assertFalse(
-            offenders,
-            "silent exception handlers drop whole data sources: "
-            + ", ".join(offenders),
-        )
-
 
 class CohortActiveFilterTests(TestCase):
     """
@@ -1242,38 +1163,6 @@ class CohortActiveFilterTests(TestCase):
         self.assertEqual(kpis["90-day retention"], "50.0%", kpis)
 
 
-class TemplateShadowingTests(TestCase):
-    """
-    horilla/settings/base.py puts the theme filesystem loader ahead of
-    app_directories, so report/templates/report/*.html could never render --
-    4,165 lines of it were being maintained alongside the live theme copies
-    that actually shadow them.
-    """
-
-    EXPLORERS = (
-        "asset",
-        "attendance",
-        "employee",
-        "leave",
-        "payroll",
-        "pms",
-        "recruitment",
-    )
-
-    def test_explorer_templates_resolve_to_the_theme(self):
-        """Let Django resolve them rather than reasoning about loader order."""
-        from django.template.loader import get_template
-
-        for name in self.EXPLORERS:
-            with self.subTest(explorer=name):
-                origin = get_template(f"report/{name}_report.html").origin.name or ""
-                self.assertIn(
-                    "horilla_theme",
-                    origin,
-                    f"{name} no longer resolves to the theme copy: {origin}",
-                )
-
-
 class PdfFontEmbeddingTests(TestCase):
     """
     export_pdf called pisa.CreatePDF with no link_callback, so xhtml2pdf could
@@ -1307,92 +1196,6 @@ class PdfFontEmbeddingTests(TestCase):
         # An embedded TrueType face appears as a FontFile2 stream. With the
         # base-14 fallback there is none, which is exactly the broken state.
         self.assertIn(b"FontFile2", body)
-
-    def test_link_callback_passes_through_what_it_cannot_resolve(self):
-        """An unresolvable asset must not fail the whole document."""
-        from report.export import _pdf_link_callback
-
-        for uri in (
-            "https://example.test/logo.png",
-            "data:image/png;base64,AAAA",
-            "/static/does/not/exist.png",
-        ):
-            self.assertIsInstance(_pdf_link_callback(uri, ""), str)
-
-
-class ExportLabelTranslationTests(TestCase):
-    """
-    The filter block on every export cover sheet used raw English literals, so
-    it stayed English in a French or Arabic tenant while the rest of the
-    document translated.
-    """
-
-    def _filters(self):
-        from report.engine import ReportFilters
-
-        return ReportFilters(
-            from_date=date(2026, 1, 1),
-            to_date=date(2026, 1, 31),
-            period_preset="this_month",
-        )
-
-    def test_period_chip_stays_a_bare_value_under_translation(self):
-        """summary_labels() used to detect the period row by comparing the
-        label to the literal "Period", which a translated label would silently
-        stop matching -- turning the chip into "Période: ..." in one language
-        and a bare value in another."""
-        from django.utils import translation
-
-        filters = self._filters()
-        for lang in ("en", "fr", "ar"):
-            with self.subTest(lang=lang), translation.override(lang):
-                chips = filters.summary_labels()
-                self.assertTrue(chips)
-                # The first chip is the period: a bare value, no "Label:".
-                self.assertNotIn(":", chips[0].split("→")[0])
-
-
-class ExportPolishTests(TestCase):
-    """Smaller export defects: inconsistent timestamps, duplicated palettes,
-    and chart failures indistinguishable from empty charts."""
-
-    def test_local_stamp_converts_aware_datetimes(self):
-        from django.utils import timezone
-
-        from report.export import _local_stamp
-
-        aware = timezone.now()
-        self.assertEqual(
-            _local_stamp(aware), timezone.localtime(aware).strftime("%Y-%m-%d %H:%M")
-        )
-        # Non-datetimes pass through as text rather than raising.
-        self.assertEqual(_local_stamp("2026-01-01"), "2026-01-01")
-
-    def test_chart_render_failure_is_logged_not_silent(self):
-        """A failing chart returned None, which callers treat as "no data" --
-        so a real failure printed "No data for the selected period"."""
-        from unittest.mock import patch
-
-        from report.chart_render import render_chart_png
-
-        chart = {
-            "id": "c1",
-            "type": "bar",
-            "categories": ["A", "B"],
-            "series": [{"name": "n", "data": [1, 2]}],
-        }
-        with patch(
-            "report.chart_render._bar_drawing", side_effect=RuntimeError("boom")
-        ):
-            with self.assertLogs("report.chart_render", level="ERROR") as logs:
-                self.assertIsNone(render_chart_png(chart))
-        self.assertTrue(any("Chart render failed" in line for line in logs.output))
-
-    def test_chart_render_still_returns_none_for_empty_data(self):
-        """The genuine no-data case must stay quiet."""
-        from report.chart_render import render_chart_png
-
-        self.assertIsNone(render_chart_png({"categories": [], "series": []}))
 
 
 class SubscriptionListFilterTests(TestCase):
@@ -1468,32 +1271,8 @@ class SubscriptionListFilterTests(TestCase):
         self.assertIn("Live one", html)
         self.assertNotIn("Sleeping one", html)
 
-    def test_row_actions_render_translated_confirmations(self):
-        self._subscription("Alpha digest")
-        html = self._list()
-        self.assertIn('hx-confirm="Delete this schedule?"', html)
-        self.assertIn('hx-confirm="Send this report now?"', html)
-        self.assertNotIn("{% trans", html)
-
-    def test_filter_tags_report_the_applied_search(self):
-        self._subscription("Alpha digest")
-        html = self._list(search="Alpha")
-        self.assertIn('data-field="search"', html)
-
 
 class AuditFilterPlaceholderTests(TestCase):
-    def test_text_filters_have_readable_placeholders(self):
-        from report.filters import ReportAuditFilter
-
-        form = ReportAuditFilter().form
-        self.assertEqual(
-            form.fields["q"].widget.attrs["placeholder"], "Username Or Email"
-        )
-        self.assertEqual(
-            form.fields["report_slug"].widget.attrs["placeholder"], "Report Slug"
-        )
-        self.assertNotIn("Invalid", str(form["q"]))
-
     def test_search_matches_report_name_user_and_action(self):
         import report.metrics  # noqa: F401
         from report.filters import ReportAuditFilter

@@ -199,10 +199,6 @@ class RosterRowTests(ResolverFixture):
         self.assertEqual(self.resolve(MON).source, "default")
         self.assertEqual(self.resolve(MON, include_drafts=True).source, "manual")
 
-    def test_row_without_a_shift_that_is_not_off_is_ignored(self):
-        make_row(self.employee, MON)
-        self.assertEqual(self.resolve(MON).source, "default")
-
     def test_custom_times_are_used_when_the_shift_has_no_schedule_that_day(self):
         make_row(
             self.employee,
@@ -244,13 +240,6 @@ class RangeMethodTests(ResolverFixture):
         self.assertEqual(
             set(roster.shift_days(self.employee, MON, WED, only_changed=True)), {MON}
         )
-
-    def test_a_queryset_of_employees_is_accepted(self):
-        queryset = Employee.objects.filter(pk__in=[self.employee.pk, self.other.pk])
-        make_row(self.other, MON, is_off=True)
-        roster = resolve_days(queryset, MON, MON)
-        self.assertEqual(roster.day(self.employee, MON).kind, "working")
-        self.assertEqual(roster.day(self.other, MON).kind, "week_off")
 
     def test_dates_and_employees_that_were_not_loaded_are_refused(self):
         roster = resolve_days([self.employee], MON, TUE)

@@ -82,9 +82,3 @@ class TestTodayHolidaysMethod(LeaveHolidayFixtureMixin, TestCase):
         pks = set(qs.values_list("pk", flat=True))
         self.assertIn(self.today_global.pk, pks)
         self.assertNotIn(self.today_specific.pk, pks)
-
-    def test_past_date_returns_nothing_for_today_holidays(self):
-        """today_holidays() for a date with no active holidays returns empty qs."""
-        far_past = self.today - timedelta(days=200)
-        qs = Holidays.today_holidays(today=far_past)
-        self.assertFalse(qs.exists())

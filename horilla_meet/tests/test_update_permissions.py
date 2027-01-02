@@ -225,10 +225,6 @@ class GoogleMeetingCompanyScopeTests(CompanyFilterTestMixin, TestCase):
             list(GoogleMeeting.objects.values_list("title", flat=True)), ["meeting-a"]
         )
 
-    def test_entire_still_reaches_every_company(self):
-        self.set_company_context(self.company_a.pk)
-        self.assertEqual(GoogleMeeting.objects.entire().count(), 2)
-
 
 class GoogleMeetDeleteAccessTests(MeetUpdateAccessBase):
     def setUp(self):

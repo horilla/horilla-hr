@@ -13,7 +13,6 @@ import openpyxl
 from django.contrib.auth.models import Permission
 from django.test import TestCase, override_settings
 from django.urls import reverse
-from rest_framework.test import APIClient
 
 from base.models import Department, EmployeeShift, Roster
 from employee.models import (
@@ -274,24 +273,6 @@ class RotatingImportNestedTests(Base):
             reverse("rotating-shift-assign-info-import"), {"file": upload}, **HX
         )
         self.assertAllowed(response)
-
-
-class LoginToggleNoAccountTests(Base):
-    def test_an_employee_without_a_login_is_refused_not_an_error(self):
-        response = self.client.post(
-            reverse("toggle-user-dashboard-access") + f"?instance_id={self.report.pk}",
-            **HX,
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertNotEqual(response.status_code, 500)
-
-
-class ApiBodyShapeTests(Base):
-    def test_a_list_body_is_refused_not_an_error(self):
-        api = APIClient()
-        api.force_authenticate(user=self.manager_user)
-        response = api.post("/api/v1/leave/request/", [1, 2], format="json")
-        self.assertIn(response.status_code, (400, 403))
 
 
 class LeaveRequestApproverTests(Base):

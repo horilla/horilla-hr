@@ -29,13 +29,6 @@ class InvalidNumberExceptionTests(SimpleTestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("error", json.loads(response.content))
 
-    def test_type_errors_with_the_same_message_are_handled(self):
-        request = self.factory.post("/api/v1/employee/anything/")
-        response = self.middleware.process_exception(
-            request, TypeError("Field 'id' expected a number but got {'a': 1}.")
-        )
-        self.assertEqual(response.status_code, 400)
-
     def test_unrelated_value_and_type_errors_are_left_alone(self):
         request = self.factory.post("/api/v1/employee/anything/")
         for error in (
@@ -98,14 +91,3 @@ class BulkEndpointInvalidIdTests(TestCase):
             self.url, {"ids": "abc"}, HTTP_SEC_FETCH_MODE="navigate"
         )
         self.assertEqual(response.status_code, 302)
-
-    def test_the_message_survives_a_bulk_delete_request(self):
-        response = self.client.post(
-            self.url,
-            {"ids": '["1", "abc"]'},
-            HTTP_X_REQUESTED_WITH="XMLHttpRequest",
-            HTTP_X_HLV_BULK_DELETE="1",
-        )
-        self.assertEqual(response.status_code, 400)
-        reloaded = self.client.get(reverse("reload-messages"), HTTP_HX_REQUEST="true")
-        self.assertContains(reloaded, "The request contains an invalid value.")

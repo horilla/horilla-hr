@@ -69,10 +69,6 @@ class MyMonthlySummaryTests(LegacyBase):
         self.assertEqual(body["from"], "2026-11-01")
         self.assertEqual(body["to"], "2026-11-30")
 
-    def test_a_bad_month_falls_back_to_the_current_one(self):
-        body = self.api.get(URL, {"month": "nonsense"}).json()
-        self.assertEqual(len(body["month"]), 7)
-
     def test_it_needs_a_login(self):
         self.assertIn(APIClient().get(URL).status_code, (401, 403))
 

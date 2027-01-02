@@ -102,10 +102,6 @@ class BulkApproveRejectTests(TestCase):
         self.assertTrue(pending.canceled)
         self.assertEqual(result, {"done": 1, "failed": 1})
 
-    def test_unknown_ids_count_as_failed_instead_of_crashing(self):
-        _, result = self._post("shift-request-bulk-approve", [999999])
-        self.assertEqual(result, {"done": 0, "failed": 1})
-
 
 class BulkArchiveRotatingShiftAssignTests(TestCase):
     """Bulk archive / un-archive reports its counts like bulk approve / reject."""

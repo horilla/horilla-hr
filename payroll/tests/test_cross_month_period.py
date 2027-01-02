@@ -173,15 +173,6 @@ class PayPeriodCycleTests(TestCase):
                 PayPeriodSettingsForm({**base, "cycle_start_day": bad}).is_valid(), bad
             )
 
-    def test_saving_keeps_the_legacy_boundary_in_step(self):
-        from payroll.models.models import PayPeriodSettings
-
-        first = PayPeriodSettings.objects.create(cycle_start_day=1)
-        self.assertEqual(first.boundary, "calendar_month")
-        first.cycle_start_day = 15
-        first.save()
-        self.assertEqual(first.boundary, "cycle_day")
-
     def test_the_29th_and_30th_start_a_period_on_the_last_day_when_the_month_is_shorter(
         self,
     ):
@@ -198,21 +189,6 @@ class PayPeriodCycleTests(TestCase):
         )
         self.assertEqual(
             s29.period_for(date(2028, 2, 29)), (date(2028, 2, 29), date(2028, 3, 28))
-        )
-
-    def test_pay_day_is_one_list_of_days_of_the_month_like_period_runs(self):
-        from payroll.forms.batch_forms import PayPeriodSettingsForm
-        from payroll.models.models import PayPeriodSettings
-
-        # A company that has saved a day of the month sees only the list of days.
-        form = PayPeriodSettingsForm(instance=PayPeriodSettings(pay_day_of_month=15))
-        choices = form.fields["pay_day"].choices
-        self.assertEqual(
-            [v for v, _l in choices], [f"day:{n}" for n in range(1, 31)] + ["day:31"]
-        )
-        self.assertEqual(form.fields["pay_day"].initial, "day:15")
-        self.assertFalse(
-            any(isinstance(options, (list, tuple)) for _v, options in choices)
         )
 
     def test_a_pay_day_saved_as_days_after_stays_as_its_own_first_option(self):

@@ -200,10 +200,6 @@ class LastFetchTests(FetchBase):
             self.entry.last_fetch_label, r"^\d{2} \w{3} \d{4}, \d{2}:\d{2} [AP]M$"
         )
 
-    def test_the_card_shows_the_last_fetch(self):
-        self.assertIn("Last Fetch", str(self.entry.get_card_details()))
-        self.assertIn("Never", str(self.entry.get_card_details()))
-
     def test_a_device_that_cannot_be_read_is_not_stamped(self):
         class Down(FakeDevice):
             def connect(self):

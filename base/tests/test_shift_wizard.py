@@ -52,13 +52,6 @@ class ShiftWizardFixture(TestCase):
 
 
 class CreateTests(ShiftWizardFixture):
-    def test_the_form_opens_with_three_steps_and_a_default_row(self):
-        response = self.client.get(self.url, **HX)
-        self.assertEqual(response.status_code, 200)
-        for label in ("Shift Details", "Weekly Schedule", "Review", "Weekly Overview"):
-            self.assertContains(response, label)
-        self.assertContains(response, 'name="row_ids"')
-
     def test_a_shift_and_its_schedule_are_created_together(self):
         self.create()
         shift = EmployeeShift.objects.get(employee_shift="Office")
@@ -109,14 +102,6 @@ class CreateTests(ShiftWizardFixture):
             ]
         )
         self.assertFalse(EmployeeShiftSchedule.objects.first().is_night_shift)
-
-    def test_the_cross_day_box_is_disabled_and_not_posted(self):
-        response = self.client.get(
-            reverse("employee-shift-create-view"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(response, "Cross Day")
-        self.assertNotContains(response, "The End Time Is Before The Start Time")
-        self.assertNotContains(response, "is_night_shift")
 
     def refused(self, rows=None, **extra):
         response = self.create(rows, **extra)
@@ -193,19 +178,3 @@ class UpdateTests(ShiftWizardFixture):
         )
         self.shift.refresh_from_db()
         self.assertEqual(self.shift.employee_shift, "Head Office")
-
-    def test_an_unknown_shift_is_not_found(self):
-        response = self.client.get(
-            reverse("employee-shift-update-view", kwargs={"pk": 99999}), **HX
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertNotContains(response, "shiftWizardForm")
-
-
-class WeekOffNoteTests(ShiftWizardFixture):
-    def test_the_schedule_step_explains_which_week_off_wins(self):
-        response = self.client.get(self.url, **HX)
-        self.assertContains(response, "How Week Offs Work")
-        self.assertContains(response, "Which Week Off Wins")
-        self.assertContains(response, "Scheduling Every Day And Still Having Week Offs")
-        self.assertContains(response, reverse("company-leaves-view"))

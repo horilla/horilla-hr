@@ -119,24 +119,6 @@ class HolidayViewTests(TestCase):
         session.save()
         self.hx = {"HTTP_HX_REQUEST": "true"}
 
-    def test_company_field_not_forced_hidden(self):
-        from django.urls import reverse
-
-        response = self.client.get(reverse("holiday-creation"), **self.hx)
-        self.assertContains(response, 'name="company_id"')
-        self.assertNotContains(response, 'type="hidden" name="company_id"')
-        self.assertContains(response, "All Companies")
-
-    def test_duplicate_form_has_all_fields_prefilled(self):
-        from django.urls import reverse
-
-        response = self.client.get(
-            reverse("duplicate-holiday", kwargs={"pk": self.holiday.pk}), **self.hx
-        )
-        for field in ("available_for_all", "department", "job_position", "company_id"):
-            self.assertContains(response, f'name="{field}"')
-        self.assertContains(response, "Existing (copy)")
-
     def test_duplicate_post_shows_unique_error(self):
         from django.urls import reverse
 

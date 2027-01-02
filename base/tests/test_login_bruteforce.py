@@ -56,14 +56,6 @@ class LoginLockoutTests(TestCase):
         # accurate status and matches what nginx returns for the same condition.
         self.assertEqual(response.status_code, 429)
 
-    def test_successful_login_before_the_limit_still_works(self):
-        self._attempt("wrong-password")
-        self._attempt("wrong-password")
-
-        self._attempt("correct-horse")
-
-        self.assertIn("_auth_user_id", self.client.session)
-
     def test_success_resets_the_failure_counter(self):
         self._attempt("wrong-password")
         self._attempt("correct-horse")

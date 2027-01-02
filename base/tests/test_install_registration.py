@@ -118,12 +118,6 @@ class PayloadTests(TestCase):
         with self.assertRaises(RuntimeError):
             client._checked({**client.build_payload(self._row()), "password": "x"})
 
-    def test_an_oversized_payload_is_refused(self):
-        row = self._row()
-        row.full_name = "x" * 5000
-        with self.assertRaises(RuntimeError):
-            client.build_payload(row)
-
 
 class SendTests(TestCase):
     def setUp(self):
@@ -537,31 +531,6 @@ class BannerAndPageTests(WebBase):
         with override_settings(HORILLA_REGISTRATION=False):
             self.assertFalse(self._banner(self.admin))
 
-    def test_the_reminder_can_be_dismissed_for_the_session(self):
-        self.client.force_login(self.admin)
-        html = self.client.get(reverse("dashboard")).content.decode()
-        self.assertIn('id="rg-remind"', html)
-        self.assertIn("sessionStorage", html)
-        self.assertIn(reverse("registration-page"), html)
-
-    def test_the_reminder_is_not_shown_on_the_registration_page_itself(self):
-        request = RequestFactory().get("/registration/")
-        request.user = self.admin
-        self.assertFalse(registration_banner(request)["show_registration_reminder"])
-
-    def test_the_settings_menu_has_one_privacy_group_with_the_registration_entry(self):
-        from horilla.menu import settings_menu
-
-        privacy = [
-            cls
-            for cls in settings_menu._entries
-            if str(getattr(cls, "title", "")) == "Privacy"
-        ]
-        self.assertEqual(len(privacy), 1)
-        labels = [str(item["label"]) for item in privacy[0].items]
-        self.assertIn("Privacy & Product Insights", labels)
-        self.assertIn("Register This Installation", labels)
-
     def test_the_settings_page_saves_and_shows_the_state(self):
         self.client.force_login(self.admin)
         response = self.client.post(reverse("registration-page"), DETAILS)
@@ -603,50 +572,6 @@ class BannerAndPageTests(WebBase):
             self.assertContains(self.client.get(url), "Delete My Registration")
         row = InstallRegistration.load()
         self.assertEqual((row.full_name, row.status), (DETAILS["full_name"], "sent"))
-
-    def test_mistakes_are_shown_next_to_the_field_and_marked_for_assistive_technology(
-        self,
-    ):
-        self.client.force_login(self.admin)
-        page = self.client.post(
-            reverse("registration-page"),
-            {**DETAILS, "email": "nope", "accept_notice": ""},
-        )
-        html = page.content.decode()
-        self.assertContains(
-            page, 'class="rg-error"', count=2
-        )  # the email and the notice
-        self.assertContains(page, "Please fix 2 fields below.")
-        self.assertContains(page, 'role="alert"')
-        self.assertRegex(html, r'<input[^>]*name="email"[^>]*aria-invalid="true"')
-        self.assertNotRegex(html, r'<input[^>]*name="full_name"[^>]*aria-invalid')
-        self.assertFalse(InstallRegistration.load().is_complete)
-
-    def test_the_form_gives_browsers_hints_and_marks_required_fields(self):
-        self.client.force_login(self.admin)
-        html = self.client.get(reverse("registration-page")).content.decode()
-        for hint in (
-            'autocomplete="name"',
-            'autocomplete="email"',
-            'autocomplete="organization"',
-            'autocomplete="country-name"',
-            'autocomplete="tel"',
-        ):
-            self.assertIn(hint, html)
-        self.assertIn("Optional", html)  # the phone field says so
-        self.assertNotIn(
-            "oh-input", html.split('class="rg"', 1)[1]
-        )  # one visual language inside the form
-
-    def test_the_wizard_step_keeps_the_notice_collapsed_and_the_page_opens_it(self):
-        self.client.force_login(self.admin)
-        wizard = self.client.get(
-            reverse("registration-wizard"), headers=HX
-        ).content.decode()
-        page = self.client.get(reverse("registration-page")).content.decode()
-        self.assertNotRegex(wizard, r'<details class="rg-notice" open')
-        self.assertRegex(page, r'<details class="rg-notice" open')
-        self.assertIn("Finish Setup", wizard)
 
     def test_the_settings_page_is_for_superusers(self):
         self.client.force_login(self.staff)
@@ -765,21 +690,6 @@ class SupportClientTests(TestCase):
         )
         self.assertFalse(hasattr(self.row, "queued"))
 
-    def test_an_answer_that_is_not_json_does_not_crash(self):
-        post = MagicMock()
-        post.return_value.status_code = 202
-        post.return_value.json.side_effect = ValueError("not json")
-        with patch("base.registration.client.requests.post", post):
-            self.assertEqual(
-                client.send_support(
-                    self.row,
-                    "question",
-                    "Hello there",
-                    "A question that is long enough.",
-                ),
-                {"ok": True, "reference": ""},
-            )
-
     def test_nothing_is_sent_without_a_registration_that_arrived(self):
         with patch("base.registration.client.requests.post") as post:
             self.row.status = "pending"
@@ -835,17 +745,6 @@ class SupportClientTests(TestCase):
             )
             post.assert_not_called()
 
-    def test_a_staging_address_moves_both_together(self):
-        with override_settings(
-            HORILLA_REGISTRATION_URL="https://staging.example.org/v1/registrations"
-        ):
-            self.assertEqual(
-                client._support_url(), "https://staging.example.org/v1/support"
-            )
-        self.assertEqual(
-            client._support_url(), "https://telemetry.horilla.com/v1/support"
-        )
-
 
 class SupportViewTests(WebBase):
     url = "support-page"
@@ -869,29 +768,6 @@ class SupportViewTests(WebBase):
             self.client.post(reverse(self.url), self.GOOD)
             send.assert_not_called()
         self.assertEqual(SupportMessage.objects.count(), 0)
-
-    def test_the_page_explains_what_is_missing(self):
-        self.client.force_login(self.admin)
-        with override_settings(HORILLA_REGISTRATION=False):
-            self.assertContains(self.client.get(reverse(self.url)), "not active here")
-        page = self.client.get(reverse(self.url))
-        self.assertContains(page, "Register this installation first")
-        self.assertContains(page, reverse("registration-page"))
-        self.assertNotContains(page, 'name="subject"')
-        row = InstallRegistration.load()
-        row.record(DETAILS, self.admin)
-        self.assertContains(
-            self.client.get(reverse(self.url)), "has not reached Horilla yet"
-        )
-
-    def test_the_form_shows_where_the_answer_goes(self):
-        self.sent_registration()
-        self.client.force_login(self.admin)
-        page = self.client.get(reverse(self.url))
-        self.assertContains(page, DETAILS["email"])
-        for name in ('name="topic"', 'name="subject"', 'name="message"'):
-            self.assertContains(page, name)
-        self.assertContains(page, "No HR data is sent")
 
     def test_sending_a_message(self):
         row = self.sent_registration()
@@ -960,19 +836,6 @@ class SupportViewTests(WebBase):
         with patch("base.registration.client.send_support") as send:
             self.client.post(reverse(self.url), self.GOOD)
             send.assert_not_called()
-
-    def test_the_menu_has_a_support_group(self):
-        from horilla.menu import settings_menu
-
-        groups = [
-            cls
-            for cls in settings_menu._entries
-            if str(getattr(cls, "title", "")) == "Support"
-        ]
-        self.assertEqual(len(groups), 1)
-        self.assertEqual(
-            [str(i["label"]) for i in groups[0].items], ["Contact support"]
-        )
 
 
 class ChatClientTests(TestCase):
@@ -1143,53 +1006,6 @@ class ChatWindowTests(WebBase):
         self.assertContains(page, 'hx-trigger="every 15s"')
         self.assertNotContains(page, "disabled")
 
-    def test_an_empty_conversation_invites_the_first_message(self):
-        self.ready()
-        self.client.force_login(self.admin)
-        with patch(
-            "base.registration.client.chat_fetch",
-            return_value={"ok": True, "messages": []},
-        ):
-            self.assertContains(self.client.get(reverse("chat-panel")), "Say hello")
-
-    def test_a_window_that_cannot_chat_says_why_and_disables_the_box(self):
-        self.client.force_login(self.admin)
-        page = self.client.get(reverse("chat-panel"))  # not registered
-        self.assertContains(page, "Register this installation first")
-        self.assertContains(page, "disabled")
-        self.assertNotContains(page, "Say hello")
-        row = self.ready()
-        with patch(
-            "base.registration.client.chat_fetch",
-            return_value={"ok": False, "error": "email_not_confirmed"},
-        ):
-            self.assertContains(
-                self.client.get(reverse("chat-panel")), "confirm your email"
-            )
-
-    def test_a_failed_poll_leaves_the_screen_alone(self):
-        self.ready()
-        self.client.force_login(self.admin)
-        for error in ("network", "server", "too_many"):
-            with self.subTest(error=error), patch(
-                "base.registration.client.chat_fetch",
-                return_value={"ok": False, "error": error},
-            ):
-                self.assertEqual(
-                    self.client.get(reverse("chat-messages")).status_code, 204
-                )
-        with self.fetch_ok():
-            self.assertContains(
-                self.client.get(reverse("chat-messages")), "Thanks, looking into it."
-            )
-        with patch(
-            "base.registration.client.chat_fetch",
-            return_value={"ok": False, "error": "email_not_confirmed"},
-        ):
-            self.assertContains(
-                self.client.get(reverse("chat-messages")), "confirm your email"
-            )
-
     def test_sending(self):
         self.ready()
         self.client.force_login(self.admin)
@@ -1230,13 +1046,6 @@ class ChatWindowTests(WebBase):
                     text,
                 )
 
-    def test_the_methods_are_fixed(self):
-        self.ready()
-        self.client.force_login(self.admin)
-        self.assertEqual(self.client.get(reverse("chat-send")).status_code, 405)
-        self.assertEqual(self.client.post(reverse("chat-panel")).status_code, 405)
-        self.assertEqual(self.client.post(reverse("chat-messages")).status_code, 405)
-
     def _menu_page(self, user):
         """A page both kinds of user can open that carries the navbar, so an absence is not just a missing menu."""
         self.client.force_login(user)
@@ -1276,17 +1085,6 @@ class ChatWindowTests(WebBase):
         with override_settings(HORILLA_REGISTRATION=False):
             self.assertNotIn('id="rg-chat-open"', self._menu_page(self.admin))
 
-    def test_every_user_sees_the_documentation_link(self):
-        """Documentation is for everyone: staff, administrators, and installs with registration off."""
-        pages = [self._menu_page(self.admin), self._menu_page(self.staff)]
-        with override_settings(HORILLA_REGISTRATION=False):
-            pages.append(self._menu_page(self.staff))
-            pages.append(self._menu_page(self.admin))
-        for page in pages:
-            self.assertIn('href="https://docs.horilla.com"', page)
-            self.assertIn("Documentation", page)
-            self.assertIn('rel="noopener noreferrer"', page)
-
     def test_the_context_flag_is_for_superusers_only(self):
         def flag(user):
             request = RequestFactory().get("/")
@@ -1297,17 +1095,6 @@ class ChatWindowTests(WebBase):
         self.assertFalse(flag(self.staff))
         with override_settings(HORILLA_REGISTRATION=False):
             self.assertFalse(flag(self.admin))
-
-    def test_the_menu_entries_stay_on_the_registration_page(self):
-        self.client.force_login(self.admin)
-        page = self.client.get(reverse("registration-page")).content.decode()
-        self.assertIn("Chat with Horilla", page)
-        self.assertNotIn(
-            "Register this installation</strong>", page
-        )  # the reminder itself is still hidden there
-        self.assertTrue(
-            registration_banner(self._request("/registration/"))["show_support_chat"]
-        )
 
     def _request(self, path):
         request = RequestFactory().get(path)

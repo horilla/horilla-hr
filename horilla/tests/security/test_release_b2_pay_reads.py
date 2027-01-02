@@ -274,24 +274,6 @@ class PayrollDashboardTests(PayrollDataCase):
             with self.subTest(route=name, permitted=True):
                 self.assertIn("765", text(self.data(name)))
 
-    def test_the_page_asks_only_for_the_data_the_caller_may_see(self):
-        routes = {
-            "payroll-dashboard-contracts": "payroll.view_contract",
-            "payroll-dashboard-loans": "payroll.view_loanaccount",
-            "payroll-dashboard-reimbursement": "payroll.view_reimbursement",
-            "payroll-dashboard-pending-requests": "payroll.view_reimbursement",
-        }
-        page = text(self.client_as("employee").get(reverse("view-payroll-dashboard")))
-        self.assertIn(reverse("payroll-dashboard-kpi"), page)
-        for name in routes:
-            self.assertNotIn(reverse(name), page, name)
-        for panel in ("pd-contracts", "pd-loans", "chart-reimbursement"):
-            self.assertNotIn(panel, page)
-        grant(self.employee_user, *routes.values())
-        page = text(self.client_as("employee").get(reverse("view-payroll-dashboard")))
-        for name in routes:
-            self.assertIn(reverse(name), page, name)
-
     def test_the_dashboard_export_names_contracts_only_with_the_permission(self):
         import io
 

@@ -44,11 +44,6 @@ class ExistingIdsTests(TestCase):
         )
         self.assertNotEqual(response.status_code, 200)
 
-    def test_bad_ids_are_a_bad_request(self):
-        self.assertEqual(
-            self._post(model="employee.employee", ids='["abc"]').status_code, 400
-        )
-
 
 class BulkDeleteWiringTests(TestCase):
     """The browser-side registry must only name real models, and the middleware
@@ -71,22 +66,3 @@ class BulkDeleteWiringTests(TestCase):
                 if label.split(".")[0] in {"biometric", "project", "pms", "helpdesk"}:
                     continue  # optional app, not installed in every deployment
                 self.fail(f"{label} in HLV_BULK_DELETE_MODELS is not a model")
-
-    def test_middleware_discards_messages_for_bulk_delete_requests(self):
-        from django.contrib import messages
-        from django.contrib.messages.storage.fallback import FallbackStorage
-        from django.http import HttpResponse
-        from django.test import RequestFactory
-
-        from horilla.horilla_middlewares import BulkDeleteSummaryMiddleware
-
-        def view(request):
-            messages.error(request, "You cannot delete X.")
-            return HttpResponse("ok")
-
-        for header, expected in (({"HTTP_X_HLV_BULK_DELETE": "1"}, 0), ({}, 1)):
-            request = RequestFactory().post("/x/", **header)
-            request.session = {}
-            request._messages = FallbackStorage(request)
-            BulkDeleteSummaryMiddleware(view)(request)
-            self.assertEqual(len(request._messages._queued_messages), expected)

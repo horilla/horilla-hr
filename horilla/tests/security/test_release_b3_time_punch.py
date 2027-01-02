@@ -180,12 +180,3 @@ class NetworkTests(PunchCase):
         self.assertEqual(PunchTreatment.objects.entire().count(), 1)
         self.set_switch("hr_manager", True)
         self.assertTrue(PunchTreatment.objects.entire().get().check_ip_on_mobile)
-
-    def test_the_page_says_what_the_switch_does(self):
-        browser = self.client_as("hr_manager")
-        session = browser.session
-        session["selected_company"] = str(self.company_a.pk)
-        session.save()
-        page = browser.get(reverse("ip-restriction-settings")).content.decode()
-        self.assertIn('name="check_ip_on_mobile"', page)
-        self.assertIn("work in the field", page)

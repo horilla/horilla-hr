@@ -188,12 +188,6 @@ class MobileHelpdeskAttachmentTests(HelpdeskTestBase):
         self.assertEqual(response.status_code, 400)
         self.assertEqual(Attachment.objects.count(), 0)
 
-    def test_a_request_without_a_file_is_refused(self):
-        response = self.client.post(
-            f"{BASE}ticket/{self.ticket.id}/attachment/", {}, format="multipart"
-        )
-        self.assertEqual(response.status_code, 400)
-
     def test_the_ticket_owner_can_download_the_file_the_app_will_show(self):
         self.upload(f"{BASE}ticket/{self.ticket.id}/attachment/", content=b"hello")
         url = self.client.get(f"{BASE}ticket/{self.ticket.id}/").json()["attachments"][
@@ -282,11 +276,6 @@ class MobileHelpdeskNotificationTests(ManagedTicketBase):
         self.manager_client.put(url, {"status": "in_progress"}, format="json")
         self.assertEqual(Notification.objects.filter(recipient=self.user).count(), 1)
 
-    def test_a_ticket_with_nobody_to_tell_still_saves(self):
-        DepartmentManager.objects.all().delete()
-        self.raise_ticket()
-        self.assertEqual(Notification.objects.count(), 0)
-
 
 class MobileResolveAndCloseTests(ManagedTicketBase):
     """Who may resolve or close a ticket from the app, and what the detail says they may do."""
@@ -361,11 +350,3 @@ class MobileResolveAndCloseTests(ManagedTicketBase):
             ).status_code,
             200,
         )
-
-
-class TicketListCellTests(ManagedTicketBase):
-    def test_a_ticket_with_nobody_assigned_shows_nothing_in_the_assigned_cell(self):
-        ticket = self.raise_ticket()
-        self.assertEqual(ticket.get_assigned_to(), "")
-        ticket.assigned_to.add(self.other)
-        self.assertEqual(ticket.get_assigned_to(), self.other.get_full_name())

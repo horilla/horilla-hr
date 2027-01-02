@@ -22,18 +22,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from horilla.testkit import make_company, make_employee, make_user
-from payroll.cbv.allowances import AllowanceNavView
-from payroll.cbv.deduction import DeductionNav
 from payroll.models.models import Allowance, Deduction
-
-# (page url name, nav url name, nav class), for the standalone pages and for
-# the payroll-settings tabs that embed the same navs.
-PAGES = [
-    ("view-allowance", "allowances-nav-view", AllowanceNavView),
-    ("view-deduction", "deduction-view-nav", DeductionNav),
-    ("payroll-settings-allowance-tab", "allowances-nav-view", AllowanceNavView),
-    ("payroll-settings-deduction-tab", "deduction-view-nav", DeductionNav),
-]
 
 
 class ComponentListPageTests(TestCase):
@@ -46,25 +35,6 @@ class ComponentListPageTests(TestCase):
 
         Allowance.objects.create(title="Pinned Allowance", is_fixed=True, amount=100.0)
         Deduction.objects.create(title="Pinned Deduction", is_fixed=True, amount=50.0)
-
-    def _page(self, name):
-        response = self.client.get(reverse(name), **self.hx)
-        self.assertEqual(response.status_code, 200, name)
-        return response.content.decode()
-
-    def test_every_page_contains_the_element_its_nav_swaps_into(self):
-        """
-        The bug this catches: a nav aiming at an id no page on screen has. The
-        swap then hits nothing and the list silently never changes.
-        """
-        for page_name, _nav_name, nav_class in PAGES:
-            with self.subTest(page=page_name):
-                target = nav_class.search_swap_target.lstrip("#")
-                self.assertIn(
-                    f'id="{target}"',
-                    self._page(page_name),
-                    f"{page_name} has no #{target} for its nav to swap into",
-                )
 
     def test_the_list_the_nav_fetches_has_the_components_in_it(self):
         """

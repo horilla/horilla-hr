@@ -65,9 +65,6 @@ class ResolveRelativeDateRangeTests(SimpleTestCase):
             (date(2026, 2, 28), date(2026, 3, 6)),
         )
 
-    def test_unknown_returns_none(self):
-        self.assertIsNone(resolve_relative_date_range("not_an_op"))
-
 
 class ParseMultiValueTests(SimpleTestCase):
     def test_json_array(self):

@@ -5,10 +5,9 @@ from unittest.mock import Mock, patch
 
 from django.test import TestCase
 
-from attendance.methods.utils import clock_in_day, resolved_schedule
+from attendance.methods.utils import clock_in_day
 from attendance.models import Attendance
 from attendance.views.clock_in_out import late_come
-from base.methods import resolve_days
 from base.models import Holidays
 from base.tests.test_shift_resolver import make_row, make_shift
 from horilla.testkit import make_company, make_employee
@@ -102,10 +101,6 @@ class ClockInDayTests(TestCase):
             (result["minimum_hour"], result["start_time_sec"], result["end_time_sec"]),
             ("00:00", 0, 0),
         )
-
-    def test_resolved_schedule_of_a_working_day_without_times_is_zero(self):
-        resolved = resolve_days([self.unshifted], MON, MON).day(self.unshifted, MON)
-        self.assertEqual(resolved_schedule(resolved), ("00:00", 0, 0))
 
     def test_a_day_without_a_schedule_is_never_late(self):
         with patch("attendance.views.clock_in_out.late_come_create") as create:

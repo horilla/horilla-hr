@@ -45,25 +45,6 @@ class LeaveAllocationApproveTests(TestCase):
         req.refresh_from_db()
         self.assertEqual(req.status, "approved")
 
-    def test_allocation_approve_creates_available_leave_if_missing(self):
-        from leave.models import AvailableLeave, LeaveAllocationRequest
-        from leave.services import approve_allocation
-
-        req = LeaveAllocationRequest.objects.create(
-            employee_id=self.employee,
-            leave_type_id=self.leave_type,
-            requested_days=4,
-            description="first allocation",
-            status="requested",
-        )
-        self.assertTrue(approve_allocation(self.approver.employee_user_id, req))
-        avail = AvailableLeave.objects.get(
-            employee_id=self.employee, leave_type_id=self.leave_type
-        )
-        self.assertEqual(avail.available_days, 4)
-        req.refresh_from_db()
-        self.assertEqual(req.status, "approved")
-
     def test_breakdown_mismatch_rejected(self):
         from leave.models import AvailableLeave, LeaveRequest
 

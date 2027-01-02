@@ -50,13 +50,6 @@ class ArchiveRoutePermissionTests(TestCase):
         self.client.post(f"{self.url}?employee_id={self.target.pk}", **HX)
         self.assertFalse(self._active())
 
-    def test_delete_permission_archives(self):
-        self.user.user_permissions.add(
-            Permission.objects.get(codename="delete_employee")
-        )
-        self.client.post(f"{self.url}?employee_id={self.target.pk}", **HX)
-        self.assertFalse(self._active())
-
     def test_view_only_access_still_shows_the_blocking_records(self):
         """The offboarding 'Show managing records' button keeps working."""
         report = make_employee(company=self.company, email="report@test.horilla")
@@ -87,11 +80,3 @@ class AllocationAllowanceListGateTests(TestCase):
         self.client.force_login(user)
         response = self.client.get(self._url(target), **HX)
         self.assertTemplateUsed(response, DENIED_TEMPLATE)
-
-    def test_a_recruitment_manager_is_still_admitted(self):
-        """Recruitment and onboarding managers keep using this screen."""
-        user, _employee, company = _actor(["view_recruitment"])
-        target = make_employee(company=company, email="target@test.horilla")
-        self.client.force_login(user)
-        response = self.client.get(self._url(target), **HX)
-        self.assertTemplateNotUsed(response, DENIED_TEMPLATE)

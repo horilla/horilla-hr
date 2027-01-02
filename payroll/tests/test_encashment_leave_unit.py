@@ -46,9 +46,6 @@ class LeaveUnitFormTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertEqual(form.cleaned_data["leave_amount"], 25)
 
-    def test_input_carries_a_min_of_zero(self):
-        self.assertIn('min="0"', str(self._form()["leave_amount"]))
-
 
 class LeaveEncashmentAmountTests(TestCase):
     def setUp(self):

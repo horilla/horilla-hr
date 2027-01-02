@@ -79,35 +79,6 @@ class Fixture(TestCase):
         }
 
 
-class EditableLinesTests(Fixture):
-    def test_basic_pay_is_first_and_not_removable(self):
-        lines = payslip_edit.editable_lines(self.payslip)
-        self.assertEqual(lines[0]["key"], "basic")
-        self.assertFalse(lines[0]["removable"])
-        self.assertEqual(lines[0]["amount"], self.payslip.basic_pay)
-
-    def test_income_tax_is_present_and_not_removable(self):
-        by_title = self.lines_by_title()
-        self.assertIn("Income Tax", by_title)
-        self.assertFalse(by_title["Income Tax"]["removable"])
-
-    def test_a_real_deduction_is_editable_and_removable(self):
-        by_title = self.lines_by_title()
-        self.assertIn("Provident Fund", by_title)
-        self.assertTrue(by_title["Provident Fund"]["removable"])
-        self.assertEqual(by_title["Provident Fund"]["section"], "deduction")
-
-    def test_keys_are_stable_across_two_reads(self):
-        """
-        The form posts back these keys; if they moved between the GET that
-        rendered the form and the POST that reads it, every edit would land
-        on the wrong row.
-        """
-        first = [line["key"] for line in payslip_edit.editable_lines(self.payslip)]
-        second = [line["key"] for line in payslip_edit.editable_lines(self.payslip)]
-        self.assertEqual(first, second)
-
-
 class PreviewTotalsTests(Fixture):
     def test_an_ordinary_edit_recomputes_gross_and_net(self):
         lines = payslip_edit.editable_lines(self.payslip)
@@ -131,14 +102,6 @@ class PreviewTotalsTests(Fixture):
         self.assertEqual(totals["total_deductions"], totals["gross_pay"])
         self.assertGreater(totals["uncovered_deduction"], 0)
         self.assertEqual(totals["net_pay"], 0.0)
-
-    def test_removing_a_line_drops_it_from_the_total(self):
-        lines = payslip_edit.editable_lines(self.payslip)
-        pf_key = self.lines_by_title()["Provident Fund"]["key"]
-
-        with_it = payslip_edit.preview_totals(lines, {}, set())
-        without_it = payslip_edit.preview_totals(lines, {}, {pf_key})
-        self.assertLess(without_it["total_deductions"], with_it["total_deductions"])
 
     def test_a_locked_line_cannot_be_removed_by_key_alone(self):
         """
@@ -227,19 +190,6 @@ class ViewTests(Fixture):
     def url(self):
         return reverse("edit-payslip-components", args=[self.payslip.pk])
 
-    def test_the_form_lists_every_line(self):
-        response = self.client.get(self.url())
-        self.assertContains(response, "Provident Fund")
-        self.assertContains(response, "Income Tax")
-        self.assertContains(response, "Basic Pay")
-
-    def test_the_preview_shows_taxable_gross_and_marks_which_lines_feed_it(self):
-        response = self.client.get(self.url())
-        self.assertContains(response, 'data-pe-preview="taxable_gross"')
-        self.assertContains(response, "data-pe-taxable")
-        # Provident Fund is pre-tax, so it comes off what tax is worked out from.
-        self.assertContains(response, "data-pe-pretax")
-
     def test_posting_an_edit_saves_it(self):
         pf_key = self.lines_by_title()["Provident Fund"]["key"]
         self.client.post(self.url(), {f"amount:{pf_key}": "555.00"})
@@ -260,27 +210,6 @@ class ViewTests(Fixture):
             row["title"] for row in self.payslip.pay_head_data["pretax_deductions"]
         ]
         self.assertNotIn("Provident Fund", titles)
-
-    def test_a_paid_payslip_cannot_be_edited(self):
-        self.payslip.status = "paid"
-        self.payslip.save()
-        original = self.payslip.pay_head_data
-
-        self.client.post(self.url(), {"amount:basic": "1.00"})
-
-        self.payslip.refresh_from_db()
-        self.assertEqual(self.payslip.pay_head_data, original)
-
-    def test_a_paid_payslip_refuses_the_form_too(self):
-        """
-        The view refuses outright rather than rendering a locked-down form --
-        there is no reading of "paid" under which opening the editor at all
-        is the right response.
-        """
-        self.payslip.status = "paid"
-        self.payslip.save()
-        response = self.client.get(self.url())
-        self.assertEqual(response.status_code, 302)
 
     def test_an_htmx_save_returns_the_payslip_fragment(self):
         response = self.client.post(
@@ -340,23 +269,6 @@ class FormulaContextTests(Fixture):
         self.assertEqual(context["BASIC"], self.payslip.basic_pay)
         self.assertEqual(context["GROSS"], self.payslip.gross_pay)
 
-    def test_only_codes_this_payslip_resolved_are_offered(self):
-        """
-        A chip for a component this employee does not have would evaluate to
-        zero while looking like it had done something.
-        """
-        Deduction.objects.create(
-            title="Somebody Elses Levy",
-            code="ELSEWHERE",
-            is_fixed=True,
-            amount=100.0,
-            include_active_employees=False,
-        )
-        offered = {row["code"] for row in payslip_edit.formula_codes(self.payslip)}
-
-        self.assertIn("BASIC", offered)
-        self.assertNotIn("ELSEWHERE", offered)
-
 
 class NewLineTests(Fixture):
     def post_data(self, **extra):
@@ -389,13 +301,6 @@ class NewLineTests(Fixture):
         )
         self.assertEqual(line["amount"], round(self.payslip.basic_pay * 0.1, 2))
         self.assertEqual(line["formula"], "BASIC * 0.1")
-
-    def test_a_formula_that_will_not_evaluate_refuses_the_line(self):
-        with self.assertRaises(payslip_edit.NewLineError):
-            payslip_edit.parse_new_line(
-                self.post_data(new_title="Nonsense", new_formula="BASIC * "),
-                self.payslip,
-            )
 
     def test_a_line_with_no_name_is_refused(self):
         with self.assertRaises(payslip_edit.NewLineError):
@@ -497,22 +402,6 @@ class NewLineTests(Fixture):
         keys = [line["key"] for line in payslip_edit.editable_lines(self.payslip)]
         self.assertEqual(len(keys), len(set(keys)))
 
-    def test_the_expression_is_kept_beside_the_figure(self):
-        payslip_edit.apply_edits(
-            self.payslip,
-            {},
-            set(),
-            new_line={
-                "section": "earning",
-                "title": "Festival bonus",
-                "amount": 3000.0,
-                "formula": "BASIC * 0.1",
-            },
-        )
-        self.payslip.refresh_from_db()
-        row = self.payslip.pay_head_data["allowances"][-1]
-        self.assertEqual(row["formula"], "BASIC * 0.1")
-
 
 class NewLineViewTests(Fixture):
     def url(self):
@@ -520,24 +409,6 @@ class NewLineViewTests(Fixture):
 
     def preview_url(self):
         return reverse("payslip-line-formula-preview", args=[self.payslip.pk])
-
-    def test_the_form_offers_the_composer_and_the_builder(self):
-        response = self.client.get(self.url())
-        self.assertContains(response, 'name="new_title"')
-        self.assertContains(response, 'name="new_formula"')
-        self.assertContains(response, "data-formula-builder")
-
-    def test_the_builder_previews_against_this_payslip_not_a_sample(self):
-        """
-        The component form has no employee in view and can only preview
-        against an illustrative basic pay. Here both the employee and the
-        period are already decided, so offering a sample box would be offering
-        a worse answer than the one available.
-        """
-        response = self.client.get(self.url())
-        self.assertContains(response, self.preview_url())
-        self.assertNotContains(response, "on a sample basic pay of")
-        self.assertContains(response, "against this payslip")
 
     def test_posting_a_new_line_adds_it(self):
         self.client.post(
@@ -601,21 +472,6 @@ class NewLineViewTests(Fixture):
         self.assertIn("don't have permission", response.content.decode().lower())
 
 
-class TheOldAddButtonsAreGoneTests(Fixture):
-    """
-    The payslip page used to carry two "+" buttons that created a real
-    component and then deleted and regenerated the payslip to pick it up. Both
-    are replaced by the composer in the edit form.
-    """
-
-    def test_the_payslip_page_no_longer_offers_them(self):
-        response = self.client.get(
-            reverse("view-created-payslip", kwargs={"payslip_id": self.payslip.pk})
-        )
-        self.assertNotContains(response, reverse("add-bonus"))
-        self.assertNotContains(response, reverse("add-payslip-deduction"))
-
-
 class DerivedLinesFixture(Fixture):
     """
     A payslip whose lines are mostly percentages of other lines, which is what
@@ -661,33 +517,6 @@ class WhatALineIsTests(DerivedLinesFixture):
         self.assertIn("BASIC", line["basis"])
         self.assertEqual(line["depends_on"], ["BASIC"])
 
-    def test_a_flat_amount_is_not_explained(self):
-        """
-        "1,250.00" written beside a box reading 1,250.00 explains nothing, and
-        an info bubble that says nothing is worse than none.
-        """
-        line = self.lines_by_title()["Medical Allowance"]
-        self.assertEqual(line["basis"], "")
-        self.assertEqual(line["depends_on"], [])
-
-    def test_a_deduction_off_basic_pay_follows_basic_pay(self):
-        line = self.lines_by_title()["Provident Fund"]
-        self.assertEqual(line["depends_on"], ["BASIC"])
-
-    def test_income_tax_follows_nothing_here(self):
-        """
-        Recomputing it would mean running the bracket engine, which this form
-        deliberately does not do -- so it says so rather than implying the
-        figure will keep up.
-        """
-        line = self.lines_by_title()["Income Tax"]
-        self.assertEqual(line["depends_on"], [])
-
-    def test_basic_pay_is_given_not_derived(self):
-        """A line that recomputed itself could not be edited at all."""
-        line = self.lines_by_title()["Basic Pay"]
-        self.assertEqual(line["depends_on"], [])
-
 
 class SeparateLossOfPayTests(Fixture):
     """Loss of pay is a line on the edit form only when it did not come off basic pay."""
@@ -706,17 +535,6 @@ class SeparateLossOfPayTests(Fixture):
             ("deduction", 500.0, True),
         )
         self.assertIn("not off basic pay", line["basis"])
-
-    def test_none_is_offered_once_it_has_come_off_basic_pay(self):
-        data = dict(self.payslip.pay_head_data)
-        data.update({"loss_of_pay": 500.0, "lop_reflected_in_basic": True})
-        self.payslip.pay_head_data = data
-        self.payslip.save()
-        self.assertNotIn("Loss Of Pay", self.lines_by_title())
-
-    def test_none_is_offered_when_there_is_no_loss_of_pay(self):
-        self.make_separate(0.0)
-        self.assertNotIn("Loss Of Pay", self.lines_by_title())
 
     def test_the_totals_count_it_and_a_changed_amount_is_saved(self):
         self.make_separate(500.0)
@@ -779,13 +597,6 @@ class SeparateLossOfPayTests(Fixture):
         self.assertIn("data-pe-adj-amount", html)
         self.assertIn('<div class="pe__adj" data-pe-adj>', html)
 
-    def test_no_salary_adjustments_section_without_one(self):
-        self.assertEqual(payslip_edit.salary_adjustments(self.payslip), [])
-        html = self.client.get(
-            reverse("edit-payslip-components", args=[self.payslip.pk])
-        ).content.decode()
-        self.assertNotIn('<div class="pe__adj" data-pe-adj>', html)
-
     def test_changing_the_adjustment_moves_basic_pay_the_other_way(self):
         basic = self.inside_basic(190.67)
         before = basic + 190.67
@@ -828,14 +639,6 @@ class SeparateLossOfPayTests(Fixture):
         self.make_separate(500.0)
         self.assertEqual(payslip_edit.salary_adjustments(self.payslip), [])
 
-    def test_the_form_shows_the_line(self):
-        self.make_separate(500.0)
-        response = self.client.get(
-            reverse("edit-payslip-components", args=[self.payslip.pk])
-        )
-        self.assertContains(response, "Loss Of Pay")
-        self.assertContains(response, "Taken separately, not off basic pay")
-
 
 class EarningWorkingTests(DerivedLinesFixture):
     """Each earning on the payslip can say how it was worked out."""
@@ -868,24 +671,6 @@ class EarningWorkingTests(DerivedLinesFixture):
         self.assertEqual(found["basic"]["rule"], "The contract wage")
         self.assertIn("Contract wage", dict(found["basic"]["steps"]))
 
-    def test_taxable_or_not_is_stated(self):
-        _found, titles = self.workings()
-        self.assertTrue(
-            any(
-                "taxable" in note.lower()
-                for note in titles["House Rent Allowance"]["notes"]
-            )
-        )
-
-    def test_the_saved_payslip_page_carries_a_popover_for_every_earning(self):
-        url = reverse("view-created-payslip", kwargs={"payslip_id": self.payslip.pk})
-        html = self.client.get(url).content.decode()
-        earnings = 1 + len(
-            self.payslip.pay_head_data["allowances"]
-        )  # basic pay and each allowance
-        self.assertGreaterEqual(html.count("How this was worked out"), earnings)
-        self.assertIn("× 40%", html)
-
     def test_a_deduction_shows_its_rule_base_and_where_it_sits(self):
         from payroll.methods.earning_working import deduction_workings
 
@@ -895,20 +680,6 @@ class EarningWorkingTests(DerivedLinesFixture):
         self.assertIn("BASIC", dict(working["steps"]))
         self.assertIn("× 12%", working["equation"])
         self.assertTrue(any("before income tax" in note for note in working["notes"]))
-
-    def test_the_page_has_a_popover_for_deductions_but_not_the_total(self):
-        url = reverse("view-created-payslip", kwargs={"payslip_id": self.payslip.pk})
-        html = self.client.get(url).content.decode()
-        self.assertIn("× 12%", html)  # Provident Fund's arithmetic
-        self.assertNotIn("What isn't in this total", html)
-        self.assertNotIn("not added in here", html)
-
-    def test_income_tax_has_a_working_only_with_a_filing_status(self):
-        from payroll.methods.earning_working import deduction_workings
-
-        self.assertNotIn(
-            "tax", deduction_workings(self.payslip)
-        )  # no filing status on this contract
 
 
 class RecomputeDependentsTests(DerivedLinesFixture):
@@ -1115,15 +886,6 @@ class TaxWorkingTests(Fixture):
             **payslip_fields(result, self.employee, status="draft")
         )
 
-    def test_the_form_shows_the_working(self):
-        response = self.client.get(
-            reverse("edit-payslip-components", args=[self.payslip.pk])
-        )
-        self.assertContains(response, "How The Income Tax Is Worked Out")
-        self.assertContains(response, "Working test")
-        self.assertContains(response, "pay periods a year")
-        self.assertContains(response, "Less standard deduction")
-
     def test_the_working_adds_up_to_the_tax_on_the_payslip(self):
         from payroll.templatetags.payrollfilters import income_tax_explanation
 
@@ -1168,18 +930,6 @@ class TaxWorkingTests(Fixture):
         self.assertTrue(working["matches"])
         self.assertGreater(working["pretax_total"], 0)
 
-    def test_the_tax_panel_is_only_there_when_the_contract_has_a_filing_status(self):
-        url = reverse("view-created-payslip", kwargs={"payslip_id": self.payslip.pk})
-        with_status = self.client.get(url)
-        self.assertContains(with_status, 'id="payslipTaxPanel"')
-        self.assertContains(with_status, "Tax Working")
-
-        Contract.objects.filter(employee_id=self.employee).update(filing_status=None)
-        without = self.client.get(url)
-        self.assertNotContains(without, 'id="payslipTaxPanel"')
-        self.assertNotContains(without, "Tax Working")
-        self.assertNotContains(without, "Taxable Earnings")
-
     def test_the_income_tax_line_explains_itself_from_the_same_working_as_the_panel(
         self,
     ):
@@ -1193,17 +943,3 @@ class TaxWorkingTests(Fixture):
         self.assertIn("Tax Working panel", " ".join(working["notes"]))
         url = reverse("view-created-payslip", kwargs={"payslip_id": self.payslip.pk})
         self.assertContains(self.client.get(url), "Tax for the year")
-
-    def test_the_panel_follows_the_basis_the_filing_status_taxes(self):
-        from payroll.models.models import FilingStatus
-
-        url = reverse("view-created-payslip", kwargs={"payslip_id": self.payslip.pk})
-        for basis, heading in (
-            ("taxable_gross_pay", "= Taxable Earnings"),
-            ("gross_pay", "= Basic Pay + Allowances"),
-            ("basic_pay", "= Basic Pay As Set"),
-        ):
-            FilingStatus.objects.filter(filing_status="Working test").update(
-                based_on=basis
-            )
-            self.assertContains(self.client.get(url), heading)

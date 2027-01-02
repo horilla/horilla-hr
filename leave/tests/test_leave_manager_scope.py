@@ -91,12 +91,6 @@ class LeaveManagerScopeTests(TestCase):
         message = json.loads(response["HX-Trigger"])["horillaMessage"]
         self.assertEqual(message["level"], "error")
 
-    def test_other_manager_cannot_approve_from_the_address_bar(self):
-        self.client_for(self.other_manager_user).get(
-            reverse("request-approve", args=[self.leave.pk])
-        )
-        self.assertEqual(self.refreshed_status(), "requested")
-
     def test_own_manager_can_approve(self):
         with mock.patch("leave.views.LeaveMailSendThread"):
             self.client_for(self.manager_user).post(

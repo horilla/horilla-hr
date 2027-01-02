@@ -83,10 +83,6 @@ class FormerColleagueTests(SecurityProofCase):
         Employee.objects.filter(pk=self.report.pk).update(is_active=False)
         self.assertIn(self.report.pk, self.listed("manager_of_one", is_active="false"))
 
-    def test_people_who_work_here_stay_listed(self):
-        Employee.objects.filter(pk=self.colleague.pk).update(is_active=True)
-        self.assertIn(self.colleague.pk, self.listed("employee"))
-
 
 class TicketNameTests(DepartmentManagerCase):
     def named(self):

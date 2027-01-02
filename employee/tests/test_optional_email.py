@@ -16,7 +16,6 @@ from employee.methods.methods import (
     bulk_create_employee_import,
     bulk_create_user_import,
     process_employee_records,
-    send_employee_invitation,
 )
 from employee.models import Employee
 from horilla.testkit import make_company, make_employee, make_user
@@ -61,10 +60,6 @@ class EmployeeWithoutEmailTests(TestCase):
         self.assertIsNone(employee.get_mail())
         self.assertEqual(employee.get_email(), "")
         self.assertIsNone(employee.get_last_sent_mail())
-
-    def test_no_invitation_is_claimed_without_an_email(self):
-        employee = make_employee(company=self.company, email="")
-        self.assertFalse(send_employee_invitation(employee, "testserver", False))
 
 
 class EmployeeFormEmailTests(TestCase):

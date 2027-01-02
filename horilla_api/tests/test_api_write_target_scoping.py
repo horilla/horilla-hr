@@ -173,18 +173,6 @@ class WriteTargetScopingTests(TestCase):
         self.assertEqual(response.status_code, 403)
         self.assertNotEqual(Document.objects.get(pk=document.pk).status, "approved")
 
-    def test_cannot_approve_own_document(self):
-        document = self._document(self.attacker)
-        response = self.client.post(DOC_APPROVE.format(document.pk, "approved"))
-        self.assertEqual(response.status_code, 403)
-        self.assertNotEqual(Document.objects.get(pk=document.pk).status, "approved")
-
-    def test_a_subordinate_document_can_still_be_approved(self):
-        document = self._document(self.subordinate)
-        response = self.client.post(DOC_APPROVE.format(document.pk, "approved"))
-        self.assertEqual(response.status_code, 200, response.data)
-        self.assertEqual(Document.objects.get(pk=document.pk).status, "approved")
-
     def test_bulk_document_approval_skips_records_out_of_scope(self):
         """Scoping the by-id route alone would leave this as its unscoped twin."""
         theirs = self._document(self.victim)

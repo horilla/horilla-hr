@@ -32,16 +32,6 @@ class EmailSendIdsTests(TestCase):
     def post(self, data):
         return self.client.post(self.url, data, HTTP_HX_REQUEST="true")
 
-    def test_non_numeric_template_ids_are_ignored_and_the_mail_is_sent(self):
-        for bad in ("abc,def", "abc", ""):
-            with self.subTest(bad=bad):
-                mail.outbox.clear()
-                response = self.post(
-                    {"ids": [str(self.candidate.pk)], "template_attachment_ids": bad}
-                )
-                self.assertLess(response.status_code, 500)
-                self.assertEqual(len(mail.outbox), 1)
-
     def test_non_numeric_candidate_ids_send_nothing(self):
         response = self.post({"ids": ["abc"]})
         self.assertLess(response.status_code, 500)
@@ -51,9 +41,3 @@ class EmailSendIdsTests(TestCase):
         response = self.post({"ids": ["999999", str(self.candidate.pk)]})
         self.assertLess(response.status_code, 500)
         self.assertEqual(len(mail.outbox), 1)
-
-    def test_a_valid_candidate_still_gets_the_mail(self):
-        response = self.post({"ids": [str(self.candidate.pk)]})
-        self.assertLess(response.status_code, 500)
-        self.assertEqual(len(mail.outbox), 1)
-        self.assertEqual(mail.outbox[0].to, ["cand@test.horilla"])

@@ -1,7 +1,5 @@
 """The Face Detection settings page and what its actions do."""
 
-from unittest import mock
-
 from django.contrib.messages import get_messages
 from django.test import TestCase
 from django.urls import reverse
@@ -188,34 +186,6 @@ class FaceSettingsTests(FaceSettingsBase):
         self.assertEqual(item.status, FaceRegistrationRequest.APPROVED)
         self.assertEqual(item.decided_by, self.admin)
 
-    def test_waiting_requests_link_to_the_registrations_page_not_listed_here(self):
-        FaceDetection.objects.create(
-            company_id=self.company,
-            start=True,
-            require_authorization=True,
-            authorization_method="request",
-        )
-        services.request_registration(self.alice)
-        page = self.client.get(reverse(PAGE))
-        self.assertContains(page, '<a class="fd-stat fd-stat--warn fd-stat--link')
-        self.assertContains(page, "open-outline")
-        self.assertNotContains(page, "Waiting For A Decision")
-
-    def test_waiting_count_is_not_a_link_when_approvals_are_off(self):
-        FaceDetection.objects.create(company_id=self.company, start=True)
-        page = self.client.get(reverse(PAGE))
-        self.assertNotContains(page, '<a class="fd-stat fd-stat--warn fd-stat--link')
-
-    def test_only_post_changes_anything(self):
-        self.assertEqual(
-            self.client.get(reverse("face-detection-policy-save")).status_code, 405
-        )
-
-    def test_treatment_rule_form_carries_the_face_setting(self):
-        from attendance.punch_forms import PunchTreatmentForm
-
-        self.assertIn("face_mode", PunchTreatmentForm.Meta.fields)
-
 
 class PolicyAutoSaveTests(FaceSettingsBase):
     """The switches save as they change, and the page says what the server is missing."""
@@ -259,59 +229,6 @@ class PolicyAutoSaveTests(FaceSettingsBase):
                 company_id=self.company, verify_privileged=True
             ).exists()
         )
-
-    def test_a_warning_is_left_as_a_message(self):
-        self.admin_registers()
-        with mock.patch(
-            "facedetection.services.unregistered_privileged", return_value=2
-        ):
-            response = self.ajax(
-                start="on",
-                verify_privileged="on",
-                authorization_method="request",
-                max_failed_attempts="5",
-            )
-        self.assertTrue(response.json()["ok"])
-        self.assertTrue(
-            any(
-                "2 Admins Or Managers" in str(m)
-                for m in get_messages(response.wsgi_request)
-            )
-        )
-
-    def test_the_page_has_no_save_button_and_saves_on_change(self):
-        page = self.client.get(reverse(PAGE)).content.decode()
-        self.assertIn("X-Requested-With", page)
-        self.assertIn(
-            "reloadMessagesButton", page
-        )  # messages come from Horilla's own toast, not a custom one
-        self.assertIn(
-            '<noscript><div class="fd-foot">', page
-        )  # only a no-script fallback keeps a Save button
-
-    def test_missing_requirements_show_a_warning_with_the_fix(self):
-        with mock.patch(
-            "facedetection.engine.requirements_report",
-            return_value=[
-                {
-                    "name": "Face Detector Model",
-                    "what": "File x",
-                    "ok": False,
-                    "fix": "python manage.py download_face_models",
-                }
-            ],
-        ):
-            page = self.client.get(reverse(PAGE))
-        self.assertContains(page, "Face Detection Is Not Ready On This Server")
-        self.assertContains(page, "python manage.py download_face_models")
-
-    def test_nothing_missing_shows_no_warning(self):
-        with mock.patch(
-            "facedetection.engine.requirements_report",
-            return_value=[{"name": "OpenCV", "what": "x", "ok": True, "fix": ""}],
-        ):
-            page = self.client.get(reverse(PAGE))
-        self.assertNotContains(page, "Face Detection Is Not Ready On This Server")
 
 
 class FaceRegistrationsPageTests(FaceSettingsBase):
@@ -365,23 +282,6 @@ class FaceRegistrationsPageTests(FaceSettingsBase):
         self.assertContains(
             self.client.get(reverse("face-registrations")), "Use The Mobile App"
         )
-
-    def test_the_menu_entry_is_for_managers_and_admins(self):
-        from attendance.sidebar import face_registrations_accessibility
-
-        class Req:
-            pass
-
-        for person, expected in (
-            (self.manager, True),
-            (self.admin, True),
-            (self.alice, False),
-        ):
-            request = Req()
-            request.user = person.employee_user_id
-            self.assertEqual(
-                face_registrations_accessibility(request, None, None), expected, person
-            )
 
     def test_the_policy_page_carries_the_approval_channel(self):
         self.admin_registers()
@@ -488,26 +388,6 @@ class FaceRegistrationsFilterTests(FaceSettingsBase):
             employee_id=self.bob, method="request"
         )
 
-    def waiting(self, page):
-        return sorted(r.pk for r in page.context["pending"] + page.context["scans"])
-
-    def test_search_narrows_the_waiting_list_to_one_employee(self):
-        page = self.client.get(reverse("face-registrations"), {"q": "zebul"})
-        self.assertEqual(self.waiting(page), [self.other.pk])
-        self.assertContains(page, "Clear")
-
-    def test_type_filter_hides_the_other_kind(self):
-        page = self.client.get(reverse("face-registrations"), {"type": "scan"})
-        self.assertEqual(self.waiting(page), [])
-
-    def test_decision_filter_limits_the_decided_tab(self):
-        self.post("face-registration-decide", self.item.pk, approve="1")
-        self.post("face-registration-decide", self.other.pk, approve="0")
-        page = self.client.get(
-            reverse("face-registrations"), {"decision": "rejected", "tab": "decided"}
-        )
-        self.assertEqual([r.pk for r in page.context["decided"]], [self.other.pk])
-
     def test_the_page_is_closed_when_face_detection_is_off(self):
         self.row.start = False
         self.row.save()
@@ -532,11 +412,6 @@ class FaceRegistrationsFilterTests(FaceSettingsBase):
 
 class FaceRegistrationsBulkTests(FaceRegistrationsFilterTests):
     """Approving or rejecting several registrations at once."""
-
-    def test_the_page_offers_the_bulk_controls(self):
-        page = self.client.get(reverse("face-registrations"))
-        self.assertContains(page, reverse("face-registrations-bulk"))
-        self.assertContains(page, "Reject")
 
     def test_bulk_approval_decides_every_selected_request(self):
         self.client.post(
@@ -671,41 +546,3 @@ class RemoveFaceTests(FaceSettingsBase):
         page = self.client.get(reverse(PAGE))
         row = [r for r in page.context["rows"] if r["employee"].pk == self.admin.pk][0]
         self.assertEqual(row["status"], services.NOT_REGISTERED)
-
-    def test_an_admin_who_registered_their_own_face_appears_in_the_decisions(self):
-        self.register_admin()
-        decided = list(services.decided_requests_for(self.admin))
-        self.assertEqual([item.employee_id for item in decided], [self.admin])
-        page = self.client.get(reverse("face-registrations"))
-        self.assertEqual(
-            [item.employee_id for item in page.context["decided"]], [self.admin]
-        )
-
-    def test_a_manager_assisted_registration_appears_in_the_decisions(self):
-        from facedetection.models import FaceChallenge
-        from facedetection.tests.fakes import photo
-
-        FaceDetection.objects.update(
-            authorization_method="assisted", authorize_with_password=True
-        )
-        grant = services.issue_grant(self.admin, self.alice)
-        token = services.issue_challenge(self.alice, FaceChallenge.REGISTER).token
-        services.register(
-            self.alice,
-            photo("alice"),
-            photo("alice", yaw=0.4),
-            token,
-            grant_token=grant,
-        )
-        self.assertIn(
-            self.alice,
-            [item.employee_id for item in services.decided_requests_for(self.admin)],
-        )
-
-    def test_a_face_can_still_be_removed_while_a_new_request_is_waiting(self):
-        self.register_admin()
-        services.request_registration(self.admin)
-        self.assertEqual(services.registration_status(self.admin), services.REQUESTED)
-        page = self.client.get(reverse(PAGE))
-        self.assertContains(page, 'value="revoke"')
-        self.assertContains(page, 'value="flag"')

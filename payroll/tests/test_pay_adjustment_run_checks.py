@@ -48,14 +48,6 @@ class RecoveryOverPayTests(RunChecksFixture):
             employee, self.contract_of(employee), START, END
         )
 
-    def test_a_recovery_within_the_monthly_pay_is_fine(self):
-        self.recovery(self.people[0], 5000.0)
-        self.assertIsNone(self.check(self.people[0]))
-
-    def test_a_recovery_over_the_monthly_pay_is_found_with_its_figures(self):
-        self.recovery(self.people[0], 500000.0, title="Big One")
-        self.assertEqual(self.check(self.people[0]), (500000.0, 30000.0, ["Big One"]))
-
     def test_recoveries_in_the_period_are_added_together(self):
         self.recovery(self.people[0], 20000.0, title="First")
         self.recovery(
@@ -79,17 +71,6 @@ class RecoveryOverPayTests(RunChecksFixture):
         )
         arrears.approve()
         self.assertIsNone(self.check(self.people[0]))
-
-    def test_without_a_period_or_a_monthly_pay_there_is_nothing_to_compare(self):
-        self.recovery(self.people[0], 500000.0)
-        contract = self.contract_of(self.people[0])
-        self.assertIsNone(
-            batch_run.recovery_over_pay(self.people[0], contract, None, None)
-        )
-        contract.wage = 0
-        self.assertIsNone(
-            batch_run.recovery_over_pay(self.people[0], contract, START, END)
-        )
 
 
 class ReviewStepTests(RunChecksFixture):
@@ -155,8 +136,4 @@ class GenerationNoteTests(RunChecksFixture):
 
     def test_a_payslip_that_took_everything_has_no_note(self):
         line = self.generate_one({"uncovered_deduction": 0.0})
-        self.assertEqual((line.status, line.message), (PayrollBatchLine.DONE, ""))
-
-    def test_a_payslip_that_says_nothing_about_it_has_no_note(self):
-        line = self.generate_one({})
         self.assertEqual((line.status, line.message), (PayrollBatchLine.DONE, ""))

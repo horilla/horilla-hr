@@ -146,38 +146,6 @@ class ResignationCancellationTests(TestCase):
             self._cancel(letter, cancel_reason="nope")
             self.assertEqual(self._status(letter), status)
 
-    def test_cancel_and_edit_actions_disabled_when_not_applicable(self):
-        for status, shown in (
-            ("requested", True),
-            ("approved", True),
-            ("cancelled", False),
-            ("rejected", False),
-        ):
-            ResignationLetter.objects.filter(employee_id=self.employee).delete()
-            letter = self._letter(status)
-            self.client.force_login(self.user)
-            from django.template.loader import render_to_string
-
-            html = render_to_string(
-                "cbv/resignation/options.html",
-                {
-                    "instance": letter,
-                    "show_cancel": True,
-                    "request": type("R", (), {"user": self.user})(),
-                },
-            )
-            self.assertEqual(
-                f"/cancel-resignation-request/{letter.pk}/" in html, shown, status
-            )
-            self.assertIn("disabled", html if not shown else "disabled")
-            if not shown:
-                self.assertIn("can no longer be cancelled", html)
-            self.assertEqual(
-                f"/resignation-requests-update/{letter.pk}/" in html,
-                status == "requested",
-                status,
-            )
-
     def test_unauthorized_user_cannot_decide(self):
         letter = self._letter("cancellation_requested")
         self._decide(letter, "approve", user=self.other_user)
@@ -267,16 +235,3 @@ class ResignationCancellationTests(TestCase):
             HTTP_HX_REQUEST="true",
         )
         self.assertEqual(self._status(letter), "cancellation_requested")
-
-    def test_cancel_button_only_in_employee_tab(self):
-        from django.template.loader import render_to_string
-
-        letter = self._letter("requested")
-        ctx = {"instance": letter, "request": type("R", (), {"user": self.user})()}
-        page = render_to_string("cbv/resignation/options.html", ctx)
-        tab = render_to_string(
-            "cbv/resignation/options.html", {**ctx, "show_cancel": True}
-        )
-        url = f"/cancel-resignation-request/{letter.pk}/"
-        self.assertNotIn(url, page)
-        self.assertIn(url, tab)

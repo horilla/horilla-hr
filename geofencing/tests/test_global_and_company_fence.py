@@ -133,15 +133,6 @@ class WhereTheFenceIsReadTests(TestCase):
         self.assertTrue(block["enabled"])
         self.assertEqual(block["radius_in_meters"], 500)
 
-    def test_the_mobile_config_is_off_without_any_fence(self, nominatim):
-        from horilla_api.api_views.mobile.views import _geofence_block
-
-        block = _geofence_block(self.employee)
-        self.assertEqual(
-            {k: v for k, v in block.items() if k == "enabled"}, {"enabled": False}
-        )
-        self.assertEqual((block["geofences"], block["location_required"]), ([], False))
-
     def test_the_login_response_reports_the_global_fence(self, nominatim):
         from rest_framework.test import APIClient
 

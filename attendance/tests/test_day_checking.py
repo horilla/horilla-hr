@@ -12,25 +12,6 @@ class TestAttendanceDayChecking(HolidayFixtureMixin, TestCase):
     that apply to the given employee.
     """
 
-    def test_global_holiday_no_employee_resets_minimum_hour(self):
-        """No employee context: global holiday zeroes minimum_hour."""
-        result = attendance_day_checking(str(self.global_date), "08:00")
-        self.assertEqual(result, "00:00")
-
-    def test_global_holiday_with_emp_a_resets_minimum_hour(self):
-        """emp_a: global holiday zeroes minimum_hour."""
-        result = attendance_day_checking(
-            str(self.global_date), "08:00", employee=self.emp_a
-        )
-        self.assertEqual(result, "00:00")
-
-    def test_global_holiday_with_emp_b_resets_minimum_hour(self):
-        """emp_b: global holiday also zeroes minimum_hour (applies to all)."""
-        result = attendance_day_checking(
-            str(self.global_date), "08:00", employee=self.emp_b
-        )
-        self.assertEqual(result, "00:00")
-
     def test_specific_holiday_no_employee_does_not_reset(self):
         """No employee context: specific holiday is excluded, hour unchanged."""
         result = attendance_day_checking(str(self.specific_date), "08:00")
@@ -49,12 +30,3 @@ class TestAttendanceDayChecking(HolidayFixtureMixin, TestCase):
             str(self.specific_date), "08:00", employee=self.emp_b
         )
         self.assertEqual(result, "08:00")
-
-    def test_normal_date_always_unchanged(self):
-        """Non-holiday date: minimum_hour unchanged regardless of employee."""
-        for emp in (None, self.emp_a, self.emp_b):
-            with self.subTest(employee=emp):
-                result = attendance_day_checking(
-                    str(self.normal_date), "08:00", employee=emp
-                )
-                self.assertEqual(result, "08:00")

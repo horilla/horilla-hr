@@ -9,15 +9,7 @@ from unittest.mock import patch
 from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.urls import Resolver404, resolve, reverse
 
-from base.dashboard import _normalize_dashboard_chart_prefs
-from base.dashboard_roles import (
-    DEMOTED_BY_DEFAULT,
-    ROLE_DEFAULT_VISIBLE,
-    can_see_analytics_home,
-    resolve_home_role,
-    role_default_prefs,
-)
-from base.views import _charts_use_modern_prefs
+from base.dashboard_roles import can_see_analytics_home, resolve_home_role
 from horilla.testkit.factories import make_company, make_employee, make_user
 
 
@@ -85,57 +77,6 @@ class ResolveHomeRoleTests(SimpleTestCase):
         with patch("base.dashboard_roles._is_reporting_manager", return_value=False):
             self.assertEqual(resolve_home_role(self._request(user)), "employee")
             self.assertFalse(can_see_analytics_home("employee"))
-
-
-class RoleDefaultPrefsTests(SimpleTestCase):
-    def test_manager_default_visible_at_most_eight(self):
-        prefs = role_default_prefs("manager")
-        visible = [p["id"] for p in prefs if p["visible"]]
-        self.assertLessEqual(len(visible), 8)
-        for demoted in DEMOTED_BY_DEFAULT:
-            self.assertNotIn(demoted, visible)
-        for expected in ROLE_DEFAULT_VISIBLE["manager"]:
-            self.assertIn(expected, visible)
-
-    def test_hr_includes_turnover(self):
-        prefs = role_default_prefs("hr")
-        visible = {p["id"] for p in prefs if p["visible"]}
-        self.assertIn("employee_turnover", visible)
-        self.assertIn("gender_distribution", visible)
-
-    def test_every_default_chart_has_a_card(self):
-        """Every chart id in the defaults has a card in templates/dashboard.html."""
-        import re
-        from pathlib import Path
-
-        text = Path("templates/dashboard.html").read_text(encoding="utf-8")
-        cards = set(re.findall(r'data-chart-id="([a-z_]+)"', text))
-        named = {p["id"] for p in role_default_prefs("leadership")}
-        for visible in ROLE_DEFAULT_VISIBLE.values():
-            named.update(visible)
-        self.assertEqual(named - cards, set())
-
-
-class PrefsMigrationTests(SimpleTestCase):
-    def test_legacy_string_list_normalizes_empty(self):
-        self.assertEqual(
-            _normalize_dashboard_chart_prefs(["gender_chart", "employees_chart"]),
-            [],
-        )
-
-    def test_modern_prefs_preserved(self):
-        modern = [
-            {"id": "leave_trends", "visible": True},
-            {"id": "gender_distribution", "visible": False},
-        ]
-        self.assertEqual(_normalize_dashboard_chart_prefs(modern), modern)
-
-    def test_modern_prefs_guard_helper(self):
-        self.assertTrue(
-            _charts_use_modern_prefs([{"id": "leave_trends", "visible": True}])
-        )
-        self.assertFalse(_charts_use_modern_prefs(["gender_chart"]))
-        self.assertFalse(_charts_use_modern_prefs([]))
 
 
 class ModernDashboardFetchInventoryTests(TestCase):

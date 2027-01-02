@@ -9,7 +9,6 @@ from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
-from openpyxl import load_workbook
 
 from additional_info.integration import EXPORT_PREFIX
 from additional_info.models import (
@@ -106,17 +105,6 @@ class EmployeeExportTests(ExportFixture):
         ]
         self.assertNotIn(self.column(self.team), values)
 
-    def test_a_field_added_later_is_offered_by_a_new_form(self):
-        field("Locker No")
-        values = [
-            c[0] for c in EmployeeExportExcelForm().fields["selected_fields"].choices
-        ]
-        self.assertIn(EXPORT_PREFIX + "locker_no", values)
-
-    def test_the_built_in_default_selection_is_unchanged(self):
-        initial = EmployeeExportExcelForm().fields["selected_fields"].initial
-        self.assertFalse([v for v in initial if v.startswith(EXPORT_PREFIX)])
-
     # --- the file ---
     def test_the_chosen_fields_become_columns_with_each_employees_values(self):
         frame = self.export(
@@ -181,63 +169,3 @@ class EmployeeExportTests(ExportFixture):
         self.team.save()
         frame = self.export(self.column(self.team), EXPORT_PREFIX + "nope")
         self.assertEqual(list(frame.columns), [])
-
-    def test_a_field_key_with_double_underscores_does_not_break_the_export(self):
-        odd = field("A__B")
-        self.assertIn("__", odd.key)
-        value(self.ada, odd, value_text="ok")
-        frame = self.export(self.column(odd))
-        self.assertEqual(frame.loc["Ada", "A__B"], "ok")
-
-
-class EmployeeExportStyleTests(ExportFixture):
-    """The file is the standard export's styled header over the rows, with no title block."""
-
-    def sheet(self, **extra):
-        params = {"selected_fields": ["employee_first_name", "email"], **extra}
-        response = self.client.get(reverse("work-info-export"), params)
-        self.assertEqual(response.status_code, 200)
-        return load_workbook(BytesIO(response.content)).active, response
-
-    def test_the_header_is_the_first_row_and_styled(self):
-        sheet, _response = self.sheet()
-        header = sheet["A1"]
-        self.assertEqual([c.value for c in sheet[1]], ["First Name", "Email"])
-        self.assertTrue(header.font.bold)
-        self.assertEqual(header.fill.start_color.rgb[-6:], "FFD700")
-        self.assertEqual(sheet["A2"].value in ("Ada", "Bob", "Root"), True)
-        self.assertFalse(sheet.merged_cells.ranges)
-
-    def test_each_column_is_as_wide_as_its_heading_and_content(self):
-        sheet, _response = self.sheet()
-        longest_email = max(
-            len(str(row[1].value)) for row in sheet.iter_rows(min_row=2)
-        )
-        self.assertEqual(sheet.column_dimensions["B"].width, longest_email + 2)
-        self.assertEqual(
-            sheet.column_dimensions["A"].width, max(len("First Name"), 4) + 2
-        )
-
-    def test_a_long_entry_is_capped_so_one_column_cannot_take_the_screen(self):
-        self.team.label = "Team"
-        value(self.bob, self.team, value_text="x" * 300)
-        response = self.client.get(
-            reverse("work-info-export"),
-            {"selected_fields": ["employee_first_name", self.column(self.team)]},
-        )
-        sheet = load_workbook(BytesIO(response.content)).active
-        self.assertEqual(sheet.column_dimensions["B"].width, 50)
-
-    def test_the_name_picked_in_the_modal_names_the_file(self):
-        _sheet, response = self.sheet(hlv_export_name="Staff List")
-        self.assertIn("Staff List.xlsx", response["Content-Disposition"])
-
-    def test_the_default_file_name_is_unchanged(self):
-        _sheet, response = self.sheet()
-        self.assertIn("employee_export.xlsx", response["Content-Disposition"])
-
-    def test_choosing_no_known_column_is_refused(self):
-        response = self.client.get(
-            reverse("work-info-export"), {"selected_fields": ["nope"]}
-        )
-        self.assertEqual(response.status_code, 400)

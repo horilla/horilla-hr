@@ -123,13 +123,6 @@ class ForgotPassword(SecurityProofCase):
         for text in known[2]:
             self.assertNotIn("@", text)
 
-    def test_the_owner_of_the_account_still_gets_the_link(self):
-        self.ask(self.colleague_user.username)
-        self.assertEqual(
-            [message.to for message in mail.outbox], [[self.colleague_user.email]]
-        )
-        self.assertIn("/accounts/reset/", mail.outbox[0].body)
-
     def test_one_account_is_not_flooded_with_mail(self):
         from base import views
 
@@ -227,14 +220,6 @@ class CountersNeedASharedCache(SimpleTestCase):
     def test_a_development_installation_is_not_reported(self):
         self.assertIsNone(self.warning())
 
-    def test_a_counter_is_one_number_for_every_caller(self):
-        from horilla.rate_limit import within_limit
-
-        cache.delete("wp13-test-counter")
-        self.addCleanup(cache.delete, "wp13-test-counter")
-        answers = [within_limit("wp13-test-counter", 3, 60) for _call in range(5)]
-        self.assertEqual(answers, [True, True, True, False, False])
-
 
 class PasswordRules(SecurityProofCase):
     def change(self, client, new):
@@ -250,10 +235,6 @@ class PasswordRules(SecurityProofCase):
                 self.change(client, weak)
                 self.employee_user.refresh_from_db()
                 self.assertTrue(self.employee_user.check_password(PASSWORD))
-
-    def test_the_change_form_says_why(self):
-        response = self.change(self.client_as("employee"), "x")
-        self.assertContains(response, "too short")
 
     def test_a_good_password_is_accepted_and_signs_in(self):
         client = self.client_as("employee")

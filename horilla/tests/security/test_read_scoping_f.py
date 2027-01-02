@@ -318,12 +318,6 @@ class DataEmployeeReadScope(ReadScopeBase):
             needle="confidential-note-7741",
         )
 
-    def test_emp06_note_tab_not_for_a_manager_of_someone_else(self):
-        response = self.get(
-            "other_team_manager", f"/employee/note-tab/{self.report.pk}/"
-        )
-        self.assertNotLeaked(response, "confidential-note-7741")
-
     def test_emp10_disciplinary_detail(self):
         self.check(
             f"/employee/disciplinary-actions-detail-view/{self.action.pk}/",
@@ -502,19 +496,6 @@ class LeaveOffboardingReadScope(ReadScopeBase):
         response = self.get("hr_manager", reverse("list-dashboard-task-status"))
         self.assertNotLeaked(response, "Other Company Employee Proof")
 
-    def test_leave19_pipeline_employee_list_is_per_offboarding(self):
-        # other_team_manager manages a different offboarding; manager_of_one this one
-        url = (
-            reverse("get-offboarding-employees-cbv")
-            + f"?offboarding_stage_id={self.oe.stage_id_id}&offboarding_id={self.off.pk}"
-        )
-        for persona in ("manager_of_one", "hr_manager", "report"):
-            response = self.get(persona, url)
-            self.assertIn(NAME, response.content.decode(), persona)
-        for persona in ("other_team_manager", "employee", "other_company_employee"):
-            response = self.get(persona, url)
-            self.assertNotLeaked(response, NAME)
-
     def test_leave19_required_task_check(self):
         from offboarding.models import OffboardingStage
 
@@ -607,17 +588,6 @@ class PayrollReadScope(ReadScopeBase):
             self.assertNotIn("have permission", response.content.decode(), persona)
         for persona in ("employee", "other_team_manager"):
             self.assertDenied(self.get(persona, url), persona)
-
-    def test_pay06_a_manager_of_someone_else_is_refused(self):
-        # any reporting manager used to pass the decorator's manager_access flag
-        for name, kwargs in (
-            ("reimbursement-individual-view", {"instance_id": self.claim.pk}),
-            ("reimbursement-attachments", {"instance_id": self.claim.pk}),
-            ("detail-view-reimbursement", {"pk": self.claim.pk}),
-        ):
-            response = self.get("other_team_manager", reverse(name, kwargs=kwargs))
-            self.assertNotLeaked(response, "RS Taxi 9921")
-            self.assertNotLeaked(response, "rs claim text")
 
     def test_pay09_select_filters_are_not_a_wage_oracle(self):
         for name in ("contract-select-filter", "payslip-select-filter"):

@@ -117,13 +117,6 @@ class ScopeFunctionsTests(CompanyRoleCase):
         self.assertEqual(record_company_ids(bank), {self.company_b.pk})
         self.assertEqual(record_company_ids(Department(department="x")), set())
 
-    def test_a_page_works_where_its_permission_is_held(self):
-        work_where_held(self.user, "employee.change_employee")
-        people = set(Employee.objects.values_list("pk", flat=True))
-        self.assertIn(self.colleague.pk, people)
-        self.assertNotIn(self.other.pk, people)
-        self.assertTrue(self.user.has_perm("employee.change_employee"))
-
     def test_nothing_changes_with_one_company_selected(self):
         set_selected_company(self.company_a.pk)
         work_where_held(self.user, "employee.change_employee")

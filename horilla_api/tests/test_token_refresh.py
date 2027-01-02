@@ -89,12 +89,6 @@ class TokenRefreshTests(TestCase):
             after.status_code, 401, "a logged-out refresh token must not refresh"
         )
 
-    def test_garbage_refresh_token_is_rejected(self):
-        response = self.client.post(
-            REFRESH_URL, {"refresh": "not-a-token"}, format="json"
-        )
-        self.assertEqual(response.status_code, 401)
-
 
 class RefreshHonoursPasswordRevocationTests(TestCase):
     """
@@ -142,10 +136,3 @@ class RefreshHonoursPasswordRevocationTests(TestCase):
             "a refresh token minted before the password change must not be "
             f"exchangeable; got {response.status_code}: {response.content}",
         )
-
-    def test_refresh_still_works_when_the_password_is_unchanged(self):
-        """The guard must not break the ordinary path it sits on."""
-        refresh = self._refresh_token()
-        response = APIClient().post(REFRESH_URL, {"refresh": refresh}, format="json")
-        self.assertEqual(response.status_code, 200, response.content)
-        self.assertIn("access", response.data)

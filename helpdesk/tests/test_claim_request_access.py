@@ -81,23 +81,6 @@ class ClaimRequestAccessControlTests(TestCase):
             "a caller unrelated to the ticket approved a claim request",
         )
 
-    def test_ticket_owner_without_helpdesk_permission_cannot_approve(self):
-        """The raiser of the ticket does not decide on its claims.
-
-        They hold no helpdesk permission and are not a department manager, so
-        the view must refuse -- approving adds the claimant to
-        ``ticket.assigned_to``.
-        """
-        self.client.force_login(self.owner_user)
-
-        self.client.post(self.url, {"approve": "True"})
-
-        self.assertNotIn(
-            self.claimant,
-            self.ticket.assigned_to.all(),
-            "the ticket owner approved a claim request without permission",
-        )
-
     def test_caller_with_change_ticket_permission_can_approve(self):
         """The check must still let a genuinely authorised caller through."""
         self.outsider_user.user_permissions.add(

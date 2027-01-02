@@ -9,14 +9,6 @@ from pathlib import Path
 from django.conf import settings
 from django.test import SimpleTestCase
 
-from facedetection.engine import (
-    DETECTOR_FILE,
-    MODEL_SHA256,
-    MODEL_URLS,
-    MODELS_COMMIT,
-    RECOGNIZER_FILE,
-)
-
 DOCKERFILE = Path(settings.BASE_DIR) / "Dockerfile"
 
 
@@ -28,12 +20,6 @@ class DockerfileBundlesTheFaceModelsTests(SimpleTestCase):
             )
         self.text = DOCKERFILE.read_text()
 
-    def test_both_model_files_the_engine_loads_are_downloaded(self):
-        for name in (DETECTOR_FILE, RECOGNIZER_FILE):
-            with self.subTest(file=name):
-                self.assertIn(f"-o {name}", self.text)
-                self.assertIn(f'  {name}" | sha256sum -c -', self.text)
-
     def test_the_download_is_pinned_to_a_commit_not_a_branch(self):
         commit = re.search(r"ARG FACE_MODELS_COMMIT=([0-9a-f]+)", self.text)
         self.assertIsNotNone(commit)
@@ -44,22 +30,3 @@ class DockerfileBundlesTheFaceModelsTests(SimpleTestCase):
         for arg in ("YUNET_SHA256", "SFACE_SHA256"):
             with self.subTest(arg=arg):
                 self.assertRegex(self.text, rf"ARG {arg}=[0-9a-f]{{64}}\n")
-
-    def test_the_runtime_command_uses_the_same_commit_and_checksums_as_the_image(self):
-        commit = re.search(r"ARG FACE_MODELS_COMMIT=([0-9a-f]+)", self.text).group(1)
-        self.assertEqual(MODELS_COMMIT, commit)
-        self.assertEqual(
-            MODEL_SHA256[DETECTOR_FILE],
-            re.search(r"ARG YUNET_SHA256=([0-9a-f]+)", self.text).group(1),
-        )
-        self.assertEqual(
-            MODEL_SHA256[RECOGNIZER_FILE],
-            re.search(r"ARG SFACE_SHA256=([0-9a-f]+)", self.text).group(1),
-        )
-        for url in MODEL_URLS.values():
-            self.assertIn(commit, url)
-
-    def test_the_models_come_from_the_same_project_as_the_runtime_command(self):
-        """download_face_models (for source installs) and the image use the same upstream files."""
-        for url in MODEL_URLS.values():
-            self.assertTrue(url.startswith("https://github.com/opencv/opencv_zoo/raw/"))

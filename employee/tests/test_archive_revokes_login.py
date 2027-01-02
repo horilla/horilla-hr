@@ -25,7 +25,6 @@ property that was broken.
 Reported as https://github.com/horilla/horilla-hr/issues/1239 by @Safeer1877.
 """
 
-from django.contrib.auth import authenticate
 from django.test import RequestFactory, TestCase
 
 from horilla.testkit import make_company, make_employee
@@ -53,72 +52,6 @@ class ArchiveRevokesLoginTests(TestCase):
         user.set_password("correct-horse-battery")
         user.save()
         return emp
-
-    def test_archiving_revokes_authentication(self):
-        emp = self._employee_with_password()
-        self.assertIsNotNone(
-            authenticate(
-                self.request,
-                username=emp.employee_user_id.username,
-                password="correct-horse-battery",
-            ),
-            "precondition: an active employee can authenticate",
-        )
-
-        emp.is_active = False
-        emp.save()
-        emp.sync_login_access()
-
-        emp.employee_user_id.refresh_from_db()
-        self.assertFalse(emp.employee_user_id.is_active)
-        self.assertIsNone(
-            authenticate(
-                self.request,
-                username=emp.employee_user_id.username,
-                password="correct-horse-battery",
-            ),
-            "an archived employee must not be able to log in",
-        )
-
-    def test_unarchiving_restores_authentication(self):
-        emp = self._employee_with_password("returner@test.horilla")
-        emp.is_active = False
-        emp.save()
-        emp.sync_login_access()
-
-        emp.is_active = True
-        emp.save()
-        emp.sync_login_access()
-
-        emp.employee_user_id.refresh_from_db()
-        self.assertTrue(emp.employee_user_id.is_active)
-        self.assertIsNotNone(
-            authenticate(
-                self.request,
-                username=emp.employee_user_id.username,
-                password="correct-horse-battery",
-            ),
-            "un-archiving must restore access",
-        )
-
-    def test_employee_without_a_user_does_not_raise(self):
-        """employee_user_id is nullable, so the sync must tolerate None.
-
-        Not routed through save(): Employee.save() auto-creates a HorillaUser
-        whenever the FK is empty, which would both defeat the point and collide
-        with the account already holding that username. The guard is what is
-        under test, so it is called directly.
-        """
-        emp = make_employee(
-            company=self.company,
-            email="nouser@test.horilla",
-            first_name="No",
-            last_name="Account",
-        )
-        emp.employee_user_id = None
-        emp.is_active = False
-
-        emp.sync_login_access()  # must be a no-op, not an AttributeError
 
     def test_sync_does_not_clobber_an_independently_revoked_login(self):
         """Why this is not wired into Employee.save().

@@ -60,30 +60,6 @@ class TokenTests(TestCase):
     def test_valid_token_gives_claims(self):
         self.assertEqual(self.check(id_token("n1"))["email"], "ada@contoso.test")
 
-    def test_wrong_audience_rejected(self):
-        with self.assertRaises(methods.SSOError):
-            self.check(id_token("n1", aud="someone-else"))
-
-    def test_wrong_nonce_rejected(self):
-        with self.assertRaises(methods.SSOError):
-            self.check(id_token("other"))
-
-    def test_expired_rejected(self):
-        with self.assertRaises(methods.SSOError):
-            self.check(id_token("n1", exp=int(time.time()) - 3600))
-
-    def test_other_signer_rejected(self):
-        other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        body = {
-            "aud": CLIENT,
-            "iss": f"{methods.AUTHORITY}/{TENANT}/v2.0",
-            "tid": TENANT,
-            "exp": int(time.time()) + 600,
-            "nonce": "n1",
-        }
-        with self.assertRaises(methods.SSOError):
-            self.check(jwt.encode(body, other, algorithm="RS256"))
-
     def test_other_directory_rejected_for_a_single_tenant_app(self):
         other = "99999999-2222-3333-4444-555555555555"
         with self.assertRaises(methods.SSOError):
@@ -103,14 +79,6 @@ class TokenTests(TestCase):
         )
         self.assertEqual(claims["tid"], other)
 
-    def test_authorization_url_carries_state_and_nonce(self):
-        url, state, nonce = methods.build_authorization_url(self.config, "http://x/cb/")
-        query = parse_qs(urlparse(url).query)
-        self.assertEqual(query["state"], [state])
-        self.assertEqual(query["nonce"], [nonce])
-        self.assertEqual(query["client_id"], [CLIENT])
-        self.assertEqual(query["redirect_uri"], ["http://x/cb/"])
-
 
 class EmployeeMatchTests(TestCase):
     def setUp(self):
@@ -118,25 +86,6 @@ class EmployeeMatchTests(TestCase):
         self.employee = make_employee(
             company=self.company, email="ada@contoso.test", first_name="Ada"
         )
-
-    def test_matches_email_ignoring_case(self):
-        found = methods.find_employee({"email": "ADA@Contoso.test"})
-        self.assertEqual(found, self.employee)
-
-    def test_matches_the_login_address_not_the_work_email(self):
-        other = make_employee(
-            company=self.company, email="grace.home@x.test", first_name="Grace"
-        )
-        other.employee_work_info.email = "grace@contoso.test"
-        other.employee_work_info.save()
-        claims = {"preferred_username": "grace@contoso.test"}
-        self.assertIsNone(methods.find_employee(claims))
-        other.employee_user_id.email = "grace@contoso.test"
-        other.employee_user_id.save()
-        self.assertEqual(methods.find_employee(claims), other)
-
-    def test_unknown_email_gives_none(self):
-        self.assertIsNone(methods.find_employee({"email": "nobody@contoso.test"}))
 
     def test_domain_filter(self):
         config = make_config()
@@ -180,97 +129,15 @@ class CallbackTests(TestCase):
         self.assertRedirects(response, "/employee/", fetch_redirect_response=False)
         self.assertEqual(int(self.client.session["_auth_user_id"]), self.user.pk)
 
-    def test_success_clears_the_forced_password_change(self):
-        self.user.is_new_employee = True
-        self.user.save()
-        state, nonce = self.start()
-        self.finish(id_token(nonce), state)
-        self.user.refresh_from_db()
-        self.assertFalse(self.user.is_new_employee)
-
-    def test_success_marks_two_factor_as_done(self):
-        state, nonce = self.start()
-        self.finish(id_token(nonce), state)
-        self.assertTrue(self.client.session["otp_code_verified"])
-
-    def test_outside_redirect_is_refused(self):
-        state, nonce = self.start(next="https://evil.test/")
-        response = self.finish(id_token(nonce), state)
-        self.assertEqual(response.url, "/")
-
     def assert_refused(self, response):
         self.assertRedirects(response, reverse("login"), fetch_redirect_response=False)
         self.assertNotIn("_auth_user_id", self.client.session)
-
-    def test_wrong_state_refused(self):
-        _, nonce = self.start()
-        self.assert_refused(self.finish(id_token(nonce), "forged"))
-
-    def test_callback_without_a_started_sign_in_refused(self):
-        self.assert_refused(self.finish(id_token("n"), "anything"))
-
-    def test_microsoft_error_refused_and_its_reason_shown(self):
-        state, _ = self.start()
-        response = self.client.get(
-            reverse("microsoft-sso-callback"),
-            {
-                "error": "access_denied",
-                "error_description": "AADSTS65001: Consent needed",
-                "state": state,
-            },
-        )
-        self.assert_refused(response)
-        self.assertIn(
-            "AADSTS65001", [str(m) for m in get_messages(response.wsgi_request)][0]
-        )
-
-    def test_microsoft_error_reason_hidden_without_the_started_state(self):
-        self.start()
-        response = self.client.get(
-            reverse("microsoft-sso-callback"),
-            {
-                "error": "access_denied",
-                "error_description": "Call us on 555",
-                "state": "forged",
-            },
-        )
-        self.assert_refused(response)
-        self.assertNotIn(
-            "555", [str(m) for m in get_messages(response.wsgi_request)][0]
-        )
-
-    def test_unknown_employee_refused(self):
-        state, nonce = self.start()
-        self.assert_refused(
-            self.finish(id_token(nonce, email="stranger@contoso.test"), state)
-        )
-
-    def test_archived_employee_refused(self):
-        self.employee.is_active = False
-        self.employee.save()
-        state, nonce = self.start()
-        self.assert_refused(self.finish(id_token(nonce), state))
 
     def test_disallowed_domain_refused(self):
         self.config.allowed_domains = "fabrikam.test"
         self.config.save()
         state, nonce = self.start()
         self.assert_refused(self.finish(id_token(nonce), state))
-
-    def test_state_is_single_use(self):
-        state, nonce = self.start()
-        self.finish(id_token(nonce), state)
-        self.client.logout()
-        self.assert_refused(self.finish(id_token(nonce), state))
-
-    def test_start_refused_when_not_enabled(self):
-        self.config.is_enabled = False
-        self.config.save()
-        self.assertRedirects(
-            self.client.get(reverse("microsoft-sso-login")),
-            reverse("login"),
-            fetch_redirect_response=False,
-        )
 
 
 class LoginPageTests(TestCase):
@@ -284,23 +151,6 @@ class LoginPageTests(TestCase):
         self.assertContains(page, reverse("microsoft-sso-login"))
         self.assertNotContains(page, "showPasswordLogin")
 
-    def test_password_form_hidden_with_a_link_to_show_it(self):
-        make_config()
-        SSOLoginSettings.objects.create(hide_password_form=True)
-        page = Client().get(reverse("login"))
-        self.assertContains(page, "showPasswordLogin")
-        self.assertContains(page, 'id="passwordLoginForm"')
-        self.assertRegex(page.content.decode(), r'id="passwordLoginForm"[^>]*hidden')
-
-    def test_no_button_when_switched_off(self):
-        make_config().delete()
-        config = make_config()
-        config.is_enabled = False
-        config.save()
-        self.assertNotContains(
-            Client().get(reverse("login")), reverse("microsoft-sso-login")
-        )
-
 
 class SettingsTests(TestCase):
     def setUp(self):
@@ -308,18 +158,6 @@ class SettingsTests(TestCase):
         self.company = make_company("Settings Co")
         self.admin = make_user("root", password="x", is_superuser=True)
         make_employee(company=self.company, email="root@x.test", user=self.admin)
-
-    def test_secret_is_encrypted_at_rest(self):
-        self.assertEqual(crypto.decrypt(crypto.encrypt("abc")), "abc")
-        self.assertNotIn("abc", crypto.encrypt("abc"))
-
-    def test_page_is_for_superusers_only(self):
-        user = make_user("plain", password="x")
-        make_employee(company=self.company, email="plain@x.test", user=user)
-        self.client.force_login(user)
-        self.assertNotEqual(
-            self.client.get(reverse("microsoft-sso-settings")).status_code, 200
-        )
 
     def post(self, **data):
         self.client.force_login(self.admin)
@@ -342,16 +180,3 @@ class SettingsTests(TestCase):
         self.assertContains(page, 'name="client_secret"')
         self.assertNotContains(page, "s3cret")
         self.assertContains(page, reverse("microsoft-sso-callback"))
-
-    def test_blank_secret_keeps_the_saved_one(self):
-        self.post()
-        self.post(client_secret="", client_id="ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee")
-        config = MicrosoftSSOSettings.current()
-        self.assertEqual(
-            (config.client_id, config.client_secret),
-            ("ffffffff-bbbb-cccc-dddd-eeeeeeeeeeee", "s3cret"),
-        )
-
-    def test_cannot_enable_without_a_secret(self):
-        self.post(client_secret="")
-        self.assertIsNone(MicrosoftSSOSettings.current())

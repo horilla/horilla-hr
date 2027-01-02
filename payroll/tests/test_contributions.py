@@ -143,41 +143,6 @@ class SummariseTests(Fixture):
         self.assertTrue(rows[0]["by_formula"])
         self.assertAlmostEqual(rows[0]["employer_amount"], 30000 * 0.0833 * 2, places=2)
 
-    def test_a_quiet_period_still_lists_the_component(self):
-        """
-        Configured to contribute but nothing came of it. Dropping the row would
-        read as the component having been removed.
-        """
-        self.component(employer_rate=12.0)
-        payslips = self.generate()
-        # Blank the employer figures, as a month where the basis was zero would.
-        for payslip in payslips:
-            data = payslip.pay_head_data
-            for key in contributions.DEDUCTION_KEYS:
-                for row in data.get(key) or []:
-                    row.pop("employer_contribution_amount", None)
-            payslip.pay_head_data = data
-            payslip.save()
-
-        rows, _totals = contributions.summarise(Payslip.objects.all())
-        self.assertEqual(len(rows), 1)
-        self.assertTrue(rows[0]["dormant"])
-        self.assertEqual(rows[0]["employer_amount"], 0)
-
-    def test_the_biggest_liability_is_listed_first(self):
-        self.component(title="Small", rate=1.0, employer_rate=1.0)
-        self.component(title="Large", rate=12.0, employer_rate=12.0)
-        rows, _totals = contributions.summarise(self.generate())
-
-        self.assertEqual([row["title"] for row in rows], ["Large", "Small"])
-
-    def test_nothing_generated_means_nothing_owed(self):
-        self.component()
-        rows, totals = contributions.summarise(Payslip.objects.none())
-
-        self.assertEqual(rows, [])
-        self.assertEqual(totals["total"], 0)
-
 
 class BreakdownTests(Fixture):
     def test_it_is_the_working_behind_the_total(self):

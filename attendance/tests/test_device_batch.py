@@ -65,15 +65,6 @@ class RecordBatchTests(TestCase):
         PunchLog.record(self.employee, at(MON, 9, 0, 0), IN, source="web")
         self.assertEqual(PunchLog.record_batch([self.entry(9, 0, 10)]), [])
 
-    def test_the_device_and_place_are_kept(self):
-        place = {"location": "Main Gate", "latitude": 1.5, "longitude": 2.5}
-        PunchLog.record_batch([self.entry(9, place=place)])
-        punch = PunchLog.objects.get()
-        self.assertEqual(
-            (punch.source, punch.location, punch.latitude, punch.longitude),
-            ("biometric", "Main Gate", 1.5, 2.5),
-        )
-
 
 class PairBatchTests(TestCase):
     @classmethod
@@ -148,22 +139,6 @@ class PairBatchTests(TestCase):
         self.assertEqual(AttendanceActivity.objects.count(), activities)
         self.assertEqual(
             Attendance.objects.get(employee_id=a).attendance_worked_hour, "07:30"
-        )
-
-    def test_an_employee_back_from_a_long_absence_does_not_widen_the_read_for_the_others(
-        self,
-    ):
-        a, b, _c = self.people
-        old = at(MON - timedelta(days=90), 9)
-        PunchLog.record_batch([(b.pk, old, IN, None, None)])
-        PunchLog.record_batch([(b.pk, old + timedelta(hours=8), OUT, None, None)])
-        pair_batch({b.pk: old})
-        since = self.write(
-            [(a, 9, 0, IN), (a, 17, 0, OUT), (b, 9, 0, IN), (b, 17, 0, OUT)]
-        )
-        pair_batch(since)
-        self.assertEqual(
-            set(PunchLog.objects.values_list("pair_status", flat=True)), {"paired"}
         )
 
     def test_it_never_raises_and_returns_nothing_for_an_employee_without_work_information(

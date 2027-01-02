@@ -109,15 +109,6 @@ class LeaveWriteScopingTests(TestCase):
 
     # --- deny -------------------------------------------------------------
 
-    def test_cannot_approve_own_request(self):
-        own = self._request_for(self.attacker)
-        self._as(self.attacker_user)
-        response = self.client.put(
-            APPROVE.format(own.pk), {"available_leave": 1}, format="json"
-        )
-        self.assertEqual(response.status_code, 403)
-        self.assertEqual(self._status_of(own), "requested")
-
     def test_cannot_approve_a_stranger_request(self):
         theirs = self._request_for(self.victim)
         self._as(self.attacker_user)

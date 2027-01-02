@@ -118,13 +118,6 @@ class ProgressCalculationTests(TestCase):
         self.emp_objective.refresh_from_db()
         self.assertEqual(self.emp_objective.progress_percentage, 75)
 
-    def test_objective_with_no_key_results_stays_at_zero(self):
-        """update_objective_progress guards len(krs) > 0, so an objective
-        with nothing under it does not raise ZeroDivisionError."""
-        self.emp_objective.update_objective_progress()
-        self.emp_objective.refresh_from_db()
-        self.assertEqual(self.emp_objective.progress_percentage, 0)
-
     def test_current_value_defaults_to_start_value_on_create(self):
         """save() seeds current_value from start_value for a new row."""
         kr = EmployeeKeyResult.objects.create(

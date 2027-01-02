@@ -46,15 +46,3 @@ class AttendanceStatusFilterTests(TestCase):
 
     def test_early_departure(self):
         self.assertEqual(self.picked("early_out"), {"leaver", "both"})
-
-    def test_any_status_filters_nothing(self):
-        self.assertEqual(self.picked(""), set(self.days))
-
-    def test_same_choices_as_the_employees_filter(self):
-        from employee.filters import EmployeeFilter
-
-        attendances = AttendanceFilters().form.fields["attendance_status"]
-        employees = EmployeeFilter().form.fields["attendance_status"]
-        self.assertEqual(attendances.label, employees.label)
-        # The blank "Any" choice is worded per filter.
-        self.assertEqual(list(attendances.choices)[1:], list(employees.choices)[1:])

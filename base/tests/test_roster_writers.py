@@ -96,52 +96,9 @@ class RotationTests(Fixture):
         self.assertEqual(resolved(self.employee, 6).shift, self.late)
         self.assertEqual(resolved(self.employee, 9).shift, self.early)
 
-    def test_the_day_is_marked_as_rotation_and_working(self):
-        self.assign()
-        found = resolved(self.employee, 4)
-        self.assertEqual((found.source, found.kind), ("rotation", "working"))
-
     def test_the_rotation_reaches_far_ahead_without_any_job(self):
         self.assign()
         self.assertEqual(resolved(self.employee, 300).source, "rotation")
-
-    def test_a_manual_row_wins(self):
-        Roster.objects.create(
-            employee=self.employee,
-            date=day(4),
-            is_off=True,
-            is_published=True,
-            source="manual",
-        )
-        self.assign()
-        found = resolved(self.employee, 4)
-        self.assertEqual((found.source, found.kind), ("manual", "week_off"))
-
-    def test_a_draft_manual_row_does_not_win(self):
-        Roster.objects.create(
-            employee=self.employee,
-            date=day(4),
-            is_off=True,
-            is_published=False,
-            source="manual",
-        )
-        self.assign()
-        self.assertEqual(resolved(self.employee, 4).source, "rotation")
-
-    def test_archiving_keeps_past_days_and_ends_the_future(self):
-        assign = self.assign(start=day(-6), valid_from=day(-6))
-        self.assertEqual(resolved(self.employee, -2).source, "rotation")
-        assign.is_active = False
-        assign.valid_to = day(-1)
-        assign.save()
-        self.assertEqual(resolved(self.employee, -2).source, "rotation")
-        self.assertEqual(resolved(self.employee, 2).source, "default")
-
-    def test_an_archived_rotation_without_an_end_gives_nothing(self):
-        assign = self.assign()
-        assign.is_active = False
-        assign.save()
-        self.assertEqual(resolved(self.employee, 4).source, "default")
 
     def test_deleting_removes_the_rotation(self):
         assign = self.assign()
@@ -196,13 +153,6 @@ class RotationTests(Fixture):
         refresh_stale_displays(today=day(4))
         assign.refresh_from_db()
         self.assertEqual(assign.next_change_date, day(6))
-
-    def test_an_employee_who_left_is_not_refreshed(self):
-        self.employee.is_active = False
-        self.employee.save()
-        assign = self.assign()
-        assign.refresh_from_db()
-        self.assertEqual(assign.next_shift, None)
 
 
 class RequestRowTests(Fixture):

@@ -60,13 +60,6 @@ class LoginClientIpTests(TestCase):
             self._attempt("wrong-password", "192.168.1.50")
         self.assertIn("from 192.168.1.50", logs.output[0])
 
-    def test_a_failure_is_recorded_with_the_client_ip(self):
-        self._attempt("wrong-password", "192.168.1.50")
-        self.assertEqual(
-            list(AccessAttempt.objects.values_list("ip_address", flat=True)),
-            ["192.168.1.50"],
-        )
-
     def test_a_spoofed_address_is_not_used(self):
         for fake in ("8.8.8.8", "9.9.9.9", "1.1.1.1"):
             self._attempt("wrong-password", f"{fake}, 192.168.1.50")

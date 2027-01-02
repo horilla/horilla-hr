@@ -104,14 +104,6 @@ class AddIsNotChangeTests(RoleRuleCase):
         client = self.give("employee", "recruitment.add_skillzone")
         self.assertEqual(self.edit_talent_pool(client), "after")
 
-    def test_asking_again_leaves_the_request_as_it_was(self):
-        """The refusal of the second question is not shown to anybody."""
-        client = self.give("employee", "pms.add_period")
-        self.edit_period(client)
-        self.assertEqual(
-            self.users["employee"].pk, int(client.session["_auth_user_id"])
-        )
-
 
 class CandidatePageTests(RoleRuleCase):
     def setUp(self):

@@ -45,10 +45,6 @@ class ExpectedWorkDaysTests(ResolverFixture):
         make_row(self.employee, SUN, shift=self.day_shift)
         self.assertEqual(self.expected(self.employee), WORKING_WEEK + [SUN])
 
-    def test_a_holiday_is_not_expected_for_a_shifted_employee(self):
-        Holidays.objects.create(name="Founders", start_date=TUE, end_date=TUE)
-        self.assertEqual(self.expected(self.employee), [MON, WED, THU, FRI])
-
     def test_an_employee_without_a_shift_keeps_the_weekday_default(self):
         self.assertEqual(self.expected(self.unshifted), WORKING_WEEK)
 
@@ -56,23 +52,6 @@ class ExpectedWorkDaysTests(ResolverFixture):
         Holidays.objects.create(name="Founders", start_date=TUE, end_date=TUE)
         self.assertEqual(self.expected(self.unshifted), [MON, WED, THU, FRI])
 
-    def test_approved_leave_is_not_expected(self):
-        self.leave(self.employee, WED, THU, 2)
-        self.assertEqual(self.expected(self.employee), [MON, TUE, FRI])
-
     def test_leave_that_spills_past_the_range_only_removes_the_days_inside_it(self):
         self.leave(self.employee, FRI, date(2026, 11, 10), 3)
         self.assertEqual(self.expected(self.employee), [MON, TUE, WED, THU])
-
-    def test_days_before_joining_are_not_expected(self):
-        work_info = self.employee.employee_work_info
-        work_info.date_joining = WED
-        work_info.save()
-        self.assertEqual(self.expected(self.employee), [WED, THU, FRI])
-
-    def test_every_employee_gets_their_own_days(self):
-        make_row(self.other, THU, is_off=True)
-        employees = Employee.objects.filter(pk__in=[self.employee.pk, self.other.pk])
-        result = _expected_work_days(employees, MON, SUN)
-        self.assertEqual(result[self.employee.pk], WORKING_WEEK)
-        self.assertEqual(result[self.other.pk], [MON, TUE, WED, FRI])

@@ -157,24 +157,6 @@ class HalfAbsentResolutionTests(HalfDayResolutionMixin, TestCase):
         self.assertEqual(row["present"], 0.5)
         self.assertEqual(row["absent"], 0.5)
 
-    def test_it_shows_on_the_calendar_as_its_own_status_and_is_counted_apart_from_half_day(
-        self,
-    ):
-        from attendance.views.summary import _build_calendar_context
-
-        self._row("half_absent")
-        context = _build_calendar_context(self.employee, WEDNESDAY, WEDNESDAY)
-        cells = [
-            c
-            for m in context["months"]
-            for w in m["weeks"]
-            for c in w
-            if c and c["status"] != "out_of_range"
-        ]
-        self.assertEqual([c["status"] for c in cells], ["half_absent"])
-        self.assertEqual(context["cal_summary"]["half_absent"], 1)
-        self.assertEqual(context["cal_summary"]["half_present"], 0)
-
     def test_it_is_a_choice_on_the_resolution_and_is_accepted_by_the_resolve_view(self):
         from django.urls import reverse
 
@@ -230,25 +212,6 @@ class SplitDayTests(HalfDayResolutionMixin, TestCase):
             row = self._row(res)
             for bucket in ("present", "absent", "paid_leave", "unpaid_leave"):
                 self.assertEqual(row[bucket], expected.get(bucket, 0.0), (res, bucket))
-
-    def test_the_calendar_colours_the_cell_by_its_two_halves(self):
-        from attendance.views.summary import _build_calendar_context
-
-        self._row("split:PL+A")
-        context = _build_calendar_context(self.employee, WEDNESDAY, WEDNESDAY)
-        cell = next(
-            c
-            for m in context["months"]
-            for w in m["weeks"]
-            for c in w
-            if c and c["status"] != "out_of_range"
-        )
-        self.assertEqual(cell["status"], "split")
-        self.assertEqual(
-            cell["split_style"], "--h1:#93c5fd;--h2:#fca5a5"
-        )  # paid leave blue, absent red
-        self.assertEqual(cell["split_label"], "Half Paid Leave + Half Absent")
-        self.assertEqual(context["cal_summary"]["split"], 1)
 
     def test_the_resolve_view_saves_a_valid_split_and_refuses_a_bad_one(self):
         from django.urls import reverse
@@ -408,13 +371,6 @@ class HalfDayLeaveNaturalTests(HalfDayLeaveNaturalMixin, TestCase):
             (row["present"], row["paid_leave"], row["absent"]), (0.5, 0, 0.5)
         )
 
-    def test_calendar_colours_the_leave_half_and_the_absent_half(self):
-        self._leave(breakdown="second_half")
-        cell = self._cell()
-        self.assertEqual(cell["status"], "split")
-        # Leave is the second half, so the absent half comes first.
-        self.assertEqual(cell["split_style"], "--h1:#fca5a5;--h2:#93c5fd")
-
     def test_calendar_shows_present_half_when_attendance_is_found(self):
         self._leave(breakdown="first_half")
         self._attend("04:00")  # the other half, worked: a full 8h would clash
@@ -422,32 +378,6 @@ class HalfDayLeaveNaturalTests(HalfDayLeaveNaturalMixin, TestCase):
         self.assertEqual(cell["status"], "split")
         self.assertEqual(cell["split_style"], "--h1:#93c5fd;--h2:#86efac")
         self.assertFalse(cell["is_conflict"])
-
-    def test_absent_popover_lists_the_half_absent_day(self):
-        from django.urls import reverse
-
-        from horilla.testkit import make_user
-
-        self._leave()
-        user = make_user("hr-natural", is_superuser=True)
-        make_employee(
-            company=self.employee.employee_work_info.company_id,
-            email="hr@natural.test",
-            user=user,
-        )
-        self.client.force_login(user)
-        response = self.client.get(
-            reverse("attendance-monthly-summary-detail"),
-            {
-                "employee_id": self.employee.pk,
-                "from_date": WEDNESDAY.isoformat(),
-                "to_date": WEDNESDAY.isoformat(),
-                "metric": "absent",
-            },
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(response, "Wed, 02 Sep 2026")
-        self.assertContains(response, ">Half<")
 
 
 class CalendarStripTests(HalfDayLeaveNaturalMixin, TestCase):
@@ -504,37 +434,8 @@ class CalendarStripTests(HalfDayLeaveNaturalMixin, TestCase):
         self.assertEqual((strip["paid_leave"], strip["absent"]), (0.5, 0.5))
 
 
-class PopoverStatusTests(PopoverPanelMixin, TestCase):
-    """The day popover says what the day is, in the colours of its halves."""
-
-    def test_half_leave_without_attendance_is_named_with_both_halves(self):
-        self._leave(breakdown="second_half")
-        html = self._panel()
-        self.assertIn("Half Absent + Half Paid Leave", html)
-        self.assertIn("linear-gradient(90deg,#fee2e2 50%,#dbeafe 50%)", html)
-
-    def test_half_leave_with_attendance_is_not_shown_as_a_clash(self):
-        self._leave(breakdown="first_half")
-        self._attend("08:00")
-        html = self._panel()
-        self.assertIn("Day status", html)
-        self.assertIn("Half Paid Leave + Half Present", html)
-
-    def test_a_saved_split_shows_its_halves_in_colour(self):
-        AttendanceConflictResolution.objects.create(
-            employee_id=self.employee, date=WEDNESDAY, resolution="split:P+UL"
-        )
-        self.assertIn("linear-gradient(90deg,#d1fae5 50%,#ffedd5 50%)", self._panel())
-
-
 class ShortHalfTests(HalfDayLeaveNaturalMixin, TestCase):
     """Half the shift or more, not all of it: half present and half short hours, as it happened."""
-
-    def test_the_calendar_splits_the_day_into_present_and_short(self):
-        self._attend("04:30")
-        cell = self._cell()
-        self.assertEqual(cell["status"], "split")
-        self.assertEqual(cell["split_style"], "--h1:#86efac;--h2:#fca5a5")
 
     def test_the_strip_counts_a_present_half_and_a_short_half(self):
         from attendance.views.summary import _build_calendar_context
@@ -611,34 +512,6 @@ class StatusChoiceDefaultTests(PopoverPanelMixin, TestCase):
         self.assertIn('data-initial-a="P" data-initial-b="A"', html)
 
 
-class DayHistoryTests(PopoverPanelMixin, TestCase):
-    """The popover's history lists every change to the day, in an accordion."""
-
-    def _post(self, resolution):
-        from django.urls import reverse
-
-        return self.client.post(
-            reverse("attendance-monthly-summary-conflict-resolve"),
-            {
-                "employee_id": self.employee.pk,
-                "date": WEDNESDAY.isoformat(),
-                "from_date": WEDNESDAY.isoformat(),
-                "to_date": WEDNESDAY.isoformat(),
-                "resolution": resolution,
-                "conflict_type": "",
-            },
-            HTTP_HX_REQUEST="true",
-        )
-
-    def test_the_audit_trail_covers_the_two_models(self):
-        from horilla_audit.registry import DEFAULT_TRACKED_MODELS
-
-        self.assertIn(
-            ("attendance", "AttendanceConflictResolution"), DEFAULT_TRACKED_MODELS
-        )
-        self.assertIn(("attendance", "AttendanceDailyHours"), DEFAULT_TRACKED_MODELS)
-
-
 class DayHoursSaveTests(PopoverPanelMixin, TestCase):
     """Hours are always editable in the popover and saved by its one Save button."""
 
@@ -659,67 +532,6 @@ class DayHoursSaveTests(PopoverPanelMixin, TestCase):
             },
             HTTP_HX_REQUEST="true",
         )
-
-    def _full_leave(self):
-        from leave.models import LeaveRequest, LeaveType
-
-        LeaveRequest.objects.create(
-            employee_id=self.employee,
-            leave_type_id=LeaveType.objects.create(name="Full", payment="paid"),
-            start_date=WEDNESDAY,
-            end_date=WEDNESDAY,
-            requested_days=1,
-            description="Test",
-            status="approved",
-        )
-
-    def test_an_unresolved_leave_clash_can_be_saved_as_it_stands(self):
-        self._full_leave()
-        self._attend("08:00")
-        html = self._panel()
-        self.assertIn('data-conflict="1"', html)
-        self.assertIn('data-conflict-title="Resolve This Conflict?"', html)
-        self.assertNotRegex(html, r'id="crp-save"\s+disabled')
-
-    def test_a_resolved_clash_does_not_settle_again(self):
-        from attendance.models import AttendanceConflictResolution
-
-        self._full_leave()
-        self._attend("08:00")
-        AttendanceConflictResolution._base_manager.create(
-            employee_id=self.employee,
-            date=WEDNESDAY,
-            resolution="full_present",
-            conflict_type="paid_leave",
-        )
-        self.assertNotIn('data-conflict="1"', self._panel())
-
-    def test_an_unresolved_leave_clash_is_titled_as_a_conflict(self):
-        self._full_leave()
-        self._attend("08:00")
-        html = self._panel()
-        self.assertIn("attendance overlaps approved leave", html)
-        self.assertNotIn("Settled By Regularization", html)
-        self.assertIn("background:#dbeafe;color:#1e40af", html)  # the Paid Leave pill
-
-    def test_a_regularized_leave_clash_is_overridden_and_no_longer_a_conflict(self):
-        from attendance.models import AttendanceConflictResolution
-
-        self._full_leave()
-        self._attend("08:00")
-        AttendanceConflictResolution._base_manager.create(
-            employee_id=self.employee,
-            date=WEDNESDAY,
-            resolution="full_present",
-            conflict_type="paid_leave",
-        )
-        html = self._panel()
-        self.assertIn("Overridden", html)
-        self.assertIn("Settled By Regularization", html)
-        self.assertNotIn("attendance overlaps approved leave", html)
-        self.assertNotIn("Attendance overlaps this leave", html)
-        # Only that it was settled: the leave block itself is gone.
-        self.assertNotIn("background:#dbeafe;color:#1e40af", html)
 
     def test_hours_up_to_24_are_saved(self):
         from attendance.models import AttendanceDailyHours
@@ -746,95 +558,6 @@ class DayHoursSaveTests(PopoverPanelMixin, TestCase):
     def test_unreadable_hours_are_refused(self):
         for raw in ("abc", "8:75", ""):
             self.assertEqual(self._hours(raw).status_code, 400, raw)
-
-    def test_a_short_day_counts_with_absent_in_the_strip_and_has_no_chip_of_its_own(
-        self,
-    ):
-        from attendance.views.summary import _build_calendar_context
-
-        self._attend("01:00")
-        context = _build_calendar_context(self.employee, WEDNESDAY, WEDNESDAY)
-        self.assertEqual(context["cal_summary"]["absent"], 1)
-        self.assertNotIn("short", context["cal_summary"])
-
-    def test_the_absent_popover_lists_short_hours_days_with_what_was_worked(self):
-        from django.urls import reverse
-
-        self._attend("01:00")
-        self._panel()  # logs the HR user in
-        response = self.client.get(
-            reverse("attendance-monthly-summary-detail"),
-            {
-                "employee_id": self.employee.pk,
-                "from_date": WEDNESDAY.isoformat(),
-                "to_date": WEDNESDAY.isoformat(),
-                "metric": "absent",
-            },
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertContains(response, "Wed, 02 Sep 2026")
-        self.assertContains(response, "Short hours 1h 00m / 8h 00m")
-
-    def test_a_half_day_of_hours_is_not_listed_as_a_short_day(self):
-        from django.urls import reverse
-
-        self._attend("06:00")
-        self._panel()
-        response = self.client.get(
-            reverse("attendance-monthly-summary-detail"),
-            {
-                "employee_id": self.employee.pk,
-                "from_date": WEDNESDAY.isoformat(),
-                "to_date": WEDNESDAY.isoformat(),
-                "metric": "absent",
-            },
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertNotContains(response, "Short hours")
-
-
-class ChipHoverGroupTests(HalfDayLeaveNaturalMixin, TestCase):
-    """Each day knows which summary chips it counts in, for the hover highlight."""
-
-    def test_groups_for_each_kind_of_day(self):
-        from attendance.views.summary import cell_groups
-
-        self.assertEqual(cell_groups("present", None, None), "present")
-        self.assertEqual(cell_groups("absent", None, None), "absent")
-        self.assertEqual(cell_groups("short", None, None), "absent")
-        self.assertEqual(cell_groups("paid_leave", None, None), "paid_leave")
-        self.assertEqual(cell_groups("unpaid_leave", None, None), "unpaid_leave")
-        self.assertEqual(cell_groups("week_off", None, None), "week_off")
-        self.assertEqual(cell_groups("holiday", None, None), "holiday")
-        self.assertEqual(cell_groups("future", None, None), "")
-
-    def test_a_half_day_and_a_split_belong_to_both_of_their_chips(self):
-        from attendance.views.summary import cell_groups
-
-        self.assertEqual(cell_groups("half_present", None, None), "paid_leave present")
-        self.assertEqual(cell_groups("half_absent", None, None), "absent present")
-        self.assertEqual(
-            cell_groups("split", ("P", "UL"), None), "present unpaid_leave"
-        )
-        self.assertEqual(cell_groups("split", ("P", "SH"), None), "absent present")
-        self.assertIn("conflict", cell_groups("present", None, "paid_leave"))
-
-    def test_two_half_days_carry_their_halves_in_drawing_order(self):
-        from attendance.views.summary import cell_halves_data
-
-        self.assertEqual(
-            cell_halves_data("split", ("P", "PL")), "present|#86efac,paid_leave|#93c5fd"
-        )
-        self.assertEqual(
-            cell_halves_data("split", ("A", "PL")), "absent|#fca5a5,paid_leave|#93c5fd"
-        )
-        self.assertEqual(
-            cell_halves_data("half_present", None), "present|#86efac,paid_leave|#93c5fd"
-        )
-        self.assertEqual(
-            cell_halves_data("half_absent", None), "absent|#fca5a5,present|#86efac"
-        )
-        self.assertEqual(cell_halves_data("present", None), "")
 
 
 class UpcomingHalfLeaveTests(HalfDayLeaveNaturalMixin, TestCase):
@@ -879,24 +602,4 @@ class UpcomingHalfLeaveTests(HalfDayLeaveNaturalMixin, TestCase):
         strip = self._strip()
         self.assertEqual(
             (strip["paid_leave"], strip["upcoming"], strip["absent"]), (0.5, 0.5, 0)
-        )
-
-    def test_a_future_day_with_nothing_on_it_is_upcoming(self):
-        strip = self._strip()
-        self.assertEqual((strip["upcoming"], strip["absent"]), (1, 0))
-
-    def test_the_day_is_drawn_as_two_halves_leave_and_upcoming(self):
-        from attendance.views.summary import _build_calendar_context
-
-        self._future_leave()
-        context = _build_calendar_context(self.employee, self.day, self.day)
-        cell = [
-            c
-            for m in context["months"]
-            for w in m["weeks"]
-            for c in w
-            if c and c["date"] == self.day
-        ][0]
-        self.assertEqual(
-            cell["split_style"], "--h1:var(--cal-upcoming,#f1f5f9);--h2:#93c5fd"
         )

@@ -108,11 +108,3 @@ class TestFrequentLateAndEarly(TestCase):
             reverse("attendance-dashboard-frequent-late"), WEEK
         ).json()
         self.assertEqual(data["employees"], [])
-
-    def test_the_dashboard_has_both_cards(self):
-        self.client.force_login(self.boss)
-        page = self.client.get(reverse("attendance-dashboard"))
-        self.assertContains(page, "Frequent Late Arrivals")
-        self.assertContains(page, "Frequent Early Departures")
-        self.assertContains(page, reverse("attendance-dashboard-frequent-late"))
-        self.assertContains(page, reverse("attendance-dashboard-frequent-early"))

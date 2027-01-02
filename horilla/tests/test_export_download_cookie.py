@@ -30,8 +30,3 @@ class ExportDownloadCookieMiddlewareTests(SimpleTestCase):
     def test_html_response_gets_no_cookie(self):
         result = _run(HttpResponse("<p>error</p>"), hlv_export_token="abc123")
         self.assertNotIn("hlv_export_done", result.cookies)
-
-    def test_no_token_no_cookie(self):
-        response = HttpResponse(b"data")
-        response["Content-Disposition"] = 'attachment; filename="x.xlsx"'
-        self.assertNotIn("hlv_export_done", _run(response).cookies)

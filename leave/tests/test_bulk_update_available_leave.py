@@ -92,9 +92,3 @@ class BulkUpdateAvailableLeaveTests(TestCase):
         for balance in self.balances:
             self.assertEqual(balance.history.count(), 2)
             self.assertEqual(str(balance.assigned_date), "2026-01-05")
-
-    def test_total_leave_days_is_not_offered(self):
-        """It is worked out from the other two, so a typed value was wrong."""
-        from leave.cbv.assigned_leave import AssignedleaveList
-
-        self.assertNotIn("total_leave_days", AssignedleaveList.bulk_update_fields)

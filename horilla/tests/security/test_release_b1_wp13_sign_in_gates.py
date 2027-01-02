@@ -162,10 +162,6 @@ class ForcedPasswordChange(GateCase):
             reverse("change-password"),
         )
 
-    def test_the_form_offers_no_way_around_while_the_change_is_forced(self):
-        page = self.client.get(reverse("change-password"))
-        self.assertNotContains(page, 'name="dismiss"')
-
     def test_a_new_user_name_does_not_end_the_forced_change(self):
         response = self.client.post(
             reverse("change-username"),

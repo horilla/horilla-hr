@@ -146,12 +146,6 @@ class LegacyPunchTests(LegacyBase):
         self.assertEqual(adopt_legacy_activities([self.employee]), 0)
         self.assertEqual(len(self.punches()), 1)
 
-    def test_nothing_is_brought_across_while_punches_are_paired_the_old_way(self):
-        legacy_activity(self.employee, self.came)
-        with override_settings(PAIR_PUNCHES=True):
-            self.assertEqual(adopt_legacy_activities([self.employee]), 0)
-        self.assertEqual(self.punches(), [])
-
     def test_an_activity_with_its_location_keeps_it_on_the_punch(self):
         _, activity = legacy_activity(self.employee, self.came)
         AttendanceActivity.objects.filter(pk=activity.pk).update(

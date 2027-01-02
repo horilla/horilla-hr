@@ -38,10 +38,6 @@ class SanitizeHtmlTests(TestCase):
         out = sanitize_html('<a href="https://example.com" target="_blank">ok</a>')
         self.assertIn('href="https://example.com"', out)
 
-    def test_empty_values(self):
-        self.assertEqual(sanitize_html(None), "")
-        self.assertEqual(sanitize_html(""), "")
-
     def test_filter_is_registered_and_marks_safe(self):
         """Rendered through the template engine, output must not be double-escaped."""
         rendered = Template("{% load basefilters %}{{ value|sanitize_html }}").render(

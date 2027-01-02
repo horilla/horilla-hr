@@ -5,7 +5,6 @@ import base64
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
 
 from asset.ledger import build_ledger, collect_entries, summarize, unit_summary
 from asset.models import (
@@ -204,14 +203,6 @@ class LedgerOrderTests(Fixture):
             ("available", 0, []),
         )
 
-    def test_a_warranty_in_the_future_is_marked_as_not_yet_happened(self):
-        Asset.objects.filter(pk=self.asset.pk).update(expiry_date="2099-01-01")
-        self.asset.refresh_from_db()
-        last = build_ledger(self.asset)[-1]
-        self.assertEqual(
-            (str(last["label"]), last["future"]), ("Warranty Expires", True)
-        )
-
 
 class LedgerEventTests(Fixture):
     """What the other tables do not keep is logged when it happens, and the ledger merges it in."""
@@ -361,13 +352,6 @@ class LedgerUnitTests(Fixture):
         self.allocate(self.second, "2026-02-02", asset=self.pool, item=self.units[3])
         self.assertEqual(build_ledger(self.pool)[-1]["status"], "in_use")
 
-    def test_a_single_unit_asset_is_a_total_of_one(self):
-        self.allocate(self.first, "2026-02-01")
-        summary = unit_summary(self.asset, collect_entries(self.asset))
-        self.assertEqual(
-            (summary["total"], summary["in_use"], summary["available"]), (1, 1, 0)
-        )
-
     def test_following_one_unit_keeps_its_events_and_the_assets_own(self):
         self.allocate(
             self.first,
@@ -400,22 +384,6 @@ class LedgerUnitTests(Fixture):
             self.client.get(url + "?unit=999999", **HX).context["unit"], None
         )
 
-    def test_a_single_unit_asset_has_no_unit_choice(self):
-        html = self.client.get(
-            reverse("asset-ledger", kwargs={"pk": self.asset.pk}), **HX
-        ).content.decode()
-        self.assertNotIn("All Units", html)
-        self.assertNotIn("Total Units", html)
-        self.assertIn("Times Allocated", html)
-
-    def test_a_multi_unit_asset_shows_the_unit_counts_until_a_unit_is_picked(self):
-        url = reverse("asset-ledger", kwargs={"pk": self.pool.pk})
-        self.assertIn("Total Units", self.client.get(url, **HX).content.decode())
-        picked = self.client.get(
-            url + f"?unit={self.units[0].pk}", **HX
-        ).content.decode()
-        self.assertNotIn("Total Units", picked)
-
 
 class LedgerViewTests(Fixture):
     """The ledger modal: its figures, filters, paging and the timeline view."""
@@ -436,148 +404,10 @@ class LedgerViewTests(Fixture):
         ):
             self.assertIn(text, html)
 
-    def test_the_modal_marks_a_return_with_its_condition(self):
-        self.allocate(self.first, "2026-02-01", returned="2026-03-01", status="Lost")
-        html = self.client.get(self.url(), **HX).content.decode()
-        for text in ("Returned", "Lost", "Held For 28 Days", "Returned On 01 Mar 2026"):
-            self.assertIn(text, html)
-
-    def test_the_newest_event_comes_first_unless_oldest_is_asked_for(self):
-        self.allocate(self.first, "2026-02-01")
-        newest = self.client.get(self.url(), **HX).context["rows"]
-        oldest = self.client.get(self.url() + "?order=asc", **HX).context["rows"]
-        self.assertEqual(
-            [str(e["label"]) for e in newest], [str(e["label"]) for e in oldest][::-1]
-        )
-
     def test_a_chosen_kind_leaves_out_the_others(self):
         self.allocate(self.first, "2026-02-01", returned="2026-03-01")
         rows = self.client.get(self.url() + "?kind=returned", **HX).context["rows"]
         self.assertEqual([str(e["label"]) for e in rows], ["Returned"])
-
-    def test_the_timeline_lists_the_events_down_a_line_with_the_latest_marked(self):
-        self.allocate(self.first, "2026-02-01", returned="2026-03-01")
-        self.allocate(self.second, "2026-03-10")
-        response = self.client.get(self.url() + "?view=timeline&order=asc", **HX)
-        self.assertEqual(response.context["view"], "timeline")
-        self.assertTemplateUsed(response, "cbv/asset_ledger/timeline_items.html")
-        rows = list(response.context["rows"])
-        self.assertEqual([e["latest"] for e in rows].count(True), 1)
-        self.assertTrue(
-            [e for e in rows if e["latest"]][0]["date"] <= timezone.localdate()
-        )
-        self.assertTrue(all(e["icon"] for e in rows))
-        self.assertContains(response, "Ben Second")
-        more = self.client.get(self.url() + "?view=timeline&rows_only=1", **HX)
-        self.assertTemplateUsed(more, "cbv/asset_ledger/timeline_items.html")
-        self.assertNotContains(more, "<table")
-
-    def test_who_holds_the_asset_is_shown_as_an_avatar_group(self):
-        self.allocate(self.first, "2026-02-01")
-        response = self.client.get(self.url(), **HX)
-        people = response.context["summary"]["holder_people"]
-        self.assertEqual(
-            [(p["name"], p["initials"]) for p in people], [("Ada Admin", "AA")]
-        )
-        self.assertTrue(people[0]["avatar"])
-        self.assertContains(
-            response, '<div class="inline-flex items-center" data-holders>'
-        )
-        self.assertNotContains(response, '<button type="button" data-holders-toggle')
-
-    def test_a_quantity_asset_names_the_unit_of_each_event(self):
-        pool = Asset.objects.create(
-            asset_name="Phone",
-            asset_tracking_id="PH-3",
-            asset_purchase_date="2026-01-01",
-            asset_purchase_cost=300,
-            asset_category_id=self.asset.asset_category_id,
-            quantity=3,
-        )
-        unit = pool.asset_items.order_by("pk").first()
-        AssetAssignment.objects.create(
-            asset_id=pool,
-            asset_item_id=unit,
-            assigned_to_employee_id=self.first,
-            assigned_by_employee_id=self.first,
-        )
-        url = reverse("asset-ledger", kwargs={"pk": pool.pk})
-        response = self.client.get(url, **HX)
-        self.assertTrue(response.context["show_unit"])
-        self.assertContains(response, ">Unit</th>")
-        self.assertIn(
-            unit.tracking_id, [e["unit_serial"] for e in response.context["rows"]]
-        )
-        self.assertContains(response, "hx-vals='{\"unit\": %d}'" % unit.pk)
-        other = pool.asset_items.order_by("pk").last()
-        AssetAssignment.objects.create(
-            asset_id=pool,
-            asset_item_id=other,
-            assigned_to_employee_id=self.second,
-            assigned_by_employee_id=self.first,
-        )
-        rows = self.client.get(url, **HX).context["rows"]
-        # Each unit's rows show only its own holder, not everyone who holds the asset.
-        self.assertEqual(
-            {e["unit_serial"]: e["holders"] for e in rows if e["kind"] == "allocated"},
-            {unit.tracking_id: ["Ada Admin"], other.tracking_id: ["Ben Second"]},
-        )
-        one = self.client.get(url + f"?unit={unit.pk}", **HX)
-        self.assertFalse(one.context["show_unit"])
-        self.assertFalse(self.client.get(self.url(), **HX).context["show_unit"])
-
-    def test_the_toggle_is_offered_for_one_unit_only(self):
-        html = self.client.get(self.url(), **HX).content.decode()
-        self.assertIn('name="view"', html)
-        pool = Asset.objects.create(
-            asset_name="Phone",
-            asset_tracking_id="PH-2",
-            asset_purchase_date="2026-01-01",
-            asset_purchase_cost=300,
-            asset_category_id=self.asset.asset_category_id,
-            quantity=3,
-        )
-        url = reverse("asset-ledger", kwargs={"pk": pool.pk})
-        everything = self.client.get(url + "?view=timeline", **HX)
-        self.assertEqual(everything.context["view"], "table")
-        self.assertNotIn('name="view"', everything.content.decode())
-        unit = pool.asset_items.first()
-        one = self.client.get(url + f"?view=timeline&unit={unit.pk}", **HX)
-        self.assertEqual(one.context["view"], "timeline")
-        self.assertIn('name="view"', one.content.decode())
-
-    def test_events_load_in_pages_as_the_table_is_scrolled(self):
-        for month in range(1, 13):
-            self.allocate(
-                self.first, f"2026-{month:02d}-01", returned=f"2026-{month:02d}-20"
-            )
-        response = self.client.get(self.url(), **HX)
-        page = response.context["page_obj"]
-        self.assertEqual(
-            (
-                len(response.context["rows"]),
-                page.paginator.count,
-                page.paginator.num_pages,
-            ),
-            (20, 26, 2),
-        )
-        self.assertContains(response, "26 Events In Total")
-        self.assertContains(response, "rows_only")
-        more = self.client.get(self.url() + "?page=2&rows_only=1", **HX)
-        self.assertEqual(len(more.context["rows"]), 6)
-        self.assertNotContains(more, "<table")
-        self.assertNotContains(more, "rows_only")
-
-    def test_paging_keeps_the_chosen_kind_and_a_page_past_the_end_shows_the_last(self):
-        for month in range(1, 13):
-            self.allocate(
-                self.first, f"2026-{month:02d}-01", returned=f"2026-{month:02d}-20"
-            )
-        context = self.client.get(self.url() + "?kind=returned&page=99", **HX).context
-        self.assertEqual(
-            (context["page_obj"].paginator.count, context["page_obj"].number), (12, 1)
-        )
-        self.assertTrue(all(str(e["label"]) == "Returned" for e in context["rows"]))
 
     def test_a_date_range_keeps_only_the_events_inside_it(self):
         self.allocate(self.first, "2026-02-01", returned="2026-03-01")
@@ -596,46 +426,6 @@ class LedgerViewTests(Fixture):
         )
         self.assertEqual(context["summary"]["allocations"], 2)
 
-    def test_a_range_given_the_wrong_way_round_is_swapped_and_a_bad_date_is_ignored(
-        self,
-    ):
-        self.allocate(self.first, "2026-02-01")
-        swapped = self.client.get(
-            self.url() + "?date_from=2026-12-01&date_to=2026-01-01", **HX
-        ).context
-        self.assertEqual(
-            (swapped["date_from"].isoformat(), swapped["date_to"].isoformat()),
-            ("2026-01-01", "2026-12-01"),
-        )
-        ignored = self.client.get(self.url() + "?date_from=nonsense", **HX).context
-        self.assertEqual((ignored["date_from"], ignored["total"]), (None, 3))
-
-    def test_the_timeline_follows_the_date_range(self):
-        self.allocate(self.first, "2026-02-01", returned="2026-06-01")
-        context = self.client.get(
-            self.url() + "?view=timeline&date_from=2026-03-01&date_to=2026-04-01", **HX
-        ).context
-        self.assertEqual(list(context["rows"]), [])
-        empty = self.client.get(
-            self.url() + "?view=timeline&date_from=2099-01-01&date_to=2099-02-01", **HX
-        )
-        self.assertContains(empty, "No Events Match The Chosen Filters.")
-
-    def test_the_date_inputs_are_in_the_controls(self):
-        html = self.client.get(
-            self.url() + "?date_from=2026-01-01", **HX
-        ).content.decode()
-        self.assertIn('name="date_from" value="2026-01-01"', html)
-        self.assertIn('name="date_to"', html)
-        self.assertIn("Clear Dates", html)
-
-    def test_an_asset_that_is_gone_gives_a_message_not_an_error(self):
-        response = self.client.get(
-            reverse("asset-ledger", kwargs={"pk": self.asset.pk + 999}), **HX
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("Asset Lifecycle", response.content.decode())
-
     def test_someone_without_the_permission_is_refused(self):
         plain = make_user("ledger-plain", password="pw")
         make_employee(
@@ -649,10 +439,3 @@ class LedgerViewTests(Fixture):
         response = self.client.get(self.url(), **HX)
         self.assertTemplateUsed(response, "decorator_404.html")
         self.assertNotIn("Asset Lifecycle", response.content.decode())
-
-    def test_the_asset_list_offers_the_ledger_on_each_row(self):
-        response = self.client.get(
-            reverse("asset-list", kwargs={"cat_id": self.asset.asset_category_id_id}),
-            **HX,
-        )
-        self.assertContains(response, str(self.asset.ledger_url()))

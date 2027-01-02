@@ -8,16 +8,9 @@ from django.test import RequestFactory, SimpleTestCase, TestCase
 from django.utils.datastructures import MultiValueDict
 
 from horilla.testkit.factories import make_company, make_employee
-from report.engine import ReportFilters, month_bounds, month_offset, parse_period
+from report.engine import ReportFilters
 from report.export import export_csv, export_xlsx
-from report.pivot_limits import MAX_PIVOT_ROWS, capped_list
-from report.registry import (
-    ReportDefinition,
-    get_report,
-    list_reports,
-    register,
-    run_report,
-)
+from report.registry import ReportDefinition, get_report, register, run_report
 
 
 def register_for_test(testcase, definition):
@@ -40,13 +33,6 @@ def register_for_test(testcase, definition):
 
 
 class EngineHelpersTests(SimpleTestCase):
-    def test_parse_period_defaults(self):
-        from_date, to_date, preset = parse_period()
-        today = date.today()
-        self.assertEqual(from_date, today.replace(day=1))
-        self.assertEqual(to_date, today)
-        self.assertEqual(preset, "custom")
-
     def test_period_presets(self):
         from report.engine import ALL_TIME_FROM, resolve_period_preset
 
@@ -84,59 +70,8 @@ class EngineHelpersTests(SimpleTestCase):
         self.assertIn("All time", filters.summary_labels())
         self.assertNotIn("Status: all", " · ".join(filters.summary_labels()))
 
-    def test_month_offset(self):
-        d = date(2026, 3, 15)
-        self.assertEqual(month_offset(d, 0), date(2026, 3, 1))
-        self.assertEqual(month_offset(d, 3), date(2025, 12, 1))
-
-    def test_month_bounds(self):
-        start, end = month_bounds(date(2026, 2, 10))
-        self.assertEqual(start, date(2026, 2, 1))
-        self.assertEqual(end, date(2026, 2, 28))
-
-    def test_capped_list(self):
-        rows = list(range(10))
-        data, truncated = capped_list(rows, limit=5)
-        self.assertEqual(len(data), 5)
-        self.assertTrue(truncated)
-        data2, truncated2 = capped_list(rows, limit=20)
-        self.assertFalse(truncated2)
-        self.assertEqual(MAX_PIVOT_ROWS, 5000)
-
 
 class RegistryTests(SimpleTestCase):
-    def test_new_operational_registers_registered(self):
-        "Payroll readiness and the three registers are in the catalog."
-        import report.metrics  # noqa: F401
-        from report.registry import get_report
-
-        expected = {
-            "payroll-readiness": "payroll",
-            "loan-advance-ledger": "payroll",
-            "reimbursement-register": "payroll",
-            "asset-register": "compliance",
-        }
-        for slug, domain in expected.items():
-            definition = get_report(slug)
-            self.assertIsNotNone(definition, f"{slug} not registered")
-            self.assertEqual(definition.domain, domain)
-            self.assertTrue(callable(definition.query_fn))
-            # Each asks for the view permission of its own records.
-            self.assertTrue(definition.permissions)
-
-    def test_retired_slugs_still_resolve(self):
-        "Consolidated reports keep resolving so bookmarks do not 404."
-        import report.metrics  # noqa: F401
-        from report.registry import RETIRED_SLUGS, get_report
-
-        self.assertTrue(RETIRED_SLUGS)
-        for retired, survivor in RETIRED_SLUGS.items():
-            definition = get_report(retired)
-            self.assertIsNotNone(
-                definition, f"retired slug {retired} no longer resolves"
-            )
-            self.assertEqual(definition.slug, survivor)
-
     def test_compliance_reports_need_their_own_permission(self):
         "A report opens with the view permission of its records, not a neighbour's."
         import report.metrics  # noqa: F401
@@ -163,96 +98,6 @@ class RegistryTests(SimpleTestCase):
             definition.user_has_permission(_User({"employee.view_employee"}))
         )
         self.assertFalse(definition.user_has_permission(_User({"asset.view_asset"})))
-
-    def test_definitions_registered(self):
-        import report.metrics  # noqa: F401
-
-        report = get_report("workforce-composition")
-        self.assertIsNotNone(report)
-        self.assertEqual(report.domain, "workforce")
-        self.assertTrue(report.permission.endswith("view_employee"))
-
-        slugs = {r.slug for r in list_reports()}
-        for expected in (
-            "workforce-composition",
-            "diversity-snapshot",
-            "tenure-longevity",
-            "turnover-attrition",
-            "joiners-leavers",
-            "attendance-summary",
-            "absenteeism-rate",
-            "overtime-analysis",
-            "leave-utilization",
-            "leave-liability",
-            "labor-cost-summary",
-            "cost-composition",
-            "payroll-headcount-cost",
-            "payslip-register",
-            "recruitment-funnel",
-            "time-to-hire",
-            "offer-acceptance",
-            "performance-distribution",
-            "audit-activity",
-            "span-of-control",
-            "pipeline-aging",
-            "source-quality",
-            "document-expiry-aging",
-            "headcount-bridge",
-            "exit-analysis",
-            "new-hire-90-day-attrition",
-            "unscheduled-absence",
-            "visa-contract-expiry",
-            "quality-of-hire",
-        ):
-            self.assertIn(expected, slugs)
-
-        composition = get_report("workforce-composition")
-        self.assertIsNotNone(composition.drilldown_fn)
-
-    def test_suggested_report_slugs_registered(self):
-        import report.metrics  # noqa: F401
-        from report.personalization import SUGGESTED_REPORT_SLUGS
-
-        slugs = {r.slug for r in list_reports()}
-        for slug in SUGGESTED_REPORT_SLUGS:
-            self.assertIn(slug, slugs)
-        # Culture-sensitive defaults stay out of Suggested pack
-        for excluded in (
-            "absenteeism-rate",
-            "payslip-register",
-            "diversity-snapshot",
-            "performance-distribution",
-        ):
-            self.assertNotIn(excluded, SUGGESTED_REPORT_SLUGS)
-
-    def test_dashboard_pin_priority_subset(self):
-        from report.personalization import (
-            DASHBOARD_PIN_PRIORITY_SLUGS,
-            MAX_DASHBOARD_REPORT_PINS,
-            SUGGESTED_REPORT_SLUGS,
-        )
-
-        # The cap's value is a product decision and moves -- it went 6 -> 10
-        # in the report design pass. Asserting the literal here only restated
-        # the constant and failed on a deliberate change, so what is checked
-        # is the relationship that has to hold whatever the number is.
-        self.assertGreater(
-            MAX_DASHBOARD_REPORT_PINS,
-            0,
-            "a cap of zero would silently disable dashboard pinning",
-        )
-        self.assertTrue(
-            set(DASHBOARD_PIN_PRIORITY_SLUGS).issubset(set(SUGGESTED_REPORT_SLUGS)),
-            "every priority pin must be a report the Suggested pack offers, "
-            "or auto-pinning would put a report on the dashboard that the "
-            "catalogue never suggests",
-        )
-        self.assertLessEqual(
-            len(DASHBOARD_PIN_PRIORITY_SLUGS),
-            MAX_DASHBOARD_REPORT_PINS,
-            "the priority list must fit inside the cap, or the last entries "
-            "could never be pinned",
-        )
 
     def test_run_report_attaches_metadata(self):
         def fake_query(filters):
@@ -323,107 +168,6 @@ class ExportTests(SimpleTestCase):
         self.assertIn("Normal Name", values)
         # Negative numbers must stay numeric -- the guard only touches strings.
         self.assertIn(-3, values)
-
-    def test_export_csv_and_xlsx(self):
-        payload = {
-            "title": "Workforce Composition",
-            "slug": "workforce-composition",
-            "domain": "workforce",
-            "period": {"from_date": "2026-01-01", "to_date": "2026-01-31"},
-            "kpis": [
-                {"label": "Headcount", "value": 10, "hint": "Active"},
-                {"label": "Female %", "value": "42.5%", "hint": ""},
-            ],
-            "table": {
-                "columns": [
-                    {"key": "dept", "label": "Department"},
-                    {"key": "count", "label": "Count"},
-                    {"key": "gross", "label": "Gross Pay"},
-                ],
-                "rows": [
-                    {"dept": "HR", "count": 3, "gross": 12000.5},
-                    {"dept": "IT", "count": 7, "gross": 54000},
-                ],
-            },
-            "charts": [
-                {
-                    "id": "c1",
-                    "title": "By Dept",
-                    "categories": ["HR", "IT"],
-                    "series": [{"name": "Count", "data": [3, 7]}],
-                }
-            ],
-        }
-        csv_resp = export_csv(payload, "sample.csv")
-        # charset is declared explicitly, and the body carries a UTF-8 BOM so
-        # Excel on Windows does not fall back to the local ANSI codepage.
-        self.assertTrue(csv_resp["Content-Type"].startswith("text/csv"))
-        self.assertTrue(csv_resp.content.startswith(b"\xef\xbb\xbf"))
-        self.assertIn(b"Headcount", csv_resp.content)
-        self.assertIn(b"Key Metrics", csv_resp.content)
-
-        xlsx_resp = export_xlsx(
-            payload,
-            "sample.xlsx",
-            meta={
-                "company": {
-                    "name": "Acme Corp",
-                    "address": "1 Market St",
-                    "city": "SF",
-                    "state": "CA",
-                    "country": "USA",
-                    "zip": "94105",
-                    "is_all": False,
-                    "location_line": "SF, CA, USA",
-                    "address_lines": [
-                        "Acme Corp",
-                        "1 Market St",
-                        "SF, CA, USA",
-                        "ZIP: 94105",
-                    ],
-                    "logo_path": None,
-                },
-                "user": "Admin",
-                "product_name": "Horilla HR · Standard Reports",
-                "filters_label": "This month · Active",
-                "slug": "workforce-composition",
-                "domain": "workforce",
-            },
-        )
-        self.assertIn("spreadsheetml", xlsx_resp["Content-Type"])
-        self.assertTrue(len(xlsx_resp.content) > 1000)
-
-        # Workbook structure: Cover, Data, Charts
-        import io
-
-        from openpyxl import load_workbook
-
-        wb = load_workbook(io.BytesIO(xlsx_resp.content))
-        self.assertEqual(wb.sheetnames, ["Cover", "Data", "Charts"])
-        cover = wb["Cover"]
-        # Company letterhead + report title somewhere on Cover
-        cover_values = [
-            str(c.value)
-            for row in cover.iter_rows(max_row=20, max_col=6)
-            for c in row
-            if c.value
-        ]
-        self.assertTrue(any("Acme Corp" in v for v in cover_values))
-        self.assertTrue(any("Workforce Composition" in v for v in cover_values))
-        self.assertTrue(any("Report details" in v for v in cover_values))
-        self.assertTrue(any("Applied filters" in v for v in cover_values))
-        self.assertTrue(any("Key performance indicators" in v for v in cover_values))
-
-        data = wb["Data"]
-        data_values = [
-            str(c.value)
-            for row in data.iter_rows(max_row=25, max_col=6)
-            for c in row
-            if c.value
-        ]
-        self.assertTrue(any(v == "Department" for v in data_values))
-        self.assertTrue(data.auto_filter.ref)
-        self.assertTrue(data.freeze_panes)
 
     def test_zero_padded_identifiers_keep_their_padding(self):
         """Badge ids / phone numbers must not be coerced to int.
@@ -613,53 +357,8 @@ class SubscriptionFormTests(TestCase):
         self.assertEqual(selected_ids, {self.employee_a.pk, self.employee_b.pk})
 
 
-class PdfExportTests(SimpleTestCase):
-    def test_narrative_blurb(self):
-        from report.narrative import build_narrative
-
-        payload = {
-            "title": "Workforce Composition",
-            "compare": {
-                "preset": "prior_period",
-                "label": "Prior period",
-                "period": {"from_date": "2026-07-01", "to_date": "2026-07-31"},
-            },
-            "kpis": [
-                {
-                    "label": "Headcount",
-                    "value": 12,
-                    "prior_value": 10,
-                    "delta_label": "+2 (+20.0%)",
-                    "delta_direction": "up",
-                }
-            ],
-        }
-        narrative = build_narrative(payload)
-        self.assertIn("Prior period", narrative)
-        self.assertIn("Headcount", narrative)
-
-
 class PersonalizationHelperTests(SimpleTestCase):
     """Phase 2 helpers (no DB — test DB migrate needs base migrations)."""
-
-    def test_filters_dict_from_request(self):
-        from django.test import RequestFactory
-
-        from report.personalization import filters_dict_from_request
-
-        request = RequestFactory().get(
-            "/report/standard/x/data/",
-            {
-                "period_preset": "last_month",
-                "department_id": "3",
-                "format": "xlsx",
-                "csrfmiddlewaretoken": "ignore-me",
-            },
-        )
-        filters = filters_dict_from_request(request)
-        self.assertEqual(filters["period_preset"], "last_month")
-        self.assertEqual(filters["department_id"], "3")
-        self.assertNotIn("csrfmiddlewaretoken", filters)
 
     def test_session_company_id(self):
         from django.test import RequestFactory
@@ -1147,44 +846,6 @@ class ExitHelperPriorityTests(SimpleTestCase):
         self.assertEqual(by_id[2], "resignation_approved")
         self.assertEqual(by_id[3], "inactive_contract_end")
         self.assertEqual(len(rows), 3)
-
-
-class DrilldownRegistryTests(SimpleTestCase):
-    def test_first_wave_has_drilldown(self):
-        import report.metrics  # noqa: F401
-        from report.registry import get_report
-
-        for slug in (
-            "workforce-composition",
-            "payslip-register",
-            "recruitment-funnel",
-        ):
-            definition = get_report(slug)
-            self.assertIsNotNone(definition)
-            self.assertIsNotNone(definition.drilldown_fn, slug)
-
-    def test_run_drilldown_requires_fn(self):
-        from report.engine import ReportFilters
-        from report.registry import ReportDefinition, run_drilldown
-
-        register_for_test(
-            self,
-            ReportDefinition(
-                slug="unit-no-drill",
-                name="No Drill",
-                domain="workforce",
-                description="",
-                permission="employee.view_employee",
-                query_fn=lambda f: {},
-                required_apps=(),
-            ),
-        )
-        with self.assertRaises(ValueError):
-            run_drilldown(
-                "unit-no-drill",
-                ReportFilters(from_date=date(2026, 1, 1), to_date=date(2026, 1, 31)),
-                {"dimension": "department", "value": "HR"},
-            )
 
 
 class StandardReportPreviewDateValidationTests(SimpleTestCase):

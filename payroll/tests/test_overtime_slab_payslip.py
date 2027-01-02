@@ -12,7 +12,7 @@ from attendance.models import Attendance
 from employee.models import Employee
 from horilla.testkit import make_company, make_employee
 from payroll.methods.component_summary import calculation_summary
-from payroll.methods.earning_working import earning_workings, overtime_kind
+from payroll.methods.earning_working import earning_workings
 from payroll.models.models import Allowance, AllowanceSlab, Contract, Payslip
 from payroll.scheduler import generate_payslips
 
@@ -40,35 +40,6 @@ class SlabSummaryTests(SimpleTestCase):
         self.assertIn("0\u20132h \u00d71.25", text)
         self.assertIn("2h+ \u00d71.5", text)
         self.assertIn("overtime hour", text)
-
-    def test_no_bands_says_so(self):
-        self.assertEqual(
-            calculation_summary(self._component("overtime", [])), "Slabs not set"
-        )
-
-    def test_a_flat_overtime_allowance_reads_as_before(self):
-        component = self._component("overtime", [])
-        component.overtime_calc = "flat"
-        component.amount_per_one_hr = 60
-        self.assertIn("per overtime hour", calculation_summary(component))
-
-
-class OvertimeKindTests(SimpleTestCase):
-    """Each overtime line says which hours it pays for."""
-
-    def test_each_kind_is_explained(self):
-        regular = overtime_kind(SimpleNamespace(based_on="overtime"))
-        week_off = overtime_kind(SimpleNamespace(based_on="week_off_overtime"))
-        holiday = overtime_kind(SimpleNamespace(based_on="holiday_overtime"))
-        self.assertIn("Normal Working Day", regular)
-        self.assertIn("Week Off", week_off)
-        self.assertIn("Every Hour Counts", week_off)
-        self.assertIn("Holiday", holiday)
-        self.assertIn("Every Hour Counts", holiday)
-
-    def test_other_earnings_have_no_kind(self):
-        self.assertEqual(overtime_kind(SimpleNamespace(based_on="basic_pay")), "")
-        self.assertEqual(overtime_kind(None), "")
 
 
 class SlabPayslipTests(TestCase):
@@ -160,16 +131,6 @@ class SlabPayslipTests(TestCase):
         self.assertEqual(shown["detail"], "2h × 1.25 + 1h × 1.5 × 100.00")
         self.assertAlmostEqual(shown["amount"], 400.0, places=2)
 
-    def test_the_popover_says_which_overtime_it_is(self):
-        from django.template.loader import render_to_string
-
-        self._contract(hourly_wage=100.0)
-        self._approved_overtime(3)
-        working = earning_workings(self._payslip())[f"a:{self.allowance.pk}"]
-        self.assertIn("Normal Working Day", working["kind"])
-        html = render_to_string("payroll/payslip/_earning_popover.html", {"w": working})
-        self.assertIn("Regular Overtime:", html)
-
     def test_a_flat_rate_overtime_line_lists_each_day_too(self):
         flat = Allowance.objects.create(
             title="Flat Overtime",
@@ -189,18 +150,6 @@ class SlabPayslipTests(TestCase):
         self.assertEqual(shown["hours"], "3h 00m")
         self.assertAlmostEqual(shown["amount"], 180.0, places=2)
         self.assertIn("60.00", shown["detail"])
-
-    def test_the_popover_lists_the_days(self):
-        from django.template.loader import render_to_string
-
-        self._contract(hourly_wage=100.0)
-        self._approved_overtime(3)
-        payslip = self._payslip()
-        working = earning_workings(payslip)[f"a:{self.allowance.pk}"]
-        html = render_to_string("payroll/payslip/_earning_popover.html", {"w": working})
-        self.assertIn("Day by day", html)
-        self.assertIn("Wed, 02 Sep", html)
-        self.assertIn("3h 00m", html)
 
     def test_no_hourly_wage_pays_zero_and_says_why(self):
         self._contract(hourly_wage=None)

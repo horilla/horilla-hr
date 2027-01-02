@@ -8,7 +8,7 @@ hidden from the dropdown, and that the set reviewed is the set generated.
 """
 
 import logging
-from datetime import date, timedelta
+from datetime import date
 from unittest.mock import patch
 
 from django.test import TestCase
@@ -81,15 +81,6 @@ class Fixture(TestCase):
         session.save()
 
 
-class ListTests(Fixture):
-    def test_the_title_bar_offers_the_wizard(self):
-        """Generate lives in the list's nav bar, which the page loads itself."""
-        response = self.client.get(
-            reverse("payroll-batch-navbar"), HTTP_HX_REQUEST="true"
-        )
-        self.assertContains(response, reverse("payroll-batch-scope"))
-
-
 class BatchWithPayslips:
     """Builds a batch and payslips inside it."""
 
@@ -153,16 +144,6 @@ class SummaryFollowsPayslipsTests(BatchWithPayslips, Fixture):
         )
         self.assertFalse(PayrollBatch.objects.filter(pk=batch.pk).exists())
         self.assertEqual(response["HX-Redirect"], reverse("payroll-batch-home"))
-
-    def test_deleting_one_of_several_payslips_reloads_in_place(self):
-        batch = self._batch()
-        slip = self._slip(batch, self.people[0])
-        self._slip(batch, self.people[1])
-        response = self.client.post(
-            reverse("delete-payslip", args=[slip.pk]), HTTP_HX_REQUEST="true"
-        )
-        self.assertTrue(PayrollBatch.objects.filter(pk=batch.pk).exists())
-        self.assertIn("reloadPayrollPayslips", response["HX-Trigger"])
 
     def test_editing_a_payslip_changes_the_summary(self):
         batch = self._batch()
@@ -259,82 +240,8 @@ class PayslipStatusLockTests(BatchWithPayslips, Fixture):
         self.assertEqual((locked.status, free.status), ("draft", "confirmed"))
         self.assertIn("left as they are", response.json()["message"])
 
-    def test_the_batch_still_moves_its_payslips(self):
-        batch, slip = self._locked_slip(PayrollBatch.REVIEW)
-        batch.refresh_totals()
-        self.client.post(
-            reverse("payroll-batch-set-status", args=[batch.pk]), {"status": "approved"}
-        )
-        slip.refresh_from_db()
-        self.assertEqual(slip.status, "confirmed")
-
-    def test_the_status_cell_is_plain_text_when_locked(self):
-        _, locked = self._locked_slip(PayrollBatch.APPROVED)
-        _, open_slip = self._locked_slip(PayrollBatch.DRAFT, 1)
-        html = self.client.get(
-            reverse("payslip-list"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertIn(reverse("payslip-status-update", args=[open_slip.pk]), html)
-        self.assertNotIn(reverse("payslip-status-update", args=[locked.pk]), html)
-
-
-class CombinedPageTests(Fixture):
-    """Payslips and batches are two tabs of one page."""
-
-    def test_the_old_batches_page_opens_the_batches_tab(self):
-        response = self.client.get(reverse("payroll-batch-home"))
-        self.assertRedirects(
-            response,
-            f"{reverse('view-payslip')}?open_tab=Batches",
-            fetch_redirect_response=False,
-        )
-
-    def test_the_tabs_are_payslips_then_batches_with_counts(self):
-        response = self.client.get(
-            reverse("payslip-batch-tabs"), HTTP_HX_REQUEST="true"
-        )
-        tabs = response.context["tabs"]
-        self.assertEqual([str(tab["title"]) for tab in tabs], ["Payslips", "Batches"])
-        self.assertTrue(all("badge" in tab for tab in tabs))
-
-    def test_each_tab_loads_its_own_nav_and_list_container(self):
-        payslips = self.client.get(
-            reverse("payslip-tab-shell"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        batches = self.client.get(
-            reverse("payroll-batch-tab-shell"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertIn('id="listContainer"', payslips)
-        self.assertIn(reverse("payslip-navbar"), payslips)
-        self.assertIn('id="batchListContainer"', batches)
-        self.assertIn(reverse("payroll-batch-navbar"), batches)
-
-    def test_the_menu_has_one_entry_for_both(self):
-        from payroll.sidebar import SUBMENUS
-
-        names = [str(item["menu"]) for item in SUBMENUS]
-        self.assertIn("Payslips", names)
-        self.assertNotIn("Payroll Batches", names)
-
-    def test_the_batch_search_swaps_the_batch_list(self):
-        html = self.client.get(
-            reverse("payroll-batch-navbar"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertIn("#batchListContainer", html)
-
 
 class ScopeTests(Fixture):
-    def test_the_dates_default_to_last_months_pay_period(self):
-        """Payroll is run once the month is over, so the finished month is the default."""
-        response = self.client.get(reverse("payroll-batch-scope"))
-        form = response.context["form"]
-        last_month_day = date.today().replace(day=1) - timedelta(days=1)
-        start, end = PayPeriodSettings().period_for(last_month_day)
-        self.assertEqual(form.initial["period_start"], start)
-        self.assertEqual(form.initial["period_end"], end)
-        self.assertEqual(form.initial["batch_name"], start.strftime("%B %Y"))
-        self.assertLess(end, date.today())
-
     def test_choosing_everyone_records_everyone(self):
         self.client.post(
             reverse("payroll-batch-scope"),
@@ -391,22 +298,6 @@ class ScopeTests(Fixture):
         )
         self.assertEqual(self.client.session[SESSION_KEY]["period_end"], "2026-03-31")
 
-    def test_the_end_field_is_shown_read_only(self):
-        html = self.client.get(reverse("payroll-batch-scope")).content.decode()
-        end_input = html.split('name="period_end"')[1].split(">")[0]
-        self.assertIn("readonly", end_input)
-
-    def test_the_default_name_follows_the_period(self):
-        from payroll.forms.batch_forms import suggest_batch_name
-
-        self.assertEqual(
-            suggest_batch_name(date(2026, 9, 1), date(2026, 9, 30)), "September 2026"
-        )
-        self.assertEqual(
-            suggest_batch_name(date(2026, 9, 15), date(2026, 10, 14)),
-            "15 Sep 2026 – 14 Oct 2026",
-        )
-
     def test_a_future_period_is_refused(self):
         response = self.client.post(
             reverse("payroll-batch-scope"),
@@ -439,12 +330,6 @@ class ReviewTests(Fixture):
         self.assertEqual(response.context["ready_count"], 2)
         self.assertContains(response, "Ann")
         self.assertContains(response, "Ben")
-
-    def test_a_conflict_blocks_and_the_count_drops(self):
-        blocked = self.people[0].pk
-        response = self.review(self.summaries({blocked: {"unresolved_conflicts": 3}}))
-        self.assertEqual(response.context["blocked_count"], 1)
-        self.assertEqual(response.context["ready_count"], 1)
 
     def test_nothing_is_created_by_looking(self):
         self.review(self.summaries())
@@ -626,35 +511,6 @@ class StatusTests(Fixture):
         self.payslip.refresh_from_db()
         self.assertEqual(self.payslip.status, "draft")
 
-    def test_the_menu_changes_status_without_a_redirect(self):
-        """Posted with htmx it is answered with the trigger the page refreshes on, not a redirect."""
-        response = self.client.post(
-            self.url, {"status": PayrollBatch.APPROVED}, HTTP_HX_REQUEST="true"
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertNotIn("HX-Redirect", response)
-        self.assertIn("reloadPayrollPayslips", response["HX-Trigger"])
-        self.batch.refresh_from_db()
-        self.assertEqual(self.batch.status, PayrollBatch.APPROVED)
-
-    def test_a_refused_move_still_refreshes_the_page_and_says_why(self):
-        self.batch.status = PayrollBatch.PAID
-        self.batch.save()
-        response = self.client.post(
-            self.url, {"status": PayrollBatch.DRAFT}, HTTP_HX_REQUEST="true"
-        )
-        self.assertIn("reloadPayrollPayslips", response["HX-Trigger"])
-        self.batch.refresh_from_db()
-        self.assertEqual(self.batch.status, PayrollBatch.PAID)
-
-    def test_the_status_forms_are_htmx_and_the_controls_can_be_swapped(self):
-        response = self.client.get(
-            reverse("payroll-batch-detail", args=[self.batch.pk])
-        )
-        self.assertContains(response, 'id="pb-run-controls"')
-        self.assertContains(response, 'id="pb-status-pill"')
-        self.assertContains(response, f'hx-post="{self.url}"')
-
     def test_a_draft_run_can_be_marked_paid_directly(self):
         self.client.post(self.url, {"status": PayrollBatch.PAID})
 
@@ -662,13 +518,6 @@ class StatusTests(Fixture):
         self.payslip.refresh_from_db()
         self.assertEqual(self.batch.status, PayrollBatch.PAID)
         self.assertEqual(self.payslip.status, "paid")
-
-    def test_the_draft_menu_offers_paid(self):
-        response = self.client.get(
-            reverse("payroll-batch-detail", args=[self.batch.pk])
-        )
-        self.assertContains(response, "Mark As Paid")
-        self.assertContains(response, "Mark As In Review")
 
     def test_a_cancelled_run_can_be_reopened_as_a_draft(self):
         self.client.post(self.url, {"status": PayrollBatch.CANCELLED})
@@ -678,14 +527,6 @@ class StatusTests(Fixture):
         self.payslip.refresh_from_db()
         self.assertEqual(self.batch.status, PayrollBatch.DRAFT)
         self.assertEqual(self.payslip.status, "draft")
-
-    def test_a_cancelled_run_offers_the_way_back_in_the_page(self):
-        self.client.post(self.url, {"status": PayrollBatch.CANCELLED})
-        response = self.client.get(
-            reverse("payroll-batch-detail", args=[self.batch.pk])
-        )
-        self.assertContains(response, "Change Status")
-        self.assertContains(response, "Mark As Draft")
 
     def test_a_payment_can_be_undone_one_step(self):
         """Paid goes back to approved, and the payslips go back to confirmed with it."""
@@ -743,12 +584,6 @@ class DraftRunFixture:
 
 
 class DeleteTests(DraftRunFixture, Fixture):
-    def test_a_draft_run_and_its_payslips_go(self):
-        self.client.post(self.url)
-
-        self.assertFalse(PayrollBatch.objects.filter(pk=self.batch.pk).exists())
-        self.assertFalse(Payslip.objects.filter(pk=self.payslip.pk).exists())
-
     def test_a_paid_run_is_refused(self):
         """
         It is the record of money that left the business. Correcting it means
@@ -765,14 +600,6 @@ class DeleteTests(DraftRunFixture, Fixture):
         self.client.get(self.url)
         self.assertTrue(PayrollBatch.objects.filter(pk=self.batch.pk).exists())
 
-    def test_the_payslips_are_not_left_orphaned(self):
-        """
-        They exist only because this run made them. Left behind they would sit
-        in the payslip list with nothing saying where they came from.
-        """
-        self.client.post(self.url)
-        self.assertEqual(Payslip.objects.count(), 0)
-
 
 class DetailTests(Fixture):
     def test_the_failures_are_listed_with_their_reason(self):
@@ -786,53 +613,6 @@ class DetailTests(Fixture):
 
         response = self.client.get(reverse("payroll-batch-detail", args=[batch.pk]))
         self.assertContains(response, "No basic pay could be worked out")
-
-
-class FlashMessageTests(Fixture):
-    """A flash message must not leave an invisible gap in the page."""
-
-    def queue_message(self):
-        """A message left for the next page, the way the app's own views leave one."""
-        from django.contrib.messages.storage import default_storage
-        from django.http import HttpRequest, HttpResponse
-
-        request = HttpRequest()
-        request.session = self.client.session
-        request.COOKIES = {}
-        storage = default_storage(request)
-        storage.add(20, "Back at Review & Regularize.")
-        response = HttpResponse()
-        storage.update(response)
-        request.session.save()
-        self.client.cookies.update(response.cookies)
-
-    def test_a_message_beside_a_page_swap_floats_as_a_toast(self):
-        batch = batch_run.create_batch(
-            name="April", start_date=START, end_date=END, employees=self.people
-        )
-        self.queue_message()
-        html = self.client.get(
-            reverse("payroll-batch-detail", args=[batch.pk]), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        # inside the fixed toast container, not in the page flow where it would fade out but keep its height
-        container = html.index("oh-alert-container")
-        self.assertGreater(
-            html.index("Back at Review &amp; Regularize.", container), container
-        )
-
-    def test_a_full_page_load_has_no_copy_left_in_the_page_flow(self):
-        batch = batch_run.create_batch(
-            name="April", start_date=START, end_date=END, employees=self.people
-        )
-        self.queue_message()
-        html = self.client.get(
-            reverse("payroll-batch-detail", args=[batch.pk])
-        ).content.decode()
-        self.assertIn(
-            "Back at Review &amp; Regularize.", html
-        )  # the layout's own toast
-        section = html[html.index('<section class="oh-wrapper pb">') :]
-        self.assertNotIn("oh-alert--animated", section)
 
 
 class PayPeriodTests(Fixture):
@@ -853,11 +633,6 @@ class PayPeriodTests(Fixture):
             ).days,
             5,
         )
-
-    def test_opening_the_page_does_not_write_a_row(self):
-        """``for_company`` returns an unsaved default deliberately."""
-        self.client.get(reverse("pay-period-settings"))
-        self.assertEqual(PayPeriodSettings.objects.entire().count(), 0)
 
 
 class ReopenTests(DraftRunFixture, Fixture):

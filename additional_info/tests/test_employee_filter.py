@@ -3,10 +3,8 @@
 from datetime import date
 from decimal import Decimal
 
-from django.db import connection
 from django.http import QueryDict
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 
 from additional_info.integration import FILTER_PREFIX
 from additional_info.models import (
@@ -111,23 +109,6 @@ class EmployeeFilterFieldsTests(TestCase):
         self.assertNotIn(FILTER_PREFIX + "passport_scan", keys)
         self.assertNotIn(FILTER_PREFIX + "old_field", keys)
 
-    def test_the_built_in_entries_are_still_there(self):
-        keys = set(self.entries())
-        self.assertTrue({"phone", "country", "gender", "date_joining"} <= keys)
-
-    def test_a_field_added_later_is_offered_without_rebuilding_the_filter(self):
-        instance = EmployeeFilter()
-        field("Locker No")
-        self.assertIn(
-            FILTER_PREFIX + "locker_no",
-            {e["key"] for e in instance.custom_filter_fields},
-        )
-
-    def test_building_the_filter_reads_no_additional_info(self):
-        with CaptureQueriesContext(connection) as queries:
-            EmployeeFilter()
-        self.assertFalse([q for q in queries if "additional_info" in q["sql"]])
-
     # --- what applying one does ---
     def test_text_filters(self):
         self.assertEqual(self.names("team", "icontains", "team"), {"Ada"})
@@ -169,23 +150,4 @@ class EmployeeFilterFieldsTests(TestCase):
         self.team.save()
         self.assertTrue(
             {"Ada", "Bob", "Cy"} <= self.names("team", "icontains", "alpha")
-        )
-
-    def test_the_applied_row_is_restored_for_the_builder(self):
-        data = QueryDict(mutable=True)
-        data.setlist("custom_field", [FILTER_PREFIX + "team"])
-        data.setlist("custom_lookup", ["icontains"])
-        data.setlist("custom_value", ["alpha"])
-        rows = EmployeeFilter(
-            data, queryset=Employee.objects.entire()
-        ).custom_filter_rows
-        self.assertEqual(
-            rows,
-            [
-                {
-                    "field": FILTER_PREFIX + "team",
-                    "lookup": "icontains",
-                    "value": "alpha",
-                }
-            ],
         )

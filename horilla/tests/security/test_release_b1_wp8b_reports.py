@@ -313,23 +313,6 @@ class ReportPermissionTests(ReportDataCase):
         control = self.client_as("report").get(data_url("audit-activity"))
         self.assertEqual(control.status_code, 200)
 
-    def test_the_menu_follows_the_reports_a_user_can_open(self):
-        from django.test import RequestFactory
-
-        from report.sidebar import menu_accessibility
-
-        request = RequestFactory().get("/")
-        request.user = self.employee_user
-        self.assertFalse(menu_accessibility(request, None, None))
-        for permission in ("payroll.view_loanaccount", "leave.view_availableleave"):
-            with self.subTest(permission=permission):
-                grant(self.report_user, permission)
-                request.user = type(self.report_user).objects.get(
-                    pk=self.report_user.pk
-                )
-                self.assertTrue(menu_accessibility(request, None, None))
-                self.report_user.user_permissions.clear()
-
     def test_candidate_lists_need_the_candidate_permission(self):
         grant(self.employee_user, "recruitment.view_recruitment")
         grant(

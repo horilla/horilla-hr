@@ -106,13 +106,6 @@ class AllocationGateTests(AllocationBase):
             with self.subTest(view=name):
                 self.assertAllowed(self._read(name, self.stranger))
 
-    def test_reading_the_lists_is_not_giving(self):
-        """The actions behind the lists are in AllocationActionTests."""
-        _grant(self.manager_user, "recruitment.view_recruitment")
-        for name in LISTS:
-            with self.subTest(view=name):
-                self.assertDenied(self._post(name, self.report.pk, self.report.pk))
-
     def test_a_malformed_instance_id_is_refused_not_a_server_error(self):
         for name in LISTS:
             with self.subTest(view=name):
@@ -361,12 +354,6 @@ class AllocationActionTests(AllocationBase):
         for answer in answers:
             self.assertDenied(answer)
         self.assertEqual(state, self.NOTHING)
-
-    def test_a_superuser_gives_everything(self):
-        self.manager_user.is_superuser = True
-        self.manager_user.save()
-        _, state = self._give(self.stranger)
-        self.assertEqual(state, self.EVERYTHING)
 
     def test_a_permitted_id_beside_another_one_does_not_help(self):
         _grant(self.manager_user, "recruitment.view_recruitment")

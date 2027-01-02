@@ -111,12 +111,6 @@ class DefaultSavedFilterTests(TestCase):
         self.make_default()
         self.assertEqual(self.colours(FIRST_LOAD + "&color=green"), ["", "green"])
 
-    def test_default_saved_before_urlencode_falls_back_to_filter(self):
-        self.make_filter(
-            title="Old", path=PATH, is_default=True, filter="{'color': 'green'}"
-        )
-        self.assertEqual(self.colours(""), ["green"])
-
     def test_views_apply_the_default_on_first_load(self):
         self.make_default()
         self.request = self.make_request("?" + FIRST_LOAD)

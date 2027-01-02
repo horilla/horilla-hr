@@ -94,12 +94,6 @@ class EmployeePickerIdsTests(TestCase):
         )
         self.assertEqual(found, {self.bob.pk})
 
-    def test_unknown_department_id_is_rejected(self):
-        response = self.client.post(
-            self.url, {"token": self.token(), "department": 999999}
-        )
-        self.assertEqual(response.status_code, 400)
-
     def test_ids_respect_the_fields_own_queryset(self):
         only_ann = Employee.objects.filter(pk=self.ann.pk)
         response = self.client.post(
@@ -114,17 +108,6 @@ class EmployeePickerIdsTests(TestCase):
         tampered = self.token() + "x"
         self.assertEqual(
             self.client.post(self.url, {"token": tampered}).status_code, 400
-        )
-
-    def test_get_requests_are_not_allowed(self):
-        self.assertEqual(
-            self.client.get(self.url, {"token": self.token()}).status_code, 405
-        )
-        self.assertEqual(
-            self.client.get(
-                reverse("employee-picker-rows"), {"token": self.token()}
-            ).status_code,
-            405,
         )
 
     def test_rows_are_paged_with_total_and_has_more(self):

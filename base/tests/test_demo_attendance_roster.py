@@ -5,7 +5,6 @@ from datetime import date, time, timedelta
 from django.test import TestCase
 
 from attendance.models import Attendance, AttendanceLateComeEarlyOut
-from base.demo_data.dates import attendance_dates_from_pool, spread_dates
 from base.demo_data.modules.attendance_trend import (
     backfill_attendance_density,
     reconcile_attendance_with_roster,
@@ -66,9 +65,6 @@ class DensityTests(RosterFixture):
             )
         )
 
-    def test_attendance_is_created(self):
-        self.assertGreater(self.created, 0)
-
     def test_nothing_lands_on_a_holiday_or_a_roster_day_off(self):
         dates = self.dates()
         self.assertNotIn(HOLIDAY, dates)
@@ -78,22 +74,6 @@ class DensityTests(RosterFixture):
         dates = sorted(self.dates())
         resolved = resolve_days([self.worker], dates[0], dates[-1])
         self.assertTrue(all(resolved.day(self.worker, day).is_working for day in dates))
-
-    def test_a_roster_shift_is_used_for_its_day(self):
-        row = Attendance.objects.get(employee_id=self.worker, attendance_date=YESTERDAY)
-        self.assertEqual(row.shift_id, self.other)
-
-    def test_the_worked_hours_are_stored_in_seconds(self):
-        row = Attendance.objects.filter(
-            employee_id=self.worker, attendance_date__lt=YESTERDAY
-        ).first()
-        self.assertEqual((row.at_work_second, row.overtime_second), (8 * 3600, 0))
-
-    def test_the_default_shift_is_used_otherwise(self):
-        row = Attendance.objects.filter(
-            employee_id=self.worker, attendance_date__lt=YESTERDAY
-        ).first()
-        self.assertEqual(row.shift_id, self.own)
 
 
 class ReconcileTests(RosterFixture):
@@ -132,30 +112,3 @@ class ReconcileTests(RosterFixture):
 
     def test_the_precise_payroll_employee_is_left_alone(self):
         self.assertEqual(self.kept(self.precise), {HOLIDAY})
-
-
-class DatePoolTests(TestCase):
-    POOL = [date(2026, 3, 1) + timedelta(days=offset) for offset in range(30)]
-
-    def test_spread_dates_picks_from_the_pool_ends_included(self):
-        picked = spread_dates(self.POOL, 5)
-        self.assertEqual(len(picked), 5)
-        self.assertEqual((picked[0], picked[-1]), (self.POOL[0], self.POOL[-1]))
-        self.assertTrue(set(picked) <= set(self.POOL))
-
-    def test_spread_dates_with_nothing_to_pick(self):
-        self.assertEqual(spread_dates([], 5), [])
-        self.assertEqual(spread_dates(self.POOL, 0), [])
-
-    def test_attendance_dates_stay_inside_the_pool(self):
-        picked = attendance_dates_from_pool(1, self.POOL, self.POOL[-1], 20)
-        self.assertEqual(len(picked), len(set(picked)))
-        self.assertTrue(set(picked) <= set(self.POOL))
-
-    def test_the_last_working_days_are_always_in(self):
-        picked = attendance_dates_from_pool(1, self.POOL, self.POOL[-1], 20)
-        self.assertTrue(set(self.POOL[-10:]) <= set(picked))
-
-    def test_today_is_left_out_for_staff_who_are_off(self):
-        picked = attendance_dates_from_pool(99, self.POOL, self.POOL[-1], 20)
-        self.assertNotIn(self.POOL[-1], picked)

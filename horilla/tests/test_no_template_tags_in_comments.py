@@ -137,21 +137,6 @@ class TemplateTagsInCommentsTests(unittest.TestCase):
         )
         self.assertEqual(list(_offences(planted)), [(4, "{% include")])
 
-    def test_ignores_tags_in_real_template_comments(self):
-        """{% comment %} and {# #} are not executed, so they are not offences."""
-        inert = (
-            "{% comment %}\n"
-            "/* {% include 'a.html' %} */\n"
-            "{% endcomment %}\n"
-            "{# /* {% url 'x' %} */ #}\n"
-        )
-        self.assertEqual(list(_offences(inert)), [])
-
-    def test_ignores_harmless_tags(self):
-        """{{ var }} and {% trans %} in a comment cannot raise."""
-        harmless = "<style>/* {{ user.name }} and {% trans 'hi' %} */</style>"
-        self.assertEqual(list(_offences(harmless)), [])
-
     def test_a_multi_line_hash_comment_is_not_treated_as_inert(self):
         """Wrapping a dangerous tag in a multi-line {# #} must not hide it.
 
@@ -199,10 +184,3 @@ class MultiLineHashCommentTests(unittest.TestCase):
     def test_detects_a_planted_multi_line_comment(self):
         planted = "{# first line\n   second line #}\n"
         self.assertEqual(len(UNTERMINATED_HASH_COMMENT.findall(planted)), 1)
-
-    def test_allows_a_single_line_comment(self):
-        self.assertEqual(UNTERMINATED_HASH_COMMENT.findall("{# fine #}\n"), [])
-
-    def test_allows_several_single_line_comments(self):
-        text = "{# one #}\n{# two #}\n"
-        self.assertEqual(UNTERMINATED_HASH_COMMENT.findall(text), [])

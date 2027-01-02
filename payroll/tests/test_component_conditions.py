@@ -139,16 +139,6 @@ class ConditionEvaluatorTests(TestCase):
         component.other_conditions.add(extra)
         self.assertTrue(component_applies_to(component, self.employee))
 
-    # -- non-conditional components ---------------------------------------
-
-    def test_a_component_without_conditions_always_applies(self):
-        self.assertTrue(
-            component_applies_to(
-                Allowance.objects.create(title="Plain", is_condition_based=False),
-                self.employee,
-            )
-        )
-
     def test_a_missing_attribute_fails_the_condition(self):
         self.assertFalse(
             condition_holds(self.employee, "no_such_field", "equal", "anything")

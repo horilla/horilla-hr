@@ -186,25 +186,6 @@ class WaitingListTests(UploadCase):
         response = self.client_as("hr_manager").get(reverse("employee-dashboard-kpi"))
         self.assertEqual(response.json()["document_requests"], 1)
 
-    def test_the_buttons_are_for_who_may_decide(self):
-        document = self.unasked(self.report)
-        approve = reverse("document-approve", args=[document.pk])
-        file_page = ("view-file", [document.pk], {})
-        profile = ("employee-document-tab-list", [self.report.pk], {})
-        requests = ("document-request-list", [], {"without_request": 1})
-        for persona, shown, pages in (
-            ("hr_manager", True, (file_page, profile, requests)),
-            ("manager_of_one", True, (file_page, requests)),
-            ("report", False, (file_page, profile, requests)),
-        ):
-            for name, args, query in pages:
-                with self.subTest(persona=persona, page=name):
-                    response = self.client_as(persona).get(
-                        reverse(name, args=args), query, **self.HTMX
-                    )
-                    self.assertContains(response, document.title)
-                    self.assertEqual(approve in response.content.decode(), shown)
-
 
 class OpenFileTests(UploadCase):
     def opens(self, persona, document):

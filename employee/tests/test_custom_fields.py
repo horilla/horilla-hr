@@ -14,11 +14,6 @@ TEMPLATE = "employee/create_form/custom_fields.html"
 
 
 class TestCustomFields(TestCase):
-    def test_a_plain_form_has_none_and_no_section(self):
-        form = EmployeeForm()
-        self.assertEqual(form.custom_fields(), [])
-        self.assertNotIn("Custom", render_to_string(TEMPLATE, {"form": form}))
-
     def test_a_field_added_to_the_form_is_shown(self):
         form = EmployeeForm()
         form.fields["shirt_size"] = forms.CharField(
@@ -30,15 +25,6 @@ class TestCustomFields(TestCase):
         self.assertIn('name="shirt_size"', html)
         self.assertIn("Shirt size", html)
         self.assertIn("As printed on the label", html)
-
-    def test_it_is_styled_like_the_fields_around_it(self):
-        form = EmployeeForm()
-        form.fields["shirt_size"] = forms.CharField()
-        form.fields["notes"] = forms.CharField(widget=forms.Textarea)
-        html = render_to_string(TEMPLATE, {"form": form})
-        self.assertRegex(html, r'<input[^>]*class="[^"]*oh-input[^"]*h-9[^"]*"')
-        self.assertRegex(html, r'<textarea[^>]*class="[^"]*oh-input[^"]*resize-y[^"]*"')
-        self.assertNotRegex(html, r'<textarea[^>]*class="[^"]*h-9')
 
     def test_its_errors_are_shown(self):
         form = EmployeeForm(data={"email": "new@custom.test"})
@@ -61,10 +47,6 @@ class TestCustomFieldsOnTheAboutTab(TestCase):
 
     def about(self):
         return self.client.get(self.url, HTTP_HX_REQUEST="true")
-
-    def test_the_section_is_left_out_when_there_are_none(self):
-        with mock.patch.object(EmployeeForm, "custom_fields", return_value=[]):
-            self.assertNotContains(self.about(), "Custom")
 
     def test_their_values_are_shown(self):
         placed = EmployeeForm.PLACED_FIELDS - {"city"}

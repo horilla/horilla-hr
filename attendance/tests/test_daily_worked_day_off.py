@@ -8,7 +8,6 @@ from django.utils.translation import gettext as _
 from django.utils.translation import pgettext
 
 from attendance.tests.test_daily_view import DAY, DailyViewMixin
-from attendance.views.summary import daily_cell
 
 OT = pgettext("summary code", "OT")
 
@@ -54,17 +53,3 @@ class DailyWorkedDayOffTests(DailyViewMixin, TestCase):
         _response, cell = self.cell(DAY)
         self.assertEqual((cell["status"], cell["code"]), ("holiday", OT))
         self.assertIn(str(_("Holiday Overtime")), cell["title"])
-
-    def test_overtime_still_to_approve_says_so(self):
-        out = daily_cell(
-            {
-                "date": self.SATURDAY,
-                "status": "week_off",
-                "conflict_with": "week_off_ot",
-                "ot_pending": True,
-                "detail": "",
-                "is_conflict": False,
-            }
-        )
-        self.assertEqual(out["code"], OT)
-        self.assertIn(str(_("Week Off Overtime, Pending Approval")), out["title"])

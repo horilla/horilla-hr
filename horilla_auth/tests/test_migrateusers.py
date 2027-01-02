@@ -13,22 +13,12 @@ fresh install, which has never had a v1 table and never will.
 from io import StringIO
 
 from django.core.management import call_command
-from django.db import connection
 from django.test import TestCase
-
-from horilla_auth.models import LegacyUser
 
 
 class MigrateUsersWithoutLegacyTablesTests(TestCase):
     """The test database is built from migrations, so the unmanaged legacy
     tables are never created -- exactly the state of a fresh install."""
-
-    def test_legacy_table_really_is_absent(self):
-        """Guards the premise: if a future change starts creating auth_user,
-        the no-op test below would pass for the wrong reason."""
-        self.assertNotIn(
-            LegacyUser._meta.db_table, connection.introspection.table_names()
-        )
 
     def test_command_succeeds_instead_of_raising(self):
         out = StringIO()

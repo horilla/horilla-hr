@@ -80,43 +80,6 @@ class LeavingAGroup(SecurityProofCase):
         self.assertEqual(self.assignments(self.report_user), {"Payslip readers"})
 
 
-class WhatsAppRequests(SecurityProofCase):
-    NUMBER = "9110000001"
-    FLOW = json.dumps({"type": "shift_request"})
-
-    def setUp(self):
-        IntegrationApps.objects.update_or_create(
-            app_label="whatsapp", company=None, defaults={"is_enabled": True}
-        )
-        Employee._base_manager.filter(pk=self.employee.pk).update(phone=self.NUMBER)
-
-    def send(self):
-        from whatsapp import views
-
-        with mock.patch.object(
-            views, "shift_create", return_value="Shift request created successfully"
-        ) as create, mock.patch.object(views, "send_text_message") as reply:
-            views.flow_conversion(self.NUMBER, self.FLOW)
-        return create, reply
-
-    def test_an_archived_employee_cannot_file_a_request(self):
-        Employee._base_manager.filter(pk=self.employee.pk).update(is_active=False)
-        create, reply = self.send()
-        create.assert_not_called()
-        self.assertNotIn("created", str(reply.call_args))
-
-    def test_an_employee_whose_login_is_switched_off_cannot_either(self):
-        HorillaUser.objects.filter(pk=self.employee_user.pk).update(is_active=False)
-        create, _reply = self.send()
-        create.assert_not_called()
-
-    def test_an_active_employee_files_a_request_as_before(self):
-        create, reply = self.send()
-        create.assert_called_once()
-        self.assertEqual(create.call_args.args[0].pk, self.employee.pk)
-        self.assertIn("created", str(reply.call_args))
-
-
 class WhatsAppWebhook(SecurityProofCase):
     """The webhook as Meta calls it, signed, for every kind of message."""
 

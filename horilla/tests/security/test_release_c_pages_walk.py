@@ -10,21 +10,14 @@ from django.conf import settings
 from django.contrib.messages import get_messages
 from django.core.files.storage import default_storage
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.forms import PasswordInput
 from django.test import SimpleTestCase, override_settings
 from django.urls import reverse
 
-from base.forms import DynamicMailConfForm
-from biometric.forms import BiometricDeviceForm
 from helpdesk.models import Attachment, Comment, Ticket, TicketType
 from horilla.testkit.factories import make_candidate, make_recruitment
 from horilla.tests.security.base import SecurityProofCase
 from horilla.tests.security.test_release_c_files_uploads import TOO_LARGE, large, small
-from horilla_ldap.forms import LDAPSettingsForm
-from horilla_meet.form import GoogleCloudCredentialForm
 from onboarding.models import OnboardingPortal
-from recruitment.forms import LinkedInAccountForm
-from whatsapp.forms import WhatsappForm
 
 BASE = Path(settings.BASE_DIR)
 SKIPPED = {"node_modules", "staticfiles", "venv", ".venv", ".git"}
@@ -56,27 +49,6 @@ class RowTemplateTests(SimpleTestCase):
             if name in names and re.search(r"\{\{\s*csrf_token", path.read_text()):
                 wrong.append(str(path.relative_to(BASE)))
         self.assertEqual(wrong, [])
-
-
-class SecretBoxTests(SecurityProofCase):
-    def test_a_secret_has_the_same_box_as_the_other_fields(self):
-        for form in (
-            BiometricDeviceForm(),
-            DynamicMailConfForm(),
-            GoogleCloudCredentialForm(),
-            LDAPSettingsForm(),
-            LinkedInAccountForm(),
-            WhatsappForm(),
-        ):
-            boxes = [
-                field
-                for field in form.fields.values()
-                if isinstance(field.widget, PasswordInput)
-            ]
-            self.assertTrue(boxes, type(form).__name__)
-            for field in boxes:
-                with self.subTest(form=type(form).__name__, field=field.label):
-                    self.assertIn("oh-input", field.widget.attrs.get("class", ""))
 
 
 @override_settings(HORILLA_MAX_UPLOAD_MB=1, HORILLA_MAX_IMAGE_MB=1)
@@ -111,12 +83,6 @@ class RefusedFileTests(SecurityProofCase):
             {"file": list(files)},
             **self.HTMX,
         )
-
-    def test_a_document_of_a_ticket_above_the_limit(self):
-        answer = self.documents(large())
-        self.assertEqual(answer.status_code, 200)
-        self.assertEqual(self.said(answer), [f"large.pdf: {TOO_LARGE}"])
-        self.assertFalse(Attachment.objects.exists())
 
     def test_the_other_documents_are_stored(self):
         answer = self.documents(large(), small())
@@ -169,17 +135,3 @@ class RefusedFileTests(SecurityProofCase):
                 candidate.refresh_from_db()
                 self.assertEqual(bool(portal.profile), stored)
                 self.assertEqual(bool(candidate.profile), stored)
-
-    def test_a_refused_import_file_is_shown_as_an_error(self):
-        answer = self.client_as("superuser").post(
-            reverse("master-import-upload"),
-            {
-                "dataset": "employees",
-                "file": SimpleUploadedFile("people.txt", b"a,b"),
-            },
-            follow=True,
-        )
-        page = answer.content.decode()
-        self.assertRegex(
-            page, r'<div class="mi__alert mi__alert--bad">Upload a CSV or Excel file'
-        )

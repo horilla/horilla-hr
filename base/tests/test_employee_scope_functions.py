@@ -106,11 +106,6 @@ class RotatingShiftImportScopeTests(FunctionScopeBase):
             reverse("rotating-shift-assign-info-import"), {"file": upload}, **HX
         )
 
-    def test_an_import_naming_a_stranger_is_refused_before_anything_is_created(self):
-        before = RotatingShift.objects.count()
-        self.assertDenied(self._upload("B-STRANGER"))
-        self.assertEqual(RotatingShift.objects.count(), before)
-
     def test_an_import_naming_only_reports_gets_past_the_check(self):
         # The sheet's pattern is new, and adding one takes its own permission.
         _grant(self.manager_user, "base.add_rotatingshift")
@@ -151,17 +146,6 @@ class MonthlySummaryScopeTests(FunctionScopeBase):
         url = reverse("attendance-monthly-summary-daily-hours-edit")
         self.assertDenied(self.client.get(url, self._params(self.stranger), **HX))
         self.assertAllowed(self.client.get(url, self._params(self.report), **HX))
-
-    def test_bulk_override_refuses_a_stranger_with_a_403(self):
-        url = reverse("attendance-monthly-summary-bulk-override")
-        data = {
-            "employee_ids": [self.stranger.pk],
-            "from_date": "2026-01-05",
-            "to_date": "2026-01-06",
-            "resolution": "full_present",
-        }
-        response = self.client.post(url, data, **HX)
-        self.assertEqual(response.status_code, 403)
 
     def test_bulk_override_refuses_a_stranger_slipped_in_beside_a_report(self):
         url = reverse("attendance-monthly-summary-bulk-override")

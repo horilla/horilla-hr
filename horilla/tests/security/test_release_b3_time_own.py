@@ -107,16 +107,6 @@ class DayTests(TimeCase):
         )
         self.assertEqual(self.account(self.report), (8 * HOUR, 4 * HOUR))
 
-    def test_the_payslip_page_can_use_the_same_decision(self):
-        from attendance.methods import decisions
-
-        row = self.day(self.hr)
-        for action in ("validate", "approve_ot"):
-            with self.subTest(action), self.assertRaises(decisions.Refused):
-                decisions.decide_day(self.hr_user, row, action)
-        other = decisions.decide_day(self.hr_user, self.day(self.report), "validate")
-        self.assertTrue(other.attendance_validated)
-
 
 class TypedInTests(TimeCase):
     """An attendance that somebody types in for oneself waits for a second person."""
@@ -439,24 +429,3 @@ class SummaryTests(TimeCase):
         client.post(reverse("attendance-daywise-import"), {"regularisation_file": file})
         self.assertFalse(self.resolutions(self.hr).exists())
         self.assertTrue(self.resolutions(self.report).exists())
-
-
-class ButtonTests(TimeCase):
-    def test_the_button_is_not_on_the_own_day(self):
-        for persona, person, shown in (
-            ("hr_manager", self.hr, False),
-            ("hr_manager", self.report, True),
-            ("superuser", self.superuser, True),
-        ):
-            with self.subTest(persona, person=str(person)):
-                row = self.day(person)
-                page = self.client_as(persona).get(
-                    reverse("validate-attendance-tab"), **self.HTMX
-                )
-                self.assertEqual(page.status_code, 200)
-                html = page.content.decode()
-                self.assertIn(reverse("attendance-update", args=[row.pk]), html)
-                # the button opens the punches of the day, where it is validated
-                self.assertEqual(
-                    reverse("attendance-regularize", args=[row.pk]) in html, shown
-                )

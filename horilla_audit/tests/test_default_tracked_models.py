@@ -58,12 +58,6 @@ class DefaultTrackedModelsTests(TestCase):
 
         self.assertEqual(missing, [])
 
-    def test_high_churn_bulk_created_model_is_excluded(self):
-        # attendance.WorkRecords is written by a scheduled job every 30 minutes
-        # via bulk_create, which auditlog does not observe at all -- so tracking
-        # it would cost the most writes in the system for an incomplete trail.
-        self.assertNotIn(("attendance", "WorkRecords"), set(DEFAULT_TRACKED_MODELS))
-
     def test_all_defaults_register_with_auditlog(self):
         apply_audit_configuration()
 

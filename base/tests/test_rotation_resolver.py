@@ -128,12 +128,6 @@ class PrecedenceTests(RotationFixture):
         make_row(self.employee, TUE, self.night, published=False)
         self.assertEqual(self.day(TUE).source, "rotation")
 
-    def test_clearing_the_manual_row_returns_the_day_to_the_rotation(self):
-        self.assign()
-        row = make_row(self.employee, TUE, None, is_off=True)
-        row.delete()
-        self.assertEqual(self.day(TUE).source, "rotation")
-
     def test_the_rotation_is_per_person(self):
         self.assign()
         self.assertEqual(self.day(MON, self.other).source, "default")

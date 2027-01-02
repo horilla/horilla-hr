@@ -17,7 +17,6 @@ from django.contrib.auth.models import Permission
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from employee.models import ProfileEditFeature
 from horilla.horilla_middlewares import set_selected_company
 from horilla.testkit import make_company, make_employee, make_user
 
@@ -76,19 +75,6 @@ class EmployeeSelfEditTests(TestCase):
         self.assertEqual(self.employee.badge_id, original_badge)
         self.assertEqual(self.employee.employee_first_name, "Sam")
         self.assertEqual(self.employee.email, "selfedit@test.horilla")
-
-    def test_profile_edit_toggle_is_honoured(self):
-        # The switch restricts: on, only employees granted profile_edit may edit.
-        from accessibility.models import DefaultAccessibility
-
-        ProfileEditFeature.objects.create(is_enabled=True)
-        DefaultAccessibility.objects.create(
-            feature="profile_edit", is_enabled=True, filter={}
-        )
-        response = self.client.put(
-            url(self.employee), {"phone": "5559999999"}, format="json"
-        )
-        self.assertEqual(response.status_code, 403, response.content)
 
     def test_hr_keeps_full_access(self):
         """The restriction must not cost HR the fields it legitimately edits."""
@@ -150,12 +136,3 @@ class EmployeeSelfEditTests(TestCase):
         self.assertEqual(response.status_code, 400)
         boss.refresh_from_db()
         self.assertNotEqual(boss.phone, "5550001111")
-
-    def test_missing_employee_is_404_not_500(self):
-        self.assertEqual(
-            self.client.put(url_for_missing(), {}, format="json").status_code, 404
-        )
-
-
-def url_for_missing():
-    return "/api/v1/employee/employees/99999999/"

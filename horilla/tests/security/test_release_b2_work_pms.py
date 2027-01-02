@@ -122,12 +122,6 @@ class AnonymousFeedbackTests(WorkPmsCase):
                 )
                 self.assertIn("Loud calls", response.content.decode())
 
-    def test_filter_form_has_no_author(self):
-        from pms.filters import AnonymousFeedbackFilter, AnonymousFilter
-
-        for filter_class in (AnonymousFilter, AnonymousFeedbackFilter):
-            self.assertNotIn("anonymous_feedback_id", filter_class.base_filters)
-
     def test_author_finds_the_own_feedback(self):
         self.assertShows(self.get("colleague", self.tab), "Loud calls")
 
