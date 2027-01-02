@@ -1,5 +1,5 @@
 """
-The Daily Attendance Rate chart counts only who was expected in: employees
+The Daily Attendance chart counts only who was expected in: employees
 with a shift on their working days, less leave, plus whoever came in anyway.
 Employees without a shift never pull the rate down.
 """
@@ -109,6 +109,19 @@ class TestDailyAttendanceRate(TestCase):
     def test_coming_in_on_a_day_off_never_goes_over_100(self):
         clock_in(self.first, SATURDAY)
         self.assertEqual(self.chart()[SATURDAY.isoformat()], (1, 1, 100.0))
+
+    def test_on_shift_tells_a_day_off_from_a_working_day(self):
+        """The chart draws a day nobody had a shift (on_shift 0) in its own colour."""
+        clock_in(self.first, MONDAY)
+        clock_in(self.first, SATURDAY)
+        self.client.force_login(self.boss)
+        data = self.client.get(
+            reverse("attendance-dashboard-calendar"),
+            {"from_date": MONDAY.isoformat(), "to_date": SUNDAY.isoformat()},
+        ).json()
+        on_shift = {d["date"]: d["on_shift"] for d in data["days"]}
+        self.assertEqual(on_shift[MONDAY.isoformat()], 2)
+        self.assertEqual(on_shift[SATURDAY.isoformat()], 0)
 
     def test_days_still_to_come_have_no_rate(self):
         tomorrow = date.today() + timedelta(days=1)
