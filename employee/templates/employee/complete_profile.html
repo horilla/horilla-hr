@@ -1,0 +1,43 @@
+{% load static i18n %}
+{% get_current_language as language %}
+<!DOCTYPE html>
+<html lang="{{ language }}">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% trans "Complete your profile" %} · {{ white_label_company_name }}</title>
+    <link rel="stylesheet" href="{% static 'build/css/style.min.css' %}">
+    <style>
+        body { background: #f6f7f9; margin: 0; }
+        main { margin: 5vh auto; max-width: 34rem; padding: 1.5rem; }
+        section { background: #fff; border-radius: .75rem; padding: 1.5rem; }
+        input, textarea { width: 100%; border: 1px solid #abb3bf; border-radius: .375rem; padding: .65rem; }
+        .errorlist { color: #a32323; padding-left: 1rem; }
+    </style>
+</head>
+<body>
+    <main>
+        <section aria-labelledby="profile-title">
+            <h1 class="oh-onboarding__title" id="profile-title">{% trans "Complete your profile" %}</h1>
+            <p>{{ request.user.get_username }}</p>
+            <p>{% trans "Confirm these details to open your dashboard. All fields are required." %}</p>
+            <form method="post">
+                {% csrf_token %}
+                {{ form.non_field_errors }}
+                {% for field in form %}
+                    <div class="oh-input-group mb-3">
+                        <label class="oh-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {{ field }}
+                        {{ field.errors }}
+                    </div>
+                {% endfor %}
+                <button class="oh-btn oh-btn--secondary" type="submit">{% trans "Submit and continue" %}</button>
+            </form>
+            <form method="post" action="{% url 'logout' %}" class="mt-3">
+                {% csrf_token %}
+                <button class="oh-btn oh-btn--transparent" type="submit">{% trans "Sign out" %}</button>
+            </form>
+        </section>
+    </main>
+</body>
+</html>

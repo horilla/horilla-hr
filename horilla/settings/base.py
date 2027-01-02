@@ -4,7 +4,7 @@ base.py — Main Django settings for Horilla
 
 import os
 import sys
-from datetime import timedelta
+from datetime import date, timedelta
 from os.path import join
 from pathlib import Path
 
@@ -42,6 +42,10 @@ CSRF_TRUSTED_ORIGINS = env("CSRF_TRUSTED_ORIGINS")
 # is taken from ALLOWED_HOSTS / CSRF_TRUSTED_ORIGINS (see horilla/base_address.py).
 HORILLA_BASE_URL = env("HORILLA_BASE_URL", default="")
 HORILLA_ENV = env("HORILLA_ENV", default="")
+HORILLA_ONBOARDING_FIELDS = env.list("HORILLA_ONBOARDING_FIELDS", default=[])
+HORILLA_ONBOARDING_FROM = env("HORILLA_ONBOARDING_FROM", default="")
+if HORILLA_ONBOARDING_FROM:
+    HORILLA_ONBOARDING_FROM = date.fromisoformat(HORILLA_ONBOARDING_FROM)
 # Whether a web, mobile or biometric punch is also paired into attendance activity and attendance.
 # Off: a punch is only stored as an individual Punch Log.
 PAIR_PUNCHES = env.bool("PAIR_PUNCHES", default=False)
@@ -229,6 +233,7 @@ MIDDLEWARE = [
     "base.middleware.ForcePasswordChangeMiddleware",
     "base.middleware.TwoFactorAuthMiddleware",
     "base.registration.middleware.RegistrationRequiredMiddleware",
+    "employee.first_login.ProfileSubmissionMiddleware",
     "accessibility.middlewares.AccessibilityMiddleware",
     "horilla.horilla_middlewares.MethodNotAllowedMiddleware",
     "horilla.horilla_middlewares.SVGSecurityMiddleware",

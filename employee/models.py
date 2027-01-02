@@ -136,6 +136,7 @@ class Employee(models.Model):
     )
     is_active = models.BooleanField(default=True)
     additional_info = models.JSONField(null=True, blank=True)
+    profile_submitted_at = models.DateTimeField(null=True, editable=False)
     is_from_onboarding = models.BooleanField(
         default=False, null=True, blank=True, editable=False
     )
