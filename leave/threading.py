@@ -6,6 +6,7 @@ from threading import Thread
 from django.contrib import messages
 from django.contrib.staticfiles import finders
 from django.core.mail import EmailMessage, EmailMultiAlternatives
+from django.db import connection
 from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils.translation import gettext as _
@@ -139,7 +140,14 @@ class LeaveMailSendThread(Thread):
             email.send()
 
     def run(self) -> None:
-        super().run()
+        try:
+            self.send_mails()
+        finally:
+            # A thread opens its own database connection, and nothing else closes it.
+            connection.close()
+
+    def send_mails(self) -> None:
+        """Send the mails that belong to this step of the leave request."""
         if self.type == "request":
             owner = self.leave_request.employee_id
             reporting_manager = self.leave_request.employee_id.get_reporting_manager()
