@@ -138,6 +138,20 @@ class CtcDownTests(Fixture):
         ]
         return gross_up, ctc_down
 
+    def payslips_of(self, contracts):
+        """
+        The payslips of these contracts. The demo leaves some people blocked on
+        purpose, so not every contract has one, and contracts come back in no
+        fixed order.
+        """
+        payslips = list(
+            Payslip.objects.filter(
+                employee_id__in=[contract.employee_id_id for contract in contracts]
+            )
+        )
+        self.assertTrue(payslips)
+        return payslips
+
     def a_ctc_down_payslip_without_loss_of_pay(self):
         """
         The CTC Down payslip that lost the least pay. Loss of pay comes off the
@@ -146,10 +160,7 @@ class CtcDownTests(Fixture):
         about, and the demo attendance gives most of them a lot of unpaid days.
         """
         _gross_up, ctc_down = self.contracts_by_mode()
-        payslips = [
-            Payslip.objects.get(employee_id=contract.employee_id)
-            for contract in ctc_down
-        ]
+        payslips = self.payslips_of(ctc_down)
         return min(payslips, key=lambda p: p.pay_head_data.get("loss_of_pay") or 0)
 
     def test_a_ctc_down_contract_states_the_package_not_a_wage(self):
@@ -201,15 +212,14 @@ class CtcDownTests(Fixture):
         """
         self.build()
         gross_up, _ctc_down = self.contracts_by_mode()
-        payslip = Payslip.objects.get(employee_id=gross_up[0].employee_id)
-
-        titles = [a["title"] for a in payslip.pay_head_data["allowances"]]
-        self.assertNotIn("Flexible Benefits (Balance)", titles)
-        self.assertNotIn("Basic Pay", titles)
-        # Exactly one: the real Gross Up HRA. A duplicate, zero-valued one from
-        # the CTC Down component reaching this contract too would still pass
-        # a bare assertIn.
-        self.assertEqual(titles.count("House Rent Allowance"), 1)
+        for payslip in self.payslips_of(gross_up):
+            titles = [a["title"] for a in payslip.pay_head_data["allowances"]]
+            self.assertNotIn("Flexible Benefits (Balance)", titles)
+            self.assertNotIn("Basic Pay", titles)
+            # Exactly one: the real Gross Up HRA. A duplicate, zero-valued one
+            # from the CTC Down component reaching this contract too would still
+            # pass a bare assertIn.
+            self.assertEqual(titles.count("House Rent Allowance"), 1)
 
 
 class ItProducesAWorkingDemoTests(Fixture):
