@@ -127,4 +127,15 @@ class TenantScopedJWTAuthentication(JWTAuthentication):
                 getattr(user, "pk", None),
             )
             raise PermissionDenied(_("This account is not assigned to a company."))
+        from employee.first_login import needs_submission
+
+        route = getattr(request, "resolver_match", None)
+        if needs_submission(user) and getattr(route, "url_name", None) not in (
+            "api-logout",
+            "api-reset-password",
+        ):
+            raise PermissionDenied(
+                _("Sign in on the web and submit your employee profile first."),
+                code="profile_required",
+            )
         return user, validated_token

@@ -12,6 +12,7 @@ from base.views import object_delete, object_duplicate
 from employee import dashboard as emp_dashboard
 from employee import (
     employee_settings,
+    first_login,
     not_in_out_dashboard,
     policies,
     requests,
@@ -34,6 +35,7 @@ from employee.models import DisciplinaryAction, Employee, EmployeeTag
 from horilla_documents.models import DocumentRequest
 
 urlpatterns = [
+    path("complete-profile/", first_login.complete_profile, name="complete-profile"),
     path(
         "allocation-view/<int:pk>/",
         allocations.AllocationView.as_view(),
