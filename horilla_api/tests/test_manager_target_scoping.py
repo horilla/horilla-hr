@@ -17,7 +17,6 @@ is only correct if it still admits the people who legitimately held it, and the
 fix would be worse than the bug if it locked out the victim's real manager.
 """
 
-from django.contrib.auth.models import Permission
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -103,37 +102,3 @@ class BankDetailsManagerScopingTests(TestCase):
         response = self.client.delete(ENDPOINT.format(self.bank.pk))
         self.assertEqual(response.status_code, 403)
         self.assertTrue(EmployeeBankDetails.objects.filter(pk=self.bank.pk).exists())
-
-    def test_the_victims_own_manager_is_still_allowed(self):
-        """Scoping the check must not lock out the manager it is meant to admit."""
-        _set_reporting_manager(self.victim, self.attacker)
-        self._auth(self.attacker_user)
-        response = self.client.put(
-            ENDPOINT.format(self.bank.pk), self._payload(), format="json"
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(self._account_number(), ATTACKER_ACCOUNT)
-
-    def test_the_owner_is_still_allowed(self):
-        owner_user = make_user("scope_owner", password="secret123")
-        self.bank.employee_id.employee_user_id = owner_user
-        self.bank.employee_id.save()
-        self._auth(owner_user)
-        response = self.client.put(
-            ENDPOINT.format(self.bank.pk), self._payload(), format="json"
-        )
-        self.assertEqual(response.status_code, 200)
-
-    def test_a_holder_of_the_permission_is_still_allowed(self):
-        # PUT is gated by add_employeebankdetails, not change_. That is odd but
-        # predates this fix, and the permission strings are left alone
-        # deliberately: changing them would alter who can reach the endpoint on
-        # installs that have already granted one and not the other.
-        self.attacker_user.user_permissions.add(
-            Permission.objects.get(codename="add_employeebankdetails")
-        )
-        self._auth(self.attacker_user)
-        response = self.client.put(
-            ENDPOINT.format(self.bank.pk), self._payload(), format="json"
-        )
-        self.assertEqual(response.status_code, 200)

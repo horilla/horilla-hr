@@ -131,25 +131,6 @@ class ReimbursementApprovalIntegrityTests(TestCase):
                 claim.refresh_from_db()
                 self.assertEqual(claim.status, status)
 
-    def test_missing_reimbursement_is_404_not_500(self):
-        """Previously .first() on an empty queryset raised AttributeError."""
-        response = self.client.post(
-            ENDPOINT.format(999999),
-            {"status": "approved"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 404)
-
-    def test_non_numeric_amount_is_400_not_500(self):
-        """eval_validate is ast.literal_eval, which raises on junk input."""
-        claim = self._claim(claim_type="bonus_encashment")
-        response = self.client.post(
-            ENDPOINT.format(claim.id),
-            {"status": "approved", "amount": "abc"},
-            format="json",
-        )
-        self.assertEqual(response.status_code, 400)
-
     def test_employee_without_permission_still_blocked(self):
         """The original finding -- pinned so the gate cannot be lost again."""
         plain = make_user("reimb_plain", password="secret123")

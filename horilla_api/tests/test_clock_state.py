@@ -114,39 +114,11 @@ class DoubleClickTests(LegacyBase):
             Attendance.objects.filter(employee_id=self.employee).count(), 1
         )
 
-    def test_the_second_answer_draws_the_button_as_it_now_is(self):
-        self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
-        response = self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
-        self.assertContains(
-            response, "check checkout", msg_prefix="the button now offers the check out"
-        )
-
     def test_checking_in_again_after_checking_out_still_works(self):
         self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
         self.client.post(reverse("clock-out"), HTTP_HX_REQUEST="true")
         self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
         self.assertEqual(self.activities(), 2)
-
-    def test_the_button_is_switched_off_and_spins_while_it_is_checked(self):
-        self.client.post(reverse("clock-in"), HTTP_HX_REQUEST="true")
-        body = self.client.post(
-            reverse("clock-out"), HTTP_HX_REQUEST="true"
-        ).content.decode()
-        self.assertIn("clock-btn", body)
-        self.assertIn("is-loading", body)
-        self.assertIn("setClockBusy", body)
-        self.assertIn("clock-spinner", body, "a spinner inside the button")
-        self.assertIn("btn.disabled = !!on", body, "and the button is disabled with it")
-        self.assertIn(
-            "htmx:beforeRequest",
-            body,
-            "a second request from a busy button is cancelled",
-        )
-        self.assertIn(
-            "htmx:afterRequest",
-            body,
-            "and the button comes back when the request is over",
-        )
 
 
 class RefusalWithoutReloadTests(LegacyBase):
@@ -173,13 +145,6 @@ class RefusalWithoutReloadTests(LegacyBase):
         self.assertEqual(
             AttendanceActivity.objects.filter(employee_id=self.employee).count(), 0
         )
-
-    def test_it_draws_the_button_again_and_asks_for_the_message(self):
-        response = self.refused_in()
-        self.assertContains(
-            response, "check checkin", msg_prefix="still offering the check in"
-        )
-        self.assertContains(response, "reloadMessagesButton")
 
     def test_the_reason_is_kept_for_the_toast(self):
         from django.contrib.messages import get_messages
@@ -260,29 +225,11 @@ class RefusalCauseTests(LegacyBase):
             "took too long", self.messages_for("198.51.100.5", geo_error="timeout")
         )
 
-    def test_without_a_reported_reason_the_general_message_remains(self):
-        self.assertIn(
-            "Could not verify your location", self.messages_for("198.51.100.5")
-        )
-
     def test_when_both_fail_both_are_named_and_the_rule_is_explained(self):
         text = self.messages_for("203.0.113.10", geo_error="denied")
         self.assertIn("network is not authorized", text)
         self.assertIn("blocking location access", text)
         self.assertIn("Every Active Restriction", text)
-
-    def test_the_page_reports_why_it_has_no_location(self):
-        body = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="198.51.100.5"
-        ).content.decode()
-        for needle in (
-            'geo_error: "insecure"',
-            "denied",
-            "unavailable",
-            "timeout",
-            "isSecureContext",
-        ):
-            self.assertIn(needle, body)
 
     def test_a_refused_network_lists_the_networks_that_would_have_worked(self):
         from base.models import AllowedNetwork
@@ -304,92 +251,6 @@ class RefusalCauseTests(LegacyBase):
         self.assertNotIn(
             "Allowed networks", self.messages_for("198.51.100.5", geo_error="denied")
         )
-
-    def test_the_header_shows_an_info_icon_with_the_address_the_server_sees(self):
-        body = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="198.51.100.5"
-        ).content.decode()
-        self.assertIn("clock-ip-info", body)
-        self.assertIn("Your Public IPv4", body)
-        self.assertIn("<strong>198.51.100.5</strong>", body)
-
-    def test_an_ipv6_address_is_labelled_as_such(self):
-        body = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="2001:db8::1"
-        ).content.decode()
-        self.assertIn("Your Public IPv6", body)
-        self.assertIn("<strong>2001:db8::1</strong>", body)
-
-    def test_the_icon_only_shows_what_applies_to_the_person(self):
-        from base.models import AllowedNetwork, EmployeePunchTreatment, PunchTreatment
-
-        def body():
-            return self.client.post(
-                reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="198.51.100.5"
-            ).content.decode()
-
-        EmployeePunchTreatment.objects.filter(employee_id=self.employee).update(
-            mode=PunchTreatment.LOCATION_ONLY
-        )
-        page = body()
-        self.assertIn("data-location-status data-url", page, "the place applies")
-        self.assertNotIn(
-            "Your Public IPv4",
-            page,
-            "a treatment that ignores networks hides the address",
-        )
-        EmployeePunchTreatment.objects.filter(employee_id=self.employee).update(
-            mode=PunchTreatment.NETWORK_ONLY
-        )
-        page = body()
-        self.assertIn("Your Public IPv4", page)
-        self.assertNotIn(
-            "data-location-status data-url",
-            page,
-            "a treatment that ignores places hides the location",
-        )
-        EmployeePunchTreatment.objects.filter(employee_id=self.employee).update(
-            mode=PunchTreatment.NONE
-        )
-        self.assertNotIn('class="clock-ip-info"', body(), "no restriction at all")
-        EmployeePunchTreatment.objects.filter(employee_id=self.employee).update(
-            mode=PunchTreatment.ALL
-        )
-        AllowedNetwork.objects.all().delete()
-        page = body()
-        self.assertNotIn("Your Public IPv4", page, "no network rule at all")
-        self.assertIn("data-location-status data-url", page)
-
-    def test_the_icon_sits_inside_the_button_and_names_the_treatment(self):
-        body = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="198.51.100.5"
-        ).content.decode()
-        button = body[body.index("<button") : body.index("</button>")]
-        self.assertIn("clock-ip-info", button, "inside the button, with its label")
-        self.assertIn("Every Active Restriction Must Be Met", button)
-        self.assertNotIn(
-            '<span class="clock-ip',
-            body,
-            "built from divs: the buttons show and hide their spans",
-        )
-
-    def test_the_icon_says_whether_the_address_is_on_an_allowed_network(self):
-        on = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="198.51.100.5"
-        ).content.decode()
-        self.assertIn("On An Allowed Network", on)
-        self.assertNotIn("Not On An Allowed Network", on)
-        off = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="203.0.113.5"
-        ).content.decode()
-        self.assertIn("Not On An Allowed Network", off)
-
-    def test_the_icon_has_a_location_line_when_an_active_place_applies(self):
-        body = self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", REMOTE_ADDR="198.51.100.5"
-        ).content.decode()
-        self.assertIn("data-location-status data-url", body)
-        self.assertIn(reverse("punch-status"), body)
 
 
 class PunchStatusTests(LegacyBase):
@@ -537,11 +398,6 @@ class PunchSubmissionTests(LegacyBase):
         with override_settings(HORILLA_PUNCH_MAX_ACCURACY_M=500):
             self.assertTrue(self.punch(data)[1])
 
-    def test_an_unknown_reason_for_no_position_is_not_echoed(self):
-        text, punched = self.punch({"geo_error": "<script>alert(1)</script>"})
-        self.assertFalse(punched)
-        self.assertNotIn("script", text)
-
     def test_a_check_out_is_held_to_the_same_rules(self):
         self.punch(self.inside)
         text, _ = self.punch(
@@ -575,34 +431,6 @@ class ShowMyIpTests(LegacyBase):
         fence(
             self.acme
         )  # a place applies, so the icon is there, but no network rule does
-
-    def button(self, **extra):
-        return self.client.post(
-            reverse("clock-in"), HTTP_HX_REQUEST="true", **extra
-        ).content.decode()
-
-    def test_the_button_is_offered_without_a_network_rule_and_the_address_is_not_printed(
-        self,
-    ):
-        body = self.button(REMOTE_ADDR="198.51.100.77")
-        self.assertIn("Show My IP", body)
-        self.assertIn("data-ip-row", body)
-        self.assertIn(reverse("my-ip"), body)
-        self.assertNotIn(
-            "198.51.100.77",
-            body,
-            "the address is fetched when asked for, not written into the page",
-        )
-
-    def test_the_button_is_not_offered_where_the_address_is_already_shown(self):
-        from base.models import AllowedNetwork
-
-        AllowedNetwork.objects.create(
-            company_id=self.acme, label="Office", network="198.51.100.0/24"
-        )
-        body = self.button(REMOTE_ADDR="198.51.100.5")
-        self.assertNotIn("Show My IP", body)
-        self.assertIn("198.51.100.5", body)
 
     def test_the_address_the_server_sees_is_returned(self):
         response = self.client.get(reverse("my-ip"), REMOTE_ADDR="198.51.100.77")

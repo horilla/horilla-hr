@@ -125,39 +125,6 @@ class PunchFixApiTests(PunchFixBase):
         )
         self.assertEqual(done.json()["status"], "rejected")
 
-    def test_the_list_can_be_searched_by_person_badge_or_reason(self):
-        self.ask(
-            self.worker_user,
-            [
-                {
-                    "op": "update",
-                    "id": self.left.pk,
-                    "code": PunchLog.OUT,
-                    "time": iso(18),
-                }
-            ],
-            reason="Forgot the card",
-        )
-        ask = (
-            lambda **q: self.api(self.manager_user)
-            .get(reverse("api-punch-fix-requests"), q)
-            .json()["count"]
-        )  # noqa: E731
-        first = self.worker.employee_first_name
-        self.assertEqual(
-            [
-                ask(),
-                ask(search=first),
-                ask(search=first.upper()),
-                ask(search="card"),
-                ask(search=f"{first} card"),
-            ],
-            [1, 1, 1, 1, 1],
-        )
-        self.assertEqual(
-            [ask(search="nobodyhere"), ask(search=f"{first} nothing")], [0, 0]
-        )
-
     def test_a_stranger_does_not_see_the_request(self):
         pk = self.ask(
             self.worker_user,

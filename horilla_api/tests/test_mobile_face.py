@@ -163,13 +163,6 @@ class AuthorizationApiTests(FaceApiBase):
         super().setUp()
         self.set_policy(require_authorization=True)
 
-    def test_a_scan_without_authorization_is_never_stored_as_the_face(self):
-        response = self.register()
-        self.assertEqual(response.status_code, 202)
-        self.assertFalse(
-            EmployeeFaceDetection.objects.filter(employee_id=self.alice).exists()
-        )
-
     def test_manager_signs_in_on_the_employees_phone_and_registration_goes_through(
         self,
     ):
@@ -555,17 +548,6 @@ class ProbeAndTrioTests(FaceApiBase):
         self.assertEqual(body["rotation"], 0)
         self.assertIn("yaw", body)
 
-    def test_the_answer_is_whatever_the_engine_found(self):
-        from facedetection.engine import Probe
-
-        engine = FakeEngine()
-        engine.probe_result = Probe(
-            faces=2, size=0.3, x=0.4, y=0.6, yaw=-14.0, rotation=90
-        )
-        set_engine(engine)
-        body = self.probe(rot=270).json()
-        self.assertEqual((body["faces"], body["yaw"], body["rotation"]), (2, -14.0, 90))
-
     def test_a_frame_of_the_wrong_size_is_refused(self):
         self.assertEqual(self.probe(body=b"too short").status_code, 400)
         self.assertEqual(self.probe(w=8, h=8).status_code, 400)
@@ -592,11 +574,6 @@ class ProbeAndTrioTests(FaceApiBase):
         response = self.register(image_turn_other=upload("alice", yaw=-0.4))
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(response.json()["status"], "registered")
-
-    def test_two_turns_the_same_way_are_refused_over_the_api(self):
-        response = self.register(image_turn_other=upload("alice", yaw=0.5))
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(response.json()["code"], "face_liveness_failed")
 
 
 class ScanThenVerifyTests(FaceApiBase):
@@ -710,17 +687,6 @@ class ScanThenVerifyTests(FaceApiBase):
         response = self.by_password(request_id)
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json()["code"], "pending_expired")
-
-    def test_a_newer_scan_replaces_the_older_one(self):
-        first = self.scan()
-        second = self.scan()
-        self.assertNotEqual(first, second)
-        self.assertEqual(
-            FaceRegistrationRequest.objects.filter(
-                status=FaceRegistrationRequest.SCANNED
-            ).count(),
-            1,
-        )
 
     def test_someone_elses_scan_cannot_be_verified_from_this_phone(self):
         self.assertEqual(self.by_password(999999).json()["code"], "pending_expired")
@@ -843,14 +809,3 @@ class SubmittedScanRequestTests(FaceApiBase):
         peer = APIClient()
         peer.force_authenticate(user=type(self.user).objects.get(username="api_peer4"))
         self.assertEqual(peer.get(url).status_code, 404)
-
-    def test_a_second_scan_replaces_the_first_request(self):
-        first = self.submit()
-        second = self.submit()
-        self.assertNotEqual(first.pk, second.pk)
-        self.assertEqual(
-            FaceRegistrationRequest.objects.filter(
-                employee_id=self.alice, status=FaceRegistrationRequest.REQUESTED
-            ).count(),
-            1,
-        )

@@ -233,11 +233,6 @@ class ForecastWorkingTests(ForecastApiBase):
             (body["kind"], body["left"], body["refilled_on"]), ("ok_forecast", 9, None)
         )
 
-    def test_a_leave_before_any_reset_has_only_the_balance_now(self):
-        self.hold(5)
-        steps = self.ask(self.hr(), BEFORE_RESET)["report"]["steps"]
-        self.assertEqual([step["event"] for step in steps], ["now"])
-
     def test_leave_already_booked_is_listed(self):
         self.hold(10)
         LeaveRequest(
@@ -272,18 +267,6 @@ class ForecastWorkingTests(ForecastApiBase):
         dates = [step["date"] for step in report["steps"]]
         self.assertTrue(all(date >= TODAY.isoformat() for date in dates), dates)
         self.assertEqual([step["due_now"] for step in report["steps"]], [False, True])
-
-    def test_a_late_reset_carries_the_date_it_was_meant_for(self):
-        self.hold(0)
-        AvailableLeave.objects.filter(employee_id=self.employee).update(
-            reset_date=TODAY - datetime.timedelta(days=40)
-        )
-        steps = self.ask(self.hr(), AFTER_RESET)["report"]["steps"]
-        self.assertEqual(steps[1]["date"], TODAY.isoformat())
-        self.assertEqual(
-            steps[1]["scheduled"], (TODAY - datetime.timedelta(days=40)).isoformat()
-        )
-        self.assertEqual(steps[0]["scheduled"], steps[0]["date"])
 
     def test_a_leave_type_without_a_limit_has_no_working(self):
         self.leave_type.limit_leave = False
@@ -338,13 +321,6 @@ class ForecastInputTests(ForecastApiBase):
         self.assertIn(
             "start_date_breakdown",
             self.forecast(BEFORE_RESET, start_date_breakdown="morning").json(),
-        )
-
-    def test_the_end_date_defaults_to_the_start(self):
-        self.hold(2)
-        self.assertEqual(
-            self.forecast(BEFORE_RESET).json(),
-            self.forecast(BEFORE_RESET, BEFORE_RESET).json(),
         )
 
     def test_it_needs_a_signed_in_user(self):

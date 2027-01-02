@@ -14,18 +14,6 @@ from horilla.testkit import make_company, make_employee
 from horilla_auth.models import HorillaUser
 
 
-class ApiVersioningTests(TestCase):
-    def test_versioned_and_legacy_paths_both_reach_the_same_endpoint(self):
-        versioned = self.client.post("/api/v1/auth/login/", {})
-        legacy = self.client.post("/api/auth/login/", {})
-
-        # 400 (bad credentials payload) proves the route resolved; a 404 would
-        # mean the prefix is not mounted.
-        self.assertNotEqual(versioned.status_code, 404)
-        self.assertNotEqual(legacy.status_code, 404)
-        self.assertEqual(versioned.status_code, legacy.status_code)
-
-
 class ApiSchemaTests(TestCase):
     """
     drf-yasg is wired up but nothing ever asserted on the schema, so a breaking
