@@ -32,6 +32,14 @@ date and open a fresh Unreleased above it.
 ### Security      — vulnerabilities fixed; link the advisory and credit the reporter
 -->
 
+## [2.7.1] — 2027-01-02
+
+Small release with four fixes: notifications for face registrations, amounts in the payslip editor, leave
+mails, and translated texts that contain quotes.
+
+**Upgrading from 2.7.0:** no migrations and no new settings. Coming from an earlier version, read "Before you
+upgrade" and "Breaking" of 2.7.0 below first.
+
 ### Fixed
 
 - **Managers and admins are now notified when a face registration waits for approval.** The notice was
@@ -42,6 +50,9 @@ date and open a fresh Unreleased above it.
   from that line (for example, a deduction that is 50% of an allowance) kept using the old figure.
 - **The leave mail sender closes its database connection when it is done.** Each leave mail is sent in
   the background over a connection of its own, which was left open.
+- **A translation that contains a quote no longer stops a page.** 44 texts in the shift and rotation wizards,
+  the roster, face registrations, the registration page and the first sign-up page were put into the page's
+  script as they are. None of the translations shipped today was affected; your own translations may be.
 
 ## [2.7.0] — 2027-01-02
 
