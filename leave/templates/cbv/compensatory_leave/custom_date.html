@@ -3,4 +3,9 @@
     {% for attendance in instance.attendance_id.all %}
         {{ attendance.attendance_date }}<br/>
     {% endfor %}
+    {% if instance.status == "approved" and instance.credit %}
+        <small>
+            {% blocktrans with day=instance.credit.expires_on %}Expires on {{ day }}{% endblocktrans %}
+        </small>
+    {% endif %}
 </div>
