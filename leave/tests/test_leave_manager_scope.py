@@ -22,6 +22,8 @@ from employee.models import EmployeeWorkInformation
 from horilla.testkit import make_company, make_employee, make_user
 from leave.models import (
     AvailableLeave,
+    CompensatoryLeaveRequest,
+    CompensatoryLeaverequestComment,
     LeaveRequest,
     LeaverequestComment,
     LeaverequestFile,
@@ -142,9 +144,10 @@ class LeaveManagerScopeTests(TestCase):
         )
 
     def test_other_manager_cannot_delete(self):
-        self.client_for(self.other_manager_user).get(
+        response = self.client_for(self.other_manager_user).post(
             reverse("request-delete", args=[self.leave.pk]), **HX
         )
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(LeaveRequest.objects.filter(pk=self.leave.pk).exists())
 
     def test_own_manager_can_delete(self):
@@ -185,15 +188,20 @@ class LeaveManagerScopeTests(TestCase):
         LeaverequestComment.objects.create(
             request_id=self.leave, employee_id=self.manager, comment="theirs"
         ).files.add(someone_elses)
-        self.client_for(self.owner_user).get(
+        own_file = LeaverequestFile.objects.create(file="leave/own.pdf")
+        own.files.add(own_file)
+        response = self.client_for(self.owner_user).post(
             reverse("delete-leave-comment-file"),
-            {
-                "ids": [someone_elses.pk],
+            # The page reads these from the address.
+            query_params={
+                "ids": [someone_elses.pk, own_file.pk],
                 "leave_id": self.leave.pk,
                 "comment_id": own.pk,
             },
         )
+        self.assertEqual(response.status_code, 200)
         self.assertTrue(LeaverequestFile.objects.filter(pk=someone_elses.pk).exists())
+        self.assertFalse(LeaverequestFile.objects.filter(pk=own_file.pk).exists())
 
     def test_compensatory_file_delete_needs_a_comment_you_may_delete(self):
         """It had no check at all: any logged-in user, any file id."""
@@ -201,8 +209,24 @@ class LeaveManagerScopeTests(TestCase):
             url = reverse("delete-compensatory-comment-file")
         except NoReverseMatch:
             self.skipTest("compensatory leave is switched off")
-        attachment = LeaverequestFile.objects.create(file="leave/medical.pdf")
-        self.client_for(self.other_manager_user).get(
-            url, {"ids": [attachment.pk], "leave_id": 1}
+        request = CompensatoryLeaveRequest.objects.create(
+            leave_type_id=LeaveType.objects.create(
+                name="Comp Off", is_compensatory_leave=True
+            ),
+            employee_id=self.owner,
+            requested_days=1,
+            description="worked a holiday",
         )
+        attachment = LeaverequestFile.objects.create(file="leave/medical.pdf")
+        CompensatoryLeaverequestComment.objects.create(
+            request_id=request, employee_id=self.owner, comment="mine"
+        ).files.add(attachment)
+        # The page reads the ids from the address.
+        query = {"ids": [attachment.pk], "leave_id": request.pk}
+        response = self.client_for(self.other_manager_user).post(
+            url, query_params=query
+        )
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(LeaverequestFile.objects.filter(pk=attachment.pk).exists())
+        self.client_for(self.owner_user).post(url, query_params=query)
+        self.assertFalse(LeaverequestFile.objects.filter(pk=attachment.pk).exists())

@@ -10,6 +10,7 @@ import datetime
 import json
 from unittest import mock
 
+from django.contrib.messages import get_messages
 from django.core import mail
 from django.http import HttpResponse
 from django.urls import reverse
@@ -25,8 +26,8 @@ from horilla.testkit.factories import (
     make_recruitment,
     make_stage,
 )
-from horilla.tests.security import test_pms_record_writes as pms_writes
 from horilla.tests.security.base import SecurityProofCase, grant_app_permissions
+from horilla.tests.security.test_records_and_api import PmsRecordWriteCase
 
 TODAY = datetime.date.today()
 
@@ -404,7 +405,7 @@ class LeaveTests(SecurityProofCase):
 # --------------------------------------------------------------------------
 
 
-class PmsRecordRules(pms_writes.PmsRecordWriteCase):
+class PmsRecordRules(PmsRecordWriteCase):
     def _foreign_feedback(self, status="Not Started"):
         """A review of an employee who reports to HR, managed by HR."""
         from employee.models import EmployeeWorkInformation
@@ -1278,14 +1279,27 @@ class OnboardingTests(RecruitmentBase):
         )
 
     def test_assign_task_for_a_missing_record_is_refused_not_passed_on(self):
-        from onboarding.models import CandidateTask
+        from onboarding.models import CandidateTask, OnboardingTask
 
         before = CandidateTask.objects.count()
-        response = self.client_as("manager_of_one").get(
-            reverse("assign-task-pipeline", args=[999999, self.c1.pk]), **self.HTMX
+        for args in ([999999, self.c1.pk], [self.t1.pk, 999999]):
+            with self.subTest(args=args):
+                response = self.client_as("manager_of_one").post(
+                    reverse("assign-task-pipeline", args=args), **self.HTMX
+                )
+                self.assertIn("HX-Redirect", response.headers)
+                self.assertIn(
+                    "Requested object does not exist",
+                    [str(m) for m in get_messages(response.wsgi_request)],
+                )
+                self.assertEqual(CandidateTask.objects.count(), before)
+        # The same manager, with records that do exist, gets through.
+        task = OnboardingTask.objects.create(task_title="WSC T3", stage_id=self.s1)
+        task.employee_id.add(self.manager)
+        self.client_as("manager_of_one").post(
+            reverse("assign-task-pipeline", args=[task.pk, self.c1.pk]), **self.HTMX
         )
-        self.assertNotEqual(response.status_code, 500)
-        self.assertEqual(CandidateTask.objects.count(), before)
+        self.assertEqual(CandidateTask.objects.count(), before + 1)
 
     def test_bulk_stage_form_needs_a_stage_of_the_named_recruitment(self):
         from django.test import RequestFactory

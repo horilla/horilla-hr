@@ -362,9 +362,10 @@ class LeaveFamilyProof(SecurityProofCase):
     def test_exploit_H9(self):
         """Manager of one approves their own compensatory leave and credits days."""
         comp, comp_type = self._comp_setup(self.manager, days=5)
-        self.client_as("manager_of_one").get(
+        response = self.client_as("manager_of_one").post(
             f"/leave/approve-compensatory-leave/{comp.pk}/", **self.HTMX
         )
+        self.assertNotEqual(response.status_code, 405)
         comp.refresh_from_db()
         self.assertEqual(comp.status, "requested")
         bal = AvailableLeave.objects.get(
@@ -375,11 +376,24 @@ class LeaveFamilyProof(SecurityProofCase):
     def test_exploit_H9_unscoped(self):
         """Manager of one approves a non-report colleague's compensatory leave."""
         comp, comp_type = self._comp_setup(self.colleague, days=3)
-        self.client_as("manager_of_one").get(
+        response = self.client_as("manager_of_one").post(
+            f"/leave/approve-compensatory-leave/{comp.pk}/", **self.HTMX
+        )
+        self.assertNotEqual(response.status_code, 405)
+        comp.refresh_from_db()
+        self.assertEqual(comp.status, "requested")
+
+    def test_the_manager_approves_compensatory_leave_of_a_report(self):
+        comp, comp_type = self._comp_setup(self.report, days=3)
+        self.client_as("manager_of_one").post(
             f"/leave/approve-compensatory-leave/{comp.pk}/", **self.HTMX
         )
         comp.refresh_from_db()
-        self.assertEqual(comp.status, "requested")
+        self.assertEqual(comp.status, "approved")
+        balance = AvailableLeave.objects.get(
+            employee_id=self.report, leave_type_id=comp_type
+        )
+        self.assertEqual(balance.available_days, 3)
 
     # -- H10 / LEAVE-03 -----------------------------------------------------
     def test_exploit_H10(self):
@@ -1156,9 +1170,10 @@ class TicketClaimTests(Base):
         )
 
     def test_an_employee_the_ticket_was_not_raised_on_cannot_claim_it(self):
-        self.as_user(self.attacker_user).get(
+        response = self.as_user(self.attacker_user).post(
             reverse("claim-ticket", kwargs={"id": self.ticket.pk})
         )
+        self.assertNotEqual(response.status_code, 405)
         self.assertFalse(self.ticket.assigned_to.filter(pk=self.attacker.pk).exists())
 
     def test_an_employee_in_the_department_it_was_raised_on_can(self):
@@ -1487,10 +1502,11 @@ class AttendanceCommentBatchActivity(SecurityProofCase):
     def test_comment_delete_denied_for_unrelated_employee(self):
         att = self._att(self.colleague)
         comment = self._comment(att, self.colleague)
-        self.client_as("employee").get(
+        response = self.client_as("employee").post(
             f"/attendance/attendance-request-delete-comment/{comment.pk}/",
             **self.HTMX,
         )
+        self.assertNotEqual(response.status_code, 405)
         self.assertTrue(AttendanceRequestComment.objects.filter(pk=comment.pk).exists())
 
     def test_comment_file_delete_scoped(self):

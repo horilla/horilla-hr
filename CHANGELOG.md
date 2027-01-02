@@ -37,6 +37,11 @@ date and open a fresh Unreleased above it.
 - **Managers and admins are now notified when a face registration waits for approval.** The notice was
   never sent; the request only showed on the Face Registrations page. It goes to the reporting manager and
   to the admins who can decide the request.
+- **A line removed from a payslip no longer counts in the lines worked out from it.** Removing an
+  allowance or deduction in the payslip editor took the line off the total, but an amount calculated
+  from that line (for example, a deduction that is 50% of an allowance) kept using the old figure.
+- **The leave mail sender closes its database connection when it is done.** Each leave mail is sent in
+  the background over a connection of its own, which was left open.
 
 ## [2.7.0] — 2027-01-02
 

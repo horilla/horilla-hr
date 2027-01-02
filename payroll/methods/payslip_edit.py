@@ -751,7 +751,12 @@ def recompute_dependents(payslip, amounts, removed=(), given=()):
             amount = float(amounts.get(key, line["amount"]) or 0)
 
             if key in removed:
+                # The figure stays on its own row so that it can be put back,
+                # but the lines that follow it read 0, as they do for a
+                # component that is not on the payslip.
                 result[key] = amount
+                if line["code"]:
+                    context[line["code"]] = 0.0
                 continue
 
             if key not in given and component is not None and line["depends_on"]:

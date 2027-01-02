@@ -11,7 +11,7 @@ from accessibility.models import DefaultAccessibility
 from base.models import EmployeeShiftSchedule, RotatingShift, RotatingShiftAssign
 from employee.models import EmployeeBankDetails
 from horilla.testkit.factories import make_shift
-from horilla.tests.security.test_h3_sibling_routes import TODAY
+from horilla.tests.security.test_accounts_and_profiles import TODAY
 from horilla.tests.security.test_release_b2_people_records import PeopleCase
 
 

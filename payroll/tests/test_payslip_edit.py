@@ -962,12 +962,19 @@ class RecomputeDependentsTests(DerivedLinesFixture):
 
     def test_a_removed_line_stops_feeding_the_ones_after_it(self):
         keys = self.keys()
+        # make the fund half of the House Rent Allowance
+        Deduction.objects.filter(title="Provident Fund").update(
+            based_on="component", percentage_of_code="HRA", rate=50
+        )
+        before = payslip_edit.recompute_dependents(self.payslip, {})
+        self.assertAlmostEqual(before[keys["Provident Fund"]], 6000.0, places=2)
         amounts = payslip_edit.recompute_dependents(
             self.payslip, {}, removed={keys["House Rent Allowance"]}
         )
+        self.assertAlmostEqual(amounts[keys["Provident Fund"]], 0.0, places=2)
         # HRA itself keeps its figure -- it is dropped from the totals by
         # preview_totals, not by being zeroed here.
-        self.assertGreater(amounts[keys["House Rent Allowance"]], 0)
+        self.assertAlmostEqual(amounts[keys["House Rent Allowance"]], 12000.0, places=2)
 
 
 class RecalculateEndpointTests(DerivedLinesFixture):
