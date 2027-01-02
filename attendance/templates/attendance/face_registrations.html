@@ -134,12 +134,12 @@
                                 <div class="px-4 pb-1 text-[11px] font-normal text-[#888]" id="frBulkCount">{% trans "Select" %} (0)</div>
                                 <ul class="text-sm font-normal">
                                     <li>
-                                        <button type="submit" form="frBulk" name="approve" value="1" class="fr-menu hover:text-primary-600" disabled onclick="return frBulkConfirm('{% trans 'Approve The Selected Registrations?' %}')">
+                                        <button type="submit" form="frBulk" name="approve" value="1" class="fr-menu hover:text-primary-600" disabled onclick="return frBulkConfirm('{% trans 'Approve The Selected Registrations?'|escapejs %}')">
                                             <ion-icon name="checkmark-outline"></ion-icon>{% trans "Approve" %}
                                         </button>
                                     </li>
                                     <li>
-                                        <button type="submit" form="frBulk" name="approve" value="0" class="fr-menu hover:text-primary-600" disabled onclick="return frBulkConfirm('{% trans 'Reject The Selected Registrations?' %}')">
+                                        <button type="submit" form="frBulk" name="approve" value="0" class="fr-menu hover:text-primary-600" disabled onclick="return frBulkConfirm('{% trans 'Reject The Selected Registrations?'|escapejs %}')">
                                             <ion-icon name="close-outline"></ion-icon>{% trans "Reject" %}
                                         </button>
                                     </li>
@@ -295,7 +295,7 @@
             var n = frChecked().length;
             var label = document.getElementById('frBulkCount');
             if (!label) return;
-            label.textContent = "{% trans 'Select' %} (" + n + ")";
+            label.textContent = "{% trans 'Select'|escapejs %} (" + n + ")";
             document.querySelectorAll('.fr-menu').forEach(function (b) { b.disabled = n === 0; });
         }
         function frSelectAll(box) {

@@ -49,7 +49,7 @@
             var input = btn.parentNode.querySelector("input");
             var show = input.type === "password";
             input.type = show ? "text" : "password";
-            btn.textContent = show ? "{% trans 'Hide' %}" : "{% trans 'Show' %}";
+            btn.textContent = show ? "{% trans 'Hide'|escapejs %}" : "{% trans 'Show'|escapejs %}";
             btn.setAttribute("aria-pressed", show ? "true" : "false");
         });
     });
@@ -57,7 +57,7 @@
     function note() {
         var field = cf.closest(".rg-field"), msg = field.querySelector(".rg-error.js");
         var bad = cf.value !== "" && pw.value !== cf.value;
-        if (bad && !msg) { msg = document.createElement("p"); msg.className = "rg-error js"; msg.textContent = "{% trans 'Passwords do not match.' %}"; field.appendChild(msg); }
+        if (bad && !msg) { msg = document.createElement("p"); msg.className = "rg-error js"; msg.textContent = "{% trans 'Passwords do not match.'|escapejs %}"; field.appendChild(msg); }
         if (!bad && msg) msg.remove();
         cf.setAttribute("aria-invalid", bad ? "true" : "false");
         return !bad;
