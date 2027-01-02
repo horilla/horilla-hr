@@ -101,7 +101,7 @@
                         align="center"
                     >
                         <strong
-                            >Hello {{ instance.get_full_name }},
+                            >Hello {{ instance.get_full_name }},<br>
                             {{subject}}!</strong
                         >
                     </td>
@@ -143,10 +143,7 @@
                             font-size: 12px;
                         "
                     >
-                        This mail was sent you because your email has been
-                        enrolled as an employee at {{instance.recruitment_id.company_id.company }}.<br />
-                        Don't want to receive mails like these anymore?
-                        <a href="#" style="color: #5c5c5c">{% trans "Unsubscribe here" %}</a>.
+                        {% blocktrans %}This is an automated notification from {{ white_label_company_name }}.{% endblocktrans %}
                     </td>
                 </tr>
                 <tr>
