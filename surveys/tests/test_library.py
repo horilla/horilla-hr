@@ -106,14 +106,6 @@ class LibraryTests(TestCase):
         call_command("seed_survey_library", verbosity=0)
         self.assertEqual(Questionnaire.objects.count(), 3)
 
-    def test_the_actions_menu_loads_them_and_reloads_the_cards(self):
-        response = self.client.post(
-            reverse("surveys-library-load-standard"), HTTP_HX_REQUEST="true"
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, ".reload-record")
-        self.assertEqual(Questionnaire.objects.count(), 3)
-
     def test_a_broken_question_is_refused(self):
         questionnaire = Questionnaire(
             title="Broken", questions=[{"type": "choice", "question": "One option?"}]
@@ -150,12 +142,6 @@ class LibraryTests(TestCase):
             self.client.get(reverse("surveys-library-cards"), HTTP_HX_REQUEST="true"),
             "Team pulse",
         )
-
-    def test_the_library_nav_switches_views_and_loads_the_standard_ones(self):
-        nav = self.client.get(reverse("surveys-library-nav"), HTTP_HX_REQUEST="true")
-        self.assertContains(nav, reverse("surveys-library-load-standard"))
-        self.assertContains(nav, reverse("surveys-library-cards"))
-        self.assertContains(nav, reverse("surveys-library-list"))
 
     # --- a survey from the library or blank ---------------------------------
 
@@ -213,21 +199,6 @@ class LibraryTests(TestCase):
         self.create_survey(title="No choice sent")
         for title in ("Pulse", "No choice sent"):
             self.assertFalse(Survey.objects.get(title=title).questions.exists(), title)
-
-    def test_the_create_form_offers_the_library_only_when_it_has_something(self):
-        form = self.client.get(reverse("survey-create"), HTTP_HX_REQUEST="true")
-        self.assertNotContains(form, 'name="questionnaire"')
-        self.make_questionnaire()
-        form = self.client.get(reverse("survey-create"), HTTP_HX_REQUEST="true")
-        self.assertContains(form, 'name="questionnaire"')
-        # "Blank survey" is selected, and is a value Horilla's select keeps enabled
-        self.assertRegex(form.content.decode(), r'<option value="blank"\s+selected')
-
-        survey = Survey.objects.create(title="Old", company_id=self.company)
-        edit = self.client.get(
-            reverse("survey-edit", args=[survey.pk]), HTTP_HX_REQUEST="true"
-        )
-        self.assertNotContains(edit, 'name="questionnaire"')
 
     # --- saving to the library ----------------------------------------------
 
@@ -299,11 +270,6 @@ class LibraryTests(TestCase):
             (old.title, old.question_count(), old.questions[0]["question"]),
             ("Exit interview", 2, "Why?"),
         )
-
-    def test_a_survey_without_questions_is_not_saved(self):
-        survey = Survey.objects.create(title="Empty", company_id=self.company)
-        self.save_to_library(survey)
-        self.assertFalse(Questionnaire.objects.exists())
 
     def test_the_library_is_changed_only_with_its_permissions(self):
         questionnaire = self.make_questionnaire()

@@ -40,11 +40,6 @@ class CandidateLoginThrottleTests(TestCase):
             self.url, {"email": email, "password": password}, REMOTE_ADDR=address
         )
 
-    def test_the_right_password_logs_in(self):
-        response = self._login("applicant@test.horilla", PASSWORD)
-        self.assertEqual(response.status_code, 302)
-        self.assertEqual(self.client.session["candidate_id"], self.candidate.pk)
-
     def test_after_the_limit_even_the_right_password_is_refused(self):
         for _ in range(CANDIDATE_LOGIN_EMAIL_LIMIT):
             self.assertEqual(

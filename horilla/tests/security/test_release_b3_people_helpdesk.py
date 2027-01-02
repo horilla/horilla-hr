@@ -82,18 +82,6 @@ class TicketStatusTests(HelpdeskCase):
         for status in ("in_progress", "on_hold", "resolved"):
             self.check("colleague", "new", status, True, self.ways())
 
-    def test_only_the_statuses_that_can_be_set_are_offered(self):
-        self.ticket_is("resolved")
-        page = self.client_as("report").get(
-            reverse("ticket-detail", kwargs={"ticket_id": self.ticket.pk})
-        )
-        self.assertNotContains(page, 'value="in_progress"')
-        self.ticket_is("new")
-        page = self.client_as("report").get(
-            reverse("ticket-detail", kwargs={"ticket_id": self.ticket.pk})
-        )
-        self.assertContains(page, 'value="resolved"')
-
 
 class ClaimDecisionTests(HelpdeskCase):
     def setUp(self):

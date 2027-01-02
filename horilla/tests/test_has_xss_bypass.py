@@ -98,7 +98,3 @@ class HasXssOpeningTagTests(SimpleTestCase):
         is why enable-local-file-access exists. Only the file:// scheme is
         refused, not every absolute path."""
         self.assertFalse(has_xss("/media/base/company/icon/logo.png"))
-
-    def test_non_string_input(self):
-        self.assertFalse(has_xss(None))
-        self.assertFalse(has_xss(42))

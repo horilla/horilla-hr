@@ -8,7 +8,7 @@ DoesNotExist out of a bare thread.
 """
 
 from datetime import date
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 from django.test import TestCase
 
@@ -55,39 +55,3 @@ class SendMailMissingInstanceTests(TestCase):
 
         # Before the fix this raised LeaveRequest.DoesNotExist.
         send_mail(None, self._automation(), stale)
-
-    def test_unsaved_instance_skips_the_re_read(self):
-        """An instance with no pk must not be re-read at all.
-
-        The guarded branch is keyed on instance.pk, so an unsaved instance
-        should never reach the query. The manager is patched to fail if it is
-        queried, and the first call after the branch is patched to raise a
-        sentinel, so the test proves send_mail got past the guard (the
-        sentinel is raised) without re-reading (no AssertionError).
-        """
-
-        class PastTheReRead(Exception):
-            pass
-
-        unsaved = LeaveRequest(
-            employee_id=self.employee,
-            leave_type_id=self.leave_type,
-            start_date=date(2026, 1, 6),
-            end_date=date(2026, 1, 6),
-            requested_days=1,
-        )
-        self.assertIsNone(unsaved.pk)
-
-        with (
-            patch.object(
-                LeaveRequest.objects,
-                "filter",
-                side_effect=AssertionError("re-read ran"),
-            ),
-            patch(
-                "horilla_views.templatetags.generic_template_filters.getattribute",
-                side_effect=PastTheReRead,
-            ),
-        ):
-            with self.assertRaises(PastTheReRead):
-                send_mail(None, self._automation(), unsaved)

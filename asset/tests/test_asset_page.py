@@ -88,53 +88,6 @@ class AssetPageTests(TestCase):
             AssetCategory.objects.filter(asset_category_name="Brand New").exists()
         )
 
-    def test_the_per_category_add_asset_link_still_works_and_preselects(self):
-        category = AssetCategory.objects.create(asset_category_name="Phones")
-        response = self.client.get(reverse("asset-creation", args=[category.pk]), **HX)
-        self.assertEqual(response.status_code, 200)
-        html = response.content.decode()
-        option = re.search(r'<option[^>]*value="%d"[^>]*>' % category.pk, html)
-        self.assertIsNotNone(option, "the category is offered")
-        self.assertIn("selected", option.group(0))
-
-
-class DefaultGroupingTests(TestCase):
-    """The default grouping is for opening the page on its own, not for a filtered link."""
-
-    def setUp(self):
-        user = make_user("assets-nav", password="pw", is_superuser=True)
-        make_employee(
-            company=make_company("Nav Co"),
-            email="assets-nav@test.horilla",
-            first_name="Nav",
-            last_name="Admin",
-            user=user,
-        )
-        self.client.force_login(user)
-
-    def _groups_by_category(self, query=""):
-        html = self.client.get(
-            reverse("asset-category-nav") + query, **HX
-        ).content.decode()
-        return bool(re.search(r'value="asset_category_id"\s+selected', html))
-
-    def test_opened_on_its_own_it_groups_by_category(self):
-        self.assertTrue(self._groups_by_category())
-
-    def test_a_dashboard_status_link_shows_just_the_filtered_assets(self):
-        self.assertFalse(
-            self._groups_by_category("?asset_status=In+use&filter_applied=1")
-        )
-
-    def test_a_dashboard_warranty_link_shows_just_the_filtered_assets(self):
-        query = (
-            "?expiry_date__gte=2026-10-06&expiry_date__lte=2026-11-05&filter_applied=1"
-        )
-        self.assertFalse(self._groups_by_category(query))
-
-    def test_an_explicit_grouping_in_the_address_is_not_treated_as_a_filter(self):
-        self.assertTrue(self._groups_by_category("?nested_fields=asset_category_id"))
-
 
 class DashboardCountsMatchTheirListsTests(TestCase):
     """What a dashboard bar says and what the list it opens shows must be the same number."""

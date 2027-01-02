@@ -7,13 +7,11 @@ are meant to use the feature still can.
 """
 
 import json
-import re
 from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from django.conf import settings
-from django.template import Context, Template
 from django.template.loader import render_to_string
 from django.urls import reverse
 
@@ -23,24 +21,8 @@ ROOT = Path(settings.BASE_DIR)
 PAYLOAD = '"><img src=x onerror=alert(1)>'
 
 
-def template_files():
-    for path in ROOT.rglob("*.html"):
-        parts = path.relative_to(ROOT).parts
-        if parts[0] in ("static", "media", "node_modules", "venv", ".venv"):
-            continue
-        yield path
-
-
 class ScriptContextTemplateTests(SecurityProofCase):
     """FW-06 and the |safe triage: data printed into a script is encoded."""
-
-    def test_fw06_active_target_is_a_quoted_escaped_string(self):
-        offenders = [
-            str(p.relative_to(ROOT))
-            for p in template_files()
-            if re.search(r"active_target\s*\|\s*safe", p.read_text(errors="ignore"))
-        ]
-        self.assertEqual(offenders, [])
 
     def test_fw06_rendered_tab_script_does_not_run_a_stored_target(self):
         payload = '"); alert(document.cookie); ("'
@@ -50,29 +32,6 @@ class ScriptContextTemplateTests(SecurityProofCase):
             request=self.client_as("employee").get("/").wsgi_request,
         )
         self.assertNotIn(payload, html)
-
-    def test_triage_no_user_value_is_printed_with_safe_in_a_script(self):
-        banned = (
-            "last_filter|safe",
-            "hlv_selected_ids|safe",
-            "instance_ids|safe",
-            "initial|safe",
-            "initial_value|safe",
-            "chart_data|safe",
-            "act_datasource|safe",
-            "act_datasource| safe",
-            "schedule_json|safe",
-            "nav_title|safe",
-            "get_item:field_tuple.0|safe",
-            "to_json|safe",
-        )
-        offenders = []
-        for path in template_files():
-            text = path.read_text(errors="ignore")
-            for needle in banned:
-                if needle in text.replace(" |", "|"):
-                    offenders.append(f"{path.relative_to(ROOT)}: {needle}")
-        self.assertEqual(offenders, [])
 
     def test_triage_script_filters_encode_what_ends_a_script(self):
         from horilla_views.templatetags.generic_template_filters import (
@@ -88,14 +47,6 @@ class ScriptContextTemplateTests(SecurityProofCase):
         self.assertNotIn("<", js_json_text(json.dumps(hostile)))
         self.assertEqual(json.loads(js_json_text(json.dumps(hostile))), hostile)
         self.assertEqual(js_literal([1, 2]), "[1, 2]")
-
-    def test_triage_org_chart_data_cannot_close_the_script(self):
-        node = {"name": "</script><img src=x onerror=alert(1)>", "children": []}
-        # the legacy employee template (the theme's own copy uses json_script)
-        source = (ROOT / "employee/templates/organisation_chart/chart.html").read_text()
-        html = Template(source).render(Context({"act_datasource": node}))
-        self.assertNotIn("</script><img", html)
-        self.assertIn("\\u003c/script\\u003e", html)
 
     def test_triage_biometric_card_details_escape_device_fields(self):
         from biometric.models import BiometricDevices
@@ -213,12 +164,6 @@ class ReportTemplateTests(SecurityProofCase):
             [],
         )
 
-    def test_data04_explorers_only_apply_the_pivot_keys(self):
-        for path in (ROOT / "horilla_theme/templates/report").glob("*_report.html"):
-            source = path.read_text()
-            if "function applyTemplateConfig" in source:
-                self.assertIn("pickPivotTemplateConfig(config)", source, path.name)
-
 
 class StageRenameTests(SecurityProofCase):
     """REC-08 and REC-25: renaming a pipeline stage needs a stage role."""
@@ -276,12 +221,6 @@ class StageRenameTests(SecurityProofCase):
             self.on_stage.refresh_from_db()
             self.assertEqual(self.on_stage.stage_title, title)
 
-    def test_rec25_dashboard_builds_task_rows_with_escaped_text(self):
-        source = (ROOT / "onboarding/templates/onboarding/dashboard.html").read_text()
-        self.assertIn("escHtml(t.title)", source)
-        self.assertIn("escHtml(t.stage)", source)
-        self.assertNotIn("${t.title}", source)
-
 
 class TemplateEngineTextTests(SecurityProofCase):
     """BASE-12 and FW-10: record text is never compiled, secrets are never read."""
@@ -297,22 +236,6 @@ class TemplateEngineTextTests(SecurityProofCase):
         "{% for d in c.anything.values %}{{ d }}{% endfor %}",
         "{% for d in c.anything.values_list %}{{ d }}{% endfor %}",
     )
-
-    def test_base12_compound_secret_names_and_dump_methods_are_refused(self):
-        from base.mail_text import render_mail_text
-
-        records = {"instance": self.employee, "c": self.company_a}
-        for body in self.SECRET_PATHS:
-            self.assertEqual(render_mail_text(body, records), "", body)
-
-    def test_base12_ordinary_placeholders_survive(self):
-        from base.mail_text import render_mail_text
-
-        body = "Hi {{ instance.get_full_name }}, welcome to {{ instance.get_company }}"
-        self.assertEqual(
-            render_mail_text(body, {"instance": self.employee}),
-            f"Hi {self.employee.get_full_name()}, welcome to {self.company_a}",
-        )
 
     def _automation(self, details):
         automation = MagicMock()

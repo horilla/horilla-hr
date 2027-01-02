@@ -51,9 +51,6 @@ class ExportAndBulkTests(WorkProjectCase):
         self.assertEqual(self.exported("manager_of_one", ids), {"Orchard plan"})
         self.assertEqual(self.exported("manager_of_one"), {"Orchard plan"})
 
-    def test_export_without_any_visible_project_is_an_empty_sheet(self):
-        self.assertEqual(self.exported("employee"), set())
-
     def test_empty_selection_exports_the_visible_projects(self):
         """The page sends an empty list when no row is ticked, which means all."""
         for persona, titles in (

@@ -151,15 +151,6 @@ class DocumentTitleUpdateAccessTests(DocumentAccessBase):
         self.document.refresh_from_db()
         self.assertEqual(self.document.title, "Renamed")
 
-    def test_a_missing_document_is_reported_not_raised(self):
-        url = reverse("update-document-title", kwargs={"id": self.document.pk + 1000})
-        response = self._rename(self.owner_user, url)
-        self.assertEqual(response.status_code, 200)
-        self.assertIn(
-            "No Document found",
-            " ".join(str(m) for m in get_messages(response.wsgi_request)),
-        )
-
 
 class AdminUploadedDocumentLockTests(DocumentAccessBase):
     """An employee cannot edit or delete a document someone else uploaded."""

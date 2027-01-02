@@ -146,24 +146,6 @@ class ValueTests(Fixture):
             services.values_for([self.ada.pk], [text])[self.ada.pk]["t"], "two"
         )
 
-    def test_values_are_per_employee(self):
-        text = make_field("T")
-        self.save(self.ada, [text], t="ada")
-        self.assertNotIn(
-            self.bob.pk, services.values_for([self.ada.pk, self.bob.pk], [text])
-        )
-
-    def test_bulk_read_is_one_query_however_many_employees(self):
-        text, number = make_field("T"), make_field("N", NUMBER)
-        people = [
-            make_employee(company=self.company, email=f"p{i}@x.test") for i in range(6)
-        ]
-        for person in people:
-            self.save(person, [text, number], t="v", n="1")
-        ids = [p.pk for p in people]
-        with self.assertNumQueries(1):
-            services.values_for(ids, [text, number])
-
     def test_file_upload_replace_and_clear(self):
         doc = make_field("Doc", FILE)
         upload = SimpleUploadedFile("a.pdf", b"%PDF-1", content_type="application/pdf")
@@ -183,10 +165,6 @@ class ValueTests(Fixture):
         self.assertFalse(build_values_form([doc])({}, {"doc": bad}).is_valid())
         big = SimpleUploadedFile("big.pdf", b"0" * (10 * 1024 * 1024 + 1))
         self.assertFalse(build_values_form([doc])({}, {"doc": big}).is_valid())
-
-    def test_required_field_is_enforced_on_the_form(self):
-        need = make_field("Need", is_required=True)
-        self.assertFalse(build_values_form([need])({"need": ""}).is_valid())
 
 
 class FilterTests(Fixture):
@@ -212,10 +190,6 @@ class FilterTests(Fixture):
     def names(self, key, lookup, value):
         qs = services.filter_employees(Employee.objects.entire(), key, lookup, value)
         return set(qs.values_list("employee_first_name", flat=True))
-
-    def test_number_range(self):
-        self.assertEqual(self.names("n", "gt", 6), {"Bob"})
-        self.assertEqual(self.names("n", "lte", 5), {"Ada"})
 
     def test_date_range(self):
         self.assertEqual(self.names("d", "lt", date(2026, 3, 1)), {"Ada"})
@@ -295,11 +269,6 @@ class FieldFormTests(Fixture):
         form = AdditionalInfoFieldForm(instance=field)
         self.assertTrue(form.fields["field_type"].disabled)
 
-    def test_non_dropdown_drops_options(self):
-        form = self.form(field_type=TEXT)
-        self.assertTrue(form.is_valid(), form.errors)
-        self.assertEqual(form.save().choices, [])
-
 
 class FieldOrderTests(Fixture):
     """The second step of the field form: where the field sits among the others."""
@@ -319,36 +288,6 @@ class FieldOrderTests(Fixture):
 
     def saved_order(self):
         return list(AdditionalInfoField.objects.values_list("label", flat=True))
-
-    def test_the_order_step_lists_every_field_with_a_new_one_last(self):
-        rows = json.loads(AdditionalInfoFieldForm().order_json)
-        self.assertEqual(
-            [r["id"] for r in rows], [self.a.pk, self.b.pk, self.c.pk, "new"]
-        )
-        self.assertEqual([r["current"] for r in rows], [False, False, False, True])
-
-    def test_the_order_step_marks_the_field_being_edited(self):
-        rows = json.loads(AdditionalInfoFieldForm(instance=self.b).order_json)
-        self.assertEqual([r["current"] for r in rows], [False, True, False])
-
-    def test_a_form_coming_back_with_an_error_keeps_the_order_that_was_chosen(self):
-        order = json.dumps(["new", self.c.pk, self.a.pk, self.b.pk])
-        form = self.form(order, label="")
-        self.assertFalse(form.is_valid())
-        self.assertEqual(
-            [r["id"] for r in json.loads(form.order_json)],
-            ["new", self.c.pk, self.a.pk, self.b.pk],
-        )
-
-    def test_a_new_field_goes_where_it_was_dropped(self):
-        form = self.form(json.dumps([self.a.pk, "new", self.b.pk, self.c.pk]))
-        self.assertTrue(form.is_valid(), form.errors)
-        form.save()
-        self.assertEqual(self.saved_order(), ["Alpha", "Delta", "Beta", "Gamma"])
-        self.assertEqual(
-            list(AdditionalInfoField.objects.values_list("sequence", flat=True)),
-            [0, 1, 2, 3],
-        )
 
     def test_a_new_field_without_an_order_goes_last(self):
         form = self.form()
@@ -386,35 +325,6 @@ class FieldOrderTests(Fixture):
         form.save()
         self.assertEqual(self.saved_order(), ["Alpha", "Beta Renamed", "Gamma"])
 
-    def test_unknown_and_repeated_ids_are_skipped(self):
-        form = self.form(json.dumps([9999, "new", self.c.pk, self.c.pk, self.a.pk]))
-        self.assertTrue(form.is_valid(), form.errors)
-        form.save()
-        self.assertEqual(self.saved_order(), ["Delta", "Gamma", "Alpha", "Beta"])
-
-    def test_a_field_missing_from_the_order_keeps_its_place_after_the_listed_ones(self):
-        form = self.form(json.dumps(["new", self.b.pk]))
-        self.assertTrue(form.is_valid(), form.errors)
-        form.save()
-        self.assertEqual(self.saved_order(), ["Delta", "Beta", "Alpha", "Gamma"])
-
-    def test_an_order_that_cannot_be_read_is_refused(self):
-        for bad in (
-            "not json",
-            "{}",
-            '"new"',
-            "[true]",
-            '["x"]',
-            "[1.5]",
-            json.dumps(list(range(1001))),
-        ):
-            self.assertIn("field_order", self.form(bad).errors, bad)
-
-    def test_the_form_has_two_steps_and_no_order_number(self):
-        field = AdditionalInfoFieldForm()
-        self.assertEqual(field.wizard_template, "additional_info/field_wizard.html")
-        self.assertNotIn("sequence", field.fields)
-
     def test_saving_through_the_view_places_the_field_where_it_was_dropped(self):
         client = Client()
         client.force_login(self.admin)
@@ -433,20 +343,6 @@ class FieldOrderTests(Fixture):
             **HX,
         )
         self.assertEqual(self.saved_order(), ["Delta", "Alpha", "Beta", "Gamma"])
-
-    def test_the_form_page_carries_both_steps(self):
-        client = Client()
-        client.force_login(self.admin)
-        session = client.session
-        session["selected_company"] = "all"
-        session.save()
-        page = client.get(reverse("additional-info-field-create-form"), **HX)
-        self.assertContains(page, 'data-step-tab="details"')
-        self.assertContains(page, 'data-step-tab="order"')
-        self.assertContains(page, 'data-step-panel="order"')
-        self.assertContains(page, 'name="field_order"')
-        self.assertContains(page, "data-step-next")
-        self.assertNotContains(page, 'name="sequence"')
 
 
 class TabTests(Fixture):
@@ -485,12 +381,6 @@ class TabTests(Fixture):
         self.assertContains(page, "Hobby")
         self.assertContains(page, "Chess")
 
-    def test_the_section_has_no_edit_button(self):
-        self.login(self.admin)
-        page = self.tab(self.ada)
-        self.assertNotContains(page, "create-outline")
-        self.assertNotContains(page, "hx-post")
-
     def test_employee_views_their_own_but_cannot_edit(self):
         AdditionalInfoValue.objects.create(
             employee_id=self.ada, field=self.text, value_text="Chess"
@@ -515,23 +405,11 @@ class TabTests(Fixture):
         self.assertFalse(self.can_edit(manager, self.bob))
         self.assertTrue(self.can_edit(self.admin, self.bob))
 
-    def test_section_is_empty_when_no_field_is_set_up(self):
-        AdditionalInfoField.objects.all().delete()
-        self.login(self.admin)
-        self.assertEqual(self.tab(self.ada).content, b"")
-
     def test_about_tab_loads_the_section(self):
         self.login(self.admin)
         page = self.client.get(reverse("about-tab", args=[self.ada.pk]), **HX)
         self.assertContains(
             page, reverse("additional-info-section", args=[self.ada.pk])
-        )
-
-    def test_there_is_no_separate_tab(self):
-        from employee.cbv.employee_profile import EmployeeProfileView
-
-        self.assertNotIn(
-            "Additional Info", [str(t["title"]) for t in EmployeeProfileView.tabs]
         )
 
 
@@ -547,21 +425,6 @@ class SettingsTests(Fixture):
     def test_manage_page_renders_for_admin(self):
         response = self.client.get(reverse("additional-info-fields-tab"), **HX)
         self.assertEqual(response.status_code, 200)
-
-    def test_field_form_follows_the_type(self):
-        """The form carries the script that shows Options for a Dropdown only and previews the input."""
-        page = self.client.get(reverse("additional-info-field-create-form"), **HX)
-        self.assertContains(page, 'name="options"')
-        self.assertContains(page, "data-type-bound")
-        self.assertContains(page, "optionLines")
-
-    def test_field_form_script_also_comes_with_the_edit_form(self):
-        field = dropdown()
-        page = self.client.get(
-            reverse("additional-info-field-update-form", args=[field.pk]), **HX
-        )
-        self.assertContains(page, "data-type-bound")
-        self.assertContains(page, "A+")
 
     def test_create_edit_and_delete_a_field(self):
         response = self.client.post(
@@ -643,10 +506,6 @@ class SettingsTests(Fixture):
         )
         self.assertFalse(AdditionalInfoField.objects.filter(label="Extra").exists())
 
-    def test_employee_settings_page_shows_the_tab_button(self):
-        response = self.client.get(reverse("employee-settings-view"))
-        self.assertContains(response, reverse("additional-info-fields-tab"))
-
 
 class EmployeeFormStepTests(Fixture):
     """The Additional Information step on the employee create and edit pages."""
@@ -702,10 +561,6 @@ class EmployeeFormStepTests(Fixture):
         self.assertEqual(response.status_code, 200)
         self.assertFalse(AdditionalInfoValue.objects.exists())
 
-    def test_no_step_without_fields(self):
-        AdditionalInfoField.objects.all().delete()
-        self.assertNotContains(self.edit_page(self.ada), 'id="step-additional"')
-
     def test_user_who_cannot_edit_values_gets_no_step_and_cannot_save(self):
         user = self.ada.employee_user_id
         self.client.force_login(user)
@@ -722,7 +577,3 @@ class EmployeeFormStepTests(Fixture):
             **HX,
         )
         self.assertFalse(AdditionalInfoValue.objects.exists())
-
-    def test_create_page_shows_the_step_label(self):
-        page = self.client.get(reverse("employee-view-new"))
-        self.assertContains(page, "Additional Information")

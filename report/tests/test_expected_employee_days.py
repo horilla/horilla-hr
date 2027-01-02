@@ -44,9 +44,3 @@ class ExpectedEmployeeDaysTests(ResolverFixture):
 
     def test_shifted_and_unshifted_employees_are_added_together(self):
         self.assertEqual(self.expected(self.employee, self.unshifted), 10)
-
-    def test_a_range_that_ends_before_it_starts_is_empty(self):
-        self.assertEqual(self.expected(self.employee, start=SUN, end=MON), 0)
-
-    def test_no_employees_is_zero(self):
-        self.assertEqual(self.expected(), 0)

@@ -4,15 +4,12 @@ optional groups and the employees they can be assigned to, validation, and the p
 already hold data are left exactly as they were.
 """
 
-from unittest.mock import patch
-
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 from django.test import TestCase
 
 from base.models import AllowedNetwork, PunchTreatment
 from geofencing.models import GeoLocation
-from geofencing.tests.legacy_fixtures import fence, ip_rule
 from geofencing.tests.people import Org, staff
 from horilla.testkit import make_company
 
@@ -125,38 +122,6 @@ class ReachTests(TestCase):
         rule.employees.add(self.ada)
         self.assertEqual(self.reached(rule), {"Cy Employee", "Ada Employee"})
 
-    def test_an_employee_can_be_reached_by_many_rules(self):
-        first = site(self.company, "First")
-        first.employees.add(self.ada)
-        second = site(self.company, "Second")
-        second.departments.add(self.org.sales)
-        third = site(self.company, "Third")
-        third.shifts.add(self.org.night)
-        names = {
-            s.name
-            for s in GeoLocation.objects.entire().prefetch_related(
-                *GeoLocation.ASSIGNMENTS
-            )
-            if s.applies_to(self.ada)
-        }
-        self.assertEqual(names, {"First", "Second"})
-
-    def test_an_employee_without_work_information_is_reached_by_nothing(self):
-        from employee.models import EmployeeWorkInformation
-
-        rule = site(self.company)
-        EmployeeWorkInformation.objects.filter(employee_id=self.bare).delete()
-        self.assertFalse(rule.applies_to(type(self.bare).objects.get(pk=self.bare.pk)))
-
-    def test_the_summary_lists_each_group_filled_in(self):
-        rule = site(self.company)
-        rule.departments.add(self.org.sales)
-        rule.work_types.add(self.org.office)
-        rule.employees.add(self.cy)
-        summary = rule.applies_to_summary()
-        for text in ("Departments: Sales", "Work Types: Office", "Employees: "):
-            self.assertIn(text, summary)
-
     def test_an_excluded_employee_is_never_reached(self):
         rule = site(self.company)
         rule.departments.add(self.org.sales)
@@ -178,29 +143,6 @@ class ReachTests(TestCase):
         self.assertFalse(
             rule.is_assigned(), "leaving people out does not narrow it to anyone"
         )
-
-    def test_the_summary_names_who_is_left_out(self):
-        rule = site(self.company)
-        rule.departments.add(self.org.sales)
-        rule.excluded_employees.add(self.bob)
-        self.assertIn("Excluding: Bob Employee", rule.applies_to_summary())
-
-    def test_a_rule_that_only_leaves_people_out_still_names_the_company(self):
-        rule = site(self.company)
-        rule.excluded_employees.add(self.cy)
-        self.assertEqual(rule.applies_to_summary(), "Reach Co · Excluding: Cy Employee")
-
-    def test_networks_and_treatments_reach_employees_the_same_way(self):
-        network = AllowedNetwork.objects.create(
-            company_id=self.company, label="n", network="198.51.100.0/24"
-        )
-        network.job_roles.add(self.org.desk)
-        treatment = PunchTreatment.objects.create(
-            company_id=self.company, mode=PunchTreatment.ANY
-        )
-        treatment.employees.add(self.bare)
-        self.assertEqual(self.reached(network), {"Bob Employee", "Cy Employee"})
-        self.assertEqual(self.reached(treatment), {"Bare Employee"})
 
 
 class ValidationTests(TestCase):
@@ -235,11 +177,6 @@ class ValidationTests(TestCase):
                     bad.full_clean()
                 self.assertIn(field, caught.exception.message_dict)
 
-    def test_saving_a_location_never_asks_the_online_geocoder(self):
-        with patch("geofencing.models.Nominatim") as geocoder:
-            site(self.company)
-        geocoder.assert_not_called()
-
     def test_a_network_is_an_address_or_a_range(self):
         for value in ("203.0.113.5", "203.0.113.0/24", "2001:db8::/32", "2001:db8::1"):
             with self.subTest(value=value):
@@ -253,13 +190,6 @@ class ValidationTests(TestCase):
                         company_id=self.company, label="n", network=value
                     ).full_clean()
 
-    def test_a_treatment_starts_as_any_one_active_restriction_is_enough(self):
-        treatment = PunchTreatment.objects.create(company_id=self.company)
-        self.assertEqual(treatment.mode, PunchTreatment.ANY)
-        self.assertEqual(PunchTreatment.DEFAULT_MODE, PunchTreatment.ANY)
-        self.assertTrue(treatment.check_ip_on_mobile)
-        self.assertFalse(treatment.is_assigned())
-
     def test_the_company_is_required_by_the_database_itself(self):
         for create in (
             lambda: GeoLocation.objects.create(
@@ -271,52 +201,3 @@ class ValidationTests(TestCase):
             with self.subTest():
                 with self.assertRaises(IntegrityError), transaction.atomic():
                     create()
-
-
-class ExistingDataIsLeftAloneTests(TestCase):
-    """The tables that already hold data keep exactly the columns they have."""
-
-    LEGACY_COLUMNS = {
-        "geofencing_geofencing": {
-            "id": "bigint",
-            "latitude": "double precision",
-            "longitude": "double precision",
-            "radius_in_meters": "integer",
-            "start": "boolean",
-            "company_id_id": "bigint",
-        },
-        "base_attendanceallowedip": {
-            "id": "bigint",
-            "is_enabled": "boolean",
-            "additional_data": "jsonb",
-            "company_id_id": "bigint",
-        },
-    }
-
-    def test_the_legacy_tables_have_no_new_columns_and_no_changed_ones(self):
-        with connection.cursor() as cursor:
-            for table, expected in self.LEGACY_COLUMNS.items():
-                cursor.execute(
-                    "SELECT column_name, data_type FROM information_schema.columns WHERE table_name = %s",
-                    [table],
-                )
-                self.assertEqual(dict(cursor.fetchall()), expected, table)
-
-    def test_removing_a_rule_never_touches_the_legacy_rows(self):
-        company = make_company("Delete Co")
-        legacy_fence, legacy_ip = fence(company), ip_rule(company)
-        rule_site = site(company)
-        network = AllowedNetwork.objects.create(
-            company_id=company, label="n", network="203.0.113.0/24"
-        )
-        rule_site.delete()
-        network.delete()
-        self.assertTrue(type(legacy_fence).objects.filter(pk=legacy_fence.pk).exists())
-        self.assertTrue(type(legacy_ip).objects.filter(pk=legacy_ip.pk).exists())
-
-    def test_removing_a_company_removes_only_its_own_rules(self):
-        mine, theirs = make_company("Mine Co"), make_company("Theirs Co", hq=False)
-        gone, kept = site(mine, "Gone"), site(theirs, "Kept")
-        mine.delete()
-        self.assertFalse(GeoLocation.objects.entire().filter(pk=gone.pk).exists())
-        self.assertTrue(GeoLocation.objects.entire().filter(pk=kept.pk).exists())

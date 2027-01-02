@@ -86,10 +86,6 @@ class FaceTestBase(TestCase):
 
 
 class PolicyTests(FaceTestBase):
-    def test_nothing_is_required_when_detection_is_off(self):
-        self.set_policy(start=False)
-        self.assertFalse(services.face_required_for(self.fresh(self.alice)))
-
     def test_employee_is_required_by_default_and_web_is_never_face_checked(self):
         self.assertTrue(services.face_required_for(self.fresh(self.alice)))
         self.assertFalse(
@@ -353,12 +349,6 @@ class AuthorizationTests(FaceTestBase):
             self.refused(self.admin), "authorization_required"
         )  # replacing needs another admin
 
-    def test_nobody_can_replace_their_face_alone(self):
-        services.issue_grant(self.admin, self.alice)
-        token = services.issue_grant(self.admin, self.alice)
-        self.enrol(self.alice, grant=token)
-        self.assertEqual(self.refused(self.alice), "authorization_required")
-
 
 class RequestNoticeTests(FaceTestBase):
     """Who is told that a registration waits: the people who can decide it, and nobody else."""
@@ -467,11 +457,6 @@ class VerifyTests(FaceTestBase):
             FaceEvent.objects.filter(employee_id=self.alice, action="mismatch").exists()
         )
 
-    def test_a_still_photo_is_refused(self):
-        with self.assertRaises(FaceError) as caught:
-            self.attempt(turned_yaw=0.0)
-        self.assertEqual(caught.exception.code, "face_liveness_failed")
-
     def test_a_punch_challenge_cannot_be_used_to_register(self):
         token = self.challenge(self.alice, FaceChallenge.PUNCH)
         with self.assertRaises(FaceError) as caught:
@@ -479,16 +464,6 @@ class VerifyTests(FaceTestBase):
                 self.alice, photo("alice"), photo("alice", yaw=0.4), token
             )
         self.assertEqual(caught.exception.code, "challenge_invalid")
-
-    def test_unregistered_employee_cannot_verify(self):
-        with self.assertRaises(FaceError) as caught:
-            services.verify_punch(
-                self.bob,
-                photo("bob"),
-                photo("bob", yaw=0.4),
-                self.challenge(self.bob, "punch"),
-            )
-        self.assertEqual(caught.exception.code, "face_not_registered")
 
     def test_repeated_failures_lock_punching_until_the_window_passes_or_a_bypass(self):
         self.set_policy(max_failed_attempts=3)

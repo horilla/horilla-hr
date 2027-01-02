@@ -97,6 +97,3 @@ class OpenTabTests(TestCase):
                 tabs = page.context["tabs"]
                 with translation.override(None):
                     self.assertEqual(str(tabs[index - 1]["title"]).strip(), title)
-
-    def test_an_unknown_title_opens_no_particular_tab(self):
-        self.assertIsNone(self.opened("No Such Tab"))

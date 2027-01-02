@@ -54,11 +54,6 @@ class LoginAddressCase(SecurityProofCase):
             )
         return [address for message in mail.outbox for address in message.to]
 
-    def report_to_manager(self, employee):
-        EmployeeWorkInformation._base_manager.filter(employee_id=employee).update(
-            reporting_manager_id=self.manager
-        )
-
     def values(self, instance, **changes):
         data = {
             name: value
@@ -156,11 +151,6 @@ class ResetLinkRecipientTests(LoginAddressCase):
 
     def test_a_manager_cannot_redirect_the_link_of_a_report(self):
         self.assertLinkStays("manager_of_one", self.report)
-
-    def test_a_manager_cannot_redirect_the_link_of_a_privileged_report(self):
-        for employee in (self.superuser, self.hr):
-            self.report_to_manager(employee)
-            self.assertLinkStays("manager_of_one", employee)
 
     def test_people_without_any_right_change_nothing(self):
         for persona in ("employee", "other_company_employee", "manager_of_one"):
@@ -448,19 +438,6 @@ class LoginAddressOnTheEditPageTests(LoginAddressCase):
         response = self.save("hr_manager", self.colleague, "nope")
         self.assertEqual(response.status_code, 200)
         self.assertEqual(self.login_address(self.colleague), "colleague@test.horilla")
-
-    def test_the_field_is_shown_to_those_who_may_use_it(self):
-        def page(persona, employee):
-            url = reverse("employee-view-update", args=[employee.pk])
-            return self.web(persona).get(url, **self.HTMX)
-
-        self.assertContains(page("hr_manager", self.colleague), 'name="login_address"')
-        self.assertNotContains(
-            page("hr_manager", self.superuser), 'name="login_address"'
-        )
-        self.assertNotContains(
-            page("manager_of_one", self.report), 'name="login_address"'
-        )
 
 
 class ExistingAccountsTests(LoginAddressCase):

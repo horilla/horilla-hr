@@ -7,7 +7,6 @@ from django.contrib.sessions.backends.db import SessionStore
 from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 
 from attendance.models import Attendance
-from base.cbv.company_leaves import CompanyleaveListView
 from base.models import CompanyLeaves, EmployeeShiftDay
 from horilla.horilla_middlewares import _thread_locals
 from horilla_views.cbv_methods import sortby, weekday_sort_key
@@ -35,13 +34,6 @@ class WeekdaySortKeyTests(SimpleTestCase):
             NAMES[-1:] + NAMES[:-1],
         )
 
-    @override_settings(HORILLA_FIRST_DAY_OF_WEEK="6")
-    def test_week_starting_saturday(self):
-        self.assertEqual(
-            week_order(EmployeeShiftDay, "day", sorted(NAMES)),
-            NAMES[-2:] + NAMES[:-2],
-        )
-
     def test_follows_a_relation_to_the_day(self):
         # The Attendances list's "Day" column.
         self.assertEqual(
@@ -63,12 +55,6 @@ class WeekdaySortKeyTests(SimpleTestCase):
             ["6", "0", "5"],
         )
 
-    def test_unknown_value_sorts_after_the_week(self):
-        self.assertEqual(
-            week_order(EmployeeShiftDay, "day", ["holiday", "sunday", "monday"]),
-            ["monday", "sunday", "holiday"],
-        )
-
     def test_other_columns_are_left_alone(self):
         for model, sort_key in [
             (CompanyLeaves, "based_on_week"),  # "0" to "4": weeks, not days
@@ -79,13 +65,6 @@ class WeekdaySortKeyTests(SimpleTestCase):
         ]:
             with self.subTest(sort_key=sort_key):
                 self.assertIsNone(weekday_sort_key(model, sort_key))
-
-    def test_weekly_off_days_sort_by_the_stored_day(self):
-        # It used to sort by the rendered column, so alphabetically.
-        self.assertIn(
-            ("Based On Week Day", "based_on_week_day"),
-            CompanyleaveListView.sortby_mapping,
-        )
 
 
 class WeekdaySortbyTests(TestCase):

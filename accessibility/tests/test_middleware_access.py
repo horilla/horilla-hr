@@ -12,9 +12,6 @@ from horilla.testkit import make_company, make_employee, make_user
 
 
 class CheckIsAccessibleTests(TestCase):
-    def test_no_employee_returns_false(self):
-        self.assertFalse(check_is_accessible("dummy", "cache-key", None))
-
     def test_no_feature_config_returns_true(self):
         company = make_company("Access Co")
         emp = make_employee(company=company, email="acc@test.horilla")

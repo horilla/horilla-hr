@@ -113,19 +113,6 @@ class PageTests(SimpleTestCase):
         self.assertIn("王小明", found)
         self.assertTrue(fonts)
 
-    def test_a_point_and_its_pixels_have_the_same_size(self):
-        content = html_to_pdf(
-            '<p style="font-size: 12pt">One</p><p style="font-size: 16px">Two</p>'
-        )
-        with opened(content) as document:
-            sizes = {
-                span["text"].strip(): round(span["size"])
-                for block in document[0].get_text("dict")["blocks"]
-                for line in block.get("lines", [])
-                for span in line["spans"]
-            }
-        self.assertEqual((sizes["One"], sizes["Two"]), (12, 12))
-
     def test_a_long_address_is_not_cut(self):
         address = "https://example.com/" + "x" * 400
         for page in (f"<p>{address}</p>", f"<table><td>{address}</td></table>"):

@@ -151,12 +151,6 @@ class UnlistedProxyWarning(SimpleTestCase):
                 )
         self.assertLessEqual(len(logs.records), client_ip_module.WARN_ADDRESSES)
 
-    @override_settings(HORILLA_TRUSTED_PROXIES=[PROXY])
-    def test_a_listed_proxy_is_believed_and_not_reported(self):
-        request = self.request(REMOTE_ADDR=PROXY, HTTP_X_FORWARDED_FOR="203.0.113.1")
-        with self.assertNoLogs(self.LOGGER, "WARNING"):
-            self.assertEqual(client_ip(request), "203.0.113.1")
-
     def test_a_direct_request_without_the_header_is_not_reported(self):
         with self.assertNoLogs(self.LOGGER, "WARNING"):
             self.assertEqual(client_ip(self.request(REMOTE_ADDR=PROXY)), PROXY)

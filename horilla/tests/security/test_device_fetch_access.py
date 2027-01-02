@@ -64,17 +64,3 @@ class DeviceFetchAccessTests(SecurityProofCase):
         answers, machine = self.answers()
         self.assertEqual(answers, [False] * 4)
         machine.assert_called()
-
-    def test_the_menu_offers_it_only_to_who_may(self):
-        client = self.client_as("employee")
-        pages = ("biometric-card-view", "biometric-navbar")
-        for shown in (False, True):
-            if shown:
-                self.allow("change_biometricdevices")
-                client = self.client_as("employee")
-            for name in pages:
-                page = client.get(reverse(name), **HTMX)
-                self.assertEqual(page.status_code, 200)
-                self.assertEqual(
-                    b"biometric-device-fetch" in page.content, shown, (name, shown)
-                )

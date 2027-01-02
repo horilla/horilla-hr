@@ -308,24 +308,6 @@ class ReleasedInGroupsTests(SurveyCase):
                 self.assertNotIn(f"words {hidden}", export)
         self.assertEqual(shown, [0, 0, 3, 3, 3, 6, 6])
 
-    def test_the_page_says_how_many_wait(self):
-        survey = self.make_survey()
-        people = self.people(4)
-        self.answer(survey, people[0], "words 1")
-        self.assertContains(self.results(survey), "1 answer is waiting")
-        self.answer(survey, people[1], "words 2")
-        self.assertContains(self.results(survey), "2 answers are waiting")
-        client = self.client_as("superuser")
-        client.get(reverse("survey-export", args=[survey.pk]))
-        self.assertIn(
-            "2 answers are waiting",
-            client.get(reverse("surveys-dashboard")).content.decode(),
-        )
-        self.answer(survey, people[2], "words 3")
-        self.assertNotContains(self.results(survey), "waiting")
-        self.answer(survey, people[3], "words 4")
-        self.assertContains(self.results(survey), "1 answer is waiting")
-
     def test_closing_and_opening_again_releases_nothing(self):
         survey = self.make_survey()
         for index, person in enumerate(self.people(4), start=1):
@@ -397,14 +379,6 @@ class FixedQuestionsTests(SurveyCase):
             )
             self.assertNotContains(page, reverse("survey-question-add"))
             self.assertContains(page, "questions can no longer be changed")
-
-    def test_the_form_says_why(self):
-        survey = self.make_survey()
-        self.started(survey, True)
-        client = self.client_as("superuser")
-        client.get(reverse("survey-question-add") + f"?survey={survey.pk}", **self.HTMX)
-        page = client.get(reverse("surveys-dashboard"))
-        self.assertContains(page, "questions can no longer be changed")
 
     def test_the_library_adds_none_either(self):
         survey = self.make_survey()

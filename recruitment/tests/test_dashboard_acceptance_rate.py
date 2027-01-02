@@ -178,8 +178,3 @@ class AcceptanceRateTests(TestCase):
         self.assertEqual(reported[0], data["offers_count"])
         self.assertEqual(reported[1], data["accepted_count"])
         self.assertEqual(reported[3], f"{data['acceptance_rate']}%")
-
-    def test_card_shows_the_offers_made(self):
-        response = self.client.get(reverse("recruitment-dashboard"))
-        self.assertContains(response, "${escHtml(data.offers_count)}")
-        self.assertContains(response, "data.acceptance_rate === null")

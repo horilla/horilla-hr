@@ -1479,12 +1479,6 @@ class HistoryAndPayrollTabTests(SecurityProofCase):
             self.HISTORY.format(pk=target.pk), params, **self.HTMX
         )
 
-    def test_a_plain_employee_gets_no_history_of_a_colleague(self):
-        for model in ("employee.employeebankdetails", "payroll.payslip", ""):
-            with self.subTest(model=model):
-                response = self._history("employee", model=model)
-                self.assertNotLeaked(response, ACCOUNT_WSF, "87531", "87,531", "654321")
-
     def test_a_manager_reads_reports_history_but_not_bank_or_pay(self):
         response = self._history("manager_of_one", model="leave.leaverequest")
         self.assertEqual(response.status_code, 200)

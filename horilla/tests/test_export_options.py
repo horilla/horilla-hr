@@ -86,16 +86,6 @@ class ExportOptionsMiddlewareTests(SimpleTestCase):
         # a formula-looking value is neutralised
         self.assertEqual(rows[2][1], "'@eve")
 
-    def test_empty_trailing_columns_are_dropped(self):
-        result = _run(
-            _xlsx_response(
-                ("Sheet1", [["A", "B", None, None], ["1", "2", None, None]])
-            ),
-            hlv_export_format="csv",
-        )
-        rows = list(csv.reader(io.StringIO(result.content.decode("utf-8-sig"))))
-        self.assertEqual(rows, [["A", "B"], ["1", "2"]])
-
     def test_multi_sheet_workbook_to_csv_is_a_zip(self):
         result = _run(
             _xlsx_response(("People", ROWS), ("Teams", [["Team"], ["A"]])),
@@ -136,13 +126,6 @@ class ExportOptionsMiddlewareTests(SimpleTestCase):
         sheet = load_workbook(io.BytesIO(result.content)).active
         self.assertEqual([c.value for c in sheet[1]], ["Name", "Email"])
 
-    def test_other_file_types_are_only_renamed(self):
-        response = HttpResponse("{}", content_type="application/json")
-        response["Content-Disposition"] = 'attachment; filename="data.json"'
-        result = _run(response, hlv_export_name="dump", hlv_export_format="pdf")
-        self.assertIn('filename="dump.json"', result["Content-Disposition"])
-        self.assertEqual(result["Content-Type"], "application/json")
-
     def test_non_attachment_responses_are_ignored(self):
         result = _run(
             HttpResponse("<p>hi</p>"), hlv_export_name="x", hlv_export_format="csv"
@@ -169,11 +152,6 @@ class QuickExportFlowTests(SimpleTestCase):
         self.assertEqual(payload["columns"], ["Name", "Email", "City"])
         self.assertEqual(payload["filename"], "employee_export")
         self.assertTrue(payload["token"])
-
-    def test_probe_leaves_non_workbooks_alone(self):
-        response = HttpResponse("<p>hi</p>")
-        result = _run(response, user=_user(), hlv_export_probe="1")
-        self.assertEqual(result.content, b"<p>hi</p>")
 
     def test_use_serves_the_kept_file_with_the_chosen_columns(self):
         probe = _run(

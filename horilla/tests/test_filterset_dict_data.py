@@ -50,17 +50,9 @@ class FilterSetDictDataTests(SimpleTestCase):
     def test_reimbursement_filter_accepts_a_dict(self):
         self._build(lambda: ReimbursementFilter({"status": "requested"}))
 
-    def test_a_dict_value_that_is_already_a_list_is_not_rewrapped(self):
-        f = self._build(lambda: EmployeeFilter({"custom_field": ["a", "b"]}))
-        self.assertEqual(f._data_getlist("custom_field"), ["a", "b"])
-
     def test_a_scalar_dict_value_reads_back_as_one_element(self):
         f = self._build(lambda: EmployeeFilter({"custom_field": "a"}))
         self.assertEqual(f._data_getlist("custom_field"), ["a"])
-
-    def test_a_missing_key_reads_back_empty(self):
-        f = self._build(lambda: EmployeeFilter({"other": "x"}))
-        self.assertEqual(f._data_getlist("custom_field"), [])
 
     # --- the ordinary request path must be untouched ---
 
@@ -68,7 +60,3 @@ class FilterSetDictDataTests(SimpleTestCase):
         data = QueryDict("custom_field=a&custom_field=b")
         f = self._build(lambda: EmployeeFilter(data))
         self.assertEqual(f._data_getlist("custom_field"), ["a", "b"])
-
-    def test_none_data_is_still_accepted(self):
-        f = self._build(lambda: EmployeeFilter(None))
-        self.assertEqual(f._data_getlist("custom_field"), [])

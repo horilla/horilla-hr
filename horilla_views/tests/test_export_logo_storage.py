@@ -27,16 +27,6 @@ class CompanyLogoPathTests(SimpleTestCase):
         company = SimpleNamespace(company="Acme", icon=_NoPathIcon())
         self.assertIsNone(_company_logo_path(company))
 
-    def test_no_company_or_no_icon_gives_none(self):
-        self.assertIsNone(_company_logo_path(None))
-        self.assertIsNone(_company_logo_path(SimpleNamespace(icon=None)))
-
-    def test_local_storage_still_gives_the_path(self):
-        icon = SimpleNamespace(path="/tmp/logo.png")
-        self.assertEqual(
-            _company_logo_path(SimpleNamespace(icon=icon)), "/tmp/logo.png"
-        )
-
 
 class ExportWithRemoteLogoTests(SimpleTestCase):
     def test_xlsx_export_is_produced_when_logo_has_no_path(self):

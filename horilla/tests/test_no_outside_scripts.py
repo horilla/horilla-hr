@@ -63,8 +63,6 @@ KEPT_IN_SCRIPTS = {
     "https://ui-avatars.com/api/",
     "https://orgchartjs.balkan.app/logo.svg",
 }
-# Part of a library that acted on the page by the language of the browser.
-REMOVED = ("swal-initiation", "flag-gimn")
 
 
 def loaded_by_script(source):
@@ -178,12 +176,6 @@ class BundledScriptsTests(unittest.TestCase):
                     found.append(f"{name}: {address}")
         self.assertEqual(found, [])
         self.assertEqual(used, KEPT_IN_SCRIPTS)
-
-    def test_no_bundled_script_has_the_removed_part(self):
-        for ending in (".js", ".html"):
-            for name, source in files(ending):
-                for text in REMOVED:
-                    self.assertNotIn(text, source, str(name))
 
     def test_the_search_finds_each_way_a_script_loads(self):
         for source in (

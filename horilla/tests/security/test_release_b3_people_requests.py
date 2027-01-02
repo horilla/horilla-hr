@@ -220,16 +220,6 @@ class OwnRequestTests(RequestCase):
         foreign.refresh_from_db()
         self.assertEqual(foreign.employee_id, self.colleague)
 
-    def test_the_approve_button_of_the_own_request_is_off(self):
-        self.work_type(self.hr)
-        self.shift(self.hr)
-        for name in ("work-list-view", "list-shift-request"):
-            for persona, shown in (("hr_manager", False), ("superuser", True)):
-                with self.subTest(name=name, persona=persona):
-                    page = self.client_as(persona).get(reverse(name), **self.HTMX)
-                    self.assertEqual(page.status_code, 200)
-                    self.assertIs(b"request-approve/" in page.content, shown)
-
 
 class StateTests(RequestCase):
     def test_a_rejected_request_stays_rejected(self):

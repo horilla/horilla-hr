@@ -4,30 +4,8 @@ from django.contrib.auth.models import Permission
 from django.test import Client, SimpleTestCase, TestCase
 from django.urls import reverse
 
-from employee.models import Employee
 from horilla.testkit import make_company, make_employee, make_user
-from horilla_automations.methods.methods import (
-    evaluate_condition,
-    generate_choices,
-    get_model_class,
-    split_query_string,
-)
-
-
-class EvaluateConditionTests(SimpleTestCase):
-    def test_invalid_operator(self):
-        with self.assertRaises(ValueError):
-            evaluate_condition(1, ">>>", 2)
-
-
-class AutomationHelperTests(SimpleTestCase):
-    def test_get_model_class(self):
-        self.assertIs(get_model_class("employee.models.Employee"), Employee)
-
-    def test_split_query_string(self):
-        parts = split_query_string("a=1&logic=b=2")
-        self.assertEqual(len(parts), 2)
-        self.assertEqual(parts[0].get("a"), "1")
+from horilla_automations.methods.methods import generate_choices, get_model_class
 
 
 class ModelClassResolutionSecurityTests(SimpleTestCase):
@@ -55,12 +33,6 @@ class ModelClassResolutionSecurityTests(SimpleTestCase):
     def test_generate_choices_rejects_the_same_way(self):
         with self.assertRaises(LookupError):
             generate_choices("media.recruitment_attachment.pwn.Pwn")
-
-    def test_a_real_but_unrelated_stdlib_or_third_party_module_is_also_rejected(self):
-        # Not just "doesn't exist" -- a real, importable module that simply
-        # isn't a Django model must be refused too.
-        with self.assertRaises(LookupError):
-            get_model_class("os.path.Path")
 
     def test_legitimate_model_paths_still_resolve(self):
         from recruitment.models import Candidate

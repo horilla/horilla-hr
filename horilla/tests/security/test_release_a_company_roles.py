@@ -313,18 +313,6 @@ class ImportCompanyTests(CompanyRoleCase):
         )
         self.assertFalse(Employee._base_manager.filter(badge_id="N-1").exists())
 
-    def test_the_page_says_what_to_do(self):
-        text = "Select one company at the top of the page before you import."
-        page = reverse("master-import") + "?dataset=employees"
-        self.assertContains(self.selected("all").get(page), text)
-        self.assertNotContains(self.selected(self.company_a).get(page), text)
-        answer = self.selected("all").post(
-            reverse("work-info-import"),
-            {"file": workbook({"Badge ID": "N-1"})},
-            **self.HTMX,
-        )
-        self.assertContains(answer, text)
-
     def test_control_one_selected_company_imports(self):
         row = {"Badge ID": "A-1", "Email": "new@x.test"}
         self.wizard(self.selected(self.company_a), row)

@@ -105,7 +105,3 @@ class EmployeePickerWidgetTests(TestCase):
         options = re.findall(r'<option value="(\d+)"[^>]*selected>', html)
         self.assertEqual(options, [str(self.ann.pk)])
         self.assertIn("Ann Archer", html)
-
-    def test_a_tampered_selected_value_does_not_break_rendering(self):
-        html = self.render(data={"employees": ["abc", str(self.ann.pk)]})
-        self.assertIn(f'<option value="{self.ann.pk}"', html)

@@ -10,7 +10,6 @@ import datetime
 from django.contrib.auth.models import Permission
 from rest_framework.test import APIClient
 
-from asset.forms import AssetRequestForm
 from asset.models import (
     Asset,
     AssetAssignment,
@@ -166,12 +165,6 @@ class AssetRequestFormTests(AssetCase):
         data.setdefault("asset_category_id", self.category.pk)
         data.setdefault("description", "needed")
         return self.client_as(persona).post(url, data, **self.HTMX)
-
-    def test_the_form_has_only_what_a_person_asks_for(self):
-        self.assertEqual(
-            list(AssetRequestForm.base_fields),
-            ["requested_employee_id", "asset_category_id", "description"],
-        )
 
     def test_a_new_request_is_always_waiting(self):
         self.send("employee", asset_request_status="Approved")

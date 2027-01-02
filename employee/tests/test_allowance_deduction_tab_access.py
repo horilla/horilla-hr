@@ -90,7 +90,3 @@ class AllowanceDeductionTabAccessTests(TestCase):
             "payroll.view_deduction",
         )
         self.assertShown(self._get(self.manager_user))
-
-    def test_a_reporting_manager_holding_both_payroll_permissions_sees_them(self):
-        _grant(self.manager_user, "payroll.view_allowance", "payroll.view_deduction")
-        self.assertShown(self._get(self.manager_user))

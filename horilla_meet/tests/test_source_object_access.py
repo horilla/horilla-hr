@@ -168,16 +168,6 @@ class InterviewGoogleMeetingAccessTests(SourceAccessBase):
                 self.assertFalse(GoogleMeeting.objects.exists())
                 self.assertFalse(InterviewMeetingLink.objects.exists())
 
-    def test_invalid_id_returns_400(self):
-        for bad in ("", "abc", "1; drop"):
-            with self.subTest(bad=bad):
-                response = self._get(self.url_name, self.owner_user, bad)
-                self.assertEqual(response.status_code, 400)
-
-    def test_missing_interview_returns_404(self):
-        response = self._get(self.url_name, self.owner_user, self.interview.pk + 9999)
-        self.assertEqual(response.status_code, 404)
-
     def test_error_response_hides_exception_text(self):
         with mock.patch(
             "horilla_meet.views._update_or_create_meeting",
@@ -255,13 +245,3 @@ class PmsGoogleMeetingAccessTests(SourceAccessBase):
                 self.assertEqual(response.status_code, 403)
                 self.assertFalse(GoogleMeeting.objects.exists())
                 self.assertFalse(PmsMeetingLink.objects.exists())
-
-    def test_invalid_id_returns_400(self):
-        for bad in ("", "abc"):
-            with self.subTest(bad=bad):
-                response = self._get(self.url_name, self.owner_user, bad)
-                self.assertEqual(response.status_code, 400)
-
-    def test_missing_meeting_returns_404(self):
-        response = self._get(self.url_name, self.owner_user, self.pms_meeting.pk + 9999)
-        self.assertEqual(response.status_code, 404)

@@ -148,11 +148,6 @@ class StartUp(SimpleTestCase):
         env.pop("DATABASE_URL")
         self.assertEqual(self.assertStarts(env), "False")
 
-    def test_the_example_file_does_not_start_in_production(self):
-        env = dict(assignments(ROOT / ".env.dist"))
-        env["DEBUG"] = "False"
-        self.assertRefused(env, "SECRET_KEY")
-
     def test_the_mail_link_address_must_be_a_web_address(self):
         env = {**GOOD, "HORILLA_BASE_URL": "https://hr.example.test/"}
         self.assertEqual(

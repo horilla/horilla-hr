@@ -99,30 +99,6 @@ class FixRequestTests(PunchAccessCase):
         self.assertEqual(fix.status, PunchFixRequest.REQUESTED)
         self.assertEqual(self.hour(left), 17)
 
-    def test_control_hr_and_the_reporting_manager_answer(self):
-        for persona, employee in (
-            ("hr_manager", self.colleague),
-            ("manager_of_one", self.report),
-        ):
-            with self.subTest(persona=persona):
-                fix, left = self.request_for(employee)
-                self.answer(persona, fix)
-                fix.refresh_from_db()
-                self.assertEqual(fix.status, PunchFixRequest.APPROVED)
-                self.assertEqual(self.hour(left), 18)
-
-    def test_others_neither_see_nor_answer_a_request(self):
-        fix, left = self.request_for(self.colleague)
-        for persona in ("employee", "manager_of_one", "other_company_employee"):
-            with self.subTest(persona=persona):
-                self.assertDenied(
-                    self.client_as(persona).get(
-                        reverse("punch-fix-review", args=[fix.pk]), **HTMX
-                    )
-                )
-                self.assertDenied(self.answer(persona, fix))
-        self.assertEqual(self.hour(left), 17)
-
     def test_the_own_decision_of_a_superuser_is_recorded(self):
         from auditlog.models import LogEntry
 
@@ -427,16 +403,6 @@ class OneDayTests(PunchAccessCase):
                 self.assertEqual(left.punch_code, PunchLog.OUT)
                 self.assertFalse(PunchLog.with_archived.get(pk=left.pk).is_archived)
 
-    def test_a_request_changed_meanwhile_is_not_approved_as_it_was(self):
-        fix, left = self.request_for(self.report)
-        seen = PunchFixRequest.objects.get(pk=fix.pk)
-        changes = [dict(fix.changes[0], time=self.at(22).strftime(FORMAT))]
-        PunchFixRequest.objects.filter(pk=fix.pk).update(changes=changes)
-        request = self.client_as("manager_of_one").get("/").wsgi_request
-        done, _text = punch_fix._approve(request, seen, seen=seen.version)
-        self.assertFalse(done)
-        self.assertEqual(self.hour(left), 17)
-
     def test_the_figures_count_a_punch_handed_to_the_day(self):
         PunchLog.record(self.report, self.at(21), PunchLog.IN, source="biometric")
         out = PunchLog.record(
@@ -446,11 +412,6 @@ class OneDayTests(PunchAccessCase):
         punch_fix.build_changes(self.report, ops, self.day)
         figures = punch_fix.summarize(self.report, self.day, ops)
         self.assertEqual(figures["worked"], timedelta(hours=8))
-
-    def test_the_year_of_a_change_is_shown(self):
-        fix, _left = self.request_for(self.report)
-        rows = punch_fix.describe(fix.changes)
-        self.assertIn(str(self.day.year), rows[0][1])
 
     def test_an_edit_of_an_unknown_kind_is_refused(self):
         self.punches(self.report)

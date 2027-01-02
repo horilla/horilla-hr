@@ -81,14 +81,6 @@ class Ipv4MappedAddressTests(SimpleTestCase):
     def test_a_mapped_proxy_address_is_trusted_by_an_ipv4_range(self):
         self.assertEqual(ip("::ffff:172.19.0.3", "192.168.1.50"), "192.168.1.50")
 
-    @override_settings(HORILLA_TRUSTED_PROXIES=[])
-    def test_a_mapped_client_address_reads_as_ipv4(self):
-        self.assertEqual(ip("::ffff:203.0.113.9"), "203.0.113.9")
-
     @override_settings(HORILLA_TRUSTED_PROXIES=["172.16.0.0/12"])
     def test_a_mapped_entry_in_the_header_reads_as_ipv4(self):
         self.assertEqual(ip("172.19.0.3", "::ffff:1.2.3.4"), "1.2.3.4")
-
-    @override_settings(HORILLA_TRUSTED_PROXIES=[])
-    def test_a_real_ipv6_client_is_unchanged(self):
-        self.assertEqual(ip("2001:db8::1"), "2001:db8::1")

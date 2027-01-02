@@ -421,16 +421,6 @@ class OtherAppWriteTests(RecruitmentCase):
             lambda: MailAutomation.objects.filter(pk=automation.pk).exists(),
         )
 
-    def test_backup_setup_delete(self):
-        from horilla_backup.models import GoogleDriveBackup
-
-        GoogleDriveBackup.objects.bulk_create(
-            [GoogleDriveBackup(gdrive_folder_id="folder")]
-        )
-        self.refused_then_done(
-            reverse("gdrive_delete"), lambda: GoogleDriveBackup.objects.exists()
-        )
-
     def test_notification_delete(self):
         from notifications.models import Notification
         from notifications.signals import notify

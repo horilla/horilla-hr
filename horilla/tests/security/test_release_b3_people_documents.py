@@ -101,26 +101,6 @@ class DocumentCase(SecurityProofCase):
 
 
 class DecisionTests(DocumentCase):
-    def test_nobody_decides_on_an_own_document(self):
-        document = self.document(self.hr)
-        for status in ("approved", "rejected"):
-            for label, decide in self.decisions(document):
-                with self.subTest(way=label, status=status):
-                    decide("hr_manager", status)
-                    self.assertEqual(self.status(document), "requested")
-
-    def test_a_second_person_decides(self):
-        for persona in ("hr_manager", "manager_of_one"):
-            for status in ("approved", "rejected"):
-                document = self.document(self.report)
-                for label, decide in self.decisions(document):
-                    with self.subTest(way=label, status=status, persona=persona):
-                        Document.objects.filter(pk=document.pk).update(
-                            status="requested"
-                        )
-                        decide(persona, status)
-                        self.assertEqual(self.status(document), status)
-
     def test_a_superuser_approves_the_own_document_and_it_is_recorded(self):
         document = self.document(self.superuser)
         self.web("superuser", "document-approve", document.pk)

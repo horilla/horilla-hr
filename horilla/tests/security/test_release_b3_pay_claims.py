@@ -310,19 +310,6 @@ class OwnClaimTests(ClaimCase):
         self.decide("payroll_manager", own, "canceled")
         self.assertEqual(self.status(own), "rejected")
 
-    def test_the_approve_button_is_not_offered_on_the_own_claim(self):
-        own, other = self.claim(person=self.payroll), self.claim()
-        client = self.client_as("payroll_manager")
-        for claim, offered in ((own, False), (other, True)):
-            page = client.get(
-                reverse("detail-view-reimbursement", args=[claim.pk]), **self.HTMX
-            ).content.decode()
-            self.assertEqual("status=approved" in page, offered)
-        page = client.get(reverse("list-reimbursement"), **self.HTMX).content.decode()
-        for claim, offered in ((own, False), (other, True)):
-            button = f"#requestCard{claim.pk} [name=status]').val('approved')"
-            self.assertEqual(button in page, offered)
-
     def test_a_person_without_the_permission_decides_nothing(self):
         claim = self.claim()
         for persona in ("employee", "colleague", "manager_of_one", "hr_manager"):

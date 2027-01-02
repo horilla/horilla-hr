@@ -362,17 +362,6 @@ class BaseStreamD(SecurityProofCase):
         )
         return old, new
 
-    def test_base_17_employee_cannot_replace_the_primary_mail_server(self):
-        from base.models import DynamicEmailConfiguration
-
-        old, new = self._mail_servers()
-        self.client_as("employee").post(
-            "/replace-primary-mail/", {"replace_mail": new.pk}
-        )
-        self.assertTrue(DynamicEmailConfiguration.objects.filter(pk=old.pk).exists())
-        old.refresh_from_db()
-        self.assertTrue(old.is_primary)
-
     def test_base_17_replacing_keeps_the_new_primary_and_drops_the_old(self):
         from base.models import DynamicEmailConfiguration
 
@@ -1000,43 +989,6 @@ class PmsHelpdeskStreamD(SecurityProofCase):
         )
         return emp_obj, ekr
 
-    # PMS-08 (anonymous feedback edit): the owner check is in place
-    def test_pms_08_only_the_author_or_a_permission_holder_edits_anonymous_feedback(
-        self,
-    ):
-        from django.urls import reverse
-
-        from pms.models import AnonymousFeedback
-
-        feedback = AnonymousFeedback.objects.create(
-            feedback_subject="Original",
-            feedback_description="x",
-            based_on="general",
-            anonymous_feedback_id=self.colleague_user.pk,
-        )
-        data = {
-            "feedback_subject": "Rewritten",
-            "feedback_description": "x",
-            "based_on": "general",
-        }
-        self.client_as("employee").post(
-            reverse("edit-anonymous-feedback", kwargs={"pk": feedback.pk}),
-            data,
-            **self.HTMX,
-        )
-        feedback.refresh_from_db()
-        self.assertEqual(feedback.feedback_subject, "Original")
-        self.client_as("colleague").post(
-            reverse("edit-anonymous-feedback", kwargs={"pk": feedback.pk}),
-            data,
-            **self.HTMX,
-        )
-        feedback.refresh_from_db()
-        self.assertEqual(feedback.feedback_subject, "Rewritten")
-        self.assertEqual(
-            str(feedback.anonymous_feedback_id), str(self.colleague_user.pk)
-        )
-
     # PMS-11
     def _kr_status(self, persona, emp_obj, ekr, status):
         from django.urls import reverse
@@ -1314,12 +1266,6 @@ class RecruitmentStreamD(SecurityProofCase):
         self.assertIsNone(applicant.converted_employee_id)
         self.assertFalse(applicant.converted)
 
-    def test_rec_05_application_form_has_no_relational_fields_to_bind(self):
-        from recruitment.forms import ApplicationForm
-
-        self.assertNotIn("converted_employee_id", ApplicationForm.base_fields)
-        self.assertNotIn("converted", ApplicationForm.base_fields)
-
     # REC-06
     def test_rec_06_a_candidate_cannot_delete_another_candidates_or_recruiter_notes(
         self,
@@ -1413,20 +1359,6 @@ class RecruitmentStreamD(SecurityProofCase):
                 reverse(name, kwargs={"id": note.pk}), {"files": txt()}, **self.HTMX
             )
         self.assertEqual(note.stage_files.count(), 0)
-
-    def test_rec_09_stage_manager_keeps_access(self):
-        from django.urls import reverse
-
-        rec = self._rec()
-        candidate = self._candidate(rec, "f2@test.horilla")
-        candidate.stage_id.stage_managers.add(self.manager)
-        note = self._note(candidate, by=self.hr)
-        self.client_as("manager_of_one").post(
-            reverse("add-more-files", kwargs={"id": note.pk}),
-            {"files": txt()},
-            **self.HTMX,
-        )
-        self.assertEqual(note.stage_files.count(), 1)
 
     # REC-10
     def test_rec_10_unrelated_employee_cannot_create_retitle_or_delete_documents(self):

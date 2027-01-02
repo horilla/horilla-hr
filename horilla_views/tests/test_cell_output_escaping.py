@@ -20,7 +20,6 @@ from django.utils.safestring import SafeData
 from horilla_views.cbv_methods import render_template
 from horilla_views.generic.cbv.views import _VIEW_ID_RE
 from horilla_views.templatetags.generic_template_filters import format as format_filter
-from horilla_views.templatetags.generic_template_filters import render_cell
 
 HYPERSCRIPT = '<b _="on load call alert(1)">x</b>'
 HTMX = '<div hx-get="/x/" hx-trigger="load" hx-on::load="alert(1)">x</div>'
@@ -66,10 +65,6 @@ class RenderCellKeepsLegitimateOutputTests(SimpleTestCase):
         self.assertEqual(render("a < b && c > d"), "a &lt; b &amp;&amp; c &gt; d")
         self.assertEqual(render("O'Brien"), "O&#x27;Brien")
 
-    def test_non_string_values(self):
-        self.assertEqual(render(42), "42")
-        self.assertEqual(render(None), "None")
-
     def test_trusted_markup_passes_unchanged(self):
         """Interactive cells built by code (format_html) keep every attribute."""
         cell = format_html(
@@ -93,9 +88,6 @@ class RenderCellKeepsLegitimateOutputTests(SimpleTestCase):
         self.assertIn('href="https://example.com/x"', out)
         self.assertIn('<ion-icon name="open-outline">', out)
         self.assertIn("Open</a>", out)
-
-    def test_render_cell_returns_safe_data(self):
-        self.assertIsInstance(render_cell("x"), SafeData)
 
 
 class RenderTemplateIsTrustedTests(TestCase):

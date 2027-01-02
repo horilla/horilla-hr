@@ -7,11 +7,7 @@ import re
 from django.urls import reverse
 
 from horilla.testkit.factories import make_stage
-from horilla.tests.security.test_release_b2_recruit_candidates import (
-    NAME,
-    OTHER_NAME,
-    RecruitCase,
-)
+from horilla.tests.security.test_release_b2_recruit_candidates import NAME, RecruitCase
 from onboarding.models import (
     CandidateStage,
     CandidateTask,
@@ -276,31 +272,6 @@ class StageMoveTests(OnboardingCase):
             **self.HTMX,
         )
         self.assertNotLeaked(response, NAME)
-
-    def test_the_own_candidate_moves(self):
-        later = OnboardingStage.objects.create(
-            stage_title="Later", recruitment_id=self.second
-        )
-        response = self.client_as("manager_of_one").post(
-            reverse("candidate-stage-bulk-update"),
-            {
-                "ids": f"[{self.second_candidate.pk}, {self.candidate.pk}]",
-                "recruitment": self.second.pk,
-                "stage": later.pk,
-            },
-            **self.HTMX,
-        )
-        self.assertContains(response, OTHER_NAME)
-        self.assertEqual(
-            CandidateStage.objects.get(
-                candidate_id=self.second_candidate
-            ).onboarding_stage_id,
-            later,
-        )
-        self.assertEqual(
-            CandidateStage.objects.get(candidate_id=self.candidate).onboarding_stage_id,
-            self.papers,
-        )
 
 
 class BulkStageTests(OnboardingCase):

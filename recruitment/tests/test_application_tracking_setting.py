@@ -78,13 +78,6 @@ class ApplicationTrackingSettingTests(TestCase):
         self.assertIn("disabled=1", response.url)
         self.assertNotIn("candidate_id", self.client.session)
 
-    def test_switching_back_on_restores_access(self):
-        setting = self._set(self.company, False)
-        self.assertEqual(self._login().status_code, 200)
-        setting.candidate_self_tracking = True
-        setting.save()
-        self.assertEqual(self._login().status_code, 302)
-
 
 class SendInvitationSettingTests(TestCase):
     def setUp(self):

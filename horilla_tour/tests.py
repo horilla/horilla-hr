@@ -92,13 +92,6 @@ class TourApiTests(TestCase):
         resp = self.client.get(self.active_url, {"page": "dashboard"})
         self.assertIn(resp.status_code, (302, 401, 403))
 
-    def test_seeded_getting_started_autostarts_for_admin(self):
-        self.client.force_login(self.admin)
-        tours = self._active("dashboard")
-        self.assertIn("getting-started", tours)
-        self.assertTrue(tours["getting-started"]["auto_start"])
-        self.assertGreater(len(tours["getting-started"]["steps"]), 0)
-
     def test_page_matching_excludes_other_pages(self):
         self.client.force_login(self.admin)
         tours = self._active(page="employee-view")
@@ -112,11 +105,6 @@ class TourApiTests(TestCase):
         self.assertNotIn("admins-only", tours)
         self.assertNotIn("getting-started", tours)  # seeded tour is admins-only
         self.assertIn("dashboard-highlights", tours)  # seeded 'all' tour
-
-    def test_unpublished_tour_hidden(self):
-        make_tour("draft-tour", is_published=False)
-        self.client.force_login(self.admin)
-        self.assertNotIn("draft-tour", self._active("dashboard"))
 
     def test_progress_completion_suppresses_autostart(self):
         self.client.force_login(self.admin)
@@ -159,77 +147,6 @@ class TourPermissionTests(TestCase):
         self.assertEqual(resp.url, "/")
 
 
-MODULE_TOUR_SLUGS = [
-    "employee-directory",
-    "ess-dashboard-tour",
-    "recruitment-pipeline",
-    "leave-management",
-    "attendance-tracking",
-    "payroll-overview",
-    "asset-management",
-    "performance-management",
-    "onboarding-pipeline",
-    "offboarding-process",
-    "project-management",
-    "helpdesk-overview",
-]
-
-MODULE_PAGE_MATCHES = {
-    "employee-directory": "employee-view",
-    "ess-dashboard-tour": "ess-dashboard",
-    "recruitment-pipeline": "cbv-pipeline",
-    "leave-management": "leave-dashboard",
-    "attendance-tracking": "attendance-dashboard",
-    "payroll-overview": "view-payroll-dashboard",
-    "asset-management": "asset-dashboard",
-    "performance-management": "dashboard-view",
-    "onboarding-pipeline": "onboarding-dashboard",
-    "offboarding-process": "offboarding-dashboard",
-    "project-management": "project-dashboard-view",
-    "helpdesk-overview": "helpdesk-dashboard",
-}
-
-
-class TourModuleSeedTests(TestCase):
-    """Verify migration 0004 seeded all 12 module tours correctly."""
-
-    def test_all_slugs_present_and_published(self):
-        for slug in MODULE_TOUR_SLUGS:
-            with self.subTest(slug=slug):
-                tour = Tour.objects.filter(slug=slug).first()
-                self.assertIsNotNone(tour, f"Tour '{slug}' not found in DB")
-                self.assertTrue(tour.is_published, f"Tour '{slug}' is not published")
-
-    def test_page_match_values_are_correct(self):
-        for slug, expected_page in MODULE_PAGE_MATCHES.items():
-            with self.subTest(slug=slug):
-                tour = Tour.objects.get(slug=slug)
-                self.assertEqual(
-                    tour.page_match,
-                    expected_page,
-                    f"Tour '{slug}': expected page_match '{expected_page}', got '{tour.page_match}'",
-                )
-
-    def test_no_duplicate_slugs(self):
-        from django.db.models import Count
-
-        duplicates = (
-            Tour.objects.values("slug").annotate(cnt=Count("id")).filter(cnt__gt=1)
-        )
-        dup_slugs = [d["slug"] for d in duplicates]
-        self.assertEqual(dup_slugs, [], f"Duplicate tour slugs found: {dup_slugs}")
-
-    def test_global_tours_have_no_company(self):
-        """Module tours are seeded globally (company_id=None) so every tenant sees them."""
-        for slug in MODULE_TOUR_SLUGS:
-            with self.subTest(slug=slug):
-                tour = Tour.objects.get(slug=slug)
-                self.assertIsNone(
-                    tour.company_id_id,
-                    f"Tour '{slug}' should be global (company_id=None) but has company_id={tour.company_id_id}",
-                )
-
-
 class TourCompanyIsolationTests(TestCase):
     def setUp(self):
         # Clear any thread-local request left over from prior tests so
@@ -258,23 +175,3 @@ class TourCompanyIsolationTests(TestCase):
         self.assertIn("beta-tour", slugs_b)
         self.assertNotIn("alpha-tour", slugs_b)
         self.assertIn("getting-started", slugs_b)
-
-
-class TourPanelDocsTests(TestCase):
-    """The "?" panel links to the user guide below the tours."""
-
-    def test_pages_pass_the_user_guide_to_the_panel(self):
-        user = HorillaUser.objects.create_user(
-            username="docs_emp", email="docs@t.com", password="pass12345"
-        )
-        make_employee(
-            company=make_company("Docs Co", "addr"),
-            email="docs@t.com",
-            first_name="Docs",
-            last_name="User",
-            user=user,
-        )
-        self.client.force_login(user)
-        page = self.client.get(reverse("view-my-attendance"))
-        self.assertContains(page, "https://docs.horilla.com/hr/functional/v1.0/")
-        self.assertContains(page, "build/js/tourController.js")

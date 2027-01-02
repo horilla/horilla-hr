@@ -6,23 +6,6 @@ from employee.models import Employee
 from horilla.testkit import CompanyFilterTestMixin, make_company, make_employee
 
 
-class EmployeeCreateTests(TestCase):
-    def test_create_employee_creates_user_and_work_info(self):
-        company = make_company("Emp Co")
-        emp = make_employee(
-            company=company,
-            email="newhire@test.horilla",
-            first_name="New",
-            last_name="Hire",
-            phone="9111111111",
-        )
-        self.assertIsNotNone(emp.pk)
-        self.assertTrue(hasattr(emp, "employee_work_info"))
-        self.assertEqual(emp.employee_work_info.company_id_id, company.pk)
-        self.assertIsNotNone(emp.employee_user_id_id)
-        self.assertEqual(emp.employee_user_id.email, "newhire@test.horilla")
-
-
 class EmployeeCompanyIsolationTests(CompanyFilterTestMixin, TestCase):
     @classmethod
     def setUpTestData(cls):

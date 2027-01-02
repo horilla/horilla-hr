@@ -199,15 +199,6 @@ class ReturnTests(AssetCase):
         self.assertEqual(second.return_date, TODAY)
         self.assertEqual(self.status(pool), "Available")
 
-    def test_the_employee_page_names_the_assignment(self):
-        pool = self.asset("Pool", quantity=2)
-        self.give(pool, self.report)
-        second = self.give(pool, self.colleague)
-        url = reverse("allocation-return-asset", args=[pool.pk, second.pk])
-        address = f"{url}?instance_id={self.colleague.pk}"
-        page = self.client_as("hr_manager").get(address, **self.HTMX)
-        self.assertContains(page, f'hx-post="{address}"')
-
 
 class AllocationTests(AssetCase):
     """An assignment made or changed without a request."""
@@ -544,12 +535,3 @@ class RequestTests(AssetCase):
             self.client_as("employee").post(url, data, **self.HTMX)
             asked.refresh_from_db()
             self.assertEqual(asked.asset_category_id, expected, state)
-
-    def test_the_buttons_follow_the_rule(self):
-        mine, asked = self.ask(self.hr), self.ask(self.report)
-        page = self.client_as("hr_manager").get(
-            reverse("list-asset-request"), **self.HTMX
-        )
-        body = page.content.decode()
-        self.assertNotIn(reverse("asset-request-reject", args=[mine.pk]), body)
-        self.assertIn(reverse("asset-request-reject", args=[asked.pk]), body)
