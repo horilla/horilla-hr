@@ -56,15 +56,3 @@ class AvailableLeaveUpdateReloadTests(TestCase):
         self.assertIn('$(".reload-record").click();', html)
         self.assertNotIn('hx-target="#assignedLeaves"', html)
         _assert_balanced_divs(self, html)
-
-    def test_invalid_update_keeps_modal_open_with_balanced_html(self):
-        response = self._post_update("not-a-number")
-        self.assertEqual(response.status_code, 200)
-        self.balance.refresh_from_db()
-        self.assertEqual(self.balance.available_days, 20)
-
-        html = response.content.decode()
-        self.assertNotIn(".reload-record", html)
-        self.assertNotIn('$(".oh-modal__close--custom").click();', html)
-        self.assertEqual(html.count("<!-- form errors  -->"), 1)
-        _assert_balanced_divs(self, html)

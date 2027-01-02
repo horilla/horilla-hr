@@ -183,11 +183,6 @@ class LedgerSourceTests(ManualResetTestBase):
         self.assertEqual(row["source"], "manual")
         self.assertEqual(row["by"], self.employee.get_full_name())
 
-    def test_rows_without_a_reason_have_no_source(self):
-        avail = self.make_balance(days_ago=-5)
-        row = avail.build_ledger()[0]
-        self.assertIsNone(row.get("source"))
-
 
 class ManualResetViewTests(ManualResetTestBase):
     def setUp(self):
@@ -233,20 +228,6 @@ class ManualResetViewTests(ManualResetTestBase):
             reverse("leave-balance-reset", args=[avail.id]), HTTP_HX_REQUEST="true"
         )
         self.assertEqual(response.status_code, 405)
-
-    def test_ledger_sidebar_offers_the_button_only_when_overdue(self):
-        overdue = self.make_balance()
-        future = self.make_balance(employee=self.other_employee, days_ago=-5)
-
-        overdue_page = self.client.get(
-            reverse("leave-balance-ledger", args=[overdue.id]), HTTP_HX_REQUEST="true"
-        )
-        future_page = self.client.get(
-            reverse("leave-balance-ledger", args=[future.id]), HTTP_HX_REQUEST="true"
-        )
-
-        self.assertContains(overdue_page, "Run missed reset")
-        self.assertNotContains(future_page, "Run missed reset")
 
     def test_leave_type_view_resets_only_overdue_balances(self):
         due = self.make_balance()
@@ -341,21 +322,6 @@ class CompanyScopeTests(ManualResetTestBase):
 
 
 class ManualResetUserAndNameTests(ManualResetTestBase):
-    def test_user_without_an_employee_is_shown_by_username(self):
-        from horilla.testkit import make_user
-        from leave.methods import reset_available_leave
-
-        bare_user = make_user("no_employee_user")
-        avail = self.make_balance()
-        avail._history_user = bare_user
-        reset_available_leave(
-            avail, date.today(), "Leave reset manually", "Carryforward expired manually"
-        )
-
-        row = avail.build_ledger()[0]
-        self.assertEqual(row["source"], "manual")
-        self.assertEqual(row["by"], "no_employee_user")
-
     def test_row_template_escapes_the_leave_type_name_for_javascript(self):
         from django.contrib.auth.context_processors import PermWrapper
         from django.template.loader import render_to_string

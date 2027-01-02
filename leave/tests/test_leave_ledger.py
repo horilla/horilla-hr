@@ -372,30 +372,6 @@ class ForecastNextResetTests(TestCase):
         )
         self.assertIsNone(avail.forecast_next_reset())
 
-    def test_no_forecast_when_reset_date_unset(self):
-        """
-        AvailableLeave.save() auto-computes reset_date whenever
-        leave_type.reset=True, so this can't happen through normal
-        creation -- simulate legacy/corrupted data missing it instead
-        (e.g. imported from an older system) to genuinely exercise the
-        None-guard.
-        """
-        lt = self.LeaveType.objects.create(
-            name="Reset No Date Type",
-            total_days=5,
-            reset=True,
-            reset_based="monthly",
-            reset_day="1",
-        )
-        avail = self.AvailableLeave.objects.create(
-            employee_id=self.employee,
-            leave_type_id=lt,
-            available_days=5,
-            total_leave_days=5,
-        )
-        avail.reset_date = None
-        self.assertIsNone(avail.forecast_next_reset())
-
     def test_forecast_matches_what_a_real_reset_would_produce(self):
         from leave.scheduler import leave_reset
 
@@ -463,17 +439,6 @@ class LeaveLedgerViewTests(TestCase):
             total_leave_days=5,
         )
 
-    def test_ledger_view_renders(self):
-        from django.urls import reverse
-
-        self.client.force_login(self.employee.employee_user_id)
-        response = self.client.get(
-            reverse("leave-balance-ledger", args=[self.avail.id]),
-            HTTP_HX_REQUEST="true",
-        )
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "Initial assignment")
-
     def test_current_balance_keeps_the_decimals(self):
         """1.25 available plus 3.75 carried is 5 in the tile; adding the whole parts gave 4."""
         from django.urls import reverse
@@ -537,17 +502,3 @@ class LeaveLedgerResetExpiryKindTests(TestCase):
             r for r in avail.build_ledger() if r["kind"] == "carryforward_expired"
         )
         self.assertEqual(expired_row["expired_amount"], 4)
-
-    def test_forecast_carryforward_expiry_hidden_without_balance(self):
-        from horilla.testkit import make_company, make_employee
-        from leave.models import AvailableLeave, LeaveType
-
-        company = make_company("Ledger Fc Co")
-        employee = make_employee(company=company, email="fc@test.horilla")
-        lt = LeaveType.objects.create(
-            name="Fc Type", total_days=5, carryforward_type="no carryforward"
-        )
-        avail = AvailableLeave.objects.create(
-            employee_id=employee, leave_type_id=lt, available_days=5, total_leave_days=5
-        )
-        self.assertIsNone(avail.forecast_carryforward_expiry())

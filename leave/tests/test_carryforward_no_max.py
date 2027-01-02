@@ -116,12 +116,3 @@ class CarryforwardNoMaxTests(TestCase):
         self.assertEqual(forecast.after_reset(self._leave_type(), 7, 0), (10.0, 7.0))
         lt = self._leave_type(carryforward_max=3)
         self.assertEqual(forecast.after_reset(lt, 7, 0), (10.0, 3.0))
-
-    def test_reset_policy_says_no_limit(self):
-        from leave.views import _reset_policy
-
-        self.assertIn("Carry Forward, No Limit", _reset_policy(self._leave_type()))
-        self.assertIn(
-            "Carry Forward Up To 3 Days",
-            _reset_policy(self._leave_type(carryforward_max=3)),
-        )

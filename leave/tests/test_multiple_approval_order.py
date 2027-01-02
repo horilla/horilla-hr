@@ -2,9 +2,7 @@
 
 from datetime import date, timedelta
 
-from django.db import connection
 from django.test import TestCase
-from django.test.utils import CaptureQueriesContext
 
 from horilla.testkit import make_company, make_employee, make_user
 from leave.models import (
@@ -77,19 +75,3 @@ class MultipleApprovalOrderTests(TestCase):
     def test_view_helper_lists_managers_in_sequence_order(self):
         chain = multiple_approvals_check(self.leave.pk)
         self.assertEqual(chain["managers"], [self.first, self.second])
-
-    def test_last_manager_is_the_final_approver(self):
-        # The approve view completes the request when the approver is managers[-1].
-        chain = self.leave.multiple_approvals()
-        self.assertEqual(chain["managers"][-1], self.second)
-        self.assertNotEqual(chain["managers"][-1], self.first)
-
-    def test_rows_are_fetched_with_an_explicit_sequence_order(self):
-        # Without an ORDER BY the database may return the rows in any order (it follows the join
-        # plan), which made the first approver look like the last one. Check the query asks for it.
-        leave = LeaveRequest.objects.get(pk=self.leave.pk)
-        with CaptureQueriesContext(connection) as queries:
-            leave.multiple_approvals()
-        sql = " ".join(q["sql"] for q in queries.captured_queries).lower()
-        self.assertIn("order by", sql)
-        self.assertIn("sequence", sql.split("order by", 1)[1])

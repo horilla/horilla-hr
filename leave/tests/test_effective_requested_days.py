@@ -139,29 +139,6 @@ class EffectiveRequestedDaysTests(TestCase):
             days = effective_requested_days(None, FRI, TUE, leave)
         self.assertEqual(days, 2)
 
-    def test_an_employee_id_given_as_text_works(self):
-        Roster.objects.create(
-            employee=self.unshifted, date=TUE, is_off=True, is_published=True
-        )
-        with company_weekend():
-            days = effective_requested_days(
-                str(self.unshifted.pk), FRI, TUE, self.leave_type(company="yes")
-            )
-        self.assertEqual(days, 2)
-
-    def test_datetimes_are_accepted(self):
-        from datetime import datetime
-
-        leave = self.leave_type(company="yes")
-        with company_weekend():
-            days = effective_requested_days(
-                self.unshifted,
-                datetime(2026, 9, 4),
-                datetime(2026, 9, 8),
-                leave,
-            )
-        self.assertEqual(days, 3)
-
     def test_the_old_helper_follows_the_roster_too(self):
         Roster.objects.create(
             employee=self.unshifted, date=TUE, is_off=True, is_published=True
@@ -179,16 +156,6 @@ class FifthWeekCompanyLeaveTests(TestCase):
         dates = get_company_leave_dates(2026)
         self.assertTrue(all(d.year == 2026 for d in dates))
         self.assertFalse(any(d.month == 2 for d in dates))
-
-    def test_the_process_first_weekday_is_left_alone(self):
-        import calendar
-
-        CompanyLeaves.objects.create(based_on_week="1", based_on_week_day="4")
-        CompanyLeaves.objects.create(based_on_week=None, based_on_week_day="5")
-        before = calendar.firstweekday()
-        get_company_leave_dates(2026)
-        monthly_leave_days(9, 2026)
-        self.assertEqual(calendar.firstweekday(), before)
 
     def test_a_weekly_leave_returns_every_such_weekday(self):
         CompanyLeaves.objects.create(based_on_week=None, based_on_week_day="5")

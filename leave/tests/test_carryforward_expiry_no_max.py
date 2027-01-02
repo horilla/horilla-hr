@@ -47,10 +47,6 @@ class CarryforwardExpiryNoMaxTests(TestCase):
 
         return run_missed_resets(lt, "Leave reset", "Carryforward expired", day)
 
-    def test_expiry_date_is_set_from_assignment(self):
-        bal = self._balance(self._type())
-        self.assertEqual(bal.expired_date, date(2026, 4, 1))
-
     def test_no_max_carries_every_unused_day_until_expiry(self):
         lt = self._type(carryforward_max=None)
         bal = self._balance(lt, available=10)

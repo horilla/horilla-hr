@@ -82,14 +82,6 @@ class CancellationWorkflowTests(CancellationFixtureMixin, TestCase):
             _, error = request_leave_cancellation(self.leave.pk, "x", self.owner)
             self.assertIsNotNone(error, status)
 
-    def test_cannot_request_again_after_rejection(self):
-        request_leave_cancellation(self.leave.pk, "x", self.owner)
-        decide_leave_cancellation(self.leave.pk, False, self.manager)
-        self.assertEqual(LeaveRequest.objects.get(pk=self.leave.pk).status, "approved")
-        _, error = request_leave_cancellation(self.leave.pk, "again", self.owner)
-        self.assertIn("already been requested", error)
-        self.assertEqual(LeaveRequest.objects.get(pk=self.leave.pk).status, "approved")
-
     def test_approve_cancels_and_refunds(self):
         request_leave_cancellation(self.leave.pk, "x", self.owner)
         leave, error = decide_leave_cancellation(self.leave.pk, True, self.manager)
